@@ -509,7 +509,26 @@ class MachineInPanel(QtWidgets.QWidget):
         cb(res)
 
     def _on_progress(self, text):
+        if text.startswith("kata:"):                   # 型式でさがす途中: 札の上の帯と棒に出す（下の小さい字だけだと固まったように見える）
+            self._kata_prog_text = text[5:]
+            self._kata_prog_update()
+            return
         self.lbl_prog.setText(text)
+
+    def _kata_prog_update(self):
+        from . import product_search as PS
+        try:
+            lab, bar = getattr(self, "_kata_lab", None), getattr(self, "_kata_bar", None)
+            if lab is not None and getattr(self, "_kata_prog_text", ""):
+                lab.setText(self._kata_prog_text)
+            if bar is not None:
+                on = bool(PS.STATE["busy"] and PS.STATE["total"])
+                bar.setVisible(on)
+                if on:
+                    bar.setMaximum(PS.STATE["total"])
+                    bar.setValue(PS.STATE["done"])
+        except RuntimeError:
+            pass                                       # 画面が描き直されて、帯はもう無い
 
     # ---------------------------------------------------------------- 外から使うもの
     @property
@@ -523,6 +542,13 @@ class MachineInPanel(QtWidgets.QWidget):
     def start(self):
         """伝票番号から始める。すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
         self._go("order")
+        if not self.sync:                                 # 型式でさがすための索引を、裏で作っておく（読むだけ。初回は数分）
+            try:
+                from . import product_search as PS
+                a = self.planner.w.product_pick_args("")
+                PS.warm(a["folder"], a["index_path"])
+            except Exception:
+                pass
         self._spawn(lambda: M.read_machine(self.settings, self.factory, port_open=self.port_open), self._on_probe)
 
     def result(self):
@@ -867,7 +893,7 @@ class MachineInPanel(QtWidgets.QWidget):
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
-        e.setPlaceholderText("例 50014623　（在庫品は型式 TWA-160）")
+        e.setPlaceholderText("例 50014623 ／ TWA-160")
         e.returnPressed.connect(self._search)
         self.extra.addWidget(e)
         self.e_seiban = e
@@ -909,7 +935,14 @@ class MachineInPanel(QtWidgets.QWidget):
         self.e_kata = e
         if getattr(self, "_kata_busy", False):
             b.setEnabled(False)
-            self._lab("さがしています…（初めての時だけ数分かかります。下に進み具合が出ます）", GREY)
+            self._kata_lab = self._lab(getattr(self, "_kata_prog_text", "") or "さがしています…（読むだけです）", AMBER)
+            bar = QtWidgets.QProgressBar()
+            bar.setVisible(False)
+            self.extra.addWidget(bar)
+            self._kata_bar = bar
+            self._kata_prog_update()
+            for ms in (30, 200):
+                QtCore.QTimer.singleShot(ms, lambda w_=bar: self._kata_reveal(w_))
             return
         chk = QtWidgets.QCheckBox("選んだものを、この型式の標準にする（次から型式を入れるだけで入ります）")
         chk.setChecked(getattr(self, "kata_make_std", True))
@@ -974,7 +1007,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"ほか {len(groups) - self.KATA_MAX} 通り。型式を詳しく入れると絞れます", GREY)
         if first is not None and getattr(self, "_kata_scroll", False):      # 探したら・選んだら、札が見える所まで右の札を動かす
             self._kata_scroll = False
-            QtCore.QTimer.singleShot(30, lambda b=first: self._kata_reveal(b))
+            for ms in (30, 200, 600):                  # 会社PCは並べるのに時間がかかる（30ms だけでは動かなかった）
+                QtCore.QTimer.singleShot(ms, lambda b=first: self._kata_reveal(b))
 
     def _kata_reveal(self, b):
         """札の上の説明（何通りか）から見えるように、右の札を縦に動かす（並べ終わって大きさが決まってから）。"""
@@ -999,15 +1033,15 @@ class MachineInPanel(QtWidgets.QWidget):
             self._msg("型式を入れてください", AMBER)
             return
         self.kata_query, self.kata_res, self._kata_busy = q, None, True
+        self._kata_prog_text = ""
         self._kata_gen = getattr(self, "_kata_gen", 0) + 1
         gen = self._kata_gen
         self._render()
 
         def prog(n, total):
-            t = (f"製品データの見出しを読んでいます {n:,} / {total:,} 件" if n >= 0
-                 else f"型式が合ったものの中身を読んでいます {(-1 - n):,} / {total:,} 件")
+            from .product_pick_ui import progress_text
             try:
-                self.progress_sig.emit(t)
+                self.progress_sig.emit("kata:" + progress_text(n, total))
             except RuntimeError:
                 pass
 

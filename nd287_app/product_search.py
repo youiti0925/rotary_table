@@ -20,7 +20,10 @@ import hashlib
 import json
 import os
 import re
+import threading
+import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import fanuc_param, prm_format, seiban_flow
@@ -116,25 +119,48 @@ def read_detail(path, loop=("1815", 1, 1)) -> dict:
     return {"system": system, "mode": mode, "motor_id": motor_id, "same": same, "n": len(vals)}
 
 
-def scan(folder, *, index_path="", cancel=None, progress=None, prefixes=("T", "R")):
+WORKERS = 16                                  # 共有のファイルを同時に開く数（1件ずつだと約1.6万件で 469 秒かかった。2026-12-05 会社PC）
+_scan_lock = threading.Lock()                  # 索引を作るのは同時に1つだけ（先に始めた分を待って使う）
+STATE = {"done": 0, "total": 0, "busy": False, "started": 0.0}     # 進み具合（裏で作っている分も、待つ側が見られる）
+
+
+def eta_text(done, total, started):
+    """「残り 約3分」。始めて間もないときや、残りが分からないときは空。"""
+    el = time.time() - started
+    if done < 50 or el < 2 or total <= done:
+        return ""
+    left = el / done * (total - done)
+    return f"残り 約{int(left // 60) + 1}分" if left >= 60 else f"残り 約{max(1, int(left))}秒"
+
+
+def scan(folder, *, index_path="", cancel=None, progress=None, prefixes=("T", "R"), workers=WORKERS):
     """製品の場所の全ファイルの見出し {名前: rec}。rec は HEAD_KEYS の欄＋ "sig"（更新日時・大きさ）＋（読んだものは）"d"（全文の結果）。
-    更新日時と大きさが同じものは索引から返す。cancel() が真なら None。progress(済み, 全部) を時々呼ぶ。"""
+    更新日時と大きさが同じものは索引から返す（読むのは新しい・変わったものだけ。同時に workers 本ずつ開く）。
+    cancel() が真なら None。progress(済み, 全部) を時々呼ぶ。ほかで作っている最中なら、それを待ってから索引を使う。"""
+    t_wait = time.time()
+    while not _scan_lock.acquire(timeout=0.5):        # 裏で作っている最中（開いたときに始めた分）→ その進み具合を見せて待つ
+        if cancel and cancel():
+            return None
+        if progress and STATE["busy"]:
+            progress(STATE["done"], STATE["total"])
+    try:
+        return _scan(folder, index_path, cancel, progress, prefixes, workers)
+    finally:
+        STATE["busy"] = False
+        _scan_lock.release()
+
+
+def _scan(folder, index_path, cancel, progress, prefixes, workers):
     cache = _load(index_path) if index_path else {}
     with os.scandir(folder) as it:
         entries = sorted((e for e in it
                           if e.name[:1].upper() in prefixes
                           and ("." + e.name.rpartition(".")[2].lower()) in EXTS),
                          key=lambda e: e.name)
-    out, dirty, total = {}, False, len(entries)
-    for n, e in enumerate(entries):
-        if cancel and cancel():
-            if index_path and dirty:
-                _save(index_path, {**cache, **out})          # 止めても、読んだ所までは次に使う
-            return None
-        if progress and n % 200 == 0:
-            progress(n, total)
+    out, todo, total = {}, [], len(entries)
+    for e in entries:
         try:
-            st = e.stat()
+            st = e.stat()                             # Windows は一覧と一緒に来るので速い（ファイルは開かない）
             if not e.is_file():
                 continue
             sig = [int(st.st_mtime_ns), int(st.st_size)]
@@ -143,21 +169,60 @@ def scan(folder, *, index_path="", cancel=None, progress=None, prefixes=("T", "R
         c = cache.get(e.name)
         if c and c.get("sig") == sig:
             out[e.name] = c
-            continue
+        else:
+            todo.append((e.name, e.path, sig))
+    STATE.update(done=total - len(todo), total=total, busy=True, started=time.time())
+    if progress:
+        progress(STATE["done"], total)
+
+    def one(item):
+        name, path, sig = item
         try:
-            rec = read_head(e.path)
+            rec = read_head(path)
         except Exception:
             rec = {v: "" for v in HEAD_KEYS.values()}
         rec["sig"] = sig
-        out[e.name] = rec
-        dirty = True
-        if index_path and n % 2000 == 1999:
-            _save(index_path, out)
+        return name, rec
+    dirty = False
+    if todo:
+        with ThreadPoolExecutor(max_workers=max(1, int(workers))) as ex:
+            futs = [ex.submit(one, t) for t in todo]
+            for n, f in enumerate(as_completed(futs)):
+                name, rec = f.result()
+                out[name] = rec
+                dirty = True
+                STATE["done"] += 1
+                if cancel and cancel():
+                    for x in futs:
+                        x.cancel()
+                    if index_path:
+                        _save(index_path, {**cache, **out})      # 止めても、読んだ所までは次に使う
+                    return None
+                if progress and n % 100 == 0:
+                    progress(STATE["done"], total)
+                if index_path and n % 2000 == 1999:
+                    _save(index_path, {**cache, **out})
     if progress:
         progress(total, total)
     if index_path and (dirty or len(out) != len(cache)):
         _save(index_path, out)
     return out
+
+
+def warm(folder, index_path):
+    """画面を開いたときに、裏で索引を作っておく（読むだけ）。型式で探すときには、もうできているか、続きから待つだけになる。"""
+    if not folder or not index_path or _scan_lock.locked():
+        return None
+
+    def run():
+        try:
+            if Path(folder).is_dir():
+                scan(folder, index_path=index_path)
+        except Exception:
+            pass
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
 
 
 # ------------------------------------------------------------------ 一覧
@@ -207,26 +272,32 @@ def search(folder, query, *, index_path="", motor_caps=None, loop=("1815", 1, 1)
         hit_seibans[sb] = min(lv, hit_seibans.get(sb, 9))
     # 型式が合った伝票のファイル（組の相手も）の全文を読む（索引に無いものだけ。上限あり）
     want = [(sb, kind, name) for sb in hit_seibans for kind, name in by_seiban.get(sb, {}).items()]
-    read, too_many, dirty = 0, False, False
-    for i, (sb, kind, name) in enumerate(sorted(want, key=lambda t: -_snum(t[0]))):
-        rec = heads[name]
-        if rec.get("d") and rec["d"].get("loop") == list(map(str, loop)):
-            continue
-        if cancel and cancel():
-            break
-        if read >= max_detail:
-            too_many = True
-            break
-        if progress and read % 20 == 0:
-            progress(-1 - read, len(want))                      # 負の数＝全文を読んでいる途中
-        try:
-            d = read_detail(str(Path(folder) / name), loop)
-            d["loop"] = list(map(str, loop))
-            rec["d"] = d
-            dirty = True
-        except Exception:
-            pass
-        read += 1
+    need = [name for sb, kind, name in sorted(want, key=lambda t: -_snum(t[0]))
+            if not (heads[name].get("d") and heads[name]["d"].get("loop") == list(map(str, loop)))]
+    too_many = len(need) > max_detail
+    need = need[:max_detail]
+    dirty = False
+    if need:
+        def one(name):
+            try:
+                d = read_detail(str(Path(folder) / name), loop)
+                d["loop"] = list(map(str, loop))
+                return name, d
+            except Exception:
+                return name, None
+        with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            futs = [ex.submit(one, n) for n in need]
+            for i, f in enumerate(as_completed(futs)):
+                name, d = f.result()
+                if d is not None:
+                    heads[name]["d"] = d
+                    dirty = True
+                if cancel and cancel():
+                    for x in futs:
+                        x.cancel()
+                    break
+                if progress and i % 20 == 0:
+                    progress(-1 - i, len(need))            # 負の数＝全文を読んでいる途中
     if index_path and dirty:
         _save(index_path, heads)
     groups = {}

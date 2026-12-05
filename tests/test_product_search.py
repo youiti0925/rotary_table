@@ -119,3 +119,40 @@ class TestSearch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestScanParallel(unittest.TestCase):
+    def test_parallel_same_result_and_state(self):
+        d = tempfile.mkdtemp()
+        for i in range(120):
+            write(d, f"R5100{i:04d}.prm", prm(seiban=f"5100{i:04d}", model="TWA-160" if i % 3 else "RTV-231"))
+        a = P.scan(d, workers=1)
+        b = P.scan(d, workers=16)
+        self.assertEqual(a, b)
+        self.assertEqual(len(a), 120)
+        self.assertFalse(P.STATE["busy"])
+        self.assertEqual(P.STATE["done"], 120)
+
+    def test_warm_then_search_uses_index(self):
+        d = tempfile.mkdtemp()
+        idx = str(Path(tempfile.mkdtemp()) / P.INDEX_NAME)
+        for i in range(30):
+            write(d, f"R5200{i:04d}.prm", prm(seiban=f"5200{i:04d}"))
+        t = P.warm(d, idx)
+        t.join(10)
+        self.assertTrue(Path(idx).is_file())
+        calls = []
+        orig = P.read_head
+        P.read_head = lambda *a: calls.append(a) or orig(*a)
+        try:
+            res = P.search(d, "RTV-231", index_path=idx)
+        finally:
+            P.read_head = orig
+        self.assertEqual(calls, [])                   # 見出しはもう索引にある
+        self.assertEqual(res["groups"][0]["count"], 30)
+
+    def test_eta(self):
+        import time
+        self.assertEqual(P.eta_text(10, 100, time.time() - 10), "")          # 始めて間もない
+        self.assertEqual(P.eta_text(100, 1000, time.time() - 10), "残り 約2分")
+        self.assertEqual(P.eta_text(900, 1000, time.time() - 9), "残り 約1秒")

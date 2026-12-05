@@ -391,8 +391,24 @@ def build_programs(choice, slots, *, settings, div, rep, model, tilt, eob=None):
     return out
 
 
+def program_axis(axes, tilt):
+    """測定プログラムで動かす軸の文字。axes=[(種別, 軸の文字)]（アプリが製品ごとに決めた軸）。
+    2軸の製品は、いま作る方（傾斜／回転）の種別の軸。決められなければ ""（2026-12-05: 設定の残り Z を使って軸違いになった）。"""
+    rows = [(str(k or ""), str(a or "").strip().upper()[:1]) for k, a in (axes or [])]
+    rows = [(k, a) for k, a in rows if a in ("X", "Y", "Z", "A", "B", "C")]
+    if not rows:
+        return ""
+    want = "傾斜" if tilt else "回転"
+    hit = sorted({a for k, a in rows if k == want})
+    if len(hit) == 1:
+        return hit[0]
+    if len({a for _k, a in rows}) == 1:
+        return rows[0][1]
+    return ""
+
+
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None):
+              kind="", scale="", kind_table=None, axes=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
 
     tilt    … None なら製品の種別（kinds）から自動。True/False は人が選び直したとき。
@@ -405,6 +421,13 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     auto_tilt, kind_note, ambiguous = decide_kind(kinds)
     if tilt is None:
         tilt = auto_tilt
+    axis = program_axis(axes, tilt)
+    axis_problem = ""
+    if axis:                                              # アプリが決めた軸で作る（設定の fanuc_axis は、決めていないときだけ）
+        settings = dict(settings, fanuc_axis=axis)
+    elif axes:
+        axis_problem = ("どの軸を動かすプログラムにするか決められません（" + "・".join(
+            f"{k or '種別なし'}={a}" for k, a in axes) + "）。製品の種別（回転／傾斜）を選び直してください")
     div = division_conditions(masters, model, tilt, kind, scale, kind_table)
     rep = repeat_conditions(masters, model, tilt, kind, scale, kind_table)
     if div and div.get("error"):                          # 種類の条件が決まらない: 作らない・理由を出す（10° に落とさない）
@@ -421,7 +444,10 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     plan = dict(tilt=tilt, kind_note=kind_note, ambiguous=ambiguous, has_division=div is not None,
                 has_repeat=rep is not None, allowed=allowed, choice=choice, why=why, slots=[],
                 programs=[], problems=[], notes=[], div_source=(div or {}).get("source", ""),
-                rep_source=(rep or {}).get("source", ""))
+                rep_source=(rep or {}).get("source", ""), axis=str(settings.get("fanuc_axis", "Z")))
+    if axis_problem:
+        plan["problems"].append(axis_problem)
+        return plan
     if not choice:
         plan["problems"].append(why)
         return plan

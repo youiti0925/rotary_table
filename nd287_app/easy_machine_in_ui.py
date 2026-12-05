@@ -1663,7 +1663,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self.prog_plan = M.prog_plan(self.settings, self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
-                                         kind=kind, scale=scale, kind_table=table)
+                                         kind=kind, scale=scale, kind_table=table,
+                                         axes=[(str(r.get("kind") or ""), str(r.get("axis") or "")) for r in (self.rows or []) if r.get("axis")])
         except Exception as e:
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}
@@ -1800,6 +1801,27 @@ class MachineInPanel(QtWidgets.QWidget):
         box.exec()
         return box.clickedButton() is yes
 
+    def _prog_axis_read(self):
+        """送るプログラムで動かさない軸が、操作盤で取り外されているか（機械を読む。書かない）。axis_gate.gate の形。"""
+        from . import axis_gate, easy_flow
+        host, port = self._prog_host()
+        used = easy_flow.program_axes(M.prog_nc(self.prog_plan))
+        st = dict(self.settings, focas_port=port) if port else self.settings
+        names, det = axis_gate.read_machine(st, host, self.factory)
+        return axis_gate.gate(names, det, used or None)
+
+    def _prog_axis_ok(self, g):
+        """測らない軸が有効のまま・読めないときは、大きい窓で止める（通常の画面の送る前の確かめと同じ。2026-12-05 写真で見つかった）。"""
+        from . import axis_gate
+        if g.get("state") == axis_gate.OK:
+            return True
+        ask = self.env.get("axis_gate_ask")             # 試験用: 窓の代わりに答える
+        if ask is not None:
+            return bool(ask(g))
+        dlg = axis_gate.AxisGateDialog(self, g, self._prog_axis_read, interval_ms=1500, big=True,
+                                       go_text="送る", verb="送る")
+        return dlg.exec() == QtWidgets.QDialog.Accepted
+
     def _prog_do_send(self):
         """［送る］。1回だけ。機械に書くのは、ここだけ。"""
         plan, rd = self.prog_plan, self.prog_rd
@@ -1812,6 +1834,22 @@ class MachineInPanel(QtWidgets.QWidget):
         ow = sorted(n for n, ck in self._prog_checks.items() if ck.isChecked())
         if ow and not self._confirm_overwrite(ow):
             return
+        # 送る前に、測らない軸の取り外しを機械から読んで確かめる（読むだけ）
+        self._busy = True
+        self._msg("測らない軸が取り外されているか、機械を読んでいます…", AMBER)
+
+        def checked(g):
+            self._busy = False
+            if not isinstance(g, dict) or "state" not in g:
+                from . import axis_gate
+                g = {"state": axis_gate.UNKNOWN, "left": [], "enabled": []}
+            if not self._prog_axis_ok(g):
+                self._msg("やめました（測らない軸を操作盤で取り外してから、もう一度［送る］を押してください。機械には何も書いていません）", RED)
+                return
+            self._prog_send_now(plan, rd, ow)
+        self._spawn(self._prog_axis_read, checked)
+
+    def _prog_send_now(self, plan, rd, ow):
         host, port = self._prog_host()
         self._busy = self.prog_sent = True
         self._msg("送っています…（終わるまで機械にさわらないでください）", AMBER)

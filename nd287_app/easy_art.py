@@ -224,13 +224,15 @@ def jog(done, phase=0.0, axis="", caption=None):
     return _zoom_frame(body, "軸を選んで、＋送りを押し続けて原点へもどす")
 
 
-def axis_detach(axis="", done=False, phase=0.0, on_side="下", wide=False):
+def axis_detach(axis="", done=False, phase=0.0, on_side="下", wide=False, off=""):
     """「軸取り外し」のスイッチの列（X〜C 軸。23号機の操作盤の写真に合わせた。11/26）。
     axis＝アプリが決めた軸の文字（渡すと、そのスイッチが光り、有効の向きに倒れている。2軸の製品は "ZX" のように2文字）。
     on_side＝有効の向き（"下" か "上"）。"""
     letters = "XYZABC"
     axes = [a for a in str(axis or "").upper() if a in letters]      # 2軸の製品は "ZX" のように2文字
     picks = {letters.index(a) for a in axes}
+    offs = [a for a in str(off or "").upper() if a in letters and a not in axes]   # 取り外しにする軸（2軸テーブルの測らない軸）
+    off_picks = {letters.index(a) for a in offs}
     sign = 1 if on_side == "下" else -1
     body = (f'<line x1="22" y1="96" x2="278" y2="96" stroke="{INK}" stroke-width="2"/>'
             f'<line x1="22" y1="96" x2="22" y2="104" stroke="{INK}" stroke-width="2"/>'
@@ -239,16 +241,22 @@ def axis_detach(axis="", done=False, phase=0.0, on_side="下", wide=False):
     for i, a in enumerate(letters):
         x = 38 + i * 45
         on = i in picks
+        flip = i in off_picks                           # 取り外しの向きへ倒す軸（光らせる）
+        lit = (on and not offs) or flip                 # 光らせるのは、いま動かすスイッチ
         d = sign if on else -sign                       # 選んだ軸だけ、有効の向き
-        body += _t(x, 120, 13, f"{a}軸", fill="#2A1E00" if on else INK)
-        if on:
-            body += f'<rect x="{x - 21}" y="104" width="42" height="128" rx="10" fill="{HERE}" opacity=".35"/>'
+        body += _t(x, 120, 13, f"{a}軸", fill=("#7F1D1D" if flip else "#2A1E00") if lit else INK)
+        if lit:
+            body += f'<rect x="{x - 21}" y="104" width="42" height="128" rx="10" fill="{RED if flip else HERE}" opacity="{'.30' if flip else '.35'}"/>'
         body += (f'<circle cx="{x}" cy="178" r="14" fill="#DADFE4" stroke="{PANEL_EDGE}" stroke-width="3"/>'
-                 f'<line x1="{x}" y1="178" x2="{x}" y2="{178 + d * 28}" stroke="{HERE if on else "#7B848D"}" stroke-width="8" stroke-linecap="round"/>'
-                 f'<circle cx="{x}" cy="{178 + d * 30}" r="8" fill="{HERE if on else "#EEF1F4"}" stroke="{INK}" stroke-width="2"/>')
-        if on and not done:
+                 f'<line x1="{x}" y1="178" x2="{x}" y2="{178 + d * 28}" stroke="{HERE if on else ("#DC2626" if flip else "#7B848D")}" stroke-width="8" stroke-linecap="round"/>'
+                 f'<circle cx="{x}" cy="{178 + d * 30}" r="8" fill="{HERE if on else ("#DC2626" if flip else "#EEF1F4")}" stroke="{INK}" stroke-width="2"/>')
+        if lit and not done:
             body += _ring(x, 178 + d * 30, 16, phase)
-    if picks:
+    if offs:
+        off_side = "上" if on_side == "下" else "下"
+        body += _t(150, 256, 15, "「" + "・".join(f"{a}軸" for a in offs) + f"」を、{off_side}へ倒す（取り外し）")
+        body += _t(150, 280, 12, ("測る " + "・".join(f"{a}軸" for a in axes) + " は、有効のまま") if axes else "測る軸は、有効のまま")
+    elif picks:
         names = "・".join(f"{a}軸" for a in axes)
         body += _t(150, 256, 15, f"「{names}」だけ、{on_side}へ倒す（有効）")
         body += _t(150, 280, 12, "ほかの軸は、そのまま")

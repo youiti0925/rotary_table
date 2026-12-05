@@ -47,6 +47,7 @@ from .analysis import (
     summarize,
 )
 from . import iso230
+from . import axis_gate
 from .pcorr import apply_compensation, compensation_table
 from .bs_format import (SECTION_TO_SERIES, data_to_doc, doc_to_data, load_bs,
                         save_bs, unpack_dms)
@@ -8853,6 +8854,16 @@ class ParamWizardDialog(QtWidgets.QDialog):
         right = any(not w.isHidden() for w in (self.box2, self.box_reg, self.box3))
         self._mid.setStretch(0, (1 if simple else 3) if (left or not simple) else 0)
         self._mid.setStretch(1, (1 if simple else 2) if (right or not simple) else 0)
+        # ③④は左右の列が空（中身は下の panel / panel4）。空の列に縦の伸びを渡すと、上に大きな空白ができた（2026-12-05 写真）
+        # （中身はあとでスクロールの中へ移されるので、いま mid を持っている並びを探す）
+        for v in self.findChildren(QtWidgets.QBoxLayout):
+            if v.indexOf(self._mid) >= 0:
+                cols = bool(left or right or not simple)
+                v.setStretchFactor(self._mid, 1 if cols else 0)
+                for pw in (getattr(self, "panel", None), getattr(self, "panel4", None)):
+                    if pw is not None and v.indexOf(pw) >= 0:
+                        v.setStretchFactor(pw, 0 if cols else 1)      # 列が空のときは、③④の中身が縦を使う
+                break
 
     def _apply_mode(self):
         """表示を、いまのモード・段に合わせる（部品は作り直さない。出し入れするだけ）。"""
@@ -9203,6 +9214,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_p_lf.setVisible(False)
         self.b_p_lf.clicked.connect(self._p_resend_lf)
         lay.addWidget(self.b_p_lf)
+        lay.addStretch(1)                                # 余った高さは下へ（説明と分け方の間が空いた・2026-12-05）
         self.panel4.setVisible(False)
         self._prog_dlg = None
         self._prog_client_factory = None        # 試験用: 偽クライアントを返す関数
@@ -9390,6 +9402,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._p_results = {}
             self._p_refresh()
 
+    def _p_axes(self):
+        """アプリが決めた製品の軸 [(種別, 軸の文字)]。測定プログラムは、この軸を動かす（設定に残った軸ではなく）。"""
+        sel = self._selected_files()
+        if self._decided_axes:
+            return [(k, a) for k, a in self._decided_axes.items() if a]
+        if self._decided_axis and len(sel) == 1:
+            return [(sel[0].get("kind") or "", self._decided_axis)]
+        return []
+
     def _p_numbers(self):
         if not self.chk_p_numbers.isChecked() or not self._p_spins:
             return None
@@ -9407,7 +9428,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             kinds = [f["kind"] for f in self._selected_files()]
             plan = WP.make_plan(self.settings, self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
-                                kind=self._kind, kind_table=self._p_kind_table())
+                                kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes())
             self._p_plan = plan
             self.lbl_p_kind.setText(plan["kind_note"])
             self.cmb_p_kind.setVisible(plan["ambiguous"])
@@ -14245,16 +14266,35 @@ class MainWindow(QtWidgets.QMainWindow):
 
         cond_v.addWidget(self.box_ranges)  # 評価範囲（傾斜のみ）は全幅
         # 2軸テーブルの安全（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）
-        self.lbl_axis_caution = QtWidgets.QLabel(
-            "⚠ 2軸テーブル: 測らない方の軸は、操作盤で必ず取り外してから動かしてください（取り違えるとケガになります）")
-        self.lbl_axis_caution.setObjectName("axisCaution")
+        # 測らない軸が有効のままなら取込開始で止める（axis_gate）。やむを得ないときはチェックで通す
+        self.axis_box = QtWidgets.QFrame()
+        self.axis_box.setObjectName("axisCaution")
+        self.axis_box.setStyleSheet(
+            "QFrame#axisCaution { background:#fef2f2; border:2px solid #dc2626; border-radius:6px; }")
+        _ab = QtWidgets.QVBoxLayout(self.axis_box)
+        _ab.setContentsMargins(8, 4, 8, 4)
+        _ab.setSpacing(2)
+        self.lbl_axis_caution = QtWidgets.QLabel(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
         self.lbl_axis_caution.setWordWrap(True)
-        self.lbl_axis_caution.setStyleSheet(
-            "color:#b91c1c; font-weight:bold; background:#fef2f2; border:1px solid #fca5a5;"
-            " border-radius:4px; padding:3px 6px;")
-        self.lbl_axis_caution.setVisible(False)
-        cond_v.addWidget(self.lbl_axis_caution)
-        self.e_model.textChanged.connect(lambda _t: self._sync_axis_caution())
+        _f = self.lbl_axis_caution.font()
+        _f.setPointSizeF(_f.pointSizeF() * 1.35)
+        _f.setBold(True)
+        self.lbl_axis_caution.setFont(_f)
+        self.lbl_axis_caution.setStyleSheet("color:#b91c1c; background:transparent; border:none;")
+        _ab.addWidget(self.lbl_axis_caution)
+        _abr = QtWidgets.QHBoxLayout()
+        self.lbl_axis_state = QtWidgets.QLabel("取込開始のときに機械を読んで確かめます。測らない軸が有効のままなら、始めません。")
+        self.lbl_axis_state.setWordWrap(True)
+        self.lbl_axis_state.setStyleSheet("color:#7f1d1d; background:transparent; border:none;")
+        _abr.addWidget(self.lbl_axis_state, 1)
+        self.chk_axis_both = QtWidgets.QCheckBox("やむを得ず、両軸有効のまま測る")
+        self.chk_axis_both.setStyleSheet("background:transparent;")
+        self.chk_axis_both.setToolTip("両軸を有効にしないと測れないときだけ入れます。入れると、機械を読まずに始めます")
+        _abr.addWidget(self.chk_axis_both, 0)
+        _ab.addLayout(_abr)
+        self.axis_box.setVisible(False)
+        # 測定条件のスクロールの中に置くと、低い画面で帯が切れて見えなくなる。左の列に、いつも全部見えるように置く（下で）
+        self.e_model.textChanged.connect(lambda _t: self._sync_axis_caution(reset=True))
         # コメントはモード行に同居させたのでここには置かない
 
         # ===== 操作グループ（取込のメイン操作）=====
@@ -14627,6 +14667,7 @@ class MainWindow(QtWidgets.QMainWindow):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(4)
         lv.addLayout(top_left, 0)
+        lv.addWidget(self.axis_box, 0)      # 2軸テーブルの赤い帯（測定条件の真下・スクロールの外）
         # 機番の末尾（社内の表）。保存する名前を、いつも見える所で選べる（機番の欄の下）
         self.lbl_save_name = QtWidgets.QLabel("")
         self.lbl_save_name.setStyleSheet("font-weight:bold;")
@@ -15783,9 +15824,85 @@ class MainWindow(QtWidgets.QMainWindow):
         m = self.masters or {}
         return bool(key) and any(key in (m.get(k) or {}) for k in ("user_tilt", "user_tilt_repeat"))
 
-    def _sync_axis_caution(self):
-        if hasattr(self, "lbl_axis_caution"):
-            self.lbl_axis_caution.setVisible(self.is_two_axis())
+    def _sync_axis_caution(self, reset=False):
+        if hasattr(self, "axis_box"):
+            self.axis_box.setVisible(self.is_two_axis())
+            if reset:                                  # 型式が変わったら、チェックはやり直し
+                self.chk_axis_both.setChecked(False)
+            QtCore.QTimer.singleShot(0, self._fit_cond_box)
+
+    _axis_reader = None        # 試験用。None のとき機械を読む（axis_gate.read_machine）
+
+    def _axis_read_fn(self):
+        """測らない軸の様子を読む関数（別の糸で呼ぶ）。機械が見えていなければ None。"""
+        if self._axis_reader is not None:
+            return self._axis_reader
+        host = (getattr(self, "_focas_watch_host", "") or str(self.settings.get("focas_host") or "")).strip()
+        if not host:
+            return None
+        settings = dict(self.settings)
+        return lambda: axis_gate.gate(*axis_gate.read_machine(settings, host))
+
+    def _show_axis_state(self, g):
+        self.lbl_axis_caution.setText(axis_gate.headline(g).replace("\n", "　"))
+        ok = g["state"] == axis_gate.OK
+        self.lbl_axis_caution.setStyleSheet(("color:#166534;" if ok else "color:#b91c1c;") + " background:transparent; border:none;")
+        self.lbl_axis_state.setText(axis_gate.detail(g))
+        QtCore.QTimer.singleShot(0, self._fit_cond_box)
+
+    def axis_gate_needed(self):
+        """測る前に、測らない軸を確かめるか。2軸テーブルで、本物の表示器で測るとき。
+        ダミー（表示器なし）は本物を測らないので確かめない（試験もここを通る。試験は _axis_reader で確かめさせる）。"""
+        if not self.is_two_axis():
+            return False
+        from .nd287 import DummyDevice
+        return not isinstance(self.dev, DummyDevice) or self._axis_reader is not None
+
+    def _axis_gate_ok(self):
+        """2軸テーブル: 測らない軸が有効のままなら始めない（2026-12-05 利用者）。始めてよければ True。"""
+        if not self.axis_gate_needed():
+            return True
+        if getattr(self, "_axis_gate_pass_once", False):         # はじめてモードが確かめ済み（同じ機械へ2本つながない）
+            self._axis_gate_pass_once = False
+            return True
+        if self.chk_axis_both.isChecked():
+            self.statusBar().showMessage("2軸テーブル: チェックにより、測らない軸を確かめずに始めます")
+            return True
+        read = self._axis_read_fn()
+        g = {"state": axis_gate.UNKNOWN, "left": [], "enabled": []}
+        if read is not None:
+            # 1回読む（1〜数秒）。画面は止めない
+            box = {}
+            loop = QtCore.QEventLoop()
+            rd = axis_gate._Reader()
+
+            def got(res):
+                box["g"] = res
+                loop.quit()
+            rd.done.connect(got)
+
+            def work():
+                try:
+                    res = read()
+                except Exception:
+                    res = {"state": axis_gate.UNKNOWN, "left": [], "enabled": []}
+                rd.done.emit(res)
+            self.statusBar().showMessage("2軸テーブル: 測らない軸が取り外されているか、機械を読んでいます…")
+            threading.Thread(target=work, daemon=True).start()
+            QtCore.QTimer.singleShot(30000, loop.quit)
+            if "g" not in box:
+                loop.exec()
+            g = box.get("g") or g
+            self.statusBar().clearMessage()
+        self._show_axis_state(g)
+        if g["state"] == axis_gate.OK:
+            return True
+        dlg = axis_gate.AxisGateDialog(self, g, read)
+        ok = dlg.exec() == QtWidgets.QDialog.Accepted
+        self._show_axis_state(dlg.g)
+        if ok and dlg.override:
+            self.statusBar().showMessage("2軸テーブル: " + dlg.chk.text() + "（チェックあり）で始めます")
+        return ok
 
     def is_iso(self):
         """ISO 230-2（JIS B 6190-2）位置決め精度の専用測定モードか。
@@ -17343,6 +17460,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if not self._confirm_tilt_range():
             return
+        if not self._axis_gate_ok():                      # 2軸テーブル: 測らない軸が有効のままなら始めない
+            self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
+            return
         self.seq = self.build_sequence()
         if self.is_repeat():
             self.rep_points = self.seq.points
@@ -18068,6 +18188,9 @@ class MainWindow(QtWidgets.QMainWindow):
             sp = getattr(self, "suffix_panel", None)
             if sp is not None and not sp.isHidden():
                 fixed += sp.sizeHint().height() + 4
+            ab = getattr(self, "axis_box", None)
+            if ab is not None and not ab.isHidden():
+                fixed += ab.sizeHint().height() + 4
             room = self._screen_room() - fixed
             info_h = self.info_group.sizeHint().height()
             if self._screen_tight():

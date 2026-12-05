@@ -120,12 +120,12 @@ class TestTiltRange(unittest.TestCase):
     def test_two_axis_caution_is_shown_for_tilt_and_registered_tilt_models(self):
         # 2026-12-05 利用者: 2軸は測らない軸を必ず外す。画面でも注意を出す
         w = self.w
-        self.assertFalse(w.lbl_axis_caution.isHidden())            # 傾斜分割
+        self.assertFalse(w.axis_box.isHidden())            # 傾斜分割
         w.mode_combo.setCurrentText("回転分割")
-        self.assertTrue(w.lbl_axis_caution.isHidden())             # ふつうの回転テーブル
+        self.assertTrue(w.axis_box.isHidden())             # ふつうの回転テーブル
         w.masters.setdefault("user_tilt", {})["TWA-160"] = {"型式": "TWA-160"}
         w.e_model.setText("TWA-160")
-        self.assertFalse(w.lbl_axis_caution.isHidden())            # 2軸の回転軸を測るときも出す
+        self.assertFalse(w.axis_box.isHidden())            # 2軸の回転軸を測るときも出す
 
 
     def test_choosing_the_mode_again_brings_that_modes_registration(self):

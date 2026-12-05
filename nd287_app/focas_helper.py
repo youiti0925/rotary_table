@@ -355,6 +355,19 @@ def real_decimals(text):
     return len(t.split(".", 1)[1]) if "." in t else 0
 
 
+def write_decimals(machine_dec, value):
+    """実数を書くときの小数点以下の桁数。機械の今の値の桁数と、書く値の桁数の大きい方。
+    機械の今の値は "-1.0" のように1桁で出てくる（実機 BASIC は 80,185 個すべて1桁）ので、それだけで決めると
+    9999.999 が「書けません」で止まった（2026-12-05 写真）。値は丸めない（書く値をそのままの桁で渡す）。
+    機械がその桁を持てずに丸めたときは、書いたあとの読み戻しの比べで食い違いとして止まる。"""
+    try:
+        m = int(machine_dec)
+    except (TypeError, ValueError):
+        m = 0
+    # 広げるのは小数3桁（0.001）まで。それより細かい値は、今までどおり「丸めて書くことはしません」で断る。
+    return max(m, min(real_decimals(value), 3)) if m >= 0 else m
+
+
 _INT_RE = re.compile(r"[+-]?[0-9]+")
 _REAL_RE = re.compile(r"[+-]?[0-9]+([.][0-9]+)?")
 INT_RANGE = {"byte": (-128, 127), "word": (-32768, 32767), "dword": (-2147483648, 2147483647)}
@@ -613,7 +626,7 @@ class Family31i(Family):
             rc = hp.read_rc("cnc_rdparam", hp.h, ctypes.c_short(no), ctypes.c_short(ax),
                             ctypes.c_short(12), buf)
             hp.check("cnc_rdparam", rc)
-            dec = struct.unpack("<ii", buf.raw[4:12])[1]
+            dec = write_decimals(struct.unpack("<ii", buf.raw[4:12])[1], value)
         data = struct.pack("<hh", no, ax) + encode_param_value(kind, value, dec)
         t0 = hp.clock()
         while True:

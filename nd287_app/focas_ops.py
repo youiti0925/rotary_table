@@ -459,7 +459,7 @@ def plan_writes(raw, plan, types, *, verified):
             # 機械から読んだ桁数で、もう一度同じ点検をする
             try:
                 H.encode_param_value(it["kind"], new,
-                                     H.real_decimals(old) if it["kind"] == "real" else None)
+                                     H.write_decimals(H.real_decimals(old), new) if it["kind"] == "real" else None)
             except H.FocasError as e:
                 it["problems"].append(e.detail.get("message", "書けない値です"))
         lk = H.label_kind(label)

@@ -905,7 +905,7 @@ class TestParamWrite(unittest.TestCase):
         self.assertEqual(cm.exception.kind, "refused")
         self.assertIn("丸めて", cm.exception.detail["message"])
         lib, hp, run = connected()
-        r = self.write(run, 1420, "A4", "8000.05", ["real/A"])
+        r = self.write(run, 1420, "A4", "8000.0005", ["real/A"])   # 小数4桁: 3桁までしか広げない
         self.assertFalse(r["ok"])
         self.assertEqual(r["error"]["kind"], "refused")
         self.assertEqual(lib.m.writes, [])                    # 1回も書いていない

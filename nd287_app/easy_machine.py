@@ -65,6 +65,10 @@ class MachinePoller:
     def host(self):
         return self._host
 
+    def axis_names(self):
+        """つないだときに読んだ軸の名前（読めていなければ None）。"""
+        return list(self._axis_names) if self._axis_names else None
+
     # --- 中身
     def _set(self, st):
         with self._lock:

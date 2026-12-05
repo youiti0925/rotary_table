@@ -92,6 +92,10 @@ STEPS = [
          lines=["キーを ①→②→③ の順に押します。"], part="keys", zoom="keys"),
     dict(id="override", ch=3, kind="machine", title="早送りのつまみを 100% に上げる",
          lines=["低いと時間がかかります。"], part="rapid", zoom="knob"),
+    # 2軸テーブル（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）。測らない軸を「取り外し」にしてから起動する
+    dict(id="axis_off", ch=3, kind="machine", title="測らない軸を「取り外し」にする",
+         lines=["操作盤の「軸取り外し」の列で、測らない方の軸のスイッチを、取り外しの向きにします。",
+                "測る軸だけ有効にします。"], art="axis_detach_off", detect="other_off"),
     dict(id="start1", ch=4, kind="machine", title="緑の起動ボタンを押す",
          lines=["PC は、もう受け取れます。"], part="start", zoom="start", detect="running"),
     dict(id="counter0", ch=4, kind="machine", title="表示器を 0 にする",
@@ -162,6 +166,8 @@ WHY = {
     "dial_mem": "メモリ運転は、機械に入れたプログラムを動かすモードです。測定プログラムは、このモードで動かします。",
     "prog_select": "機械には、プログラムがいくつも入っています。今回動かす測定プログラムを、番号で選びます。",
     "override": "このつまみは、軸が移動する速さの割合です。低いと、1か所ごとの移動に時間がかかります。",
+    "axis_off": "2軸のテーブルで、測らない方の軸が有効のままだと、まちがえてその軸を動かすことがあります。"
+                "傾斜と回転を取り違えて動かすとケガになるので、測る軸だけ有効にします。",
     "start1": "PC は、取込を始めたあとに来た値だけを受け取ります。だから PC の用意が先、機械の起動があとです。"
               "1回目の起動では、機械は歯車のすき間を片側に寄せる動きをして、いったん止まります（まだ測りません）。",
     "counter0": "測るのは、最初の位置から見た角度のずれです。機械が止まったこの位置を 0 にして、基準にします。",
@@ -305,6 +311,9 @@ def is_done(detect, st, track=None):
         return st["run"] == RUN_RUNNING
     if detect == "cycled":
         return bool(track.get("offline")) and not st["pw"]
+    if detect == "other_off":                        # 測らない軸（track["other"]）が、ぜんぶ取り外し中
+        det, other = st.get("detached"), track.get("other") or []
+        return det is not None and bool(other) and all(str(a).upper() in det for a in other)
     return False
 
 
@@ -312,6 +321,8 @@ def can_detect(detect, st):
     """この状態で「できた」を機械から読めるか。読めない値のとき、人が押す小さなボタンを出す。"""
     if not st["online"]:
         return detect == "online"
+    if detect == "other_off":
+        return st.get("detached") is not None
     key = {"estop_off": "emergency", "estop_on": "emergency", "aut_mdi": "aut", "aut_mem": "aut", "aut_ref": "aut", "running": "run"}.get(detect)
     if key is None:
         return detect == "cycled"
@@ -340,9 +351,13 @@ def needed(step_id, st, ctx):
     if step_id == "rz_return":
         return bool(ctx.get("rz_can_return")) and not ctx.get("rz_return_mode") and not ctx.get("rz_return_done")
     if step_id == "cond_check" and (ctx.get("rz_pos") or (ctx.get("rz_unit") or 1) >= 2 or ctx.get("rz_return_mode")):
-        return False                                  # 型式・種類は最初の1台の最初に決めた。2つ目の工程・載せ替えでは聞き直さない
+        return False
+    params0, prog0 = ctx.get("params") or "auto", ctx.get("prog") or "auto"
+    if (step_id == "cond_check" and ctx.get("cond_missing") and not (params0 == "manual" and prog0 == "manual")
+            and not ctx.get("handoff") and not ctx.get("skip_machine")):
+        return False                                  # 型式は、このあと受注伝票番号から入る（先に型式を聞かない。2026-12-05 写真で見つかった）                                  # 型式・種類は最初の1台の最初に決めた。2つ目の工程・載せ替えでは聞き直さない
     if ctx.get("rz_return_mode") and step_id in ("fields", "dial_mem", "prog_select", "override", "start1", "counter0",
-                                                  "start2", "measuring", "summary", "result", "prog_manual", "axis_on"):
+                                                  "start2", "measuring", "summary", "result", "prog_manual", "axis_on", "axis_off"):
         return False                                  # フルへもどすだけ（測らない）
     if ctx.get("rz_skip_write") and step_id in ("power", "estop", "dial_mdi", "estop_press", "machine_in", "params_manual",
                                                 "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin", "axis_on"):
@@ -377,6 +392,9 @@ def needed(step_id, st, ctx):
         return bool(ctx.get("ref_needed")) and origin
     if step_id in ("counter0", "start2"):
         return bool(ctx.get("counter_reset", True))
+    if step_id == "axis_off":                        # 2軸テーブルで、測らない軸が分かっているとき。もう取り外してあれば出さない
+        other = ctx.get("axis_other") or []
+        return bool(other) and not is_done("other_off", st, {"other": other})
     if step_id == "finish":
         return True
     return True
@@ -391,6 +409,8 @@ def done_now(step_id, st, ctx, track=None):
         return True
     if k == "machine":
         d = s.get("detect")
+        if d == "other_off":
+            track = dict(track or {}, other=ctx.get("axis_other") or [])
         return bool(d) and is_done(d, st, track)
     if step_id == "choose":
         return bool(ctx.get("params")) and bool(ctx.get("prog"))

@@ -274,7 +274,9 @@ class PanelBase(WizardBase):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         env = {"settings": self.settings, "sync": True, "client_factory": lambda st: DirectClient(lib=self.lib),
                "port_open": lambda ip, port, timeout=0.3: True, "set_model": self.models.append,
-               "save_settings": lambda: self.saved.append(1), "backup_root": self.work / "控え"}
+               "save_settings": lambda: self.saved.append(1), "backup_root": self.work / "控え",
+               "axis_gate_ask": lambda g: (self.gate_asked.append(g), True)[1]}
+        self.gate_asked = getattr(self, "gate_asked", [])
         env.update(extra)
         p = MachineInPanel(env)
         self.addCleanup(p.reject)
@@ -902,6 +904,25 @@ class TestPanelPrograms(PanelBase):
         self.assertIn("送っていません", texts)
         self.assertIn("もう一度確かめる", texts)
         self.assertFalse(p.b_main.isEnabled())
+
+    def test_axis_left_on_blocks_program_send(self):
+        """はじめてモードでも、送る前に測らない軸の取り外しを機械から読んで確かめる（2026-12-05 写真で見つかった）。"""
+        from nd287_app import axis_gate
+        self.m.status["emergency"] = 0
+        p = self.panel(axis_gate_ask=lambda g: (self.gate_asked.append(g), False)[1])
+        self.gate_asked = []
+        self.connected(p)
+        p._skip_params()
+        p._prog_do_send()
+        self.assertEqual(self.written(), [])                                     # やめた: 書かない
+        self.assertEqual(self.gate_asked[-1]["state"], axis_gate.LEFT_ON)        # にせ物の機械は、どの軸も取り外していない
+        self.assertFalse(p.prog_sent)
+        self.m.pmc[("G", 124)] = 0xFF                                            # 全部の軸を取り外し中にしても、動かす軸は数えない
+        self.m.pmc[("F", 110)] = 0xFF
+        self.gate_asked.clear()
+        p.env["axis_gate_ask"] = lambda g: (self.gate_asked.append(g), True)[1]
+        p._prog_do_send()
+        self.assertTrue(self.written())
 
     def test_battery_alarm_blocks_program_send_until_ignored_on_the_connect_band(self):
         self.m.status["emergency"] = 0

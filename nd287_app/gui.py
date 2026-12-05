@@ -13125,10 +13125,11 @@ class GraphZoomDialog(QtWidgets.QDialog):
         super().__init__(win)
         self.setWindowTitle("グラフ拡大")
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
 
         def style_plot(plot, title):
+            # 凡例はグラフの中に置くと線に被る（2026-12-05 拡大で被った）。グラフの上の色つきラベルで出す
             plot.setTitle(title)
-            plot.addLegend(offset=(10, 10))
             plot.showGrid(x=True, y=True, alpha=0.3)
             plot.setLabel("bottom", "指令角度", units="°")
             plot.setLabel("left", "偏差", units='"')
@@ -13149,7 +13150,9 @@ class GraphZoomDialog(QtWidgets.QDialog):
                       symbolBrush="#1f77b4", symbolSize=8, name="CW")
             plot.plot(xs["ccw"], ys["ccw"], pen=None, symbol="o",
                       symbolBrush="#d62728", symbolSize=8, name="CCW")
-            layout.addWidget(plot, 1)
+            leg = _legend_label()
+            leg.setText(_legend_html([("CW", "#1f77b4"), ("CCW", "#d62728")]))
+            layout.addWidget(_plot_box(leg, plot), 1)
         else:
             devs = win.display_series_devs() or {}
             wheel = pg.PlotWidget()
@@ -13162,11 +13165,16 @@ class GraphZoomDialog(QtWidgets.QDialog):
                     target = wheel if key.startswith("wheel") else worm
                     target.plot(ser[0], ser[1], name=SERIES_LABELS.get(key, key), **st)
                     mark_adjacent_peak(target, ser[0], ser[1])  # 隣接最大の位置を表示
+            colors = {"wheel_cw": "#1f77b4", "wheel_ccw": "#d62728",
+                      "worm_cw": "#2ca02c", "worm_ccw": "#ff7f0e"}
+            leg_wheel, leg_worm = _legend_label(), _legend_label()
+            leg_wheel.setText(_legend_html([(SERIES_LABELS[k], colors[k]) for k in ("wheel_cw", "wheel_ccw")]))
+            leg_worm.setText(_legend_html([(SERIES_LABELS[k], colors[k]) for k in ("worm_cw", "worm_ccw")]))
             row = QtWidgets.QHBoxLayout()
-            row.addWidget(wheel, 7)
+            row.addWidget(_plot_box(leg_wheel, wheel), 7)
             if not win.is_tilt() or any(devs.get(k) and devs[k][0]
                                         for k in ("worm_cw", "worm_ccw")):
-                row.addWidget(worm, 3)
+                row.addWidget(_plot_box(leg_worm, worm), 3)
             layout.addLayout(row, 1)
 
         bottom = QtWidgets.QHBoxLayout()
@@ -13821,19 +13829,18 @@ class MainWindow(QtWidgets.QMainWindow):
         ranges_h.setSpacing(18)
 
         def range_block(check, e_start, e_end):
+            # チェックと開始・終了を1行に並べる（2段にすると1段ぶん高さを取った。2026-12-05）
             box = QtWidgets.QWidget()
-            v = QtWidgets.QVBoxLayout(box)
-            v.setContentsMargins(0, 0, 0, 0)
-            v.setSpacing(2)
-            v.addWidget(check)
-            row = QtWidgets.QHBoxLayout()
-            row.setContentsMargins(12, 0, 0, 0)
+            row = QtWidgets.QHBoxLayout(box)
+            row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(4)
-            row.addWidget(QtWidgets.QLabel("開始"))
+            # 「開始」「終了」の文字の代わりに「〜」でつなぐ（1行にしても 150% の画面の幅に収まるように）
+            row.addWidget(check)
             row.addWidget(e_start)
-            row.addWidget(QtWidgets.QLabel("終了"))
+            row.addWidget(QtWidgets.QLabel("〜"))
             row.addWidget(e_end)
-            v.addLayout(row)
+            e_start.setToolTip("評価範囲の開始角度")
+            e_end.setToolTip("評価範囲の終了角度")
             return box
 
         # 評価範囲1・2は横に並べる（縦積みで右に空白を作らない）。
@@ -13976,7 +13983,13 @@ class MainWindow(QtWidgets.QMainWindow):
         groups_grid.setVerticalSpacing(6)
         _tl = QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft
         groups_grid.addWidget(self.wheel_group, 0, 0, _tl)
-        groups_grid.addWidget(self.worm_group, 0, 1, _tl)
+        # ウォームの下に主点評価・バックラッシ補正を積む（2段目に置くと、ホイールの下が空いて1段ぶん高くなった）
+        self.worm_eval_col = QtWidgets.QWidget()
+        _wec = QtWidgets.QVBoxLayout(self.worm_eval_col)
+        _wec.setContentsMargins(0, 0, 0, 0)
+        _wec.setSpacing(3)
+        _wec.addWidget(self.worm_group)
+        groups_grid.addWidget(self.worm_eval_col, 0, 1, _tl)
         # 測定順は4行ぶん縦に高いので2段にまたがらせる（上段に空白を作らない）
         groups_grid.addWidget(self.order_group, 0, 2, 2, 1, _tl)
         groups_grid.addWidget(self.repeat_group, 1, 0, _tl)
@@ -13995,8 +14008,8 @@ class MainWindow(QtWidgets.QMainWindow):
         eg.addWidget(self.e_blcorr, 1, 1)
         eg.addWidget(self.b_corr, 1, 2)
         eg.setColumnStretch(3, 1)
-        # 主点評価・バックラッシ補正は2段目・再現の隣（分割系のみ表示）。
-        groups_grid.addWidget(self.eval_group, 1, 1, _tl)
+        # 主点評価・バックラッシ補正はウォームの真下（分割系のみ表示）。
+        _wec.addWidget(self.eval_group)
 
         cond_v.addWidget(self.box_ranges)  # 評価範囲（傾斜のみ）は全幅
         # コメントはモード行に同居させたのでここには置かない
@@ -14025,13 +14038,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_partial.clicked.connect(self.show_partial_remeasure)
         # 取込開始・自動測定は上部ツールバー（セーブの横）へ。
         # ここには取込中の操作（中止・手動取込・1点戻る）だけ置く。
-        ops_group = QtWidgets.QGroupBox("取込中の操作")
-        ops_v = QtWidgets.QVBoxLayout(ops_group)
-        ops_v.setContentsMargins(6, 4, 6, 4)
-        sub_row = QtWidgets.QHBoxLayout()
+        # 枠の見出し（取込中の操作）の段は高さを取るので、横一列の「取込中:」ラベル＋ボタンにする（2026-12-05 すき間を詰める）
+        ops_group = QtWidgets.QWidget()
+        ops_group.setObjectName("opsGroup")
+        sub_row = QtWidgets.QHBoxLayout(ops_group)
+        sub_row.setContentsMargins(0, 0, 0, 0)
+        sub_row.setSpacing(4)
+        sub_row.addWidget(QtWidgets.QLabel("取込中:"))
         for b in (self.b_cancel, self.b_take, self.b_undo):
             sub_row.addWidget(b, 1)
-        ops_v.addLayout(sub_row)
 
         # ===== 上部ツールバー（ファイル/データ操作）=====
         self.b_save = QtWidgets.QPushButton("セーブ")
@@ -14360,7 +14375,18 @@ class MainWindow(QtWidgets.QMainWindow):
         # 機番の末尾（社内の表）。保存する名前を、いつも見える所で選べる（機番の欄の下）
         self.lbl_save_name = QtWidgets.QLabel("")
         self.lbl_save_name.setStyleSheet("font-weight:bold;")
-        lv.addWidget(self.lbl_save_name, 0)
+        # 小さい画面では「機番の末尾」の表を別の窓で開く。そのときは、保存する名前の横のボタンにして1段ぶん詰める
+        self.b_suffix = QtWidgets.QPushButton("機番の末尾を選ぶ…")
+        self.b_suffix.setToolTip("社内の表から機番の末尾を選びます（別の窓で開きます）")
+        self.b_suffix.setVisible(False)
+        self.b_suffix.clicked.connect(lambda: self._open_suffix_dialog(True))
+        save_row = QtWidgets.QHBoxLayout()
+        save_row.setContentsMargins(0, 0, 0, 0)
+        save_row.setSpacing(8)
+        save_row.addWidget(self.lbl_save_name, 0)
+        save_row.addWidget(self.b_suffix, 0)
+        save_row.addStretch(1)
+        lv.addLayout(save_row, 0)
         self.suffix_panel = self.make_suffix_panel(left_col, tight=True)
         lv.addWidget(self.suffix_panel, 0)
         self._suffix_fit_pending = True      # 開いたままで画面に収まらないときだけ、最初に畳む（_fit_suffix_panel）
@@ -14811,6 +14837,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.suffix_panel.as_dialog = True               # これ以後は、押しても表をここには広げない
                 self.suffix_panel.setTitle("機番の末尾（ここを押すと表が別の窓で開きます）")
                 self.suffix_panel.toggled.connect(self._open_suffix_dialog)     # 開いたままだと窓が画面に収まらないので、別の窓で選ぶ
+                # 畳んだ枠も1段ぶん場所を取るので隠し、保存する名前の横のボタンから開く
+                self.suffix_panel.setVisible(False)
+                self.b_suffix.setVisible(True)
         except Exception:
             pass
 
@@ -15905,7 +15934,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plot_wheel.setXRange(lo, hi, padding=0.02)
         # 測定範囲から大きく離れてパンできないよう制限（拡大縮小は自由・余裕は1範囲ぶん）
         vb.setLimits(xMin=lo - span, xMax=hi + span)
-        self.plot_wheel.getAxis("bottom").setTickSpacing(10, 5)  # 主10°・補助5°
+        # 主目盛りは範囲に合わせる。-180〜180 で 10° ごとだと数字が重なって読めなかった（2026-12-05 TWA-160）
+        major = 30 if span > 200 else (20 if span > 120 else 10)
+        self.plot_wheel.getAxis("bottom").setTickSpacing(major, 5 if major <= 10 else 10)
         # ウォーム: 自動（細かいので目盛りも自動）
         vw = self.plot_worm.getViewBox()
         vw.enableAutoRange(x=True, y=True)
@@ -18439,14 +18470,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.include_pcorr = answer == QtWidgets.QMessageBox.Yes
 
         printer = QPrinter(QPrinter.HighResolution)
+        printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
         printer.setPageOrientation(QtGui.QPageLayout.Landscape)
         dialog = QPrintDialog(printer, self)
         dialog.setWindowTitle("検査記録の印刷")
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return
-        document = self.build_report_document()
+        # Windows の印刷の画面は、プリンタの初めの設定（縦）に戻すことがある（2026-12-05 縦で出た）。
+        # 検査記録は必ず横で刷るので、画面を閉じたあとでもう一度横にする。
+        printer.setPageOrientation(QtGui.QPageLayout.Landscape)
+        document = self.build_report_document(printer)
         document.print_(printer)
-        self.statusBar().showMessage("印刷しました")
+        self.statusBar().showMessage(
+            f"{printer.printerName()} へ送りました（横）。プリンタ側で失敗と出たときは、Windows の印刷待ちを見てください")
 
     def save_report_pdf(self):
         """検査記録（印刷と同じ内容）を検査成績書PDFとして保存する。
@@ -18489,15 +18525,27 @@ class MainWindow(QtWidgets.QMainWindow):
             printer.setOutputFileName(path)
             printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
             printer.setPageOrientation(QtGui.QPageLayout.Landscape)
-            document = self.build_report_document()
+            document = self.build_report_document(printer)
             document.print_(printer)
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "PDF成績書", f"保存に失敗しました:\n{e}")
             return
         self.statusBar().showMessage(f"検査成績書PDFを保存しました: {path}")
 
-    def _plot_image(self, plot):
-        return plot.grab().toImage()
+    def _plot_image(self, plot, size=None):
+        """グラフを画像にする。size=(幅, 高さ) のときは、その大きさに描き直してから写す（成績書用）。
+        画面のグラフは横に細長いので、そのまま写すと成績書で波形が潰れて見えない（2026-12-05）。"""
+        if not size:
+            return plot.grab().toImage()
+        old = plot.size()
+        try:
+            plot.resize(int(size[0]), int(size[1]))
+            QtWidgets.QApplication.sendPostedEvents(plot)
+            return plot.grab().toImage()
+        finally:
+            plot.resize(old)
+            if plot.parentWidget() is not None and plot.parentWidget().layout() is not None:
+                plot.parentWidget().layout().invalidate()
 
     def _render_series_plot(self, series, title):
         """印刷用に系列をオフスクリーン描画して画像にする"""
@@ -18619,24 +18667,29 @@ class MainWindow(QtWidgets.QMainWindow):
             "<p><img src='pcorr.png' width='900'></p>"
         )
 
-    def build_report_document(self):
+    # 成績書のグラフの大きさ（文書の画素。A4 横の幅がおよそ 960）。
+    # ホイールは紙の幅いっぱい・高さも取って波形が見えるように、ウォームは下の段で表と並べる。
+    REPORT_WHEEL_SIZE = (930, 330)
+    REPORT_WORM_SIZE = (360, 230)
+
+    def build_report_document(self, printer=None):
         document = QtGui.QTextDocument()
-        wheel_img = self._plot_image(self.plot_wheel)
+
+        ww, wh = self.REPORT_WHEEL_SIZE
+        wheel_img = self._plot_image(self.plot_wheel, (ww * 1.3, wh * 1.3))
         document.addResource(QtGui.QTextDocument.ImageResource,
                              QtCore.QUrl("wheel.png"), wheel_img)
         has_worm = (self.view_kind in ("indexing", "combined")
                     and bool(self.data.get("worm_cw", ([], []))[0]))
+        worm_html = ""
         if has_worm:
-            worm_img = self._plot_image(self.plot_worm)
+            mw, mh = self.REPORT_WORM_SIZE
+            worm_img = self._plot_image(self.plot_worm, (mw * 1.3, mh * 1.3))
             document.addResource(QtGui.QTextDocument.ImageResource,
                                  QtCore.QUrl("worm.png"), worm_img)
-            # ホイール:ウォーム = 7:3 で横並び（A4横）
-            graphs = ("<table width='100%' cellspacing='0'><tr>"
-                      "<td><img src='wheel.png' width='670'></td>"
-                      "<td><img src='worm.png' width='287'></td>"
-                      "</tr></table>")
-        else:
-            graphs = "<p style='margin:2px;'><img src='wheel.png' width='930'></p>"
+            worm_html = f"<img src='worm.png' width='{mw}' height='{mh}'>"
+        # 上の段: ホイールを紙の幅いっぱい。下の段: ウォーム（あれば）と結果の表を横に並べる
+        graphs = f"<p style='margin:2px 0;'><img src='wheel.png' width='{ww}' height='{wh}'></p>"
         if self.view_kind == "repeat":
             rsum = repeatability_summary(self.rep_points, self.rep_data)
 
@@ -18669,6 +18722,9 @@ class MainWindow(QtWidgets.QMainWindow):
             summary, _ = summarize(self.data, self.applied_blcorr)
             results = self._results_html(summary)
             pcorr = self._pcorr_html(document)
+        if worm_html:
+            results = (f"<table width='100%' cellspacing='0'><tr><td valign='top'>{worm_html}</td>"
+                       f"<td valign='top' style='padding-left:8px;'>{results}</td></tr></table>")
         html = (
             f"<h2 style='margin:2px;'>{self.current_mode()} 検査記録</h2>"
             + self._meta_html() + graphs + results + pcorr

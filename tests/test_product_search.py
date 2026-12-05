@@ -119,3 +119,77 @@ class TestSearch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestScanParallel(unittest.TestCase):
+    def test_parallel_same_result_and_state(self):
+        d = tempfile.mkdtemp()
+        for i in range(120):
+            write(d, f"R5100{i:04d}.prm", prm(seiban=f"5100{i:04d}", model="TWA-160" if i % 3 else "RTV-231"))
+        a = P.scan(d, workers=1)
+        b = P.scan(d, workers=16)
+        self.assertEqual(a, b)
+        self.assertEqual(len(a), 120)
+        self.assertFalse(P.STATE["busy"])
+        self.assertEqual(P.STATE["done"], 120)
+
+    def test_warm_then_search_uses_index(self):
+        d = tempfile.mkdtemp()
+        idx = str(Path(tempfile.mkdtemp()) / P.INDEX_NAME)
+        for i in range(30):
+            write(d, f"R5200{i:04d}.prm", prm(seiban=f"5200{i:04d}"))
+        t = P.warm(d, idx)
+        t.join(10)
+        self.assertTrue(Path(idx).is_file())
+        calls = []
+        orig = P.read_head
+        P.read_head = lambda *a: calls.append(a) or orig(*a)
+        try:
+            res = P.search(d, "RTV-231", index_path=idx)
+        finally:
+            P.read_head = orig
+        self.assertEqual(calls, [])                   # 見出しはもう索引にある
+        self.assertEqual(res["groups"][0]["count"], 30)
+
+    def test_eta(self):
+        import time
+        self.assertEqual(P.eta_text(10, 100, time.time() - 10), "")          # 始めて間もない
+        self.assertEqual(P.eta_text(100, 1000, time.time() - 10), "残り 約2分")
+        self.assertEqual(P.eta_text(900, 1000, time.time() - 9), "残り 約1秒")
+
+
+class TestLoopMode(unittest.TestCase):
+    """1815 の値に * が混ざる（* の桁は書かない）。会社PC で TWA-160 の一部が「不明」になった（2026-12-05）。"""
+
+    def test_star_digits(self):
+        self.assertEqual(P.loop_mode("'00100010"), "フル")
+        self.assertEqual(P.loop_mode("'00100000"), "セミ")
+        self.assertEqual(P.loop_mode("**1***0*"), "セミ")              # #1 が 0
+        self.assertEqual(P.loop_mode("'******10"), "フル")             # #1 が 1
+        self.assertEqual(P.loop_mode("*******0"), "機械")             # #1 が * ＝製品は決めない
+        self.assertEqual(P.loop_mode("0"), "セミ")                    # 1桁は10進として fanuc_param に任せる
+        self.assertEqual(P.loop_mode(None), "")
+        self.assertEqual(P.loop_text({"mode": "機械"}), "決めていない（機械のまま）")
+
+    def test_old_detail_is_read_again(self):
+        d = tempfile.mkdtemp()
+        idx = str(Path(tempfile.mkdtemp()) / P.INDEX_NAME)
+        write(d, "R50300001.prm", prm(seiban="50300001").replace("'00100000", "**1***0*"))
+        P.search(d, "RTV-231", index_path=idx)
+        data = json.loads(Path(idx).read_text(encoding="utf-8"))
+        data["f"]["R50300001.prm"]["d"]["dv"] = 1
+        data["f"]["R50300001.prm"]["d"]["mode"] = ""
+        Path(idx).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        g = P.search(d, "RTV-231", index_path=idx)["groups"][0]
+        self.assertEqual(g["axes"][0]["mode"], "セミ")
+
+
+class TestRealStarValue(unittest.TestCase):
+    """会社PCの本物（TWA-160 T50013149 等）は 1815 が '001*0000。#1 は 0＝セミクロ（2026-12-05 見本で確かめた）。"""
+
+    def test_fanuc_param_reads_digit_next_to_star(self):
+        from nd287_app import fanuc_param as F
+        self.assertEqual(F.closed_loop_mode("'001*0000", 1, 1), "セミ")
+        self.assertEqual(F.closed_loop_mode("'001*0010", 1, 1), "フル")
+        self.assertEqual(F.closed_loop_mode("'001*00*0", 1, 1), "")        # 見たい桁が * なら決めない
+        self.assertEqual(P.loop_mode("'001*0000"), "セミ")

@@ -6684,6 +6684,13 @@ class ParamWizardDialog(QtWidgets.QDialog):
         for w in (self.e_seiban, self.e_basic, self.e_out):
             w.textChanged.connect(self._update_guide)
         self.e_seiban.setFocus()
+        if self._probe_machine:                       # 本番の画面だけ: 型式で探すための索引を裏で作っておく（読むだけ。初回は数分）
+            try:
+                from . import product_search as PS
+                a = self.product_pick_args("")
+                PS.warm(a["folder"], a["index_path"])
+            except Exception:
+                pass
         self._refresh_basic_dir_note()
         self._refresh_cidx_note()
         self._step = 1

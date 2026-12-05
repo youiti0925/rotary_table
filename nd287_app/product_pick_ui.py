@@ -42,6 +42,15 @@ def _cell(g, col):
     return PS.source_text(g)
 
 
+def progress_text(n, total):
+    """探している途中の1行（初めての索引づくりは数分かかるので、件数と残りの時間を出す）。"""
+    if n >= 0:
+        eta = PS.eta_text(PS.STATE["done"], PS.STATE["total"], PS.STATE["started"]) if PS.STATE["busy"] else ""
+        return (f"製品データの見出しを読んでいます {n:,} / {total:,} 件" + (f"（{eta}）" if eta else "")
+                + "。初めての時だけ時間がかかります（読むだけです）。2回目からは数秒です")
+    return f"型式が合ったものの中身を読んでいます {(-1 - n):,} / {total:,} 件"
+
+
 class ProductPickDialog(QtWidgets.QDialog):
     """型式 → 使える可能性のある製品データの一覧 → 1つ選ぶ。読むだけ（共有の製品データにも機械にも書かない）。"""
     _done = QtCore.Signal(int, object)
@@ -75,6 +84,9 @@ class ProductPickDialog(QtWidgets.QDialog):
         self.lbl = QtWidgets.QLabel("")
         self.lbl.setWordWrap(True)
         v.addWidget(self.lbl)
+        self.bar = QtWidgets.QProgressBar()           # 初めての索引づくり（数分）で、止まっていないと分かるように
+        self.bar.setVisible(False)
+        v.addWidget(self.bar)
         self.tbl = QtWidgets.QTableWidget(0, len(COLS))
         self.tbl.setHorizontalHeaderLabels(list(COLS))
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
@@ -137,12 +149,8 @@ class ProductPickDialog(QtWidgets.QDialog):
         folder, ip, mc, loop = self.folder, self.index_path, self.motor_caps, self.loop
 
         def prog(n, total):
-            if n >= 0:
-                t = f"製品データの見出しを読んでいます {n:,} / {total:,} 件（初めての時だけ数分かかります。2回目からは速くなります）"
-            else:
-                t = f"型式が合ったものの中身を読んでいます {(-1 - n):,} / {total:,} 件"
             try:
-                self._prog.emit(gen, t)
+                self._prog.emit(gen, progress_text(n, total))
             except RuntimeError:
                 pass
 
@@ -165,11 +173,19 @@ class ProductPickDialog(QtWidgets.QDialog):
     def _on_prog(self, gen, text):
         if gen == self._gen:
             self.lbl.setText(text)
+            n, total = PS.STATE["done"], PS.STATE["total"]
+            if PS.STATE["busy"] and total:
+                self.bar.setVisible(True)
+                self.bar.setMaximum(total)
+                self.bar.setValue(n)
+            else:
+                self.bar.setVisible(False)
 
     def _on_done(self, gen, res):
         if gen != self._gen:
             return
         self.b_go.setEnabled(True)
+        self.bar.setVisible(False)
         q = self.e_query.text().strip()
         if res is None:
             return

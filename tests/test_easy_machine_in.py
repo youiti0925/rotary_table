@@ -866,7 +866,33 @@ class TestPanelPrograms(PanelBase):
 
     def panel(self, **extra):
         extra.setdefault("model_fn", lambda: "RTV-510")             # 製品を探さずに来たときの、測定の画面の型式
-        return super().panel(**extra)
+        p = super().panel(**extra)
+        orig = p._skip_params
+
+        def skip():                                                 # パラメータを書かないと動かす軸が分からない: 人が X を選んだことにする
+            orig()
+            if any("動かす軸が決まっていません" in t for t in (p.prog_plan or {}).get("problems") or []):
+                p._prog_pick_axis("X")
+        p._skip_params = skip
+        p._skip_params_raw = orig
+        return p
+
+    def test_skipped_params_ask_for_the_axis_not_z(self):
+        """パラメータを書かずに来たら、設定の Z で作らず、動かす軸を選ばせる（2026-12-05 洗い出し）。"""
+        self.m.status["emergency"] = 0
+        p = self.panel()
+        self.connected(p)
+        p._skip_params_raw()
+        self.assertTrue(any("動かす軸が決まっていません" in t for t in p.prog_plan["problems"]))
+        self.assertEqual(p.prog_plan["programs"], [])
+        texts = " ".join(self.labels(p))
+        self.assertIn("動かす軸が分かりません", texts)
+        p._prog_pick_axis("Y")
+        self.assertEqual(p.prog_plan["problems"], [])
+        self.assertEqual(p.prog_plan["axis"], "Y")
+        nc = M.prog_nc(p.prog_plan).decode("ascii", "replace")
+        self.assertIn("Y", nc)
+        self.assertNotIn("G00Z", nc)
 
     def written(self):
         return list(getattr(self.m, "written_programs", []))

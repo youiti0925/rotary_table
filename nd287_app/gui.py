@@ -827,6 +827,25 @@ def wrap_scrollable(dialog, keep_bottom=0):
     return scroll
 
 
+def unwrap_scrollable(dialog):
+    """wrap_scrollable を戻す（中身をスクロールから出す）。かんたん作成の画面の中に入れた窓用:
+    外の画面がもうスクロールするので、中にもスクロールがあると二重になり、「送る」の枠が1行しか見えなかった（2026-12-05 洗い出し）。"""
+    lay = dialog.layout()
+    if lay is None or not lay.property("scroll_wrapped"):
+        return False
+    for i in range(lay.count()):
+        sa = lay.itemAt(i).widget()
+        if isinstance(sa, QtWidgets.QScrollArea):
+            inner = sa.takeWidget()
+            lay.removeWidget(sa)
+            sa.deleteLater()
+            if inner is not None:
+                lay.insertWidget(i, inner, 1)
+            lay.setProperty("scroll_wrapped", False)
+            return True
+    return False
+
+
 _AXES_CACHE = {}
 
 
@@ -3829,6 +3848,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         iv = self._cf_box.parentWidget().layout()
         iv.removeWidget(self._cf_box)
         iv.insertWidget(iv.indexOf(self.lbl_target) + 1, self._cf_box)
+        unwrap_scrollable(self)                  # 外の画面がスクロールする。中にもあると二重になる
 
     def _cancel_job(self):
         self._cancel = True
@@ -4965,7 +4985,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             v.insertWidget(0, box2)
             bbx.setVisible(False)
         wrap_long_labels(self)
-        wrap_scrollable(self, keep_bottom=1)
+        if not self._wizard:                # かんたん作成の中: 外の画面がスクロールする（中にも作ると二重になる）
+            wrap_scrollable(self, keep_bottom=1)
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self._poll)
@@ -6555,6 +6576,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.found_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.found_scroll.setWidget(self.found_box)
         f1.addWidget(self.found_scroll, 1)
+        f1.addStretch(0)                    # かんたん表示: 余った高さは下へ（欄と欄の間が大きく空いた）
         self._f1 = f1
         col_left.addWidget(box1, 1)
         self.box_motor = QtWidgets.QGroupBox("機械に付いているモーターは？")
@@ -8874,7 +8896,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if simple:
             self._refresh_conn()
         if hasattr(self, "_f1"):
-            self._f1.setStretchFactor(self.found_scroll, 0 if simple else 1)
+            self._f1.setStretchFactor(self.found_scroll, 1)          # 一覧は伸ばす（かんたん表示は高さ150まで。残りは下の空き）
+            self._f1.setStretch(self._f1.count() - 1, 1 if simple else 0)
         self.found_scroll.setMaximumHeight(150 if simple else 16777215)
         for wd in (self.lbl_steps, self.lbl_decided, self.b_back, self.b_next):
             wd.setVisible(simple)
@@ -9314,9 +9337,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._p_refresh()
 
     def _p_kind_table(self):
-        """種類を選んでいるときだけ、種類別の表を返す（選んでいなければ None＝今までどおり）。"""
-        if not self._kind:
-            return None
+        """種類別の表。種類を選んでいないときも返す（種類が空の行＝型式の標準の登録を、ほかに条件が無いときに使う。
+        2026-12-05 洗い出し: 傾斜の登録を種類別の表に入れても、かんたん作成が見なかった）。"""
         if self._kind_table is None:
             try:
                 self._kind_table = KR.load_table(self.settings, self._p_masters or None)
@@ -9409,6 +9431,13 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return [(k, a) for k, a in self._decided_axes.items() if a]
         if self._decided_axis and len(sel) == 1:
             return [(sel[0].get("kind") or "", self._decided_axis)]
+        # 決めていない（同じ容量の軸が複数など）: パラメータを書く先（②の割当）と同じ軸にする（2026-12-05 洗い出し:
+        # 書くのは X、プログラムは設定の Z、で食い違った）
+        idx = self.cmb_ctrl.currentData() if hasattr(self, "cmb_ctrl") else None
+        if idx is not None and 0 <= idx < len(getattr(self, "_cand", []) or []):
+            asg = self._cand[idx][1]
+            if len(asg) == len(sel):
+                return [(f.get("kind") or "", str(a or "").strip().upper()[:1]) for f, a in zip(sel, asg) if a]
         return []
 
     def _p_numbers(self):
@@ -9430,7 +9459,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes())
             self._p_plan = plan
-            self.lbl_p_kind.setText(plan["kind_note"])
+            ax = plan.get("axis") if not any("軸" in x and "決" in x for x in plan.get("problems") or []) else ""
+            self.lbl_p_kind.setText(plan["kind_note"] + (f"　<b>動かす軸: {ax}軸</b>（パラメータを書く軸と同じ）" if ax else ""))
             self.cmb_p_kind.setVisible(plan["ambiguous"])
             self.cmb_p_kind.setCurrentIndex(1 if plan["tilt"] else 0)
             for key, r in self.rad_p.items():
@@ -13275,7 +13305,10 @@ class BatchProgramDialog(QtWidgets.QDialog):
         # いちばん数を作る画面なので、カードの空き・ファイル数をここでも見る
         # （書けても制御装置の画面に出てこないことがある）
         note, warns = param_build.folder_status(out, need=len(entries) * 8 * 1024)
+        axis = str(self.settings.get("fanuc_axis") or "Z").upper()
         head = (f"{len(entries)}型式ぶんの測定プログラムを作ります。\n出力先: {out}\n"
+                f"⚠ 動かす軸: {axis}軸（設定の軸。全部の型式が同じ軸になります）。製品ごとの軸は見ていません。\n"
+                "　機械に入れる前に、その製品の軸と同じか確かめてください（違う軸が回るとケガになります）。\n"
                 + (note + "\n" if note else "")
                 + ("\n⚠ " + "\n⚠ ".join(warns) + "\n" if warns else "")
                 + "よろしいですか？")
@@ -13308,7 +13341,8 @@ class BatchProgramDialog(QtWidgets.QDialog):
                     item.setBackground(QtGui.QColor("#dcfce7"))
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
-        self.lbl.setText(batch_build.summarize(rep))
+        axis = str(self.settings.get("fanuc_axis") or "Z").upper()
+        self.lbl.setText(batch_build.summarize(rep) + f"　／　動かす軸: {axis}軸（設定の軸。製品の軸と同じか、入れる前に確かめる）")
 
 
 class GraphZoomDialog(QtWidgets.QDialog):
@@ -17128,11 +17162,16 @@ class MainWindow(QtWidgets.QMainWindow):
             temp = (dlg.cmb_motor.currentData() == "temp") or ("temp" in set((getattr(dlg, "_motor_kind", {}) or {}).values()))
         except Exception:
             return
-        self.suffix_motor = "temp" if temp else ""
         try:
-            self.suffix_semi = dlg.cmb_semi.currentData() == "semi"
+            semi = dlg.cmb_semi.currentData() == "semi"
         except Exception:
-            self.suffix_semi = False
+            semi = False
+        self.set_suffix_motor(temp, semi)
+
+    def set_suffix_motor(self, temp, semi):
+        """機番の末尾の自動の記号を、機械に入れたモーター（仮）・セミクロに合わせる。通常画面とはじめてモードの両方がここを通る。"""
+        self.suffix_motor = "temp" if temp else ""
+        self.suffix_semi = bool(semi)
         self.apply_auto_suffix()
 
     def _apply_wizard_handoff(self, h):

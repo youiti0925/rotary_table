@@ -1242,8 +1242,34 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         self._remeasure()
 
+    @staticmethod
+    def _mode_for_kinds(mode, kinds):
+        """製品の種別が傾斜だけ（回転だけ）なら、測り方の「回転／傾斜」をそれに合わせる。2軸・分からないときはそのまま。"""
+        ks = {k for k in (kinds or []) if k in ("回転", "傾斜")}
+        mode = str(mode or "")
+        if ks == {"傾斜"}:
+            return mode.replace("回転", "傾斜")
+        if ks == {"回転"}:
+            return mode.replace("傾斜", "回転")
+        return mode
+
+    def _wiz_product(self):
+        """機械に入れる画面の途中で、伝票番号から決まった (型式, [種別…])。無ければ ("", [])。"""
+        w = self._wiz
+        if w is None or type(w).__name__ != "MachineInPanel":
+            return "", []
+        try:
+            return w._model(), [str(p.get("kind") or "") for p in (w.products or [])]
+        except Exception:
+            return "", []
+
     def _update_status(self, c, st):
         """上の「いまの様子」の帯。変わったときだけ作り直す。"""
+        model, kinds = self._wiz_product()          # 機械に入れる途中: 測定の画面の入力欄はまだ空でも、決まった製品を出す（2026-12-05 洗い出し）
+        if model and not str((c or {}).get("model") or "").strip():
+            c = dict(c or {}, model=model)
+        if kinds:
+            c = dict(c or {}, mode=self._mode_for_kinds((c or {}).get("mode"), kinds))
         try:
             chips = easy_live.status_chips(c, st, self.ctx)
         except Exception:
@@ -2689,6 +2715,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if w is None or self._wiz_closing:
             return
         res = (w.result() if type(w).__name__ == "MachineInPanel" else self.host.easy_wizard_result(w)) or {}
+        if type(w).__name__ == "MachineInPanel" and hasattr(self.host, "set_suffix_motor"):
+            try:                                           # 機番の末尾: 通常画面と同じ決め方（仮モーター→I）。2026-12-05 洗い出し: C と IC で違った
+                self.host.set_suffix_motor(bool(res.get("motor_temp")), bool(res.get("semi_written")))
+            except Exception as e:
+                self._notice = f"機番の末尾を決められませんでした: {e}"
         self._drop_wizard()
         self._rz_after_wizard(res)
         if res.get("unit"):
@@ -2699,6 +2730,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
         if res.get("program_manual"):                      # 測定プログラムを送らなかったときは、機械で用意する
             self.ctx["prog"] = "manual"
+        if not res.get("program_handoff"):                 # 送らなかったとき: 伝票番号で決まった製品を、測定の画面に入れる（帯が「まだ決まっていません」に戻った）
+            try:
+                if res.get("model") and not self.host.e_model.text().strip():
+                    self.host.e_model.setText(str(res["model"]))
+                mode = self._mode_for_kinds(self.host.current_mode(), res.get("kinds"))
+                if mode and mode != self.host.current_mode():
+                    self.host.mode_combo.setCurrentText(mode)
+            except Exception:
+                pass
         if res.get("program_handoff"):                     # 送ったとき: 型式・測り方を、送ったプログラムに合わせる
             try:
                 self.host.easy_apply_handoff(res["program_handoff"])

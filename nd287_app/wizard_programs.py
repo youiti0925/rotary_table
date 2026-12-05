@@ -155,6 +155,17 @@ def _kind_rec(kind_table, model, tilt, kind, scale):
     return True, rec, name
 
 
+def _plain_rec(kind_table, model, tilt):
+    """種類別の表の「種類が空」の行（型式の標準の登録）。無ければ None。ほかに条件が無いときだけ使う。"""
+    if not kind_table or not str(model or "").strip():
+        return None
+    from . import kind_conditions as K
+    rec, is_kind, _via = K.find_via(kind_table, str(model).strip(), bool(tilt), "", "")
+    if rec is None or is_kind or rec.get("測定の種類"):
+        return None
+    return rec
+
+
 def repeat_conditions(masters, model, tilt, kind="", scale="", kind_table=None):
     """型式の再現性の条件。{"blocks":[角度…], "repeats":回数, "source":説明} か None。
 
@@ -186,6 +197,13 @@ def repeat_conditions(masters, model, tilt, kind="", scale="", kind_table=None):
         if cond and cond.get("blocks") and cond.get("repeats"):
             return {"blocks": [float(b) for b in cond["blocks"]], "repeats": int(cond["repeats"]),
                     "source": "測定条件の再現性"}
+    prec = _plain_rec(kind_table, model, tilt)            # 最後の頼り: 種類別の表の「種類が空」の行
+    if prec is not None:
+        from . import kind_conditions as K
+        r = K.repeat(prec)
+        if r:
+            return {"blocks": tilt_blocks(r["start"], r["end"], r["blocks_n"]), "repeats": r["repeats"],
+                    "source": f"種類別の登録（種類なし）の再現性（{r['blocks_n']}箇所×{r['repeats']}回）"}
     return None
 
 
@@ -218,7 +236,7 @@ def division_conditions(masters, model, tilt, kind="", scale="", kind_table=None
     if tilt:
         rec = _find(masters.get("user_tilt"), model)
         if not rec:
-            return None
+            return _plain_division(kind_table, model, True)
         p = user_condition_params(rec, tilt=True)
         return {"params": p, "cond": None, "source": "登録された傾斜の条件"}
     rec = _find(masters.get("user_rotary"), model)
@@ -232,7 +250,22 @@ def division_conditions(masters, model, tilt, kind="", scale="", kind_table=None
         if p.get("wheel_pitch"):
             p.update(wheel_start=0.0, wheel_end=360.0, worm_start=0.0)
             return {"params": p, "cond": cond, "source": "測定条件マスタ"}
-    return None
+    return _plain_division(kind_table, model, False)
+
+
+def _plain_division(kind_table, model, tilt):
+    """ほかに条件が無いとき: 種類別の表の「種類が空」の行から分割の条件。無ければ None。刻みが決まらなければ止める。"""
+    rec = _plain_rec(kind_table, model, tilt)
+    if rec is None:
+        return None
+    from . import kind_conditions as K
+    p = K.params(rec, bool(tilt))
+    if not p.get("_ok"):
+        return {"params": None, "cond": None, "source": "",
+                "error": f"種類別の登録（{model}・種類なし）の刻みが決まりません（「{'刻み' if tilt else 'ホイール刻み'}」が空）"}
+    if not tilt:
+        p.update(wheel_start=0.0, wheel_end=360.0)
+    return {"params": p, "cond": None, "source": "種類別の登録（種類なし）"}
 
 
 # ---------------------------------------------------------------- 分け方の自動判定
@@ -428,6 +461,9 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     elif axes:
         axis_problem = ("どの軸を動かすプログラムにするか決められません（" + "・".join(
             f"{k or '種別なし'}={a}" for k, a in axes) + "）。製品の種別（回転／傾斜）を選び直してください")
+    elif axes is not None:                                # 軸を渡す画面なのに空: 設定の残り（Z）に落とさず止める（2026-12-05 洗い出し）
+        axis_problem = ("動かす軸が決まっていません。パラメータを書く先の軸を決めるか、動かす軸を選んでください"
+                        "（設定に残った軸では作りません）")
     div = division_conditions(masters, model, tilt, kind, scale, kind_table)
     rep = repeat_conditions(masters, model, tilt, kind, scale, kind_table)
     if div and div.get("error"):                          # 種類の条件が決まらない: 作らない・理由を出す（10° に落とさない）

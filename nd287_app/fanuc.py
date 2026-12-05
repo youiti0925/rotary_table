@@ -110,8 +110,8 @@ class FanucConfig:
             dwell_sec=float(s.get("fanuc_dwell_sec", 1.0)),
             mcode=str(s.get("fanuc_mcode", "M80")),
             use_subprogram=bool(s.get("fanuc_use_subprogram", True)),
-            main_number=int(s.get("fanuc_main_number", 100)),
-            rep_sub_number=int(s.get("fanuc_rep_sub_number", 1000)),
+            main_number=int(s.get("fanuc_main_number", 7900)),
+            rep_sub_number=int(s.get("fanuc_rep_sub_number", 7910)),
             return_to_start=bool(s.get("fanuc_return_to_start", True)),
             counter_reset=bool(s.get("fanuc_counter_reset", True)),
             reset_swing=float(s.get("fanuc_reset_swing", s.get("fanuc_preswing", 10.0))),
@@ -313,7 +313,7 @@ def _format_program(cfg: FanucConfig, title: str, main: list,
     out = ["%", _prog_head(cfg.main_number, title)]
     out += [_block(line) for line in main]
     if rep_sub_lines:
-        out.append(_prog_head(cfg.rep_sub_number, "SAIGEN SUB"))
+        out.append(_prog_head(cfg.rep_sub_number, "ND287 SAIGEN SUB"))
         out += [_block(line) for line in rep_sub_lines]
         out.append("M99")
     out.append("%")

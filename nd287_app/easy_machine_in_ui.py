@@ -1949,9 +1949,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 continue
             self._lab(f"・{name}　{WP.state_text(st)}",
                       f"font-size:{self._fs(16)}px; color:" + ("#16864C" if st == "same" else "#92400E" if st != "new" else "#17212B") + ";")
-            if st in ("differs", "unknown") and not self.prog_sent:
+            if st in ("unknown", "app_old") and not self.prog_sent:
                 ck = QtWidgets.QCheckBox(f"O{n:04d} を入れ替える（機械の O{n:04d} は消えます。消す前の中身は控えに入っています）")
                 ck.setStyleSheet("font-size:13px;")
+                ck.setChecked(st == "app_old")      # 前にアプリが作った古いものは初めから入れ替える（2026-12-05 利用者）
                 self.extra.addWidget(ck)
                 self._prog_checks[n] = ck
 

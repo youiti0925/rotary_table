@@ -82,8 +82,11 @@ DEFAULTS = dict(
     fanuc_dwell_sec=1.0,        # 測定ドゥエル[秒]（測定点で静止・読取前。G04 X… 1.0〜5.0）
     fanuc_mcode="M80",          # 完了信号Mコード（カウンターへ送る）
     fanuc_use_subprogram=True,  # True: 再現をサブプロ / False: 1本に展開
-    fanuc_main_number=100,
-    fanuc_rep_sub_number=1000,  # O8000〜O9999は保護領域で転送が弾かれることがある
+    # 測定プログラムの番号はアプリ専用の O7900 番台（2026-12-05 利用者が決めた）。
+    # O0100・O1000 は手で作ったプログラムに使っている機械が多い。O8000〜O9999 は保護領域で転送が弾かれることがある。
+    # O7600〜O7999 は 21・23・29号機で空いていた。設定で変えられる
+    fanuc_main_number=7900,       # 分割（1本にまとめるときはその1本）。再現は次の番号 7901
+    fanuc_rep_sub_number=7910,    # 再現のサブ
     wizard_prog_choice="one",   # かんたん作成 段④の前回の分け方（one/two/division/repeat）
     fanuc_return_to_start=True,
     fanuc_counter_reset=True,   # 先頭にカウンターリセット（M00）を入れる
@@ -306,6 +309,7 @@ def load_settings(path=None) -> dict:
             {k: raw[k] for k in CONN_KEYS if k in raw}
         )
     _migrate_fanuc(settings, raw)
+    _migrate_prog_numbers(settings, raw)
     apply_active_profile(settings)
     return settings
 
@@ -326,10 +330,25 @@ def _migrate_fanuc(settings: dict, raw: dict):
         return  # 新規（既定値のまま）は直すものが無い
     try:
         if 8000 <= int(raw.get("fanuc_rep_sub_number", 0)) <= 9999:
-            settings["fanuc_rep_sub_number"] = 1000
+            settings["fanuc_rep_sub_number"] = 7910
     except (TypeError, ValueError):
         pass
     settings["fanuc_migrated"] = True
+
+
+def _migrate_prog_numbers(settings: dict, raw: dict):
+    """前の既定の番号（O0100・O1000）のままなら、1度だけ O7900・O7910 にする（2026-12-05 利用者）。
+    人が別の番号にしていたら、そのまま。1度だけ（prog_numbers_7900 を立てる）。"""
+    if not raw or settings.get("prog_numbers_7900"):
+        return
+    try:
+        if int(raw.get("fanuc_main_number", 100)) == 100:
+            settings["fanuc_main_number"] = 7900
+        if int(raw.get("fanuc_rep_sub_number", 1000)) == 1000:
+            settings["fanuc_rep_sub_number"] = 7910
+    except (TypeError, ValueError):
+        pass
+    settings["prog_numbers_7900"] = True
 
 
 def save_settings(settings: dict, path=None):

@@ -42,6 +42,7 @@ class Step4Base(WizardBase):
             user_rotary_csv=str(self.work / "none1.csv"), user_tilt_csv=str(self.work / "none2.csv"),
             user_tilt_repeat_csv=str(self.work / "none3.csv"), judgement_csv=str(self.work / "none4.csv"),
             prog_log_csv=str(self.work / "log.csv"),
+            fanuc_main_number=100, fanuc_rep_sub_number=1000,   # 偽物の機械の O100・O1000 と重ねて確かめる（既定は O7900 番台）
             focas_host="127.0.0.1", focas_backup_dir=str(self.work / "控え"), focas_prog_folder=FOLDER)
         self.ws = []
 
@@ -185,7 +186,7 @@ class TestStep4Send(Step4Base):
     def test_one_choice_with_existing_sub_holds_the_whole_set(self):
         w = self.step4()                                             # 機械には別の中身の O1000 がある
         self.assertEqual(self.numbers(w), [100, 1000])
-        self.assertIn("入れ替えますか", self.results(w)[1])
+        self.assertIn("別のプログラム", self.results(w)[1])       # 手で作ったものなど（消さない）
         self.send(w)
         self.assertNotIn(FOLDER + "O100", self.client.machine.programs)   # 片方だけは送らない
         self.assertEqual(self.client.lib.called("cnc_dwnstart4"), 0)

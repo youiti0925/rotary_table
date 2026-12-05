@@ -857,6 +857,7 @@ class TestPanelPrograms(PanelBase):
             conditions_csv=str(cond), user_rotary_repeat_csv=str(rep),
             user_rotary_csv=str(self.work / "none1.csv"), user_tilt_csv=str(self.work / "none2.csv"),
             user_tilt_repeat_csv=str(self.work / "none3.csv"), judgement_csv=str(self.work / "none4.csv"),
+            fanuc_main_number=100, fanuc_rep_sub_number=1000,   # 偽物の機械の O100・O1000 と重ねて確かめる（既定は O7900 番台）
             prog_log_csv=str(self.work / "proglog.csv"), focas_prog_folder=FOLDER)
         self.m = self.lib.m
         self.m.programs.pop(FOLDER + "O1000", None)                  # 偽物の機械にもともとある O1000（別の中身）は、別の試験で使う
@@ -1046,9 +1047,8 @@ class TestPanelPrograms(PanelBase):
         p._skip_params()
         self.assertEqual(p.prog_rd["states"][main], "differs")
         texts = self.labels(p)
-        self.assertTrue(any("中身が違います" in t for t in texts), texts)        # 何が上書きになるか見える
-        self.assertIn(main, p._prog_checks)
-        self.assertFalse(p._prog_checks[main].isChecked())                       # 初めは入れ替えない
+        self.assertTrue(any("別のプログラム" in t for t in texts), texts)        # 何が入っているか見える
+        self.assertNotIn(main, p._prog_checks)          # 手で作ったものなどは入れ替えを選べない（2026-12-05 利用者）
         asked = []
         p._confirm_overwrite = lambda nums: (asked.append(nums), True)[1]
         p._prog_do_send()
@@ -1056,15 +1056,17 @@ class TestPanelPrograms(PanelBase):
         self.assertEqual(self.m.programs[path], old)
 
     def test_overwrite_needs_the_check_and_an_explicit_confirmation(self):
+        """前にこのアプリが作った古いもの（頭が ND287）は、入れ替えに初めからチェック。送る直前に確かめる。"""
         self.m.status["emergency"] = 0
         p = self.panel()
         self.connected(p)
         main = 100
         path = FOLDER + f"O{main}"
-        self.m.add_program(path, self.old_program(main), "OLD")
+        self.m.add_program(path, b"%\nO0100(ND287 RTV-510 BUNKATSU SAIGEN) \nM30 \n%", "OLD")
         old = self.m.programs[path]
         p._skip_params()
-        p._prog_checks[main].setChecked(True)
+        self.assertEqual(p.prog_rd["states"][main], "app_old")
+        self.assertTrue(p._prog_checks[main].isChecked())
         p._confirm_overwrite = lambda nums: False                                # 確認で［やめる］
         p._prog_do_send()
         self.assertEqual(self.m.programs[path], old)

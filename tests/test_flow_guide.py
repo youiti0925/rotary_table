@@ -237,7 +237,7 @@ class TestMainWindowBar(unittest.TestCase):
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         st = copy.deepcopy(DEFAULTS)
         st.update(focas_auto_find=False, save_root=str(Path(self._tmp) / "save"), bs_save_root="",
-                  webapp_sync_enabled=False)
+                  webapp_sync_enabled=False, fanuc_main_number=100, fanuc_rep_sub_number=1000)
         self.w = G.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
         self.w.flow_timer.stop()
         self.w.show()

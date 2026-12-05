@@ -359,14 +359,14 @@ def build_programs(choice, slots, *, settings, div, rep, model, tilt, eob=None):
     nc は fanuc.nc_bytes(text, eob) の出力そのまま（区切りは既定で LF CR CR・1バイトも変えない）。"""
     eob = eob or fanuc.DEFAULT_EOB
     num = {s["role"]: s["number"] for s in slots}
-    sub = num.get("sub", int(settings.get("fanuc_rep_sub_number", 1000)))
+    sub = num.get("sub", int(settings.get("fanuc_rep_sub_number", 7910)))
     name = str(model or "").strip()
     out = []
 
     def add(key, label, main, include_division, include_repeat, tag):
         cfg = _cfg(settings, main, sub)
         text = _generate(div, rep, cfg, tilt=tilt, include_division=include_division,
-                         include_repeat=include_repeat, title=f"{name} {tag}".strip())
+                         include_repeat=include_repeat, title=f"ND287 {name} {tag}".replace("  ", " ").strip())
         has_sub = bool(include_repeat and cfg.use_subprogram and rep and rep["blocks"] and rep["repeats"])
         nums = [main] + ([sub] if has_sub else [])
         lines = {main: summarize(main, tilt=tilt, params=(div or {}).get("params") or {}, rep=rep,
@@ -427,8 +427,8 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
         return plan
     use_sub = bool(settings.get("fanuc_use_subprogram", True))
     try:
-        slots = assign_numbers(choice, int(settings.get("fanuc_main_number", 100)),
-                               int(settings.get("fanuc_rep_sub_number", 1000)), use_sub)
+        slots = assign_numbers(choice, int(settings.get("fanuc_main_number", 7900)),
+                               int(settings.get("fanuc_rep_sub_number", 7910)), use_sub)
     except ValueError as e:
         plan["problems"].append(str(e))
         return plan
@@ -470,7 +470,8 @@ def row_status(item):
 STATE_TEXT = {
     "new": "送ります",
     "same": "もう入っています（送らなくて大丈夫）",
-    "differs": "もうあります。中身が違います（入れ替えますか？）",
+    "differs": "手で作ったものなど、別のプログラムが入っています（消しません。設定で番号を変えてください）",
+    "app_old": "前にこのアプリが作った古いものがあります（送るときに入れ替えます）",
     "unknown": "もうあります。中身を読めませんでした（入れ替えますか？）",
 }
 

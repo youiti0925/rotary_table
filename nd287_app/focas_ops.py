@@ -1434,12 +1434,37 @@ def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAU
     return {"items": items, "ok": ok, "folder": folder}
 
 
+APP_MARK = "ND287"
+_APP_WORDS = re.compile(r"^(ND287|MEASURE)\b|BUNKATSU|SAIGEN")
+
+
+def head_comment(data):
+    """プログラムの頭（O番号の行）のコメント。無ければ ""。data は bytes か str。"""
+    if isinstance(data, (bytes, bytearray)):
+        data = bytes(data).decode("ascii", "replace")
+    for line in str(data).replace("\r", "\n").split("\n"):
+        line = line.strip()
+        if not line or line == "%":
+            continue
+        m = re.match(r"[Oo]\d+\s*\((.*?)\)", line)
+        return m.group(1).strip() if m else ""
+    return ""
+
+
+def is_app_made(comment):
+    """このアプリが作った測定プログラムか（頭のコメントで見分ける）。
+    今は "ND287 型式 BUNKATSU" の形。前の形（MEASURE…・…BUNKATSU/SAIGEN・SAIGEN SUB）も含める。"""
+    return bool(_APP_WORDS.search(str(comment or "").upper()))
+
+
 def inspect_programs(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER):
     """機械の中を読んで確かめる（読むだけ。何も書かない）。戻り値 {番号: 状態}。
       new      同じ番号が無い（送ります）
       same     同じ番号があって、中身も同じ（もう入っています。送らなくて大丈夫）
       differs  同じ番号があって、中身が違う（入れ替えますか？）
-      unknown  同じ番号はあるが、中身を読めなかった（違うものとして扱う）"""
+      app_old  同じ番号に、このアプリが前に作った古いものがある（入れ替えます。人が送るを押したとき）
+      unknown  同じ番号はあるが、中身を読めなかった（違うものとして扱う）
+    differs は、手で作ったものなど、アプリが作ったものではない（消さない）。"""
     out = {}
     for p in split_programs(nc, eob):
         ex = _find_existing(client, folder, p["number"])
@@ -1452,7 +1477,10 @@ def inspect_programs(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER):
             out[p["number"]] = "unknown"
             continue
         kind, _ = compare_readback(p["expect"], back)
-        out[p["number"]] = "same" if kind in ("exact", "padded") else "differs"
+        if kind in ("exact", "padded"):
+            out[p["number"]] = "same"
+        else:
+            out[p["number"]] = "app_old" if is_app_made(head_comment(back)) else "differs"
     return out
 
 
@@ -1473,7 +1501,7 @@ def plan_set_send(progs, states, groups, overwrite_numbers):
         g = [n for n in g if n in states]
         if not g:
             continue
-        bad = [n for n in g if states[n] in ("differs", "unknown")]
+        bad = [n for n in g if states[n] in ("differs", "unknown", "app_old")]
         if not bad:
             for n in g:
                 act[n] = "send" if states[n] == "new" else "same"

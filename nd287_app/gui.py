@@ -1047,10 +1047,10 @@ class ProgramDialog(QtWidgets.QDialog):
         self.c_rep.setChecked(params.get("include_repeat", True))
         self.e_main = QtWidgets.QSpinBox()
         self.e_main.setRange(1, 9999)
-        self.e_main.setValue(int(settings.get("fanuc_main_number", 100)))
+        self.e_main.setValue(int(settings.get("fanuc_main_number", 7900)))
         self.e_sub = QtWidgets.QSpinBox()
         self.e_sub.setRange(1, 9999)
-        self.e_sub.setValue(int(settings.get("fanuc_rep_sub_number", 1000)))
+        self.e_sub.setValue(int(settings.get("fanuc_rep_sub_number", 7910)))
         self.e_sub.setToolTip(
             "再現サブプロのO番号。O8000〜O9999は保護領域（パラメータ3202 NE8/NE9）で、\n"
             "書込禁止だと転送そのものが弾かれるので 1000番台にしてある")
@@ -9455,6 +9455,16 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
     def _p_on_inspected(self, states):
         self._p_states = dict(states)
+        for (_s, ck), (_r, sp) in zip(self._p_over, self._p_spins):
+            st = self._p_states.get(sp.value())
+            if st == "app_old":                 # 前にアプリが作った古いもの → 入れ替える（見えるようにチェック）
+                ck.setEnabled(True)
+                ck.setChecked(True)
+            elif st == "differs":               # 手で作ったものなど → 消さない（2026-12-05 利用者）
+                ck.setChecked(False)
+                ck.setEnabled(False)
+            else:
+                ck.setEnabled(True)
         self._p_show_results()
         plan = self._p_plan or {}
         nums = [n for p in plan.get("programs") or [] for n in p["numbers"]]

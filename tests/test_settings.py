@@ -166,12 +166,12 @@ class TestFanucMigration(unittest.TestCase):
         self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (7900, 7910))
         s = self._load({"fanuc_main_number": 161, "fanuc_rep_sub_number": 1610})      # 決める前の仮の番号も移す
         self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (7900, 7910))
-        s = self._load({"fanuc_main_number": 100, "fanuc_rep_sub_number": 1000, "prog_numbers_7900": True})
+        s = self._load({"fanuc_main_number": 100, "fanuc_rep_sub_number": 1000, "prog_numbers_7900_all": True})
         self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (100, 1000))
 
     def test_runs_only_once(self):
         # 1度移行したあとは、O番号も手動設定を尊重する
-        s = self._load({"fanuc_rep_sub_number": 9001, "fanuc_migrated": True, "prog_numbers_7900": True})
+        s = self._load({"fanuc_rep_sub_number": 9001, "fanuc_migrated": True, "prog_numbers_7900_all": True})
         self.assertEqual(s["fanuc_rep_sub_number"], 9001)
 
     def test_other_axis_kept(self):

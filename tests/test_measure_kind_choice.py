@@ -52,6 +52,11 @@ class TestRuntimeParts(unittest.TestCase):
         self.assertEqual(KR.kind_from_serial("167079ＭKR-X2"), "セミ・モーター")
         for x in ("167200T-C", "190096IR-0304C", "056277S_UCL", "169226M-0713_FM_04_TCL"):   # - や _ の後はメモ
             self.assertEqual(KR.kind_from_serial(x), "セミ・モーター", x)
+        # 数字と末尾のあいだに区切りが1つ（旧データ270本）
+        for x, k in (("158009-TS", "セミ・モーター"), ("167027-C", "フル・スケール付き"), ("158025-K", "セミ・駆動装置"),
+                     ("266587-K2-1X", "セミ・駆動装置"), ("1769342-IYR", "セミ・モーター"), ("158025_K", "セミ・駆動装置"),
+                     ("158025 C", "フル・スケール付き"), ("246847-2", ""), ("246847--K", "")):
+            self.assertEqual(KR.kind_from_serial(x), k, x)
 
     def test_screen_row(self):
         v = dict(wheel=5, worm=0.5, range=5, start=0, wstart=-30, wend=90, blocks=4, repeats=7, rstart=0, rend=270)

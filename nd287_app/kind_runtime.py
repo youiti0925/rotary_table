@@ -110,7 +110,7 @@ def kind_from_serial(serial):
     import unicodedata
     t = unicodedata.normalize("NFKC", str(serial or "")).strip().upper()     # 全角（Ｋ・Ｘ）も同じに見る（取り込み側と同じ）
     t = re.sub(r"-X\d*$", "", t)                      # NG の印
-    m = re.match(r"^\d*([A-Z0-9]*)", t)               # 機番の数字のすぐ後の英数字のかたまりだけが末尾（K2・KG2）。- や _ の後はメモなので見ない
+    m = re.match(r"^\d*[-_ ]?([A-Z][A-Z0-9]*)", t)    # 機番の数字の後（区切り - _ 空白 は1つだけ飛ばす）の、英字で始まるかたまりだけが末尾（K2・KG2）。その後の - や _ の後はメモなので見ない
     tail = re.sub(r"[^A-Z]", "", m.group(1) if m else "")
     if not tail:
         return ""

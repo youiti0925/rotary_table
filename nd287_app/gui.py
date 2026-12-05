@@ -348,7 +348,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self.sp_sb_prec.setRange(0, 9)
         self.sp_sb_prec.setValue(int(settings.get("auto_max_precision_retries", 1)))
         self.sp_sb_prec.setSuffix(" 回")
-        self.sp_sb_prec.setToolTip("自動測定で精度NG（単一>5/隣接>10）のとき測り直す上限回数")
+        self.sp_sb_prec.setToolTip("自動測定で精度NG（隣接>10。単一は参考なので見ない）のとき測り直す上限回数")
         self.sp_sb_wait = QtWidgets.QDoubleSpinBox()
         self.sp_sb_wait.setRange(0.0, 60.0)
         self.sp_sb_wait.setDecimals(1)
@@ -15851,13 +15851,14 @@ class MainWindow(QtWidgets.QMainWindow):
         return True
 
     def auto_precision_ok(self):
-        """精度判定: 単一誤差≦5/隣接誤差≦10（統一規格）を全系列で満たすか"""
+        """精度判定: 隣接誤差≦10（統一規格）を全系列で満たすか。
+        単一誤差は参考なので見ない（2026-12-05 利用者: 隣接 NG を防ぐのが目的。単一は傾斜の偏荷重で乱れる）。"""
         if self.view_kind not in ("indexing", "combined") or not self.data:
             return True
         summary, _ = summarize(self.data, self.applied_blcorr)
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             s = summary.get(key)
-            if s and (s["single"] > SINGLE_SPEC or s["adjacent"] > ADJACENT_SPEC):
+            if s and s["adjacent"] > ADJACENT_SPEC:
                 return False
         return True
 
@@ -17360,6 +17361,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _spec_text(self, grp, kind):
         limit = self._spec_limit(grp, kind)
+        if limit and kind == "single":
+            return f'≦{limit:g}"（参考）'      # 単一誤差は NG にしない（合否は隣接誤差で見る）
         return f'≦{limit:g}"' if limit else "—"
 
     def _render_metric_table(self, table, headers, rows):
@@ -17406,9 +17409,17 @@ class MainWindow(QtWidgets.QMainWindow):
                     item.setFont(font)
                     item.setBackground(QtGui.QColor("#eaeef5"))
                 elif limits[j] is not None:
+                    lim = limits[j]
+                    ref = isinstance(lim, tuple)          # ("ref", 値): 参考の規格。超えても NG（赤）にしない
                     try:
-                        if abs(float(text.replace('"', ''))) > limits[j]:
-                            item.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
+                        if abs(float(text.replace('"', ''))) > (lim[1] if ref else lim):
+                            if ref:
+                                # 単一誤差は参考（2026-12-05 利用者: 傾斜は偏荷重で波形が乱れる。回転も単一外れで出すことが多い。
+                                # NG にするのは隣接誤差）。赤（#dc2626）にしないので、外れた所の数・NG の一覧にも入らない
+                                item.setForeground(QtGui.QBrush(QtGui.QColor("#b45309")))
+                                item.setToolTip("単一誤差は参考です（NG にはしません）。合否は隣接誤差で見ます")
+                            else:
+                                item.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
                     except ValueError:
                         pass
                 table.setItem(i, j, item)
@@ -17438,7 +17449,7 @@ class MainWindow(QtWidgets.QMainWindow):
             groups.append((glabel, slope_limit, specs, series))
 
         # 指標の並び: 0=精度PP, 1=単一, 2=隣接, 3=傾き。規格の上限（傾きはグループ毎）
-        fixed_limit = {0: None, 1: SINGLE_SPEC, 2: ADJACENT_SPEC, 3: None}
+        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: ADJACENT_SPEC, 3: None}   # 単一は参考（NG にしない）
 
         def build(idx_a, idx_b, extra=None):
             rows = []

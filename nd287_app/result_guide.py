@@ -108,6 +108,9 @@ def _lesson_single(key, t, d, limit):
     n_over = int(np.sum(np.abs(np.diff(d)) > limit)) if limit else 0
     if over:
         lines.append(f"規格を超えた1歩は、{len(d) - 1} 歩のうち {n_over} 歩です。")
+        # 単一誤差は参考（2026-12-05 利用者: 傾斜は偏荷重で波形が乱れる。合否は隣接誤差で見る）。外れ（NG）には数えない
+        lines.append("単一誤差は参考です。NG にはしません（合否は隣接誤差で見ます）。")
+    over = False
     return dict(metric="single", series=key, value=v, limit=limit, over=over, lines=lines, n_over=n_over, n_steps=len(d) - 1,
                 marks=[(float(t[a]), float(d[a])), (float(t[b]), float(d[b]))],
                 seg=[(float(t[a]), float(d[a])), (float(t[b]), float(d[b]))])

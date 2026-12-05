@@ -210,6 +210,27 @@ def rep_scatter_xy(rep_points, rep_data):
 REP_COLORS = {"cw": "#1f77b4", "ccw": "#d62728"}
 
 
+def report_pages(document, printer=None):
+    """文書を印刷したら何枚になるか。QTextDocument.print_ と同じく、紙の印刷できる所に
+    上下左右 2cm の余白を取って組む（96dpi 換算）。printer が無いときは A4 横で数える。
+    実物の字はプリンタで少し太ることがあるので、高さは少しだけ控えめに見る。"""
+    from PySide6.QtPrintSupport import QPrinter
+    if printer is None:
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
+        printer.setPageOrientation(QtGui.QPageLayout.Landscape)
+    dx, dy = max(1, printer.logicalDpiX()), max(1, printer.logicalDpiY())
+    w, h = printer.width() * 96.0 / dx, printer.height() * 96.0 / dy
+    clone = document.clone()
+    margin = int((2 / 2.54) * 96)
+    fmt = clone.rootFrame().frameFormat()
+    fmt.setLeftMargin(margin); fmt.setRightMargin(margin)
+    fmt.setTopMargin(margin); fmt.setBottomMargin(margin)
+    clone.rootFrame().setFrameFormat(fmt)
+    clone.setPageSize(QtCore.QSizeF(w, h - 12))
+    return clone.pageCount()
+
+
 def common_y_range(devs, keys=("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw")):
     """ホイールとウォームの縦軸をそろえる範囲 (下, 上)。値が無ければ None。少し余白を付ける。"""
     vals = []
@@ -18977,7 +18998,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return (f"<table style='font-size:7pt;' cellspacing='0'><tr>{cells}</tr></table>"
                 + comment_html)
 
-    def _results_html(self, summary):
+    def _results_html(self, summary, stacked=False):
+        """結果の表。stacked=True は2つの表を縦に積む（分割+再現でグラフの右に置くとき）。"""
         head = "".join(f"<th style='border:1px solid #999; padding:1px 5px;'>{h}</th>"
                        for h in SERIES_METRIC_HEADERS)
         body = ""
@@ -19010,6 +19032,10 @@ class MainWindow(QtWidgets.QMainWindow):
             for item, value in rows
         )
         misc_table = (f"<table style='font-size:7pt;' cellspacing='0'>{misc}</table>")
+        if stacked:
+            # 狭い所に置くので、名前が1字ずつ折り返さないようにする
+            both = series_table + "<p style='margin:3px 0;'></p>" + misc_table
+            return both.replace("padding:1px 5px;", "padding:0px 4px; white-space:nowrap;")
         return (f"<table width='100%'><tr><td valign='top'>{series_table}</td>"
                 f"<td valign='top'>{misc_table}</td></tr></table>")
 
@@ -19055,12 +19081,18 @@ class MainWindow(QtWidgets.QMainWindow):
     # ホイールは紙の幅いっぱい・高さも取って波形が見えるように、ウォームは下の段で表と並べる。
     REPORT_WHEEL_SIZE = (930, 330)
     REPORT_WORM_SIZE = (360, 230)
-    REPORT_SIDE_SIZE = (455, 250)     # 分割+再現: ウォームと再現を下の段に2つ並べる大きさ
+    # 分割+再現は1枚に収める（2026-12-05 利用者: 再現性の値が2枚目に回っていた）。
+    # 左にグラフ（上にホイール、下にウォームと再現を並べる）、右に結果の表（再現性の値も入る）。
+    REPORT_COMBINED_WHEEL_SIZE = (640, 270)
+    REPORT_SIDE_SIZE = (316, 230)     # 分割+再現: ウォームと再現を下の段に2つ並べる大きさ
+
+    def _combined_on_one_page(self):
+        return self.view_kind == "combined" and self.has_repeat_data()
 
     def build_report_document(self, printer=None):
         document = QtGui.QTextDocument()
 
-        ww, wh = self.REPORT_WHEEL_SIZE
+        ww, wh = self.REPORT_COMBINED_WHEEL_SIZE if self._combined_on_one_page() else self.REPORT_WHEEL_SIZE
         # ホイールとウォームの縦軸は同じ数字にそろえる（2026-12-05 利用者）。再現性だけのときはそろえない
         yr = common_y_range(self.display_series_devs()) if self.view_kind != "repeat" else None
         wheel_img = self._plot_image(self.plot_wheel, (ww * 1.3, wh * 1.3), yr)
@@ -19109,20 +19141,35 @@ class MainWindow(QtWidgets.QMainWindow):
             summary, _ = summarize(self.data, self.applied_blcorr)
             results = self._results_html(summary)
             pcorr = self._pcorr_html(document)
-        if self.view_kind == "combined" and self.has_repeat_data():
-            # 分割+再現: 1枚目はグラフ（ホイール全幅、下にウォームと再現を並べる）、2枚目に結果の表（再現性の値も入る）
+        if self._combined_on_one_page():
+            # 分割+再現: 1枚に収める。左にグラフ（上にホイール、下にウォームと再現）、右に結果の表（再現性の値も入る）
             rw, rh = self.REPORT_SIDE_SIZE
             rep_img = self._plot_image(self.plot_rep, (rw * 1.3, rh * 1.3))
             document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("rep.png"), rep_img)
-            cells = ""
             if has_worm:
                 worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3), yr)
                 document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("worm.png"), worm_img)
-                cells += f"<td valign='top'><img src='worm.png' width='{rw}' height='{rh}'></td>"
-            cells += f"<td valign='top' style='padding-left:8px;'><img src='rep.png' width='{rw}' height='{rh}'></td>"
-            graphs += f"<table cellspacing='0'><tr>{cells}</tr></table>"
-            results = ("<p style='page-break-before:always; margin:0;'></p>"     # 2枚目は表だけなので字を大きく
-                       + results.replace("font-size:7pt", "font-size:10pt"))
+            table = self._results_html(summarize(self.data, self.applied_blcorr)[0], stacked=True)
+            head = f"<h2 style='margin:2px;'>{self.current_mode()} 検査記録</h2>" + self._meta_html()
+
+            def page(k, pt):
+                # k: グラフの縮め方、pt: 右の表の字の大きさ。表の行が多いときだけ小さくして1枚に収める
+                def img(name, w, h):
+                    return f"<img src='{name}' width='{int(w * k)}' height='{int(h * k)}'>"
+                cells = f"<td valign='top'>{img('worm.png', rw, rh)}</td>" if has_worm else ""
+                cells += f"<td valign='top' style='padding-left:8px;'>{img('rep.png', rw, rh)}</td>"
+                left = (f"<p style='margin:2px 0;'>{img('wheel.png', ww, wh)}</p>"
+                        f"<table cellspacing='0'><tr>{cells}</tr></table>")
+                return (head + f"<table cellspacing='0'><tr><td valign='top'>{left}</td>"
+                        f"<td valign='top' style='padding-left:8px;'>"
+                        f"{table.replace('font-size:7pt', f'font-size:{pt}pt')}</td></tr></table>")
+
+            for k, pt in ((1.0, 7), (0.95, 6.5), (0.9, 6), (0.85, 5.5), (0.8, 5)):
+                document.setHtml(page(k, pt))
+                if report_pages(document, printer) <= 1:
+                    break
+            document.setHtml(page(k, pt) + pcorr)     # ピッチエラー補正のページは選んだときだけ、2枚目に付く
+            return document
         elif worm_html:
             results = (f"<table width='100%' cellspacing='0'><tr><td valign='top'>{worm_html}</td>"
                        f"<td valign='top' style='padding-left:8px;'>{results}</td></tr></table>")

@@ -124,6 +124,42 @@ class TestCombinedRepGraph(unittest.TestCase):
         self.assertEqual(w.rep_curves, {})
         self.assertNotIn("rep.png", w.build_report_document().toHtml())
 
+    def test_combined_report_is_one_page(self):
+        # 2026-12-05 利用者: 印刷したら再現性のデータが2枚目になっていた。グラフも再現性の値も1枚目に収める
+        from PySide6 import QtGui
+        from PySide6.QtPrintSupport import QPrinter
+        from PySide6.QtPdf import QPdfDocument
+        for mode, extra in (("傾斜分割+再現", 0), ("回転分割+再現", 0), ("傾斜分割+再現", 15)):
+            with self.subTest(mode=mode, extra=extra):
+                w = self.w
+                w._tilt_range_ok = True
+                w.main_grid_rows = (lambda n: (lambda: [(f"行{i}", '1.0"') for i in range(n)]))(extra)
+                w.mode_combo.setCurrentText(mode)
+                w.e_model.setText("TWA-160"); w.e_machine.setText("M1"); w.e_operator.setText("a")
+                w.e_temp.setText("20")
+                w.e_wheel.setValue(6.0); w.e_worm.setValue(0.6); w.e_range.setValue(6.0)
+                w.e_blocks.setValue(5); w.e_repeats.setValue(7)          # 2026-12-05 の TWA-160 と同じ 5箇所×7回
+                w.start()
+                n = 0
+                while not w.seq.done() and n < 5000:
+                    w.take_manual()
+                    n += 1
+                pdf = str(Path(self._tmp) / f"r{extra}{len(mode)}.pdf")
+                printer = QPrinter(QPrinter.HighResolution)
+                printer.setOutputFormat(QPrinter.PdfFormat)
+                printer.setOutputFileName(pdf)
+                printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
+                printer.setPageOrientation(QtGui.QPageLayout.Landscape)
+                doc = w.build_report_document(printer)
+                self.assertIn("再現性 総合", doc.toPlainText())
+                self.assertIn("rep.png", doc.toHtml())
+                doc.print_(printer)
+                pd = QPdfDocument(None)
+                pd.load(pdf)
+                self.assertEqual(pd.pageCount(), 1)
+                self.assertEqual(gui.report_pages(doc, printer), 1)
+                pd.close()
+
 
 if __name__ == "__main__":
     unittest.main()

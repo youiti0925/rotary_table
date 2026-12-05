@@ -247,7 +247,8 @@ class PanelBase(WizardBase):
         from PySide6 import QtWidgets
         self.settings.update(focas_backup_dir=str(self.work / "控え"), focas_write_log_csv=str(self.work / "log.csv"),
                              focas_families={"31": "31i"}, basic_from_machine_dir=str(self.work / "取ったBASIC"),
-                             focas_registry_csv=str(self.work / "ledger.csv"))
+                             focas_registry_csv=str(self.work / "ledger.csv"),
+                             model_standard_csv=str(self.work / "型式の標準.csv"))   # リポジトリのマスタに書かない
         self.lib = FakeFwlib(scenario=copy.deepcopy(self.scenario))
         self.saved = []
         m = self.lib.m                                   # この機械の Z 軸(A3)に、仮のモーター 290 が付いていて、2022 は 0
@@ -350,6 +351,44 @@ class TestKataSearch(PanelBase):
         self.assertEqual(p.kata_res["groups"], [])
         self.assertFalse(p.products)
         self.assertFalse(p.b_main.isEnabled())
+
+
+class TestModelStandard(PanelBase):
+    """在庫品: 札を選ぶと型式の標準になり、次は伝票番号の欄に型式を入れるだけで入る（2026-12-05 利用者が決定）。"""
+
+    def test_pick_registers_and_next_time_is_automatic(self):
+        self.settings["product_list_index"] = str(self.work / "一覧索引.json")
+        self.settings["model_standard_csv"] = str(self.work / "型式の標準.csv")
+        p = self.panel()
+        p.start()
+        p.e_seiban.setText("RTV-510")                    # 伝票番号の欄に型式 → 標準が無いので一覧
+        p._search()
+        self.assertEqual(len(p.kata_res["groups"]), 1)
+        p._kata_use(p.kata_res["groups"][0])
+        self.assertTrue(p.products)
+        p2 = self.panel()
+        p2.start()
+        p2.e_seiban.setText("rtv510")
+        p2._search()
+        self.assertIsNone(p2.kata_res)                    # 一覧は出さずに標準が入る
+        self.assertTrue(p2.products)
+        self.assertEqual(p2.seiban, "50014984")
+        btns = [b.objectName() for b in p2.findChildren(type(p2.b_main))]
+        self.assertIn("kata_std", btns)
+        p2._main()
+        self.assertEqual(p2.page, "unit")
+
+    def test_unchecked_does_not_register(self):
+        self.settings["product_list_index"] = str(self.work / "一覧索引.json")
+        self.settings["model_standard_csv"] = str(self.work / "型式の標準.csv")
+        p = self.panel()
+        p.start()
+        p.kata_make_std = False
+        p.e_seiban.setText("RTV-510")
+        p._search()
+        p._kata_use(p.kata_res["groups"][0])
+        from nd287_app import model_standard
+        self.assertIsNone(model_standard.lookup("RTV-510", self.settings["model_standard_csv"]))
 
 
 class TestPanel(PanelBase):

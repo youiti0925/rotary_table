@@ -74,6 +74,16 @@ class Planner:
         res["groups"] = list(res["groups"]) + list(a["extra_rows"](model) or [])
         return res
 
+    def standard(self, model):
+        """型式の標準（かんたん作成と同じ）。戻り値 (標準の行 か None, 一覧の1行 か None)。"""
+        from . import model_standard
+        rec = model_standard.lookup(model, self.w.model_standard_path())
+        return rec, self.w.standard_group(rec)
+
+    def register_standard(self, g):
+        from . import model_standard
+        return model_standard.register(g, path=self.w.model_standard_path())
+
     def use_group(self, g):
         """一覧から選んだ1行を、伝票番号で探したときと同じ形で使う（かんたん作成の use_product_group）。"""
         self.w.use_product_group(g)
@@ -857,7 +867,7 @@ class MachineInPanel(QtWidgets.QWidget):
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
-        e.setPlaceholderText("例 50014623")
+        e.setPlaceholderText("例 50014623　（在庫品は型式 TWA-160）")
         e.returnPressed.connect(self._search)
         self.extra.addWidget(e)
         self.e_seiban = e
@@ -901,7 +911,27 @@ class MachineInPanel(QtWidgets.QWidget):
             b.setEnabled(False)
             self._lab("さがしています…（初めての時だけ数分かかります。下に進み具合が出ます）", GREY)
             return
+        chk = QtWidgets.QCheckBox("選んだものを、この型式の標準にする（次から型式を入れるだけで入ります）")
+        chk.setChecked(getattr(self, "kata_make_std", True))
+        chk.toggled.connect(lambda on: setattr(self, "kata_make_std", bool(on)))
+        chk.setStyleSheet(f"font-size:{self._fs(13)}px;")
+        self.extra.addWidget(chk)
         res = getattr(self, "kata_res", None)
+        picked = getattr(self, "kata_pick", None)
+        if res is None and picked is not None and getattr(self, "kata_std_rec", None):     # 標準から入れた（一覧はまだ出していない）
+            from . import model_standard
+            lines = PS.card_lines(picked) if picked.get("axes") else [model_standard.label(self.kata_std_rec)]
+            bt = QtWidgets.QPushButton("✓ " + "\n".join([model_standard.label(self.kata_std_rec)] + lines[1:]))
+            bt.setObjectName("kata_std")
+            bt.setStyleSheet("QPushButton{text-align:left; padding:8px 10px; border-radius:6px; "
+                             f"font-size:{self._fs(14)}px; background:#DCFCE7; border:2px solid #16A34A; color:#1F2937;}}")
+            self.extra.addWidget(bt)
+            b2 = QtWidgets.QPushButton("選び直す（型式でさがした一覧を出す）")
+            b2.setObjectName("back")
+            b2.setCursor(QtCore.Qt.PointingHandCursor)
+            b2.clicked.connect(lambda _c=False: self._kata_search())
+            self.extra.addWidget(b2)
+            return
         if res is None:
             return
         groups = res.get("groups") or []
@@ -913,7 +943,6 @@ class MachineInPanel(QtWidgets.QWidget):
                   "使うものを押してください。上ほど型式が近く、件数の多いものです", GREY)
         if res.get("too_many"):
             self._lab(f"合うものが多いので、新しい伝票から {PS.MAX_DETAIL} 件だけ中身を読みました。型式を詳しく入れると全部出ます", AMBER)
-        picked = getattr(self, "kata_pick", None)
         if picked is not None and not getattr(self, "_kata_all", False):     # 選んだあとは、選んだ札だけ（ほかは押すと出る）
             shown = [(groups.index(picked) if picked in groups else 0, picked)]
         else:
@@ -1000,10 +1029,34 @@ class MachineInPanel(QtWidgets.QWidget):
             self._render()
         self._spawn(work, done)
 
-    def _kata_use(self, g):
+    def _model_entry(self, model):
+        from . import model_standard
+        self.kata_query = model
+        rec, g = self.planner.standard(model)
+        if g is not None:
+            self.kata_res, self.kata_std_rec = None, rec
+            self._kata_use(g, from_std=True)
+            self._msg(f"{model_standard.label(rec)} を入れました。ちがうときは「選び直す」", GREENB)
+            return
+        self.kata_std_rec = None
+        self._render()
+        if getattr(self, "e_kata", None) is not None:
+            self.e_kata.setText(model)
+        if rec is not None:
+            self._msg(f"{model_standard.label(rec)} のデータが見つかりません。一覧から選び直してください", AMBER)
+        self._kata_search()
+
+    def _kata_use(self, g, from_std=False):
         """選んだ1行を使う。伝票番号で探したときと同じところから先へ（合う号機の一覧 → 人が選ぶ → つなぐ → 軸は自動）。"""
         self.kata_pick = g
         self._kata_all, self._kata_scroll = False, True
+        if not from_std:
+            self.kata_std_rec = None
+            if getattr(self, "kata_make_std", True):        # この型式の標準にする（既定は入。札の上のチェック）
+                try:
+                    self.kata_std_rec = self.planner.register_standard(g)
+                except OSError:
+                    self.kata_std_rec = None
         self.seiban = str(g.get("seiban") or "")
         self._set_products(self.planner.use_group(g))
         if self.products and not g.get("source"):
@@ -1122,6 +1175,10 @@ class MachineInPanel(QtWidgets.QWidget):
         sb = self.e_seiban.text().strip()
         if not sb:
             self._msg("受注伝票番号を入れてください", AMBER)
+            return
+        from . import model_standard
+        if model_standard.looks_like_model(sb):            # 伝票番号の無い在庫品: 型式の標準 → 無ければ型式でさがす
+            self._model_entry(sb)
             return
         self.seiban = sb
         self.kata_pick = None

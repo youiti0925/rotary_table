@@ -126,6 +126,7 @@ from . import flow_guide
 from . import main_top
 from . import wizard_programs as WP
 from . import kind_runtime as KR
+from . import model_standard
 from . import serial_suffix as SS
 from .serial_suffix_ui import SuffixPanel
 from . import controllers
@@ -6339,7 +6340,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         f1 = QtWidgets.QVBoxLayout(box1)
         srow = QtWidgets.QHBoxLayout()
         self.e_seiban = QtWidgets.QLineEdit()
-        self.e_seiban.setPlaceholderText("受注伝票番号（例 50013078）")
+        self.e_seiban.setPlaceholderText("受注伝票番号（例 50013078）。伝票番号が無い在庫品は型式（例 TWA-160）")
         self.e_seiban.returnPressed.connect(self.search)
         b_search = QtWidgets.QPushButton("探す")
         b_search.setObjectName("primary"); b_search.clicked.connect(self.search)
@@ -7752,6 +7753,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
     # ----- ① 探す -----
     def search(self):
         seiban = self.e_seiban.text().strip()
+        if seiban and model_standard.looks_like_model(seiban):      # 伝票番号の欄に型式（在庫品など）→ 型式の標準／型式で探す
+            self.search_model_entry(seiban)
+            return
         self._clear_found()
         if not seiban:
             self.lbl_found.setText("Seiban を入力してください（型式だけで探すなら下の『型式で探す』）。")
@@ -7835,8 +7839,55 @@ class ParamWizardDialog(QtWidgets.QDialog):
                           int(self.settings.get("closed_loop_full", 1))),
                     extra_rows=self.product_pick_rows)
 
-    def use_product_group(self, g):
-        """型式で探した一覧から選んだ1行を、受注番号で探したときと同じ形で①に入れる（その先は今までどおり）。"""
+    # ----- 型式の標準（伝票番号の無い在庫品。2026-12-05 利用者が決定）-----
+    def model_standard_path(self):
+        return str(self.settings.get("model_standard_csv") or model_standard.default_path())
+
+    def standard_group(self, rec):
+        """標準の1行 → 一覧の1行（product_search の形）。もとのファイル・特注・登録が見つからなければ None。"""
+        from . import product_search as PS
+        if not rec:
+            return None
+        src = rec.get("出どころ") or "製品データ"
+        loop = (self.settings.get("closed_loop_number", "1815"), int(self.settings.get("closed_loop_bit", 1)),
+                int(self.settings.get("closed_loop_full", 1)))
+        if src == "特注パラ":
+            for r in xls_param.search_index(self._custom_index, model=rec.get("型式", "")):
+                if r.get("path", "") == rec.get("特注の場所", "") and r.get("sheet", "") == rec.get("特注のシート", ""):
+                    return PS.group_from_item(self._custom_item(r), "特注パラ", loop)
+            return None
+        if src == "登録(DB)":
+            for e in self._db_entries:
+                if str(e.id) == str(rec.get("登録の番号", "")):
+                    return PS.group_from_item(self._db_item(e), "登録(DB)", loop)
+            return None
+        files = {k: rec.get(c, "") for k, c in (("傾斜", "傾斜のファイル"), ("回転", "回転のファイル")) if rec.get(c)}
+        if not files or not all(Path(p).is_file() for p in files.values()):
+            return None
+        return {"model": rec.get("型式", ""), "files": files, "seiban": rec.get("もとの伝票", ""), "seibans": [],
+                "count": 1, "two_axis": len(files) >= 2, "fanuc": True, "axes": [], "level": 0}
+
+    def search_model_entry(self, model):
+        """型式が入った（伝票番号が無い）: 型式の標準があればそれを入れる。無ければ型式で探す一覧を開く。"""
+        rec = model_standard.lookup(model, self.model_standard_path())
+        g = self.standard_group(rec)
+        self.e_model.setText(model)
+        if g is not None:
+            self.use_product_group(g, standard=rec)
+            return True
+        if rec is not None:
+            self.lbl_found.setText(f"{model_standard.label(rec)} のデータが見つかりません（消された・場所が変わった）。一覧から選び直してください。")
+        self.search_by_model()
+        return False
+
+    def use_product_group(self, g, standard=None, register=False):
+        """型式で探した一覧から選んだ1行を、受注番号で探したときと同じ形で①に入れる（その先は今までどおり）。
+        standard: 型式の標準から入れたとき、その行（文に出す）。register: 選んだものを、この型式の標準にする。"""
+        if register:
+            try:
+                standard = model_standard.register(g, path=self.model_standard_path())
+            except OSError as e:
+                self.warnings = getattr(self, "warnings", []) + [f"型式の標準を保存できませんでした: {e}"]
         self._clear_found()
         if g.get("item"):                                # 特注パラ・登録(DB)
             items = [g["item"]]
@@ -7848,6 +7899,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.e_seiban.setText(str(g.get("seiban") or ""))
             more = f"（同じ中身 {g['count']}件のうち、いちばん新しいもの）" if g.get("count", 1) > 1 else ""
             note = (f"型式から選んだ製品データ: もとの受注伝票 {g.get('seiban')}{more}。"
+                    "見つかったものにチェック（両方／必要な方）")
+        if standard:
+            note = (f"{model_standard.label(standard)} を入れました。選び直すときは『型式で探す』。"
                     "見つかったものにチェック（両方／必要な方）")
         if g.get("model"):
             self.e_model.setText(g["model"])
@@ -7863,7 +7917,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         from .product_pick_ui import ProductPickDialog
         dlg = ProductPickDialog(self, **self.product_pick_args(model))
         if dlg.exec() == QtWidgets.QDialog.Accepted and dlg.chosen:
-            self.use_product_group(dlg.chosen)
+            self.use_product_group(dlg.chosen, register=dlg.make_standard)
 
     def _clear_found(self):
         for f in self._files:
@@ -7928,7 +7982,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 "gear_db": str(e.gear or ""), "motor_no": str(e.motor_no or "")}
         tail = "　".join(b for b in (e.controller, e.axis, e.seiban, e.date) if b)
         nm = "DB" + (f"：{tail}" if tail else f"：{e.model}")
-        return {"kind": kind, "name": nm, "meta": meta, "source": "db",
+        return {"kind": kind, "name": nm, "meta": meta, "source": "db", "db_id": e.id,
                 "values": dict(e.values())}
 
     def _db_by_model(self, model):

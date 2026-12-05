@@ -4985,8 +4985,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             v.insertWidget(0, box2)
             bbx.setVisible(False)
         wrap_long_labels(self)
-        if not self._wizard:                # かんたん作成の中: 外の画面がスクロールする（中にも作ると二重になる）
-            wrap_scrollable(self, keep_bottom=1)
+        wrap_scrollable(self, keep_bottom=1)   # 画面の中に入れるときは、入れる側が外す（unwrap_scrollable）
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self._poll)
@@ -9377,6 +9376,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         d = FocasProgramSendDialog(self, self.settings, b"", fanuc.DEFAULT_EOB, wizard=True, auto=self._prog_auto,
                                    client_factory=self._prog_client_factory)
         d.setWindowFlags(QtCore.Qt.Widget)
+        unwrap_scrollable(d)                 # 外の画面がスクロールする。中にもあると二重になり「送る」の枠が1行しか見えなかった
         d.sent.connect(self._p_on_sent)
         d.inspected.connect(self._p_on_inspected)
         lay4 = self.panel4.layout()

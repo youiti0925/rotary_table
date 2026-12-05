@@ -86,6 +86,35 @@ class TestTiltRange(unittest.TestCase):
         self.assertFalse(w.is_capturing())
         self.assertEqual(w.b_start.text(), "取込開始")
 
+    def test_eval_ranges_are_registered_and_come_back_with_the_model(self):
+        # 2026-12-05 TWA-160: 評価範囲 0〜90 と -30〜90 を型式ごとに登録して、型式を入れたら戻る
+        from nd287_app import masters as M
+        w = self.w
+        w.e_model.setText("TWA-160")
+        w.e_wheel.setValue(6); w.e_wstart.setValue(-180); w.e_wend.setValue(180)
+        w.e_worm.setValue(0.6); w.e_range.setValue(6); w.e_start.setValue(0)
+        w.c_r1.setChecked(True); w.e_r1s.setValue(0); w.e_r1e.setValue(90)
+        w.c_r2.setChecked(True); w.e_r2s.setValue(-30); w.e_r2e.setValue(90)
+        spec = gui.condition_targets()["傾斜分割"]
+        rec = gui.condition_record(w, spec)
+        path = Path(self._tmp) / "t.csv"
+        M.upsert_user_condition(path, spec["fields"], rec)
+        loaded = M.load_user_conditions(path, spec["fields"])["TWA-160"]
+        p = M.user_condition_params(loaded, tilt=True)
+        self.assertEqual(p["eval_ranges"], [(0.0, 90.0), (-30.0, 90.0)])
+        self.assertEqual((p["wheel_start"], p["wheel_end"], p["wheel_pitch"]), (-180.0, 180.0, 6.0))
+        self.assertAlmostEqual(p["worm_pitch"], 0.6)
+        # 範囲の登録が無い行は None（チェックを外す）
+        self.assertEqual(M.user_condition_params({"型式": "X"}, tilt=True)["eval_ranges"], [None, None])
+        # 画面に戻す: 型式を入れ直すと評価範囲と傾斜の範囲が入り、仮の数字ではなくなる
+        w.c_r1.setChecked(False); w.c_r2.setChecked(False); w.e_wstart.setValue(-30)
+        w.masters.setdefault("user_tilt", {})["TWA-160"] = loaded
+        w._tilt_range_ok = False
+        w._apply_division_conditions("TWA-160", "TWA-160")
+        self.assertTrue(w.c_r1.isChecked() and w.c_r2.isChecked())
+        self.assertEqual((w.e_r2s.value(), w.e_r2e.value()), (-30.0, 90.0))
+        self.assertEqual(w.e_wstart.value(), -180.0)
+        self.assertFalse(w.tilt_range_unconfirmed())
 
 if __name__ == "__main__":
     unittest.main()

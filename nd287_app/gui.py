@@ -11834,6 +11834,11 @@ def condition_record(win, spec):
             "開始角度": f"{w.e_wstart.value():g}", "終了角度": f"{w.e_wend.value():g}",
             "刻み": f"{w.e_wheel.value():g}", "ウォーム刻み": f"{w.e_worm.value():g}",
             "ウォーム範囲": f"{w.e_range.value():g}", "ウォーム開始": f"{w.e_start.value():g}",
+            # 評価範囲はチェックが入っているものだけ登録する（外したものは空＝使わない）
+            "評価範囲1開始": f"{w.e_r1s.value():g}" if w.c_r1.isChecked() else "",
+            "評価範囲1終了": f"{w.e_r1e.value():g}" if w.c_r1.isChecked() else "",
+            "評価範囲2開始": f"{w.e_r2s.value():g}" if w.c_r2.isChecked() else "",
+            "評価範囲2終了": f"{w.e_r2e.value():g}" if w.c_r2.isChecked() else "",
         }
     return {
         "型式": model, "ホイール刻み": f"{w.e_wheel.value():g}",
@@ -15391,6 +15396,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_wstart.setValue(p["wheel_start"])
                 self.e_wend.setValue(p["wheel_end"])
                 self._tilt_range_ok = True
+                # 登録した評価範囲を入れる（登録が無い範囲はチェックを外す）
+                for (chk, es, ee), rng in zip(((self.c_r1, self.e_r1s, self.e_r1e),
+                                               (self.c_r2, self.e_r2s, self.e_r2e)),
+                                              p.get("eval_ranges") or [None, None]):
+                    if rng:
+                        es.setValue(rng[0]); ee.setValue(rng[1])
+                    chk.setChecked(bool(rng))
                 self.e_wheel.setValue(p["wheel_pitch"])
                 self.e_worm.setValue(p["worm_pitch"])
                 self.e_range.setValue(p["worm_range"])

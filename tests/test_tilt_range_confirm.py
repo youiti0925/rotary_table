@@ -73,6 +73,19 @@ class TestTiltRange(unittest.TestCase):
             self.w.e_wstart.setValue(0.0)
         self.assertFalse(self.w.tilt_range_unconfirmed())
 
+    def test_start_button_becomes_stop_while_capturing(self):
+        # 2026-12-05 利用者: 取込開始を押したら同じボタンが中止になり、中止のあとは取込開始に戻ってほしい
+        w = self.w
+        w.mode_combo.setCurrentText("回転分割")
+        w.e_model.setText("RWE-200"); w.e_machine.setText("M1"); w.e_operator.setText("a"); w.e_temp.setText("20")
+        self.assertEqual(w.b_start.text(), "取込開始")
+        w.b_start.click()
+        self.assertTrue(w.is_capturing())
+        self.assertEqual(w.b_start.text(), "中止")
+        w.b_start.click()
+        self.assertFalse(w.is_capturing())
+        self.assertEqual(w.b_start.text(), "取込開始")
+
 
 if __name__ == "__main__":
     unittest.main()

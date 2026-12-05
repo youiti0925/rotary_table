@@ -14030,7 +14030,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_undo.setEnabled(False)
         self.b_partial = QtWidgets.QPushButton("部分再測定")
         self.b_partial.setToolTip("選んだ系列（例 ホイールCWだけ）を測り直す。他のデータはそのまま")
-        self.b_start.clicked.connect(self.start)
+        # 取込中は同じボタンが「中止」になる。中止のあとは「取込開始」に戻り、押すと前のデータを消して測り直す（2026-12-05 利用者）
+        self.b_start.clicked.connect(self._on_start_clicked)
         self.b_auto.clicked.connect(self.auto_start)
         self.b_cancel.clicked.connect(self.cancel)
         self.b_take.clicked.connect(self.take_manual)
@@ -15570,6 +15571,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.live.setText("")
         self.counts.setText("")
         self.update_web_snapshot(with_png=True)
+        self._sync_start_button()
+
+    def is_capturing(self):
+        """取込の途中か（測り終わり・ロード表示・未開始は False）。"""
+        return self.seq is not None and not self.seq.done()
+
+    def _on_start_clicked(self):
+        """取込開始ボタン: 取込中なら中止、そうでなければ取込開始（前のデータは消して測り直す）。"""
+        if self.is_capturing():
+            self.cancel()
+        else:
+            self.start()
+        self._sync_start_button()
+
+    def _sync_start_button(self):
+        """取込開始ボタンの文字を、取込中は「中止」、それ以外は「取込開始」にそろえる。"""
+        b = getattr(self, "b_start", None)
+        if b is None:
+            return
+        if self.is_capturing():
+            b.setText("中止")
+            b.setToolTip("取込を中止します（取り込んだ点は捨てます）。もう一度［取込開始］で最初から測り直せます")
+        else:
+            b.setText("取込開始")
+            b.setToolTip("測定を始めます。前のデータが画面にあるときは、それを消して最初から測ります")
 
     def cancel(self):
         """取込中の測定を中止する（取込済みデータは破棄。自動測定も停止）"""
@@ -17035,8 +17061,10 @@ class MainWindow(QtWidgets.QMainWindow):
             parts = [f"CW {totals['cw']}/{totals['cw']}", f"CCW {totals['ccw']}/{totals['ccw']}"]
         else:
             self.counts.setText("")
+            self._sync_start_button()
             return
         self.counts.setText("データ数:  " + "　".join(parts))
+        self._sync_start_button()
 
     def poll_serial(self):
         """ND287側から送信された値を受け取り、順番どおりに箱へ入れる"""
@@ -17092,6 +17120,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.seq.done():
             self.guide.setText("測定完了 → セーブで保存")
             self.finish()
+            self._sync_start_button()   # 測り終わったら「中止」から「取込開始」に戻す
             self._flow_measured = True
             self._flow_saved = False
             self.update_web_snapshot(with_png=True)

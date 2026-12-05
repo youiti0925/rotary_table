@@ -1,0 +1,337 @@
+# -*- coding: utf-8 -*-
+"""型式から製品データ（T/R の .prm）を探して、使える可能性のあるパラメータを一覧にする（Qt なし）。
+
+なぜ: 修理品など受注伝票番号が無いものは、受注番号で探す今の入口（seiban_flow.find_seiban_files）では
+製品データに届かない（2026-12-05 利用者）。型式で共有の製品データを探し、候補を一覧で見せて人が選ぶ。
+選んだあとは受注番号で探したときと同じ流れ（使える制御装置のリスト → 人が選ぶ → つなぐ → 軸は自動）。
+
+一覧の1行 = 中身が同じ製品データのまとまり:
+  - 同じ受注伝票番号の T（傾斜）と R（回転）は組（2軸）として1行にする。
+  - 中身（パラメータの値。個体データ 1850〜1852 は除く）・モーター・検出器が同じものは1行にまとめ、
+    件数と伝票番号の一覧を持つ。使うのは、そのうち番号のいちばん大きい（新しい）伝票のデータ。
+各行に出すもの（利用者の指定）: モーター型式・2軸か・ファナックか・モーター容量・フルクロ/セミクロ・
+フルクロなら位置を読む検出器（Separate Detector 欄）。
+
+読むだけ。共有の製品データ（約1.6万件）は1件ずつ開くと遅い（1件約20ms）ので、
+  1) 先頭 4KB だけ読んだ見出し（型式・モーターなど）を索引に保存し、更新日時と大きさが同じものは読み直さない
+  2) 型式が合ったものだけ全文を読み（フル/セミ・2020・中身）、それも索引に保存する
+"""
+import hashlib
+import json
+import os
+import re
+import unicodedata
+from pathlib import Path
+
+from . import fanuc_param, prm_format, seiban_flow
+
+INDEX_VERSION = 1
+INDEX_NAME = "製品の一覧索引.json"
+EXTS = (".prm", ".txt", ".dat")
+SAME_EXCLUDE = ("1850", "1851", "1852")      # 個体データ（param_build.ZERO_INDIVIDUAL_PARAMS と同じ。中身の比べには入れない）
+MAX_DETAIL = 800                              # 1回の検索で全文を読む上限（索引にあるものは数えない）
+
+HEAD_KEYS = {"Seiban": "seiban", "Model": "model", "Axis": "axis", "Motor Model": "motor",
+             "Motor Number": "motor_no", "Motor Detector": "motor_det", "Separate Detector": "sep_det",
+             "Separate Convert.": "sep_conv", "Servo Amp Model": "amp", "Gear Rate": "gear", "DATE": "date"}
+
+
+# ------------------------------------------------------------------ 型式の照合
+def norm_model(s) -> str:
+    """全角→半角・大文字・空白とハイフンを詰める（RTV - 231 も ＲＴＶ２３１ も RTV231）。"""
+    t = unicodedata.normalize("NFKC", str(s or "")).upper()
+    return re.sub(r"[\s\-_‐−ー]", "", t)
+
+
+def match_level(query, model):
+    """0=型式がそのまま同じ／1=カンマの前が同じ（RTV-231 と RTV-231,AA）／2=入れた文字を含む。合わなければ None。"""
+    q, m = norm_model(query), norm_model(model)
+    if not q or not m:
+        return None
+    if q == m:
+        return 0
+    if q.split(",")[0] == m.split(",")[0]:
+        return 1
+    if q in m:
+        return 2
+    return None
+
+
+# ------------------------------------------------------------------ 索引
+def _load(path):
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        if d.get("v") == INDEX_VERSION and isinstance(d.get("f"), dict):
+            return d["f"]
+    except Exception:
+        pass
+    return {}
+
+
+def _save(path, files):
+    try:
+        tmp = str(path) + ".tmp"
+        Path(tmp).write_text(json.dumps({"v": INDEX_VERSION, "f": files}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        pass                                   # 索引が書けなくても探せる（毎回読むので遅いだけ）
+
+
+def _seiban_of(name, head_seiban):
+    s = str(head_seiban or "").strip()
+    if s:
+        return s
+    m = re.match(r"\d+", name[1:])
+    return m.group(0) if m else name.rpartition(".")[0][1:]
+
+
+def read_head(path) -> dict:
+    """先頭 4KB の見出し（.prm のヘッダ）。N 形式（ヘッダ無し）は空の欄になる。"""
+    with open(path, "rb") as fh:
+        hb = fh.read(4096)
+    doc = prm_format.parse_prm(hb.decode("cp932", errors="replace"))
+    return {v: prm_format.header_get(doc, k, "").strip() for k, v in HEAD_KEYS.items()}
+
+
+def read_detail(path, loop=("1815", 1, 1)) -> dict:
+    """全文を読んで: フル/セミ（1815 #1）・2020・系統（FANUC か）・中身の指紋（個体データを除く値）。"""
+    text = Path(path).read_bytes().decode("cp932", errors="replace")
+    head = {}
+    if fanuc_param.looks_like_fanuc_prm(text):          # 実機の N 形式。ヘッダが無いので値だけ
+        vals = {}
+        for ln in text.splitlines():
+            m = re.match(r"N0*(\d+)", ln.strip())
+            if m:
+                vals[m.group(1)] = ln.strip()
+        system, mode, motor_id = "FANUC", "", ""
+    else:
+        doc = prm_format.parse_prm(text)
+        head = {v: prm_format.header_get(doc, k, "").strip() for k, v in HEAD_KEYS.items()}
+        vals = {n: v for (n, v, _j, _e) in prm_format.iter_params(doc) if v != ""}
+        system = seiban_flow.detect_system(text, head.get("motor", ""), head.get("amp", ""))
+        mode = fanuc_param.closed_loop_mode(vals.get(str(loop[0])), int(loop[1]), int(loop[2]))
+        motor_id = str(vals.get("2020") or "").strip().lstrip("'")
+    same = hashlib.sha1("\n".join(f"{k}={vals[k]}" for k in sorted(vals) if k not in SAME_EXCLUDE)
+                        .encode("utf-8")).hexdigest()[:16]
+    return {"system": system, "mode": mode, "motor_id": motor_id, "same": same, "n": len(vals)}
+
+
+def scan(folder, *, index_path="", cancel=None, progress=None, prefixes=("T", "R")):
+    """製品の場所の全ファイルの見出し {名前: rec}。rec は HEAD_KEYS の欄＋ "sig"（更新日時・大きさ）＋（読んだものは）"d"（全文の結果）。
+    更新日時と大きさが同じものは索引から返す。cancel() が真なら None。progress(済み, 全部) を時々呼ぶ。"""
+    cache = _load(index_path) if index_path else {}
+    with os.scandir(folder) as it:
+        entries = sorted((e for e in it
+                          if e.name[:1].upper() in prefixes
+                          and ("." + e.name.rpartition(".")[2].lower()) in EXTS),
+                         key=lambda e: e.name)
+    out, dirty, total = {}, False, len(entries)
+    for n, e in enumerate(entries):
+        if cancel and cancel():
+            if index_path and dirty:
+                _save(index_path, {**cache, **out})          # 止めても、読んだ所までは次に使う
+            return None
+        if progress and n % 200 == 0:
+            progress(n, total)
+        try:
+            st = e.stat()
+            if not e.is_file():
+                continue
+            sig = [int(st.st_mtime_ns), int(st.st_size)]
+        except OSError:
+            continue
+        c = cache.get(e.name)
+        if c and c.get("sig") == sig:
+            out[e.name] = c
+            continue
+        try:
+            rec = read_head(e.path)
+        except Exception:
+            rec = {v: "" for v in HEAD_KEYS.values()}
+        rec["sig"] = sig
+        out[e.name] = rec
+        dirty = True
+        if index_path and n % 2000 == 1999:
+            _save(index_path, out)
+    if progress:
+        progress(total, total)
+    if index_path and (dirty or len(out) != len(cache)):
+        _save(index_path, out)
+    return out
+
+
+# ------------------------------------------------------------------ 一覧
+def axis_info(rec, motor_caps=None) -> dict:
+    """1ファイル（1軸ぶん）の、一覧に出す中身。"""
+    d = rec.get("d") or {}
+    cap, src = seiban_flow.product_capacity(rec.get("amp", ""), rec.get("motor", ""), rec.get("motor_no", ""),
+                                            d.get("motor_id", ""), motor_caps)
+    mode = d.get("mode", "")
+    return {"kind": seiban_flow.PREFIX_KIND.get((rec.get("axis") or "")[:1].upper(), rec.get("_kind", "")),
+            "motor": rec.get("motor", ""), "motor_no": rec.get("motor_no", ""), "motor_id": d.get("motor_id", ""),
+            "system": d.get("system") or seiban_flow.detect_system("", rec.get("motor", ""), rec.get("amp", "")),
+            "capacity": cap, "capacity_src": src, "voltage": seiban_flow.motor_voltage(rec.get("motor", "")),
+            "mode": mode, "encoder": rec.get("sep_det", "") if mode == "フル" else "",
+            "motor_det": rec.get("motor_det", ""), "gear": str(rec.get("gear", "")).lstrip("'"),
+            "dd": seiban_flow.is_dd_motor(rec.get("motor", ""))}
+
+
+def _snum(s):
+    m = re.match(r"\d+", str(s or ""))
+    return int(m.group(0)) if m else -1
+
+
+def search(folder, query, *, index_path="", motor_caps=None, loop=("1815", 1, 1), cancel=None, progress=None,
+           max_detail=MAX_DETAIL):
+    """型式で製品データを探して、中身の同じものをまとめた一覧を返す。読むだけ。
+    戻り値 None（止めた）か dict:
+      groups … [{"level","model","two_axis","axes":[axis_info...],"files":{種別: パス},"seiban"（使う伝票）,
+                 "seibans"（同じ中身の伝票。新しい順）,"count","fanuc"（全部の軸が FANUC）,"date"}]
+      n_files（型式が合ったファイルの数）・n_index（索引の件数）・too_many（全文を読む上限に当たった）"""
+    if not str(query or "").strip() or not folder or not Path(folder).is_dir():
+        return {"groups": [], "n_files": 0, "n_index": 0, "too_many": False}
+    heads = scan(folder, index_path=index_path, cancel=cancel, progress=progress)
+    if heads is None:
+        return None
+    by_seiban = {}
+    for name, rec in heads.items():
+        sb = _seiban_of(name, rec.get("seiban"))
+        kind = seiban_flow.PREFIX_KIND.get(name[:1].upper(), "")
+        by_seiban.setdefault(sb, {}).setdefault(kind, name)    # 同じ伝票・同じ種別が2本あれば名前順の先（find_seiban_files と同じ）
+    hit_seibans = {}
+    for name, rec in heads.items():
+        lv = match_level(query, rec.get("model"))
+        if lv is None:
+            continue
+        sb = _seiban_of(name, rec.get("seiban"))
+        hit_seibans[sb] = min(lv, hit_seibans.get(sb, 9))
+    # 型式が合った伝票のファイル（組の相手も）の全文を読む（索引に無いものだけ。上限あり）
+    want = [(sb, kind, name) for sb in hit_seibans for kind, name in by_seiban.get(sb, {}).items()]
+    read, too_many, dirty = 0, False, False
+    for i, (sb, kind, name) in enumerate(sorted(want, key=lambda t: -_snum(t[0]))):
+        rec = heads[name]
+        if rec.get("d") and rec["d"].get("loop") == list(map(str, loop)):
+            continue
+        if cancel and cancel():
+            break
+        if read >= max_detail:
+            too_many = True
+            break
+        if progress and read % 20 == 0:
+            progress(-1 - read, len(want))                      # 負の数＝全文を読んでいる途中
+        try:
+            d = read_detail(str(Path(folder) / name), loop)
+            d["loop"] = list(map(str, loop))
+            rec["d"] = d
+            dirty = True
+        except Exception:
+            pass
+        read += 1
+    if index_path and dirty:
+        _save(index_path, heads)
+    groups = {}
+    n_files = 0
+    for sb, lv in hit_seibans.items():
+        files = by_seiban.get(sb, {})
+        recs = []
+        for kind in ("傾斜", "回転"):
+            name = files.get(kind)
+            if not name or not (heads[name].get("d")):
+                continue
+            r = dict(heads[name])
+            r["_kind"] = kind
+            recs.append((kind, name, r))
+        if not recs:
+            continue
+        n_files += len(recs)
+        axes = [axis_info(r, motor_caps) for _k, _n, r in recs]
+        for a, (kind, _n, _r) in zip(axes, recs):
+            a["kind"] = a["kind"] or kind
+        key = tuple((a["kind"], a["motor"], a["motor_no"], a["mode"], a["encoder"], a["gear"], a["system"],
+                     r["d"].get("same", "")) for a, (_k, _n, r) in zip(axes, recs))
+        model = next((r.get("model") for _k, _n, r in recs if r.get("model")), "")
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {"level": lv, "model": model, "axes": axes, "two_axis": len(axes) >= 2,
+                               "files": {}, "seiban": "", "seibans": [], "count": 0, "date": "",
+                               "fanuc": all(a["system"] == "FANUC" for a in axes)}
+        g["level"] = min(g["level"], lv)
+        g["seibans"].append(sb)
+        g["count"] += 1
+        if _snum(sb) > _snum(g["seiban"]) or not g["seiban"]:
+            g["seiban"] = sb
+            g["model"] = model or g["model"]
+            g["files"] = {k: str(Path(folder) / n) for k, n, _r in recs}
+            g["date"] = next((r.get("date") for _k, _n, r in recs if r.get("date")), "")
+    out = list(groups.values())
+    for g in out:
+        g["seibans"].sort(key=_snum, reverse=True)
+    out.sort(key=lambda g: (not g["fanuc"], g["level"], -g["count"], -_snum(g["seiban"])))
+    return {"groups": out, "n_files": n_files, "n_index": len(heads), "too_many": too_many}
+
+
+# ------------------------------------------------------------------ 画面に出す文
+def axes_text(g) -> str:
+    """軸の欄: 2軸（傾斜＋回転）／回転だけ／傾斜だけ。"""
+    kinds = [a["kind"] for a in g["axes"]]
+    if len(kinds) >= 2:
+        return "2軸（" + "＋".join(kinds) + "）"
+    return (kinds[0] + "だけ") if kinds else "—"
+
+
+def loop_text(a) -> str:
+    return {"フル": "フルクロ", "セミ": "セミクロ"}.get(a.get("mode"), "不明")
+
+
+def encoder_text(a) -> str:
+    if a.get("mode") != "フル":
+        return "—"
+    return a.get("encoder") or "（データに書いてない）"
+
+
+def capacity_text(a) -> str:
+    if a.get("system") != "FANUC":
+        return "—"
+    return " ".join(x for x in (a.get("capacity") or "容量不明", a.get("voltage") or "") if x)
+
+
+def system_text(a) -> str:
+    return "ファナック" if a.get("system") == "FANUC" else (a.get("system") or "不明")
+
+
+def group_from_item(fdict, source_label, loop=("1815", 1, 1)) -> dict:
+    """かんたん作成の特注パラ（Excel）・登録(DB)の候補（_custom_item / _db_item の形）→ 一覧の1行（product の行と同じ形）。
+    検出器は特注・登録には書いてないので出さない。フル/セミは値に 1815 があれば読む。"""
+    m = fdict.get("meta") or {}
+    vals = fdict.get("values") or {}
+    mode = fanuc_param.closed_loop_mode(vals.get(str(loop[0])), int(loop[1]), int(loop[2])) if vals else ""
+    a = {"kind": fdict.get("kind") or m.get("kind") or "回転", "motor": m.get("motor", ""),
+         "motor_no": m.get("motor_no", ""), "motor_id": "", "system": m.get("system") or "FANUC",
+         "capacity": m.get("capacity", ""), "capacity_src": m.get("capacity_src", ""), "voltage": m.get("voltage", ""),
+         "mode": mode, "encoder": "", "motor_det": "", "gear": str(m.get("gear") or m.get("gear_db") or "").lstrip("'"),
+         "dd": bool(m.get("dd"))}
+    return {"level": 9, "model": m.get("model", ""), "axes": [a], "two_axis": False, "files": {},
+            "seiban": "", "seibans": [], "count": 1, "date": "", "fanuc": a["system"] == "FANUC",
+            "source": source_label, "item": fdict, "name": fdict.get("name", "")}
+
+
+def source_text(g) -> str:
+    """もとのデータの欄: 受注伝票の製品データなら番号と件数、特注・登録ならその名前。"""
+    if g.get("source"):
+        return f"{g['source']}（{g.get('name') or ''}）".replace("（）", "")
+    more = f"・同じ中身 {g['count']}件" if g.get("count", 1) > 1 else ""
+    return f"伝票 {g.get('seiban') or '—'}{more}"
+
+
+def card_lines(g) -> list:
+    """はじめてモードの札に出す行（1行目: 型式・軸・メーカー、軸ごとに モーター・容量・フル/セミ・検出器、最後にもとのデータ）。"""
+    a0 = g["axes"][0] if g.get("axes") else {}
+    lines = [f"{g.get('model') or '型式なし'}　{axes_text(g)}　{system_text(a0)}"]
+    for a in g.get("axes") or []:
+        loop = loop_text(a)
+        if a.get("mode") == "フル":
+            loop += f"・検出器 {encoder_text(a)}"
+        head = f"{a['kind']}: " if g.get("two_axis") else ""
+        lines.append(f"{head}{a.get('motor') or 'モーター不明'}（{capacity_text(a)}）　{loop}")
+    lines.append(source_text(g))
+    return lines

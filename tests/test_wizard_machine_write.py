@@ -331,3 +331,32 @@ class TestWizardMachineWrite(WizardBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestModelPick(WizardBase):
+    """かんたん作成の「型式で探す」: 一覧から選ぶと、受注番号で探したときと同じ形で①に入る（2026-12-05）。"""
+
+    def test_pick_fills_like_order_number(self):
+        from nd287_app import product_pick_ui as U
+        self.settings["product_list_index"] = str(self.work / "一覧索引.json")
+        w = self.wizard()
+        d = U.ProductPickDialog(None, **w.product_pick_args("RTV-510"), auto=False)
+        d.sync = True
+        d.start()
+        self.assertEqual(len(d.groups), 1)
+        self.assertEqual(d.tbl.item(0, 1).text(), "回転だけ")
+        self.assertEqual(d.tbl.item(0, 5).text(), "不明")         # 1815 の行が無い製品データ
+        self.assertEqual(d.tbl.item(0, 6).text(), "—")
+        d.tbl.selectRow(0)
+        self.assertTrue(d.b_use.isEnabled())
+        d._use()
+        w.use_product_group(d.chosen)
+        self.assertEqual(w.e_seiban.text(), "50014984")
+        sel = w._selected_files()
+        self.assertEqual(len(sel), 1)
+        self.assertEqual(sel[0]["meta"]["model"], "RTV-510,WA")
+        w2 = self.wizard()                                          # 受注番号で探したときと同じ中身
+        w2.e_seiban.setText("50014984")
+        w2.search()
+        self.assertEqual(w2._selected_files()[0]["meta"], sel[0]["meta"])
+        self.assertEqual([str(c.unit) for c, _a in w._cand], [str(c.unit) for c, _a in w2._cand])

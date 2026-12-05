@@ -57,10 +57,31 @@ class Planner:
 
     def search(self, seiban):
         """見つかった FANUC の製品（種別ごとに1つ）。戻り値 [{"kind","cap","voltage","motor_id","model","motor","name","values"}]。"""
-        from . import wizard_probe
         w = self.w
         w.e_seiban.setText(str(seiban))
         w.search()
+        return self._products()
+
+    def search_model(self, model, cancel=None, progress=None):
+        """型式で製品データ・特注パラ・登録(DB)を探した一覧（product_search。かんたん作成の「型式で探す」と同じ）。読むだけ。"""
+        from . import product_search as PS
+        a = self.w.product_pick_args(model)
+        res = PS.search(a["folder"], model, index_path=a["index_path"], motor_caps=a["motor_caps"], loop=a["loop"],
+                        cancel=cancel, progress=progress)
+        if res is None:
+            return None
+        res = dict(res)
+        res["groups"] = list(res["groups"]) + list(a["extra_rows"](model) or [])
+        return res
+
+    def use_group(self, g):
+        """一覧から選んだ1行を、伝票番号で探したときと同じ形で使う（かんたん作成の use_product_group）。"""
+        self.w.use_product_group(g)
+        return self._products()
+
+    def _products(self):
+        from . import wizard_probe
+        w = self.w
         self._pairs = {}
         out = []
         # FANUC 以外（三菱 MELDAS など）の製品は、ここでは作れない。見つかったことは伝える（「見つからない」と言わない）
@@ -841,6 +862,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.extra.addWidget(e)
         self.e_seiban = e
         self._btn("さがす", self._search)
+        self._kata_box()
         if self.products:
             self._show_products()
             self.art.set_svg(easy_art.kinds([(p["kind"], f"{p['cap']} {p['voltage']}".strip()) for p in self.products]))
@@ -851,6 +873,145 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _keep_bands(self):
         return []
+
+    # ---------------------------------------------------------------- 伝票番号が無いとき（修理品など）: 型式でさがす
+    KATA_MAX = 30                                  # 札を並べる上限（多いときは型式を詳しく入れてもらう）
+
+    def _kata_box(self):
+        """型式で製品データを探して、使える可能性のあるものを札で並べる。札を押すと、それを使う（その先は伝票番号のときと同じ）。"""
+        from . import product_search as PS
+        self._lab("伝票番号が無いとき（修理品など）は、型式でさがせます。"
+                  "共有の製品データから、使える可能性のあるものを並べます（読むだけです）。", GREY)
+        row = QtWidgets.QHBoxLayout()
+        e = QtWidgets.QLineEdit(getattr(self, "kata_query", "") or "")
+        e.setObjectName("fld")
+        e.setMaximumWidth(340)
+        e.setPlaceholderText("型式 例 RTV-231")
+        e.returnPressed.connect(self._kata_search)
+        row.addWidget(e)
+        b = QtWidgets.QPushButton("型式でさがす")
+        b.setObjectName("back")
+        b.setCursor(QtCore.Qt.PointingHandCursor)
+        b.clicked.connect(lambda _c=False: self._kata_search())
+        row.addWidget(b)
+        row.addStretch(1)
+        self.extra.addLayout(row)
+        self.e_kata = e
+        if getattr(self, "_kata_busy", False):
+            b.setEnabled(False)
+            self._lab("さがしています…（初めての時だけ数分かかります。下に進み具合が出ます）", GREY)
+            return
+        res = getattr(self, "kata_res", None)
+        if res is None:
+            return
+        groups = res.get("groups") or []
+        if not groups:
+            self._lab(f"型式『{self.kata_query}』の製品データは見つかりませんでした", AMBER)
+            return
+        n_prod = sum(1 for g in groups if not g.get("source"))
+        self._lab(f"型式『{self.kata_query}』: {len(groups)} 通り（製品データ {res.get('n_files', 0)} 件を、中身の同じものでまとめました）。"
+                  "使うものを押してください。上ほど型式が近く、件数の多いものです", GREY)
+        if res.get("too_many"):
+            self._lab(f"合うものが多いので、新しい伝票から {PS.MAX_DETAIL} 件だけ中身を読みました。型式を詳しく入れると全部出ます", AMBER)
+        picked = getattr(self, "kata_pick", None)
+        if picked is not None and not getattr(self, "_kata_all", False):     # 選んだあとは、選んだ札だけ（ほかは押すと出る）
+            shown = [(groups.index(picked) if picked in groups else 0, picked)]
+        else:
+            shown = list(enumerate(groups[:self.KATA_MAX]))
+        first = None
+        for i, g in shown:
+            lines = PS.card_lines(g)
+            if not g.get("fanuc", True):
+                lines.append("ファナック以外なので、ここでは機械に入れられません")
+            on = picked is g
+            bt = QtWidgets.QPushButton(("✓ " if on else "") + "\n".join(lines))
+            bt.setObjectName(f"kata{i}")
+            bt.setCursor(QtCore.Qt.PointingHandCursor)
+            bt.setEnabled(bool(g.get("fanuc", True)))
+            bt.setStyleSheet("QPushButton{text-align:left; padding:8px 10px; border-radius:6px; "
+                             f"font-size:{self._fs(14)}px; background:{'#DCFCE7' if on else '#FFFFFF'}; "
+                             f"border:{'2px solid #16A34A' if on else '1px solid #CBD5E1'}; color:#1F2937;}}"
+                             "QPushButton:disabled{color:#92400E; background:#FEF3C7;}")
+            bt.clicked.connect(lambda _c=False, k=g: self._kata_use(k))
+            self.extra.addWidget(bt)
+            first = first or bt
+        if len(shown) == 1 and picked is not None and len(groups) > 1 and not getattr(self, "_kata_all", False):
+            b2 = QtWidgets.QPushButton(f"ほかの候補も見る（{len(groups) - 1} 通り）")
+            b2.setObjectName("back")
+            b2.setCursor(QtCore.Qt.PointingHandCursor)
+            b2.clicked.connect(lambda _c=False: self._kata_show_all())
+            self.extra.addWidget(b2)
+        elif len(groups) > self.KATA_MAX and len(shown) > 1:
+            self._lab(f"ほか {len(groups) - self.KATA_MAX} 通り。型式を詳しく入れると絞れます", GREY)
+        if first is not None and getattr(self, "_kata_scroll", False):      # 探したら・選んだら、札が見える所まで右の札を動かす
+            self._kata_scroll = False
+            QtCore.QTimer.singleShot(30, lambda b=first: self._kata_reveal(b))
+
+    def _kata_reveal(self, b):
+        """札の上の説明（何通りか）から見えるように、右の札を縦に動かす（並べ終わって大きさが決まってから）。"""
+        try:
+            if not self.right_w.isAncestorOf(b):          # 画面がもう描き直された（札は片づけ済み）
+                return
+            self.right_w.layout().activate()
+            y = b.mapTo(self.right_w, QtCore.QPoint(0, 0)).y()
+            sb = self.right_scroll.verticalScrollBar()
+            sb.setValue(max(0, min(sb.maximum(), y - 70)))
+        except RuntimeError:
+            pass
+
+    def _kata_show_all(self):
+        self._kata_all = True
+        self._kata_scroll = True
+        self._render()
+
+    def _kata_search(self):
+        q = self.e_kata.text().strip() if getattr(self, "e_kata", None) is not None else ""
+        if not q:
+            self._msg("型式を入れてください", AMBER)
+            return
+        self.kata_query, self.kata_res, self._kata_busy = q, None, True
+        self._kata_gen = getattr(self, "_kata_gen", 0) + 1
+        gen = self._kata_gen
+        self._render()
+
+        def prog(n, total):
+            t = (f"製品データの見出しを読んでいます {n:,} / {total:,} 件" if n >= 0
+                 else f"型式が合ったものの中身を読んでいます {(-1 - n):,} / {total:,} 件")
+            try:
+                self.progress_sig.emit(t)
+            except RuntimeError:
+                pass
+
+        def work():
+            return self.planner.search_model(q, cancel=lambda: gen != self._kata_gen, progress=prog)
+
+        def done(res):
+            if gen != self._kata_gen:
+                return
+            self._kata_busy = False
+            self.lbl_prog.setText("")
+            if not isinstance(res, dict) or "__error__" in res:
+                self.kata_res = {"groups": []}
+                self._render()
+                self._msg("製品データを読めませんでした: " + str((res or {}).get("__error__") if isinstance(res, dict) else ""), RED)
+                return
+            self.kata_res = res
+            self._kata_all, self._kata_scroll = False, True
+            self._render()
+        self._spawn(work, done)
+
+    def _kata_use(self, g):
+        """選んだ1行を使う。伝票番号で探したときと同じところから先へ（合う号機の一覧 → 人が選ぶ → つなぐ → 軸は自動）。"""
+        self.kata_pick = g
+        self._kata_all, self._kata_scroll = False, True
+        self.seiban = str(g.get("seiban") or "")
+        self._set_products(self.planner.use_group(g))
+        if self.products and not g.get("source"):
+            self._msg(f"もとの受注伝票 {self.seiban} の製品データを使います"
+                      + (f"（同じ中身 {g['count']}件のうち、いちばん新しいもの）" if g.get("count", 1) > 1 else ""), GREENB)
+        elif self.products:
+            from . import product_search as PS
+            self._msg(f"{PS.source_text(g)} の値を使います", GREENB)
 
     def _show_products(self):
         for p in self.products:
@@ -963,7 +1124,12 @@ class MachineInPanel(QtWidgets.QWidget):
             self._msg("受注伝票番号を入れてください", AMBER)
             return
         self.seiban = sb
-        self.products = self.planner.search(sb)
+        self.kata_pick = None
+        self._set_products(self.planner.search(sb))
+
+    def _set_products(self, products):
+        """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
+        self.products = products
         self.job, self.rows, self._job_error = None, [], ""
         self.semi, self.semi_report, self._semi_searched, self._semi_busy = [False] * len(self.products), [], set(), False
         self._semi_forced = set()

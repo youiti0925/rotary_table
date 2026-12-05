@@ -309,6 +309,49 @@ class PanelBase(WizardBase):
         self.assertTrue(p.rd["ok"], p.rd)
 
 
+class TestKataSearch(PanelBase):
+    """伝票番号が無いとき（修理品など）: 型式で製品データを探して札から選ぶ → その先は伝票番号のときと同じ（2026-12-05 利用者）。"""
+
+    def test_model_search_then_same_flow_as_order_number(self):
+        self.settings["product_list_index"] = str(self.work / "一覧索引.json")
+        p = self.panel()
+        p.start()
+        self.assertEqual(p.page, "order")
+        p.e_kata.setText("rtv510")                                 # 小文字・ハイフン無しでも
+        p._kata_search()
+        groups = p.kata_res["groups"]
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["seiban"], "50014984")
+        cards = [w for w in p.findChildren(type(p.b_main)) if w.objectName().startswith("kata")]
+        self.assertEqual(len(cards), 1)
+        self.assertIn("RTV-510,WA", cards[0].text())
+        self.assertIn("αiS8/4000-B", cards[0].text())
+        self.assertIn("不明", cards[0].text())                     # この製品データには 1815 の行が無い（フル/セミを決めない）
+        self.assertIn("ファナック", cards[0].text())
+        cards[0].click()
+        self.assertTrue(p.products)
+        self.assertEqual(p.seiban, "50014984")
+        self.assertTrue(p.b_main.isEnabled())
+        p._main()
+        self.assertEqual(p.page, "unit")                            # 合う号機の一覧（選ぶのは人）
+        self.pick(p, "23")
+        p._main()
+        self.assertEqual(p.page, "connect")
+        p._read()
+        self.assertTrue(p.rd["ok"], p.rd)
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)       # 読むだけ
+
+    def test_not_found(self):
+        self.settings["product_list_index"] = str(self.work / "一覧索引.json")
+        p = self.panel()
+        p.start()
+        p.e_kata.setText("ZZZ-999")
+        p._kata_search()
+        self.assertEqual(p.kata_res["groups"], [])
+        self.assertFalse(p.products)
+        self.assertFalse(p.b_main.isEnabled())
+
+
 class TestPanel(PanelBase):
     def test_first_screen_reads_only_and_shows_the_unit(self):
         p = self.panel()

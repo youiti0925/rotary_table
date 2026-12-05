@@ -10,6 +10,7 @@
     python -m nd287_app --port COM3 --baud 19200 --parity N
     nd287_bunkatsu.exe --install [--quiet]  # このPCに入れる（配布セットの インストール.bat から）
     nd287_bunkatsu.exe --self-shots <フォルダ>   # 自分の画面を写して閉じる（練習の場所。self_shots.py）
+    nd287_bunkatsu.exe --self-shots <フォルダ> --kata RTV-231   # 型式でさがす画面だけ写す（共有の製品データを読むだけ）
     nd287_bunkatsu.exe --cli-write plan|write|check|status ...   # 機械へ書く（画面なし。cli_write.py）
 """
 
@@ -38,7 +39,8 @@ def main():
         from .settings import app_dir as _real_dir
         prepare(_real_dir())
         from .self_shots import run as shots_run
-        sys.exit(shots_run(out, load_settings()))
+        kata = sys.argv[sys.argv.index("--kata") + 1] if "--kata" in sys.argv[1:-1] else None    # 型式でさがす画面だけ（本物の製品データを読むだけ）
+        sys.exit(shots_run(out, load_settings(), kata=kata))
     practice = "--practice" in sys.argv[1:]
     if practice:                    # 練習モード: 本番の設定・マスタ・測定データ・機械を汚さない（practice.py）
         sys.argv = [a for a in sys.argv if a != "--practice"]

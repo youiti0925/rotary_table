@@ -694,11 +694,19 @@ class Family0iD(Family):
     name = "0i-D"
 
 
+class Family0iF(Family31i):
+    """0i-F（系列 D4F1・D6F1）。FOCAS の命令は 30i 系と同じ並び（FOCAS2 の説明書で 30i/31i と同じ組）。
+    2026-12-05 実機（0i-F 版 22.0）: 状態の並びは 31i と同じ値の出方（自動 4・リセット 0・非常停止 1）。
+    書込は「確認済みの型」を機種ごとに持つので、0i-F では同じ値を書く確認を通すまで書かない。"""
+    name = "0i-F"
+    implemented = True
+
 class Family18i(Family):
     name = "18i"
 
 
-FAMILY_CLASSES = {"31i": Family31i, "0i-D": Family0iD, "18i": Family18i}
+FAMILY_CLASSES = {"31i": Family31i, "0i-D": Family0iD, "0i-F": Family0iF, "18i": Family18i}
+ZERO_I_F_SERIES = ("D4F", "D6F")      # 0i-F の系列（D4F1＝M系・D6F1＝T系）
 
 
 # ---------------------------------------------------------------------------
@@ -798,6 +806,8 @@ class Helper:
             raise
         self.info = info
         fam = self.families.get(info["cnc_type"])
+        if fam is None and info["cnc_type"] == "0" and str(info.get("series") or "").upper().startswith(ZERO_I_F_SERIES):
+            fam = "0i-F"                     # 0i-D とは系列で分ける（設定に無くても 0i-F は系列で決める）
         self.family = fam if fam in FAMILY_CLASSES else None
         return {"connected": True, "cnc_type": info["cnc_type"], "family": self.family,
                 "supported": bool(self.family and FAMILY_CLASSES[self.family].implemented)}

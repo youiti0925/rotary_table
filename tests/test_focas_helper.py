@@ -507,8 +507,26 @@ class TestFamilies(unittest.TestCase):
         self.assertTrue(r["supported"])
         self.assertTrue(run("prog_info")["ok"])
 
+    def test_0i_f_is_chosen_by_series_and_reads(self):
+        # 2026-12-05 実機 0i-F: 機種 "0"・系列 D4F1。設定に無くても系列で 0i-F として読める
+        lib, hp = make()
+        lib.m.cnc_type, lib.m.series = b"0 ", b"D4F1"
+        run = Run(hp)
+        r = run.ok("connect", host="127.0.0.1")
+        self.assertEqual(r["family"], "0i-F")
+        self.assertTrue(r["supported"])
+        self.assertTrue(run.ok("status")["interpreted"])
+
+    def test_0i_other_series_stays_unsupported(self):
+        lib, hp = make()
+        lib.m.cnc_type, lib.m.series = b"0 ", b"D4C1"          # 0i-D の系列
+        r = Run(hp).ok("connect", host="127.0.0.1")
+        self.assertIsNone(r["family"])
+        self.assertFalse(r["supported"])
+
     def test_family_names_exist(self):
         self.assertTrue(H.FAMILY_CLASSES["31i"].implemented)
+        self.assertTrue(H.FAMILY_CLASSES["0i-F"].implemented)
         self.assertFalse(H.FAMILY_CLASSES["0i-D"].implemented)
         self.assertFalse(H.FAMILY_CLASSES["18i"].implemented)
 

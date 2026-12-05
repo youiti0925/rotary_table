@@ -18806,10 +18806,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 blocks=self.repeat_blocks() if self.is_combined() else [],
                 repeats=self.e_repeats.value(),
             )
-        model = self.e_model.text().strip() or "MEASURE"
+        model = self.e_model.text().strip()
         # FANUCのコメントは英数字のみ。モード名はローマ字にしておく
         # （日本語のまま渡すと消えるか "?" になり、読取エラーの原因になる）
-        params["title"] = f"{model} {MODE_TAGS.get(self.current_mode(), '')}".strip()
+        # 2026-12-05 利用者: アプリが作ったと一目でわかるよう ND287 で始める（片付けの目印にもなる）
+        params["title"] = " ".join(x for x in ("ND287", model, MODE_TAGS.get(self.current_mode(), "")) if x)
         params["machine"] = self.e_machine.text().strip()
         ProgramDialog(self, self.settings, params).exec()
 

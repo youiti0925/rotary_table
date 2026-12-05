@@ -337,17 +337,13 @@ def _migrate_fanuc(settings: dict, raw: dict):
 
 
 def _migrate_prog_numbers(settings: dict, raw: dict):
-    """前の既定の番号（O0100・O1000）のままなら、1度だけ O7900・O7910 にする（2026-12-05 利用者）。
-    人が別の番号にしていたら、そのまま。1度だけ（prog_numbers_7900 を立てる）。"""
+    """1度だけ、測定プログラムの番号を O7900・O7910 にする（2026-12-05 利用者「O7900でいいよ」）。
+    それまでの番号（O0100・O1000、29号機で手のプログラムを避けた O0161・O1610 など）は
+    決める前の仮の番号なので全部移す。以後は設定で変えた番号をそのまま使う（prog_numbers_7900 を立てる）。"""
     if not raw or settings.get("prog_numbers_7900"):
         return
-    try:
-        if int(raw.get("fanuc_main_number", 100)) == 100:
-            settings["fanuc_main_number"] = 7900
-        if int(raw.get("fanuc_rep_sub_number", 1000)) == 1000:
-            settings["fanuc_rep_sub_number"] = 7910
-    except (TypeError, ValueError):
-        pass
+    settings["fanuc_main_number"] = 7900
+    settings["fanuc_rep_sub_number"] = 7910
     settings["prog_numbers_7900"] = True
 
 

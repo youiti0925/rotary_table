@@ -4220,14 +4220,14 @@ class FocasWriteDialog(QtWidgets.QDialog):
         res = self._result
         touched = len(res.written()) if res is not None else 0
         completed = res is not None and res.job_kind == "completed"   # 前回の最後まで成功した書込
-        self.b_undo.setVisible(not completed)
-        base = self._undo_name()
+        # 前回の最後まで成功した書込も、一覧を見て確かめてから戻せる（測定・保存のあとで戻す。2026-12-05 利用者）
+        self.b_undo.setVisible(True)
+        base = "前回書いた分を元の値に戻す" if completed else self._undo_name()
         self.b_undo.setText(f"{base}（{touched} 件）" if touched else base)
         have_backup = bool(self._backup)
-        self.b_undo.setEnabled(idle and c and have_backup and touched > 0 and not self._undone
-                               and not completed)
+        self.b_undo.setEnabled(idle and c and have_backup and touched > 0 and not self._undone)
         why = ""
-        if touched > 0 and not self._undone and not completed:
+        if touched > 0 and not self._undone:
             if not c:
                 why = "元に戻すには、機械につないでください。"
             elif not have_backup:
@@ -4390,9 +4390,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         if (self._busy or res is None or not res.written() or self.client is None
                 or not self._connected or not self._backup):
             return
-        if res.job_kind == "completed":     # 前回の最後まで成功した書込は戻さない（ボタンも隠している）
+        completed = res.job_kind == "completed"
+        if completed and not self._confirm_completed_undo(res):   # 前回の最後まで成功した書込は、一覧を見せて確かめる
             return
-        if res.job_old and not self._confirm_old_undo(res):
+        if res.job_old and not completed and not self._confirm_old_undo(res):
             return
         client = self.client
         folder, info = self._backup
@@ -4407,9 +4408,23 @@ class FocasWriteDialog(QtWidgets.QDialog):
             return focas_ops.run_undo(
                 client, res, cnc_id=cnc_id, backup_info=info, settings=self.settings, family=family,
                 ctx=ctx, cancel=lambda: self._cancel, progress=progress, log_path=log,
-                job_path=str(jdir / ("元に戻す_" + focas_ops.JOB_NAME)))
+                job_path=str(jdir / ("元に戻す_" + focas_ops.JOB_NAME)), allow_completed=completed)
 
         self._run(work, self._undo_ok, self._undo_failed, mode="undo")
+
+    def _confirm_completed_undo(self, res):
+        """前回の、最後まで成功した書込を元の値に戻す前の確認。番号ごとに『書いた値 → 元の値』を並べる。"""
+        rows = [f"N{it['no']:05d} {it.get('label') or ''}: {it.get('new')} → {it.get('old')}"
+                for it in res.written()]
+        more = f"\n…ほか {len(rows) - 30} 件" if len(rows) > 30 else ""
+        return QtWidgets.QMessageBox.question(
+            self, "前回書いた分を元の値に戻します",
+            f"{res.job_time or ''} に書いた {len(rows)} 件を、書く前（控え）の値に戻します。\n\n"
+            + "\n".join(rows[:30]) + more
+            + "\n\n今の値が『書いた値』でない番号があれば、そこで止めて戻しません（人が機械で変えたかもしれないため）。"
+              "\n戻したあとは、電源の入れ直しが要ることがあります。\n\n元に戻しますか？",
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No) == QtWidgets.QMessageBox.Yes
 
     def _confirm_old_undo(self, res):
         """古い（OLD_JOB_DAYS 日以上前の）途中のジョブを元に戻す前の確認（1回）。戻してよければ True。"""
@@ -8238,8 +8253,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
         else:
             self.cmb_ctrl.addItem("（制御装置を選択）", -1)
             for i, (c, asg) in enumerate(self._cand):
-                amap = "  ".join(f"{nc_param.axis_name(seiban_flow_axis(a))}:{c.caps[a]}"
-                                 for a in asg)
+                # どの製品（傾斜・回転）がどの軸に乗るかを書く。同じ号機で軸の割当だけ違う行が並ぶと、
+                # 「X:20A Y:20A」と「Y:20A X:20A」では見分けにくい（2026-12-05 29号機 TWA-160）
+                amap = "  ".join(
+                    (f"{sel[k]['kind']}→" if len(sel) > 1 and k < len(sel) else "")
+                    + f"{nc_param.axis_name(seiban_flow_axis(a))}:{c.caps[a]}"
+                    for k, a in enumerate(asg))
                 if temp and by_unit:
                     amap = "（軸は機械から自動）"
                 star = "★つながっている機械  " if conn_unit and str(c.unit) == conn_unit else ""

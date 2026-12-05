@@ -854,8 +854,13 @@ def verify_all(client, newtext, types, items, *, progress=None):
 
 
 def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None, cancel=None,
-             progress=None, on_item=None, log_path=None, job_path=None, verified_extra=()):
+             progress=None, on_item=None, log_path=None, job_path=None, verified_extra=(),
+             allow_completed=False):
     """書いた分（touched）を、逆の順で旧値に書き戻す。自動では呼ばない（ボタンから）。
+
+    allow_completed=True: 前回の、最後まで成功した書込（電源を入れ直したあと・画面を閉じたあと）も戻す。
+    人が一覧を見て確かめたときだけ渡す（2026-12-05 利用者: 測定・保存のあとで元に戻したい）。
+    その場合も、1件ごとに今の値が『書いた値』でなければ止める（人が機械で変えたかもしれない）。
 
     各件の直前の値が「書いた値」（または読み戻した値）でも「元の値」でもなければ止める
     （人が機械で変えたかもしれない）。もう元の値になっていれば何もしない。
@@ -866,7 +871,7 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
     stop = cancel or (lambda: False)
     # 前回の、最後まで成功した書込（書込ジョブ.json から探した結果）は戻さない。
     # 今の画面で書いた直後の結果（job_kind が無い）だけ戻せる
-    if getattr(result, "job_kind", None) == "completed":
+    if getattr(result, "job_kind", None) == "completed" and not allow_completed:
         raise WriteRefused(["前回の、最後まで成功した書込は、ここからは戻しません。"
                             "そのあとに機械の値が変わっているかもしれないので、何も戻していません"])
     # verified_extra: 同じ値を書く確認が通らなかった型を、その1件だけ元に戻すときに渡す

@@ -273,7 +273,15 @@ class TestDialog(WriteDialogBase):
     def jobs(self):
         return list(Path(self.settings["focas_backup_dir"]).rglob(O.JOB_NAME))
 
-    def test_2_start_undo_itself_refuses_a_completed_earlier_write(self):
+    def _answer(self, ans, seen):
+        from PySide6 import QtWidgets
+        orig = QtWidgets.QMessageBox.question
+        QtWidgets.QMessageBox.question = staticmethod(
+            lambda parent, title, body, *a, **k: (seen.append((title, body)) or ans))
+        self.addCleanup(setattr, QtWidgets.QMessageBox, "question", orig)
+
+    def test_2_a_completed_earlier_write_is_undone_only_after_the_list_is_confirmed(self):
+        from PySide6 import QtWidgets
         d = self.dialog()
         self.go(d)
         d.b_write.click()
@@ -283,12 +291,35 @@ class TestDialog(WriteDialogBase):
         d2 = self.dialog(values={"22": "1"})
         self.go(d2)
         self.assertEqual(d2._result.job_kind, "completed")
-        self.assertTrue(d2.b_undo.isHidden())
+        self.assertFalse(d2.b_undo.isHidden())
         n = self.writes()
-        d2.start_undo()                                             # ボタンが隠れていても、関数が断る
+        seen = []
+        self._answer(QtWidgets.QMessageBox.No, seen)
+        d2.start_undo()                                             # 一覧を見せて「いいえ」なら書かない
         self.wait(d2)
         self.assertEqual(self.writes(), n)
+        self.assertIn("N00020", seen[0][1])
+        self._answer(QtWidgets.QMessageBox.Yes, seen)
+        d2.start_undo()                                             # 「はい」でも、人が変えた番号は戻さない
+        self.wait(d2)
         self.assertEqual(self.machine_value(20), "7")
+        self.assertIn("人が機械で変えたかもしれない", d2.txt_result.toPlainText())
+
+    def test_2b_a_completed_earlier_write_goes_back_after_confirming(self):
+        from PySide6 import QtWidgets
+        d = self.dialog()
+        self.go(d)
+        before20, before21 = self.machine_value(20), self.machine_value(21)
+        d.b_write.click()
+        self.wait(d)
+        d.close()
+        d2 = self.dialog(values={"22": "1"})
+        self.go(d2)
+        self._answer(QtWidgets.QMessageBox.Yes, [])
+        d2.start_undo()
+        self.wait(d2)
+        self.assertEqual(self.machine_value(20), before20)
+        self.assertEqual(self.machine_value(21), before21)
 
     def test_5_an_unreadable_undo_record_is_shown_as_unknown_and_not_hidden(self):
         self.client.lib.sc["write_rc_at"] = {"2": 13}

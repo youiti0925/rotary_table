@@ -47,6 +47,8 @@ def main():
         from .practice import prepare
         from .settings import app_dir as _real_dir
         prepare(_real_dir())
+    from . import crash_log         # 落ちたとき、どこで落ちたかを「記録\落ちた記録.txt」に残す
+    crash_log.install()
     ap = argparse.ArgumentParser(description="ND287 分割測定アプリ")
     ap.add_argument(
         "--port",

@@ -127,5 +127,21 @@ class TestTiltRange(unittest.TestCase):
         self.assertFalse(w.lbl_axis_caution.isHidden())            # 2軸の回転軸を測るときも出す
 
 
+    def test_choosing_the_mode_again_brings_that_modes_registration(self):
+        # 2026-12-05: 回転で TWA-160 を入れてから 傾斜分割+再現 に選び直すと、仮の −30〜110 のままだった
+        w = self.w
+        w.masters.setdefault("user_tilt", {})["TWA-160"] = {
+            "型式": "TWA-160", "開始角度": "-180", "終了角度": "180", "刻み": "6",
+            "ウォーム刻み": "0.6", "ウォーム範囲": "6", "ウォーム開始": "0"}
+        w.mode_combo.setCurrentText("回転分割")
+        w.e_model.setText("TWA-160")
+        w.on_model_entered()
+        i = w.mode_combo.findText("傾斜分割+再現")
+        w.mode_combo.setCurrentIndex(i)
+        w.mode_combo.activated.emit(i)                 # 人が選んだときだけ出る合図
+        self.assertEqual((w.e_wstart.value(), w.e_wend.value(), w.e_wheel.value()), (-180.0, 180.0, 6.0))
+        self.assertFalse(w.tilt_range_unconfirmed())
+
+
 if __name__ == "__main__":
     unittest.main()

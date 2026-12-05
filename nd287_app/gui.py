@@ -13787,6 +13787,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mode_combo = QtWidgets.QComboBox()
         self.mode_combo.addItems(MODES)
         self.mode_combo.currentTextChanged.connect(self.on_mode_changed)
+        # 人がモードを選び直したら、入っている型式の条件をそのモードの登録から入れ直す（2026-12-05: 回転で型式を入れてから
+        # 傾斜分割+再現に変えると、傾斜の登録（TWA-160）ではなく仮の −30〜110 のまま残っていた）。読み込みでモードが変わるときは入れない。
+        self.mode_combo.activated.connect(lambda _i: self.e_model.text().strip() and self.on_model_entered())
 
         # ホイールの開始/終了角度（傾斜分割用）。ラベルと配置は box_ranges 側で行う
         self.e_wstart = QtWidgets.QDoubleSpinBox()

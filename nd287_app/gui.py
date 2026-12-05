@@ -13714,6 +13714,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_wend.setRange(-360.0, 720.0)
         self.e_wend.setValue(110.0)
         self.e_wend.setSuffix(" °")
+        # −30〜110 は根拠の無い仮の数字（2026-06 に作ったときの初期値）。傾斜の範囲は製品の使い方で決まるので、
+        # 型式の表・読み込んだデータ・人の手入力のどれかで決まるまでは「決まっていない」とし、取込開始で確かめる。
+        self._tilt_range_ok = False
+        for _sp in (self.e_wstart, self.e_wend):
+            _sp.valueChanged.connect(self._tilt_range_edited)
 
         self.e_wheel = QtWidgets.QDoubleSpinBox()
         self.e_wheel.setRange(0.001, 180.0)
@@ -15049,6 +15054,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if tilt:
                 self.e_wstart.setValue(p["wheel_start"])
                 self.e_wend.setValue(p["wheel_end"])
+                self._tilt_range_ok = True
             self.e_wheel.setValue(p["wheel_pitch"])
             self.e_worm.setValue(p["worm_pitch"])
             self.e_range.setValue(p["worm_range"])
@@ -15354,6 +15360,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 p = user_condition_params(rec, tilt=True)
                 self.e_wstart.setValue(p["wheel_start"])
                 self.e_wend.setValue(p["wheel_end"])
+                self._tilt_range_ok = True
                 self.e_wheel.setValue(p["wheel_pitch"])
                 self.e_worm.setValue(p["worm_pitch"])
                 self.e_range.setValue(p["worm_range"])
@@ -15362,6 +15369,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"{text} 傾斜条件を適用: {p['wheel_start']:g}〜{p['wheel_end']:g}°"
                     f"・刻み{p['wheel_pitch']:g}°")
             else:
+                self._tilt_range_ok = False
                 self.statusBar().showMessage(
                     f"型式 {text} は傾斜条件マスタに未登録（手入力。「測定条件の登録」で登録できます）")
             return
@@ -16875,6 +16883,32 @@ class MainWindow(QtWidgets.QMainWindow):
                 order.append(it.data(QtCore.Qt.UserRole))
         return order or list(SERIES_KEYS)
 
+    def _tilt_range_edited(self, _value=None):
+        """傾斜の開始・終了を人が画面で変えた（フォーカスがある欄の変化だけ。表や読み込みからの変化は数えない）。"""
+        if self.e_wstart.hasFocus() or self.e_wend.hasFocus():
+            self._tilt_range_ok = True
+
+    def tilt_range_unconfirmed(self):
+        """傾斜の分割を測るのに、測る範囲がまだ決まっていない（仮の数字のまま）か。"""
+        return self.is_tilt() and not self.is_repeat() and not self._tilt_range_ok
+
+    def _confirm_tilt_range(self):
+        """傾斜の範囲が決まっていないとき、仮の数字で測るかを人に聞く。いいえが初めの選択。"""
+        if not self.tilt_range_unconfirmed():
+            return True
+        model = self.e_model.text().strip() or "（型式なし）"
+        ans = QtWidgets.QMessageBox.question(
+            self, "傾斜の範囲",
+            f"型式 {model} の傾斜の測る範囲が、測定条件の表に登録されていません。\n"
+            f"画面の {self.e_wstart.value():g}° 〜 {self.e_wend.value():g}° は、仮に入っている数字です。\n\n"
+            "測る範囲は製品の使い方（客先の仕様）で決まり、機械のパラメータの範囲と同じとは限りません。\n"
+            "この範囲で測りますか？（違うときは［いいえ］を押して、開始角度・終了角度を直してください）",
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+        if ans != QtWidgets.QMessageBox.Yes:
+            return False
+        self._tilt_range_ok = True
+        return True
+
     def build_division_sequence(self):
         wheel_start = self.e_wstart.value() if self.is_tilt() else 0.0
         wheel_end = self.e_wend.value() if self.is_tilt() else 360.0
@@ -16913,6 +16947,8 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(
                 self, "取込開始", "終了角度は開始角度より大きくしてください"
             )
+            return
+        if not self._confirm_tilt_range():
             return
         self.seq = self.build_sequence()
         if self.is_repeat():
@@ -18121,6 +18157,8 @@ class MainWindow(QtWidgets.QMainWindow):
             (self.e_rstart, META_KEYS["rep_start"]),
             (self.e_rend, META_KEYS["rep_end"]),
         ]:
+            if key in meta and spin in (self.e_wstart, self.e_wend):
+                self._tilt_range_ok = True
             if key in meta:
                 try:
                     value = float(meta[key])
@@ -18258,6 +18296,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if len(wheel_targets) >= 2:
             self.e_wstart.setValue(wheel_targets[0])
             self.e_wend.setValue(wheel_targets[-1])
+            self._tilt_range_ok = True
             self.e_wheel.setValue(abs(wheel_targets[1] - wheel_targets[0]))
         worm_targets = data["worm_cw"][0]
         if len(worm_targets) >= 2:

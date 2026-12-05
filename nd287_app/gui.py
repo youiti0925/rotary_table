@@ -17813,9 +17813,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # 上の表＝精度PP＋傾き。単一値の主点精度・任意誤差もこちら（精度なので）
         extra = [("― 主点精度（1/N）―", self.main_grid_rows())]
         if self.is_tilt():
-            # 画面の任意誤差は補正前/後トグルに連動（ホイール/ウォームPPと同じ基準）
-            extra.append(("― 任意誤差（精度=H+W）―",
-                          self.tilt_accuracy_rows(corrected=self.show_corrected)))
+            # 画面の任意誤差は、保存（.KS）・印刷と同じ決まり（ホイール=補正なし、ウォーム=傾き補正）で出す。
+            # 補正前/後のボタンでは変えない（2026-12-05 利用者: 画面と保存の数字がずれていた。
+            # 決まりは 2026-06-11 に 261166ITY の旧アプリの画面の数字 12 個と合わせたもの）
+            extra.append(("― 任意誤差（精度=H+W・保存と同じ）―", self.tilt_accuracy_rows()))
         self._render_accuracy_tables(devs, extra=extra)
 
         # バックラッシ表（主点精度・任意誤差は上の精度表へ）

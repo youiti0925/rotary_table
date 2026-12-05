@@ -29,6 +29,7 @@ from pathlib import Path
 from . import fanuc_param, prm_format, seiban_flow
 
 INDEX_VERSION = 1
+DETAIL_VERSION = 2                            # 全文の読み方を変えたら上げる（2: 1815 の * の桁を読む）。古い結果は読み直す
 INDEX_NAME = "製品の一覧索引.json"
 EXTS = (".prm", ".txt", ".dat")
 SAME_EXCLUDE = ("1850", "1851", "1852")      # 個体データ（param_build.ZERO_INDIVIDUAL_PARAMS と同じ。中身の比べには入れない）
@@ -96,6 +97,22 @@ def read_head(path) -> dict:
     return {v: prm_format.header_get(doc, k, "").strip() for k, v in HEAD_KEYS.items()}
 
 
+def loop_mode(value, bit=1, full_when=1) -> str:
+    """製品データの 1815 からフル/セミ。'フル'／'セミ'／'機械'（その桁が * ＝製品は決めず、機械の値のまま）／''（行が無い・読めない）。
+    社内の .prm のビットの値は '**0*****' のように * が混ざる（* の桁は書かない）。fanuc_param.closed_loop_mode は
+    0/1 だけの並びしか読めず、* が1つでもあると読めない（会社PC で TWA-160 の一部が「不明」になった。2026-12-05）。"""
+    if value is None:
+        return ""
+    s = str(value).strip().lstrip("'\"").strip()
+    if len(s) > 1 and set(s) <= set("01*"):
+        s = s.rjust(bit + 1, "*")
+        c = s[len(s) - 1 - bit]
+        if c == "*":
+            return "機械"
+        return "フル" if int(c) == full_when else "セミ"
+    return fanuc_param.closed_loop_mode(value, bit, full_when)
+
+
 def read_detail(path, loop=("1815", 1, 1)) -> dict:
     """全文を読んで: フル/セミ（1815 #1）・2020・系統（FANUC か）・中身の指紋（個体データを除く値）。"""
     text = Path(path).read_bytes().decode("cp932", errors="replace")
@@ -112,11 +129,11 @@ def read_detail(path, loop=("1815", 1, 1)) -> dict:
         head = {v: prm_format.header_get(doc, k, "").strip() for k, v in HEAD_KEYS.items()}
         vals = {n: v for (n, v, _j, _e) in prm_format.iter_params(doc) if v != ""}
         system = seiban_flow.detect_system(text, head.get("motor", ""), head.get("amp", ""))
-        mode = fanuc_param.closed_loop_mode(vals.get(str(loop[0])), int(loop[1]), int(loop[2]))
+        mode = loop_mode(vals.get(str(loop[0])), int(loop[1]), int(loop[2]))
         motor_id = str(vals.get("2020") or "").strip().lstrip("'")
     same = hashlib.sha1("\n".join(f"{k}={vals[k]}" for k in sorted(vals) if k not in SAME_EXCLUDE)
                         .encode("utf-8")).hexdigest()[:16]
-    return {"system": system, "mode": mode, "motor_id": motor_id, "same": same, "n": len(vals)}
+    return {"system": system, "mode": mode, "motor_id": motor_id, "same": same, "n": len(vals), "dv": DETAIL_VERSION}
 
 
 WORKERS = 16                                  # 共有のファイルを同時に開く数（1件ずつだと約1.6万件で 469 秒かかった。2026-12-05 会社PC）
@@ -273,7 +290,8 @@ def search(folder, query, *, index_path="", motor_caps=None, loop=("1815", 1, 1)
     # 型式が合った伝票のファイル（組の相手も）の全文を読む（索引に無いものだけ。上限あり）
     want = [(sb, kind, name) for sb in hit_seibans for kind, name in by_seiban.get(sb, {}).items()]
     need = [name for sb, kind, name in sorted(want, key=lambda t: -_snum(t[0]))
-            if not (heads[name].get("d") and heads[name]["d"].get("loop") == list(map(str, loop)))]
+            if not (heads[name].get("d") and heads[name]["d"].get("loop") == list(map(str, loop))
+                    and heads[name]["d"].get("dv") == DETAIL_VERSION)]
     too_many = len(need) > max_detail
     need = need[:max_detail]
     dirty = False
@@ -351,7 +369,7 @@ def axes_text(g) -> str:
 
 
 def loop_text(a) -> str:
-    return {"フル": "フルクロ", "セミ": "セミクロ"}.get(a.get("mode"), "不明")
+    return {"フル": "フルクロ", "セミ": "セミクロ", "機械": "決めていない（機械のまま）"}.get(a.get("mode"), "不明（1815 が読めない）")
 
 
 def encoder_text(a) -> str:
@@ -375,7 +393,7 @@ def group_from_item(fdict, source_label, loop=("1815", 1, 1)) -> dict:
     検出器は特注・登録には書いてないので出さない。フル/セミは値に 1815 があれば読む。"""
     m = fdict.get("meta") or {}
     vals = fdict.get("values") or {}
-    mode = fanuc_param.closed_loop_mode(vals.get(str(loop[0])), int(loop[1]), int(loop[2])) if vals else ""
+    mode = loop_mode(vals.get(str(loop[0])), int(loop[1]), int(loop[2])) if vals else ""
     a = {"kind": fdict.get("kind") or m.get("kind") or "回転", "motor": m.get("motor", ""),
          "motor_no": m.get("motor_no", ""), "motor_id": "", "system": m.get("system") or "FANUC",
          "capacity": m.get("capacity", ""), "capacity_src": m.get("capacity_src", ""), "voltage": m.get("voltage", ""),

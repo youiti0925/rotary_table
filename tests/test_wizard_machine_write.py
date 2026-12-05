@@ -345,7 +345,7 @@ class TestModelPick(WizardBase):
         d.start()
         self.assertEqual(len(d.groups), 1)
         self.assertEqual(d.tbl.item(0, 1).text(), "回転だけ")
-        self.assertEqual(d.tbl.item(0, 5).text(), "不明")         # 1815 の行が無い製品データ
+        self.assertEqual(d.tbl.item(0, 5).text(), "不明（1815 が読めない）")         # 1815 の行が無い製品データ
         self.assertEqual(d.tbl.item(0, 6).text(), "—")
         d.tbl.selectRow(0)
         self.assertTrue(d.b_use.isEnabled())

@@ -564,6 +564,10 @@ def _bit_of(value, bit: int):
     if set(s) <= {"0", "1"} and len(s) > 1:   # ビット列（左がMSB）
         s = s.zfill(bit + 1)
         return 1 if s[len(s) - 1 - bit] == "1" else 0
+    if set(s) <= {"0", "1", "*"} and len(s) > 1:   # 社内の製品データは '001*0000' のように * の桁（書かない桁）が混ざる。
+        s = s.rjust(bit + 1, "*")                    # 見たい桁が 0/1 なら読む（以前は * が1つでもあると読めず、
+        c = s[len(s) - 1 - bit]                      # TWA-160 の製品データの一部でフル/セミが「不明」になった。2026-12-05）
+        return None if c == "*" else int(c)
     try:
         n = int(s, 10)
     except ValueError:

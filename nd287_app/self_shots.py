@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None):
+def run(out_dir, settings, kata=None, kind=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -150,6 +150,8 @@ def run(out_dir, settings, kata=None):
 
     if kata:
         return kata_shots(kata, settings, out, say, pump, inside, Poller)
+    if kind:
+        return kind_shots(settings, out, say, pump, inside, Poller)
     code = 0
     try:
         one("1分割", "RNA-250R", "", [("回転", "Z")], ["cond_check", "fields", "axis_on", "start1"], 23, main_shot=True)
@@ -159,6 +161,108 @@ def run(out_dir, settings, kata=None):
     except Exception:
         say("★ 途中で止まりました:\n" + traceback.format_exc())
         code = 1
+    return code
+
+
+def kind_shots(settings, out, say, pump, inside, Poller):
+    """測定の種類（モーター／駆動装置／フルクロ）の選び方を写す。種類別の表は一時フォルダの写しを使う（本当の表に書かない）。"""
+    import shutil
+    import tempfile
+    from PySide6 import QtCore
+    from . import easy_flow, easy_mode, nd287
+    from . import gui as G
+    from . import kind_runtime as KR
+    tmp = Path(tempfile.mkdtemp())
+    st = dict(settings)
+    src = KR.resolve_path(settings)
+    dst = tmp / src.name
+    if src.exists():
+        shutil.copy2(str(src), str(dst))
+    st["kind_conditions_xlsx"] = str(dst)
+    code = 0
+    w = d = None
+    try:
+        w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+        try:
+            w.fit_before_show()
+        except Exception:
+            pass
+        w.showMaximized()
+        pump(12)
+        model = "KIND-TEST-1"                               # 種類の登録が無い型式
+        w.e_model.setText(model)
+        w.on_model_entered()
+        w.e_machine.setText("50099999")
+        pump()
+
+        def main_snap(name):
+            pump()
+            w.grab().save(str(out / f"種類_{name}.png"))
+            box = w.kind_btn_box
+            r = QtCore.QRect(box.mapTo(w, QtCore.QPoint(0, 0)), box.size()).adjusted(-260, -170, 260, 60)
+            w.grab(r.intersected(w.rect())).save(str(out / f"種類_{name}_拡大.png"))
+            cut = [b.text() for b in list(w._kind_btns.values()) + [w.b_kind_register]
+                   if b.isVisible() and b.width() < b.fontMetrics().horizontalAdvance(b.text()) + 8]
+            say(f"種類_{name}.png: 窓 {w.width()}x{w.height()}　画面の中に{inside(w)}　選んだ種類 {KR.label(w.chosen_kind()) or 'なし'}"
+                f"　末尾 {w.suffix_sel.suffix() or 'なし'}" + (f"　★ 字が切れているボタン {cut}" if cut else ""))
+
+        main_snap("1登録なし_機械なし")
+        w._on_loop_read("セミ")                             # 機械の1815がセミ（練習なので読みだけ入れる）
+        pump()
+        main_snap("2登録なし_機械セミ")
+        w._kind_btns["フル・スケール付き"].click()
+        main_snap("3フルクロに選び直し")
+        ok = w.register_kind_here(ask=False)
+        main_snap("4登録した")
+        say(f"　登録: {'できました' if ok else '★ できませんでした'}　{w.statusBar().currentMessage()}")
+        d = easy_mode.EasyModeDialog(w, Poller())
+        d.show()
+        pump()
+        w.e_model.setText("KIND-TEST-2")
+        w.on_model_entered()
+        w._on_loop_read("セミ")
+        d.ctx["axes"] = [("回転", "Z")]
+        d.flow = "measure"
+        d.history = [easy_flow.INDEX["home"]]
+        d._enter(easy_flow.INDEX["cond_check"])
+        pump()
+        d._refresh()
+        pump()
+        d.grab().save(str(out / "種類_5はじめて_登録なし.png"))
+        say(f"種類_5はじめて_登録なし.png: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}　種類のボタン {len(d._kind_btns)}")
+        sb = d.right_scroll.verticalScrollBar()
+        if sb.maximum() > 0:
+            say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+        w.e_model.setText("RNA-250R")                       # 今までの登録（会社の一覧）はあるが、種類の登録は無い型式
+        w.on_model_entered()
+        d._enter(easy_flow.INDEX["cond_check"])
+        pump()
+        d._refresh()
+        pump()
+        d.grab().save(str(out / "種類_6はじめて_今までの登録あり.png"))
+        say(f"種類_6はじめて_今までの登録あり.png: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}"
+            f"　登録ボタン {'あり' if 'kind_register' in d._extra_widgets else '★なし'}")
+        sb = d.right_scroll.verticalScrollBar()
+        if sb.maximum() > 0:
+            say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+        say("おわり（最後まで写せました）")
+    except Exception:
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    finally:
+        for x in (d, w):
+            try:
+                if x is not None:
+                    if x is d:
+                        x._timer.stop()
+                    else:
+                        x.saved = True
+                    x.hide()
+                    x.deleteLater()
+            except Exception:
+                pass
+        pump()
+        shutil.rmtree(str(tmp), ignore_errors=True)
     return code
 
 

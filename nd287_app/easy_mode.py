@@ -978,9 +978,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 lay = it.layout()
                 while lay.count():
                     x = lay.takeAt(0)
-                    if x.widget():
-                        x.widget().setParent(None)
-                        x.widget().deleteLater()
+                    xw = x.widget()
+                    if xw is not None:
+                        xw.setParent(None)
+                        xw.deleteLater()
 
     def _render(self):
         """手順が変わったとき: 文・ボタン・入力欄を作り直す。"""
@@ -1295,19 +1296,27 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             o.clicked.connect(self._cond_once_from_check)
             self.extra.addWidget(o)
             self._extra_widgets["once"] = o
-        else:
+        r = None
+        if not (lack and not once):
             r = QtWidgets.QPushButton("測り方を変える・登録し直す…")
             r.setObjectName("sub")
             r.setCursor(QtCore.Qt.PointingHandCursor)
             r.clicked.connect(self._cond_from_check)
-            self.extra.addWidget(r)
+        k = None
         if hasattr(self.host, "easy_open_kind_conditions"):
             # モーター・駆動装置・フルクロの3種類をまとめて登録する画面（専用 Excel にも保存）。型式を渡して開く
-            k = QtWidgets.QPushButton("種類別（モーター・駆動装置・フルクロ）にまとめて登録…")
+            k = QtWidgets.QPushButton("種類別にまとめて登録…")
+            k.setToolTip("モーター・駆動装置・フルクロの3種類の測り方を、1つの画面でまとめて登録します（測定条件_種類別.xlsx）")
             k.setObjectName("sub")
             k.setCursor(QtCore.Qt.PointingHandCursor)
             k.clicked.connect(lambda: self.host.easy_open_kind_conditions(st.get("model") or ""))
-            self.extra.addWidget(k)
+        if r is not None or k is not None:                  # 小さい2つは1行に並べる（札が縦にはみ出さないように）
+            line = QtWidgets.QHBoxLayout()
+            for x in (r, k):
+                if x is not None:
+                    line.addWidget(x)
+            line.addStretch(1)
+            self.extra.addLayout(line)
 
     def _build_suffix(self):
         """保存する名前（機番＋末尾）と、末尾の表。自動の記号は選んである。違うときだけ表を押して選び直す。"""
@@ -1386,6 +1395,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             lay.addWidget(band)
         axes = self._kind_axes()
         if not axes:
+            self._fill_kind_free(lay, st)
             return
         self._kind_btns, self._kind_btns_axis = {}, {}
         two = len(axes) > 1
@@ -1394,6 +1404,58 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         lay.invalidate()                                    # 中身を作り直したあと、入れ物の高さを取り直す（文が選びの絵に重ならないように）
         self._kind_box.updateGeometry()
         lay.activate()
+
+    def _fill_kind_free(self, lay, st):
+        """種類の登録が無い型式: 3つの種類を1行で出す（機械の1815で先に選んである。人は選び直すだけ）。
+        選ばなくても測れる。選んだ種類は保存のCSV・機番の末尾に効き、［この型式・種類で登録］で次から選ぶだけで入る。
+        札の高さが足りない（登録が無いときは下に2つのボタンが出る）ので、絵のない低いボタンにする。"""
+        self._kind_btns, self._kind_btns_axis = {}, {}
+        allk = st.get("all") or []
+        if not st.get("model") or not allk:
+            return
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        head = QtWidgets.QLabel("何を測る？")
+        head.setObjectName("kind_head_free")
+        head.setToolTip("モーター・駆動装置はセミクロ、フルクロはスケール付き。機械につながっていれば、"
+                        "パラメータ 1815 の読みで先に選んであります。違えば押し直してください。選ばなくても測れます。")
+        head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
+        row.addWidget(head)
+        chosen = st.get("chosen") or ""
+        for k in allk:
+            b = QtWidgets.QPushButton(k["label"])
+            b.setCheckable(True)
+            b.setChecked(chosen == k["kind"])
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setToolTip(k.get("hint", ""))
+            b.setStyleSheet("QPushButton{font-size:14px; font-weight:700; padding:6px 10px; border:2px solid #D5DBE1;"
+                            " border-radius:8px; background:#FFFFFF; color:#17212B;}"
+                            "QPushButton:checked{background:#E3F5EA; border:3px solid #16864C; color:#0E5A32;}")
+            b.clicked.connect(lambda _c=False, kk=k["kind"], tt=bool(st.get("tilt")): self._choose_kind(kk, tt))
+            row.addWidget(b, 1)
+            self._kind_btns[k["kind"]] = b
+        lay.addLayout(row)
+        self._kind_btns_axis["rotary" if not st.get("tilt") else "tilt"] = dict(self._kind_btns)
+        if chosen and not self._cond_lacking():
+            r = QtWidgets.QPushButton(f"この型式・{next((k['label'] for k in allk if k['kind'] == chosen), '')}で登録（次から選ぶだけで入ります）")
+            r.setObjectName("sub")
+            r.setCursor(QtCore.Qt.PointingHandCursor)
+            r.clicked.connect(self._register_kind_here)
+            lay.addWidget(r)
+            self._extra_widgets["kind_register"] = r
+        lay.invalidate()
+        self._kind_box.updateGeometry()
+        lay.activate()
+
+    def _register_kind_here(self):
+        try:
+            ok = self.host.register_kind_here(ask=False)
+        except Exception as e:
+            self._notice = f"登録できませんでした: {e}"
+            ok = False
+        if ok:
+            self._notice = "この型式・種類の測り方として登録しました。次から種類を選ぶだけで入ります。"
+        self._enter(self.i)                  # 登録したあとの状態（種類の選び・帯）で札を作り直す
 
     def _kind_axes(self):
         """種類の登録がある軸ごとの状態。ホストが軸ごとに答えられないとき（古い形）は、今の軸だけ。"""
@@ -2321,7 +2383,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             src.append(("分割", cs.get("div")))
         if "再現" in mode:
             src.append(("再現性", cs.get("rep")))
-        kinds = bool(p.get("kind"))
+        kinds = bool(p.get("kind")) and p.get("kind_registered", True)       # 種類を選んでいても、登録が無ければ今までの登録から
         src_html = ""
         for name, where in src:
             if kinds:

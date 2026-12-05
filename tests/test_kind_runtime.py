@@ -179,7 +179,9 @@ class TestHost(unittest.TestCase):
         w = self.w
         w.e_model.setText("NO-KINDS")
         w.on_model_entered()
-        self.assertTrue(w.kind_btn_box.isHidden())
+        self.assertFalse(w.kind_btn_box.isHidden())           # 登録が無くても3つの種類を出す（2026-12-05）。● は付かない
+        self.assertEqual([b.text() for b in w._kind_btns.values()], ["今まで", "モーター", "駆動装置", "フルクロ"])
+        self.assertEqual(w.active_kind(), "")
         w.e_model.setText("TK-1")
         w.on_model_entered()
         self.assertFalse(w.kind_btn_box.isHidden())
@@ -476,7 +478,8 @@ class TestEasyStep(TestHost):
 
     def test_model_without_kinds_is_unchanged(self):
         dlg, F = self.open_step("NO-KINDS")
-        self.assertEqual(dlg._kind_btns if hasattr(dlg, "_kind_btns") else {}, {})
+        # 登録が無い型式でも3つの種類を出す（選ばなくても進める。2026-12-05）
+        self.assertEqual(sorted(dlg._kind_btns), sorted(["セミ・モーター", "セミ・駆動装置", "フル・スケール付き"]))
         # 登録が無い型式は、登録するか「今回だけ手で入れる」を済ませるまで進めない（2026-11-26 利用者）
         self.assertFalse(F.done_now("cond_check", dlg.st, dlg._all_ctx()))
         dlg.ctx["cond_once"] = "NO-KINDS"

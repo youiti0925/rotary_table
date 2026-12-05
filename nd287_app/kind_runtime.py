@@ -93,6 +93,63 @@ def pick_kind(kinds, machine_loop=None, last=""):
     return last if last in kinds else ""
 
 
+def kind_of_label(text):
+    """画面名（モーター／駆動装置／フルクロ）か種類名 → 種類名。合わなければ ""（保存した CSV を読み戻すとき）。"""
+    t = str(text or "").strip()
+    for k, v in LABEL.items():
+        if t in (k, v):
+            return k
+    return K.normalize_kind(t)
+
+
+def kind_from_loop(machine_loop, last=""):
+    """登録の無い型式で、機械の 1815 の読み（"フル"/"セミ"）から先に選んでおく種類。決まらなければ ""。
+    フル → フルクロ。セミ → 前回がセミの種類ならそれ、無ければモーター（駆動装置は人が選び直す）。"""
+    if machine_loop == "フル":
+        return "フル・スケール付き"
+    if machine_loop == "セミ":
+        return last if last in SEMI_KINDS else "セミ・モーター"
+    return ""
+
+
+def screen_row(tilt, values, division=True, repeat=False, scale=""):
+    """その場の測定条件（画面の値）→ 種類別の表の1行の欄（型式・種類・規格は入れない。規格の欄は触らない）。
+    values: {"wheel","worm","range","start","wstart","wend","blocks","repeats","rstart","rend"}（easy_cond_get と同じ名前）。
+    division=False なら分割の欄、repeat=False なら再現性の欄を入れない（書いてない欄は表の値をそのまま残す）。"""
+    def f(v):
+        return f"{float(v):g}"
+    rec = {}
+    if division:
+        if tilt:
+            rec.update({"開始角度": f(values["wstart"]), "終了角度": f(values["wend"]), "刻み": f(values["wheel"])})
+        else:
+            rec["ホイール刻み"] = f(values["wheel"])
+        rec.update({"ウォーム刻み": f(values["worm"]), "ウォーム範囲": f(values["range"]), "ウォーム開始": f(values["start"])})
+    if repeat:
+        rec.update({"ブロック数": str(int(values["blocks"])), "回数": str(int(values["repeats"])),
+                    "再現開始": f(values["rstart"]), "再現終了": f(values["rend"])})
+    if scale:
+        rec["スケール名"] = str(scale)
+    return rec
+
+
+def register_one(settings, model, tilt, kind, rec, app_dir=None):
+    """1つの型式・種類の行だけを、種類別の表に書く（ほかの種類の行・規格の欄・ほかの型式は触らない）。
+    戻り値 (書いた先のパス, 前から行があったか)。"""
+    if kind not in K.KINDS:
+        raise ValueError(f"測定の種類が分かりません: {kind}")
+    if not str(model or "").strip():
+        raise ValueError("型式を入れてください")
+    path = resolve_path(settings, app_dir)
+    existed = False
+    if path.exists():
+        existed = kind in K.kinds_of(K.load(path), str(model).strip(), bool(tilt))
+    by = {kind: dict(rec)}
+    K.save_model(path, str(model).strip(), rotary_by_kind=None if tilt else by, tilt_by_kind=by if tilt else None,
+                 keep_missing=True)
+    return path, existed
+
+
 def problems_text(table, model=None):
     """画面に出す、種類別の表の問題（無ければ ""）。model を渡すと、その型式に関係するものだけ。"""
     ps = [str(x).replace("rotary:", "回転:").replace("tilt:", "傾斜:") for x in K.problems_for(table, model)]

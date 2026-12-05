@@ -490,7 +490,7 @@ def _backup(p):
     return dst
 
 
-def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, confirm_delete=None):
+def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, confirm_delete=None, keep_missing=False):
     """1つの型式の、種類別の条件と測る予定を、まとめて1回で保存する（アプリの登録画面も、Excel に直接書くのも、同じファイル）。
 
     rotary_by_kind / tilt_by_kind: {種類: {列名: 値}}。同じ 型式＋種類（＋スケール名）の行があれば、その行の画面にある欄だけをその場で書き換える
@@ -498,6 +498,7 @@ def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, c
     （消す前に confirm_delete(文の並び) を呼び、False が返れば何も書かずに止める）。
     plan: {"フルで測る","セミで測る","セミの種類","メモ"} か None（None なら予定は触らない）。
     その型式の「種類が空」の行（今までの登録の写し）と、ほかの型式の行・説明は、そのまま残す。
+    keep_missing=True: by_kind に無い種類には触らない（1つの種類だけ登録するとき。ほかの種類の行を消さない）。
     保存前に、元のファイルを「控え/」に日付つきで残す（10個まで）。Excel で開いたままなら、日本語で理由を言って止める。
     戻り値: 書いた行数（足した行＋書き換えた行）。
     """
@@ -532,6 +533,8 @@ def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, c
             vals = {header[i]: ws.cell(r, i + 1).value for i in range(len(header)) if header[i]}
             return norm_model(vals.get("型式")), normalize_kind(vals.get("測定の種類")), _s(vals.get("スケール名"))
         for kind in KINDS:
+            if keep_missing and kind not in by_kind:
+                continue
             rec = dict(by_kind.get(kind) or {})
             empty = not any(_s(v) for k, v in rec.items() if k not in ("型式", "測定の種類"))
             rows = [r for r in range(2, ws.max_row + 1) if row_info(r)[:2] == (m, kind)]

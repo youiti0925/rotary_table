@@ -51,14 +51,17 @@ class TestKindButtons(unittest.TestCase):
     def test_buttons(self):
         w = self.make()
         try:
-            w.e_model.setText("OLD-1"); w.on_model_entered()          # 種類なしの登録だけ → 今までどおり（ボタン無し）
-            self.assertFalse(w._kind_btns)
+            w.e_model.setText("OLD-1"); w.on_model_entered()          # 種類なしの登録だけ → 3つの種類は出すが、選ばない（機械なし）
+            self.assertEqual(len(w._kind_btns), 4)
+            self.assertNotIn("●", "".join(b.text() for b in w._kind_btns.values()))
             self.assertEqual(w.measure_kind, "")
+            self.assertTrue(w.b_kind_register.isHidden())             # 種類を選ぶまで登録ボタンは出さない
             w.e_model.setText("ONE-1"); w.on_model_entered()          # 1つだけ → 自動
             self.assertEqual(w.measure_kind, "セミ・モーター")
             w.e_model.setText("RTV-231"); w.on_model_entered()        # 複数・機械なし・前回なし → 押すまで決めない
             self.assertEqual(w.measure_kind, "")
             self.assertEqual(len(w._kind_btns), 4)                    # 今までの登録＋3種類
+            self.assertEqual(w._kind_btns["セミ・モーター"].text(), "●モーター")   # 登録のある種類に ●
             w._kind_btns["セミ・駆動装置"].click()
             self.assertEqual(w.measure_kind, "セミ・駆動装置")
             w.e_model.setText("ONE-1"); w.on_model_entered()

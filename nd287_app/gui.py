@@ -14686,7 +14686,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def suffix_auto_args(self, kind=None):
         """画面の状態から決まる記号。モーター=駆動装置（種類）／仮（かんたん作成で選んだ）／正規、
         クランプ=設定（クランプ分割）、測る種類=フルクロ→クローズ（C）だけ・セミクロ→なし。単品・完組は人が押したときだけ。"""
-        kind = self.active_kind() if kind is None else kind
+        kind = self.chosen_kind() if kind is None else kind          # 登録の無い種類でも、選んだら末尾に効く
         semi = KR.is_semi(kind) or bool(getattr(self, "suffix_semi", False))      # かんたん作成でセミクロにした製品も
         if kind == "セミ・駆動装置":
             motor = "driver"
@@ -14868,23 +14868,33 @@ class MainWindow(QtWidgets.QMainWindow):
             return k
         return ""
 
+    def chosen_kind(self, tilt=None):
+        """人が選んだ（または機械の1815で先に選んだ）測定の種類。登録が無い種類でも返す（保存のCSV・機番の末尾に使う）。
+        測り方を表から入れるのは active_kind（登録のある種類だけ）。"""
+        tilt = self._axis_tilt() if tilt is None else bool(tilt)
+        k = self.kind_by_axis.get(tilt, "")
+        return k if k in KR.K.KINDS else ""
+
     def refresh_kind_choices(self):
-        """画面の型式・モードに合わせて、種類の選び方（ボタン）を作り直す。種類の登録が無ければ隠す（今までどおり）。
-        型式を手で入れたとき、1つだけなら自動で選ぶ。複数なら機械の1815（読めたとき）→前回使ったもの。"""
+        """画面の型式・モードに合わせて、種類の選び方（ボタン）を作り直す。型式が入っていれば、3つの種類を必ず出す
+        （登録のある種類は ● を付ける）。型式を手で入れたとき、登録が1つだけなら自動で選ぶ。複数なら機械の1815（読めたとき）→前回使ったもの。
+        登録が無い型式は、機械の1815（フル→フルクロ／セミ→モーター）で先に選んでおく（人は選び直すだけ）。"""
         if not hasattr(self, "cmb_kind"):
             return
         model = self.e_model.text().strip()
         kinds = KR.kinds_for(self.kind_table, model, self.is_tilt())
-        if self.measure_kind not in kinds:
-            self.measure_kind = ""
         if model != getattr(self, "_kind_model", None):
             if getattr(self, "_kind_model", None) is not None:
                 self.measure_kind = ""            # 別の型式に替えた: 前の型式の選びを持ち越さない
             self._kind_model = model
             self._kind_user_none = False
+        if not model:
+            self.measure_kind = ""
+        last = (self.settings.get("last_kinds") or {}).get(model.upper(), "") if hasattr(self.settings, "get") else ""
         if kinds and not self.measure_kind and not self._kind_user_none:
-            last = (self.settings.get("last_kinds") or {}).get(model.upper(), "") if hasattr(self.settings, "get") else ""
             self.measure_kind = KR.pick_kind(kinds, getattr(self, "machine_closed_loop", None), last)
+        if model and not kinds and not self.measure_kind and not self._kind_user_none:
+            self.measure_kind = KR.kind_from_loop(getattr(self, "machine_closed_loop", None), last)
         self.cmb_kind.blockSignals(True)
         self.cmb_kind.clear()
         if kinds:
@@ -14895,43 +14905,57 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cmb_kind.blockSignals(False)
         self.l_kind.setVisible(False)
         self.cmb_kind.setVisible(False)
-        self._rebuild_kind_buttons(kinds)
+        self._rebuild_kind_buttons(kinds if not model else list(KR.K.KINDS), registered=kinds)
 
-    def _rebuild_kind_buttons(self, kinds):
+    def _rebuild_kind_buttons(self, kinds, registered=None):
+        registered = list(kinds if registered is None else registered)
         lay = self._kind_btn_lay
         while lay.count():
             it = lay.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+            old = it.widget()
+            if old is not None:
+                old.hide()                               # 消すのは後でも、すぐ見えなくする（古いボタンが重なって見えないように）
+                old.deleteLater()
         self._kind_btns = {}
         self.kind_btn_box.setVisible(bool(kinds))
         if not kinds:
             return
-        for key, text in [("", "今まで")] + [(k, KR.label(k)) for k in kinds]:
+        loop = getattr(self, "machine_closed_loop", None)
+        head = QtWidgets.QLabel("測定の種類" + (f"（機械の読み: {loop}クロ）" if loop in ("フル", "セミ") else ""))
+        head.setToolTip("機械につながっていれば、パラメータ 1815 でフルクロ／セミクロを先に選びます。違えば押し直してください。"
+                        "● はこの型式・種類の測り方が登録されているもの。")
+        lay.addWidget(head, 0, 0, 1, 2)
+        for key, text in [("", "今まで")] + [(k, ("●" if k in registered else "") + KR.label(k)) for k in kinds]:
             b = QtWidgets.QPushButton(text)
             b.setCheckable(True)
-            b.setStyleSheet("padding:2px 4px;")
+            b.setStyleSheet("QPushButton{padding:2px 4px;}"
+                            "QPushButton:checked{background:#16864C; color:white; font-weight:bold; border:1px solid #0E5A32;}")
             b.setMinimumWidth(b.fontMetrics().horizontalAdvance(text) + 16)     # 文字が切れない幅（狭い枠では2段に並ぶ）
             b.setChecked(key == self.measure_kind)
-            b.setToolTip("測定の種類: " + (KR.HINT.get(key) or "種類を選ばず、今までの登録で測ります。"))
+            tip = KR.HINT.get(key) or "種類を選ばず、今までの登録で測ります。"
+            if key:
+                tip += ("\n● この型式・種類の測り方が登録されています（押すと入ります）。" if key in registered else
+                        "\nこの型式・種類の測り方は、まだ登録がありません（今の測り方で測れます。［この型式・種類で登録］で次から入ります）。")
+            b.setToolTip("測定の種類: " + tip)
             b.clicked.connect(lambda _c=False, k=key: self._on_kind_button(k))
             self._kind_btns[key] = b
             n = len(self._kind_btns) - 1
-            lay.addWidget(b, n // 2, n % 2)                 # 2つずつ並べる
-        self.b_kind_register = QtWidgets.QPushButton("登録する")
+            lay.addWidget(b, 1 + n // 2, n % 2)             # 2つずつ並べる（0行目は見出し）
+        self.b_kind_register = QtWidgets.QPushButton("この型式・種類で登録")
         self.b_kind_register.setStyleSheet("padding:2px 4px;")
-        self.b_kind_register.setToolTip("この型式の測定条件を、種類別に登録する画面を開きます")
-        self.b_kind_register.clicked.connect(lambda _c=False: self.show_kind_conditions())
-        self.b_kind_register.setVisible(False)
+        self.b_kind_register.setToolTip("いま画面に入っている測定条件を、この型式・選んだ種類の測り方として"
+                                        "測定条件_種類別.xlsx に登録します（規格の欄・ほかの種類は触りません）")
+        self.b_kind_register.clicked.connect(lambda _c=False: self.register_kind_here())
+        self.b_kind_register.setVisible(bool(self.chosen_kind()))
         n = len(self._kind_btns)
-        lay.addWidget(self.b_kind_register, n // 2, n % 2)
+        lay.addWidget(self.b_kind_register, 1 + n // 2, n % 2, 1, 2 if n % 2 == 0 else 1)
         lay.setColumnStretch(2, 1)
 
     def _show_register_button(self, on):
         b = getattr(self, "b_kind_register", None)
         if b is not None:
             try:
-                b.setVisible(bool(on))
+                b.setVisible(bool(on) or bool(self.chosen_kind()))
             except RuntimeError:
                 pass
 
@@ -15053,6 +15077,43 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.active_kind():
             self.on_model_entered()
 
+    def kind_screen_values(self):
+        """その場の測定条件（画面の値）を、種類別の表の欄にしたもの。分割・再現性は今のモードで要る分だけ。"""
+        tilt = self.is_tilt()
+        vals = self.easy_cond_get()
+        rep_on = self.is_repeat() or self.is_combined()
+        return KR.screen_row(tilt, vals, division=not self.is_repeat(), repeat=rep_on, scale=self.measure_scale)
+
+    def register_kind_here(self, ask=True):
+        """［この型式・種類で登録］: いまの測定条件を、型式＋選んだ種類で 測定条件_種類別.xlsx に登録する。
+        同じ型式・種類の行があれば、画面にある欄だけ書き換える（聞いてから）。戻り値: 登録したら True。"""
+        model = self.e_model.text().strip()
+        kind = self.chosen_kind()
+        tilt = self.is_tilt()
+        if not model or not kind:
+            self.statusBar().showMessage("型式を入れ、測定の種類（モーター／駆動装置／フルクロ）を選んでから登録してください", 15000)
+            return False
+        rec = self.kind_screen_values()
+        lines = "\n".join(f"・{k}: {v}" for k, v in rec.items())
+        had = kind in KR.kinds_for(self.kind_table, model, tilt)
+        if ask:
+            q = (f"{model}（{'傾斜' if tilt else '回転'}）の {KR.label(kind)} の測り方として、いまの条件を登録します。\n\n{lines}\n\n"
+                 + ("この型式・種類はもう登録があります。上の欄だけ書き換えます（規格の欄は変えません）。よいですか？" if had else
+                    "次から、この型式でこの種類を選ぶだけで、この条件が入ります。よいですか？"))
+            r = QtWidgets.QMessageBox.question(self, "この型式・種類で登録", q,
+                                               QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                                               QtWidgets.QMessageBox.No if had else QtWidgets.QMessageBox.Yes)
+            if r != QtWidgets.QMessageBox.Yes:
+                return False
+        try:
+            path, _existed = KR.register_one(self.settings, model, tilt, kind, rec)
+        except Exception as e:
+            self.statusBar().showMessage(f"登録できませんでした: {e}", 20000)
+            return False
+        self.reload_kind_table()
+        self.statusBar().showMessage(f"{model} {KR.label(kind)}（{'傾斜' if tilt else '回転'}）を登録しました: {path.name}", 15000)
+        return True
+
     def easy_kind_state(self, tilt=None):
         """はじめてモードの「測り方」の段へ渡す、測定の種類の状態（tilt を渡すとその軸の分。無ければ今の軸）。
         {"model","kind":選んだ種類 or "","error":決まらない理由 or "","problems":表の問題の文,"tilt":bool,
@@ -15065,7 +15126,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if cur:
             _rec, _p, err = KR.resolve(self.kind_table, model, tilt, cur, self.measure_scale)
         return dict(model=model, kind=cur, error=err, problems=KR.problems_text(self.kind_table), tilt=tilt,
-                    kinds=[dict(kind=k, label=KR.label(k), hint=KR.HINT.get(k, ""), semi=KR.is_semi(k)) for k in kinds])
+                    kinds=[dict(kind=k, label=KR.label(k), hint=KR.HINT.get(k, ""), semi=KR.is_semi(k)) for k in kinds],
+                    chosen=self.chosen_kind(tilt),
+                    all=[dict(kind=k, label=KR.label(k), hint=KR.HINT.get(k, ""), semi=KR.is_semi(k), registered=k in kinds)
+                         for k in KR.K.KINDS])
 
     def easy_kind_axes(self):
         """種類の登録がある軸ごとの状態 [{"axis":"rotary"/"tilt","label":"回転"/"傾斜","state":easy_kind_state}…]。
@@ -16361,12 +16425,13 @@ class MainWindow(QtWidgets.QMainWindow):
             usual = ""
         g = self._flow_inputs()
         return dict(model=self.e_model.text().strip(), mode=self.current_mode(), kind=self._easy_kind_name(),
+                    kind_registered=bool(self.active_kind()),          # kind は選んだ種類（登録が無くても）。測り方を表から入れたかはこちら
                     rows=rows, total=total, cond=cond, spec=spec, usual=usual, programs=list(g.get("programs") or ()))
 
     def _easy_kind_name(self):
         """いま選ばれている測定の種類の名前（セミ・モーター など）。種類の登録が無い型式は ""。はじめてモードの上の帯に出すだけ。"""
         try:
-            k = self.active_kind()
+            k = self.chosen_kind()
             return str(k or "") if isinstance(k, str) else str(getattr(k, "name", "") or "")
         except Exception:
             return ""
@@ -16511,6 +16576,17 @@ class MainWindow(QtWidgets.QMainWindow):
             upsert_user_condition(_user_path(self.settings, spec["key"], spec["default"]), spec["fields"], rec)
             out.append(f"{name[2:]}: 登録しました")
         self.reload_masters()
+        mk = self.chosen_kind(tilt)
+        if mk and want:                       # 種類を選んでいれば、種類別の表にも同じ値を入れる（次から種類を選ぶだけで入る）
+            try:
+                vals = self.easy_cond_get()
+                rec = KR.screen_row(tilt, vals, division=kind in ("division", "one"), repeat=kind in ("repeat", "one"),
+                                    scale=self.measure_scale)
+                KR.register_one(self.settings, text, tilt, mk, rec)
+                out.append(f"{KR.label(mk)}の測り方としても登録しました（測定条件_種類別.xlsx）")
+                self.reload_kind_table()
+            except Exception as e:
+                out.append(f"{KR.label(mk)}の測り方としては登録できませんでした: {e}")
         return out
 
     def easy_next_mode(self, mode):
@@ -17810,7 +17886,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if answer == QtWidgets.QMessageBox.Yes:
                 self.apply_correction()
         root = resolve_save_root(self.settings)
-        kind = self.active_kind()
+        kind = self.chosen_kind()                 # 登録の無い種類でも、選んでいれば CSV に残す（旧形式 BS/KS/RS/RSK の中身は変えない）
         # セミクロの結果も、フルクロと同じく検査表(.BS/.KS/.RS/.RSK)・Webに出す。
         # 名前は 機番＋末尾（社内の表。画面の表で選ぶ）。セミとフルは末尾が違うので、フルの結果を上書きしない。
         try:
@@ -18064,6 +18140,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.seq = None  # 取込中状態は解除
         self._reset_eval_state()  # 前回の評価条件を残さない
         self.e_model.setText(meta.get("型式", ""))
+        k_saved = KR.kind_of_label(meta.get("測定の種類", ""))       # 保存したときの測定の種類を画面へ戻す（無い古いCSVは選ばない）
+        self.measure_kind = k_saved
+        self._kind_model = self.e_model.text().strip()
+        self._kind_user_none = not k_saved
+        try:
+            self.refresh_kind_choices()
+            self.apply_auto_suffix()
+        except Exception:
+            pass
         self.e_machine.setText(meta.get("機番", ""))
         self.e_operator.setText(meta.get(META_KEYS["operator"], ""))
         self.e_temp.setText(meta.get(META_KEYS["temperature"], ""))

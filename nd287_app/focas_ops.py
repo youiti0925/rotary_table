@@ -383,11 +383,13 @@ def allowed_codes(settings, ignore_unit=None):
     return base + tuple(c for c in ignored_codes(settings, ignore_unit) if c not in base)
 
 
-PARAM_WAIT_ALARMS = ("PW0000", "DS0300")   # パラメータを書いた結果の「電源を入れ直して／原点を決め直して」
+# パラメータを書いた結果の「電源を入れ直して」。書く前から出ていても続けて書ける。
+# DS0300（原点を決め直して）は書く前からあれば今までどおり止める（原点が無いまま書き進めない）
+PARAM_WAIT_ALARMS = ("PW0000",)
 
 
 def param_allowed_codes(settings, ignore_unit=None):
-    """パラメータを書く前の点検で許すアラーム。許したもの＋ PW0000・DS0300。
+    """パラメータを書く前の点検で許すアラーム。許したもの＋ PW0000（電源の入れ直し待ち）。
 
     電源の入れ直しが要る番号を書くと（同じ値を書く確認でも）PW0000 が出る。電源を入れ直すまでに続けて
     パラメータを書くのはふつうの手順なので、これで止めない（2026-12-05 23号機の実機: 同じ値を書く確認の
@@ -755,7 +757,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
     prog = progress or (lambda d, t, n: None)
     stop = cancel or (lambda: False)
     ver = verified_list(settings, family)
-    # 電源の入れ直し待ち（PW0000）・原点復帰待ち（DS0300）は、書く前から出ていても続けて書ける（param_allowed_codes）
+    # 電源の入れ直し待ち（PW0000）は、書く前から出ていても続けて書ける（param_allowed_codes）
     allowed = param_allowed_codes(settings, ignore_unit)
     if not items:
         raise WriteRefused(["書くものがありません"])
@@ -946,7 +948,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
     add_verified_kind で表に足す（ここでは足さない）。戻り値 {"ok","key","note",...}。
     """
     ctx = dict(ctx or {})
-    allowed = param_allowed_codes(settings, ignore_unit)   # PW0000・DS0300 が出ていても確かめられる
+    allowed = param_allowed_codes(settings, ignore_unit)   # PW0000 が出ていても確かめられる
     key = it.get("key")
     if not key or it.get("problems"):
         raise WriteRefused(["この番号は確かめられません（型が分からない・書けない行です）"])

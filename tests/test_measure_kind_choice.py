@@ -47,6 +47,11 @@ class TestRuntimeParts(unittest.TestCase):
             self.assertEqual(KR.kind_from_serial(x), "セミ・駆動装置", x)
         self.assertEqual(KR.kind_from_serial("246847C2"), "フル・スケール付き")
         self.assertEqual(KR.kind_from_serial("246847-2"), "")
+        # 実験スレッドが旧データ 77,789 本に当てて食い違った形（取り込み側にそろえる）
+        self.assertEqual(KR.kind_from_serial("162448Ｋ-Ｘ1"), "セミ・駆動装置")     # 全角
+        self.assertEqual(KR.kind_from_serial("167079ＭKR-X2"), "セミ・モーター")
+        for x in ("167200T-C", "190096IR-0304C", "056277S_UCL", "169226M-0713_FM_04_TCL"):   # - や _ の後はメモ
+            self.assertEqual(KR.kind_from_serial(x), "セミ・モーター", x)
 
     def test_screen_row(self):
         v = dict(wheel=5, worm=0.5, range=5, start=0, wstart=-30, wend=90, blocks=4, repeats=7, rstart=0, rend=270)

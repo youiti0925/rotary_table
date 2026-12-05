@@ -1679,7 +1679,15 @@ def check_basic(parent, settings, master_path):
             "このBASICには機械の個体データが入っています（"
             + " ／ ".join(indiv)
             + "）。別の号機に使うと原点がずれます")
-    if info["verdict"] == "pc":
+    # 「機械から取ったBASIC」はアプリが FOCAS で機械から直接読んで保存したもの（区切りは LF のみになる）。
+    # 中身は実機の値なので「PCで作られた」とは言わない（2026-12-05 23号機で誤って出ていた）
+    try:
+        from . import first_unit as _fu
+        from_machine = (Path(master_path).resolve().parent
+                        == _fu.machine_basic_dir(settings).resolve())
+    except Exception:
+        from_machine = False
+    if info["verdict"] == "pc" and not from_machine:
         problems.append(
             f"このBASICはPCで作られたものです（{info['reasons'][0]}）。"
             "実機が出したバックアップを使う方が確実です")
@@ -3620,7 +3628,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self.lbl_target.setText("書き込む相手: まだ機械につながっていません")
             return
         extra = ""
-        if cands:
+        if self._reg_unit and str(self.cmb_unit.currentData() or "") == str(self._reg_unit):
+            # 台帳（CNC ID）で号機が分かっている機械には「確かめて選んでください」と言わない（2026-12-05 23号機）
+            extra = "　（台帳にある機械です）"
+        elif cands:
             extra = ("　（号機マスタでは " + "・".join(f"号機{u}" for u in cands)
                      + " とみられます。合っているか確かめて、選んでください）")
         elif cands is not None:
@@ -3653,7 +3664,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         elif v.get("emergency") == 0 and mode == "estop_only":
             reasons.append("パラメータは非常停止にして書きます（社内の手順）。機械の非常停止ボタンを押してください。")
         try:
-            st = focas_ops.writable_state(self._status, self._alarms, backup_info=None, cnc_id=None)
+            st = focas_ops.writable_state(self._status, self._alarms, backup_info=None, cnc_id=None,
+                                            allowed_alarms=focas_ops.param_allowed_codes(self.settings))
             for r in st["reasons"]:
                 if r.startswith(("非常停止", "パラメータは非常停止")):
                     continue
@@ -4074,7 +4086,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             reasons.append("機械の状態を読めていません")
         else:
             w = focas_ops.writable_state(
-                self._status, self._alarms, allowed_alarms=focas_ops.allowed_codes(self.settings),
+                self._status, self._alarms, allowed_alarms=focas_ops.param_allowed_codes(self.settings),
                 backup_info=info, cnc_id=(self._ident or {}).get("cnc_id"))
             reasons += w["reasons"]
         return not reasons, reasons
@@ -4167,7 +4179,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         if not self._connected or self._ident is None or self._wplan is None or self._status is None:
             return False
         w = focas_ops.writable_state(
-            self._status, self._alarms, allowed_alarms=focas_ops.allowed_codes(self.settings),
+            self._status, self._alarms, allowed_alarms=focas_ops.param_allowed_codes(self.settings),
             backup_info=self._backup[1] if self._backup else None,
             cnc_id=(self._ident or {}).get("cnc_id"))
         return w["ok"]
@@ -6445,6 +6457,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
         rv.addWidget(self.lbl_reg_msg)
         col_right.addWidget(self.box_reg)
         self.box_reg.setVisible(False)
+        # 登録・マスタを直した、の知らせ。登録の枠は登録が済むと隠れるので、知らせは枠の外に出す（2026-12-05 実機で見えなかった）
+        self.lbl_done = QtWidgets.QLabel("")
+        self.lbl_done.setWordWrap(True)
+        self.lbl_done.setStyleSheet("color:#166534; font-weight:bold;")
+        self.lbl_done.setVisible(False)
+        col_right.addWidget(self.lbl_done)
 
         # --- ③ 出力 ---
         box3 = self.box3 = QtWidgets.QGroupBox("③ 出力先を確認して「作成」")
@@ -6789,9 +6807,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             pass
         self._conn_cache = None
         self._check_mismatch()
-        self._ctrl_auto_pick = True          # 登録した号機を選び直す（前の選択を引き継がない）
         self.lbl_reg_msg.setStyleSheet("")
-        self.lbl_reg_msg.setText(
+        self._show_done(
             f"号機{u}として登録しました" + (f"（BASIC は {res['file']} に保存）" if res.get("file")
                                           else f"（号機{u}の BASIC はもうあるので、上書きせず台帳にだけ残しました）"))
         self._refresh_conn()
@@ -6828,6 +6845,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.b_fix.setText(f"マスタの{self._reg_diff['unit']}号機の行を、機械の値に直す")
         self.band_diff.setVisible(bool(lines) and (self._mode != "simple" or self._step < 3))
 
+    def _show_done(self, text):
+        """登録・マスタを直した知らせ。登録の枠の中（済むと隠れる）と、枠の外の両方に出す。"""
+        self.lbl_reg_msg.setText(text)
+        self.lbl_done.setText(text)
+        self.lbl_done.setVisible(bool(text))
+
     def _fix_master(self):
         from . import first_unit
         d = self._reg_diff
@@ -6843,7 +6866,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         except Exception:
             pass
         self._check_mismatch()
-        self.lbl_reg_msg.setText(f"マスタの{d['unit']}号機の行を直しました。前のマスタは {bak} に残してあります")
+        self._show_done(f"マスタの{d['unit']}号機の行を直しました。前のマスタは {bak} に残してあります")
         self._update_candidates()
         self._apply_mode()
 
@@ -8117,7 +8140,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.lbl_need.setText(
                 f"{kinds}（{len(sel)}軸）仮モーターなので、製品の容量・電圧では絞りません。"
                 + (f"仮モーター（容量 {mcap}）に合う号機だけを出しています。" if by_unit and mcap else "")
-                + (("号機は機械から自動で選びました（使う軸も機械の 2020 から自動で決まります。違えば選び直せます）" if conn_unit else
+                + (("つながっている機械を先頭に★で出しています。号機を選んでください（使う軸は、機械の 2020 から自動で決まります）" if conn_unit else
                     "号機を選んでください（使う軸は、つないだあと、機械の 2020 が仮モーターの番号と同じ軸に自動で決まります）")
                    + f" … {len(self._cand)}台" if by_unit else
                    f"号機と軸を選んでください … {len(self._cand)}通り"))
@@ -8131,7 +8154,6 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.cmb_ctrl.addItem(f"（容量 {capstr}{vtxt} を満たす制御装置がありません）", -1)
         else:
             self.cmb_ctrl.addItem("（制御装置を選択）", -1)
-            pick = -1
             for i, (c, asg) in enumerate(self._cand):
                 amap = "  ".join(f"{nc_param.axis_name(seiban_flow_axis(a))}:{c.caps[a]}"
                                  for a in asg)
@@ -8139,19 +8161,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
                     amap = "（軸は機械から自動）"
                 star = "★つながっている機械  " if conn_unit and str(c.unit) == conn_unit else ""
                 self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}", i)
-                if star and pick < 0:
-                    pick = i
-            if pick < 0 and temp and len(conn_units) > 1 and self._decided_axis:
-                # 同じ仕様の号機が複数（20・21 など）: 止めずに、先頭の号機・決めた軸で先へ進める（号機は登録で決まる）
-                pick = next((i for i, (c, a) in enumerate(self._cand)
-                             if str(c.unit) == conn_units[0] and list(a) == [self._decided_axis]), -1)
-            # つながっている機械は自動で選ぶ。仮モーターで軸が何通りもあるときは、軸は人が選ぶ
-            if pick >= 0 and (not temp or by_unit or fixed_multi):
-                self.cmb_ctrl.setCurrentIndex(self.cmb_ctrl.findData(pick))
-            elif len(self._cand) == 1:                 # 候補が1つなら、聞かずに選ぶ
-                self.cmb_ctrl.setCurrentIndex(self.cmb_ctrl.findData(0))
-            # 前の選択は「候補が1つだけで自動で選ばれたもの」なら引き継がない（つながっている機械の自動選択を消さない）
-            if prev is not None and not fixed_multi and not (getattr(self, "_ctrl_auto_pick", False) and pick >= 0):
+            # 号機（制御装置）はアプリが選ばない。つながっている機械は★を付けて先頭に出すだけで、選ぶのは人
+            # （docs/はじめてモード_決めたやり方.md「機械に入れる」の順番の訂正・2026-11-25 利用者）。
+            # 候補が1つだけのときも同じ（聞かずに選ばない）。人が前に選んだものは、候補にあれば引き継ぐ。
+            if prev is not None:
                 same = [i for i, (c, a) in enumerate(self._cand)
                         if (str(c.unit), tuple(a)) == prev] or \
                        [i for i, (c, a) in enumerate(self._cand) if str(c.unit) == prev[0]]
@@ -8168,7 +8181,6 @@ class ParamWizardDialog(QtWidgets.QDialog):
                     self.lbl_need.setText(self.lbl_need.text() + f"\n前回選んだ {lu}号機を選んであります（違えば選び直せます）。")
             if conn_unit:
                 self.lbl_need.setText(self.lbl_need.text() + "\n" + self._conn_unit_note(conn_unit, conn_units))
-        self._ctrl_auto_pick = len(self._cand) == 1
         self.cmb_ctrl.blockSignals(False)
         self._on_ctrl_changed()
 
@@ -8305,11 +8317,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         pr = getattr(self, "_machine_probe", None) or {}
         if pr.get("unit_from") == "guess":
             if len(conn_units) > 1:
-                return ("・".join(f"{u}号機" for u in conn_units) + f" が同じ条件だったので {conn_unit}号機 に決めました"
-                        "（マスタの先頭の号機を選ぶ規則）。違えば選び直してください")
-            return (f"この機械は {conn_unit}号機 と判断しました"
-                    "（各軸の容量が制御装置マスタと一致。違えば選び直してください）")
-        return f"機械につながっています: {conn_unit}号機（台帳）"
+                return ("つながっている機械は " + "・".join(f"{u}号機" for u in conn_units)
+                        + " のどれかです（各軸の容量が制御装置マスタと同じ）。目の前の号機を選んでください")
+            return (f"つながっている機械は {conn_unit}号機 と同じ仕様です"
+                    "（各軸の容量が制御装置マスタと一致。台帳に無いので推定です）。目の前の号機を選んでください")
+        return f"機械につながっています: {conn_unit}号機（台帳）。★の行を選んでください"
 
     def _connected_unit(self):
         """いま LAN でつながる機械の号機（台帳の IP に 8193 で声をかけるだけ。台帳に無ければ ''）。10秒は覚えておく。"""

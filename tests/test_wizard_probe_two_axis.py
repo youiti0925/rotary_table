@@ -108,6 +108,9 @@ class TwoAxisBase(WizardBase):
                 j.wait(10000)
             self.app.processEvents()
         self.app.processEvents()
+        self.assertIn(w.cmb_ctrl.currentData(), (-1, None))     # 号機はアプリが選ばない（★を先頭に出すだけ）
+        if w.cmb_ctrl.itemText(1).startswith("★"):
+            self.pick_star(w)                                   # 人が★の行を選ぶ
 
     def cur(self, w):
         c, asg = w._cand[w.cmb_ctrl.currentData()]
@@ -219,6 +222,7 @@ class TestTwoAxisAuto(TwoAxisBase):
         self.assertEqual(w._decided_axes, {})
         self.assertTrue(w.e_motor_id2.isHidden())
         self.assertEqual(w.e_motor_id.text(), "293")            # 1製品: 容量(A・B)→値の一致で B（従来どおり）
+        self.pick_star(w)
         self.assertEqual(self.cur(w), ("23", ["B"]))
         self.assertEqual(client.machine.writes, [])
 

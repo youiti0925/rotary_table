@@ -260,6 +260,8 @@ class TestWizardAutoProbe(WizardBase):
         if job is not None:
             job.wait(10000)
         self.app.processEvents()
+        self.assertEqual(w.cmb_ctrl.currentData(), -1)          # 号機はアプリが選ばない（★を先頭に出すだけ）
+        self.pick_star(w)                                       # 人が★の行を選ぶ
 
     def test_axis_by_capacity_then_values_for_unit_23(self):
         """400V 40A → 200V なら 80A → 機械の 2165 が 85 の軸は A・B → 製品の値が一致する B軸（293）。"""

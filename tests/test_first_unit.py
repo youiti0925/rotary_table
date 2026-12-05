@@ -74,15 +74,28 @@ class TestRegister(Base):
         self.assertEqual(c.servo, "")
         self.assertIn("Z軸の容量", r["blank"])
 
-    def test_existing_unit_in_master_not_overwritten(self):
+    def test_existing_unit_in_master_with_other_caps_refused(self):
         controllers.append_units_to_master(
-            self.master, [controllers.Controller("12", cnc="30i-B", caps={"X": "20A"})])
+            self.master, [controllers.Controller("12", cnc="30i-B", caps={"X": "20A", "Y": "80A"})])
         before = self.master.read_bytes()
         with self.assertRaises(first_unit.FirstUnitError) as cm:
             self.reg()
-        self.assertIn("もうあります", str(cm.exception))
+        self.assertIn("容量が違います", str(cm.exception))
+        self.assertIn("Y軸 機械 40A／マスタ 80A", str(cm.exception))
         self.assertEqual(self.master.read_bytes(), before)
         self.assertFalse((self.tmp / "data" / "機械から取ったBASIC").exists())
+        self.assertEqual(focas_find.unit_for(self.tmp / "台帳.csv", CNC_ID), "")
+
+    def test_existing_unit_in_master_with_same_caps_keeps_master(self):
+        # マスタにある号機で BASIC・台帳だけ無い（2026-12-05 23号機の実機）: マスタは触らず BASIC と台帳だけ
+        controllers.append_units_to_master(
+            self.master, [controllers.Controller("12", cnc="30i-B", caps={"X": "20A", "Y": "40A", "Z": "80A"})])
+        before = self.master.read_bytes()
+        r = self.reg()
+        self.assertEqual(r["master"], "exists")
+        self.assertEqual(self.master.read_bytes(), before)
+        self.assertEqual((self.tmp / "data" / "機械から取ったBASIC" / "F12BASIC.dat").read_bytes(), DAT)
+        self.assertEqual(focas_find.unit_for(self.tmp / "台帳.csv", CNC_ID), "12")
 
     def test_existing_basic_not_overwritten(self):
         (self.basic / "F12BASIC.PRM").write_bytes(b"x")

@@ -81,6 +81,16 @@ class WizardBase(unittest.TestCase):
         w.cmb_ctrl.setCurrentIndex(w.cmb_ctrl.findData(i))
         return w
 
+    def pick_star(self, w):
+        """人が★（つながっている機械）の行を選ぶ。号機はアプリが選ばない（docs/はじめてモード_決めたやり方.md）。"""
+        for i in range(w.cmb_ctrl.count()):
+            if w.cmb_ctrl.itemText(i).startswith("★"):
+                w.cmb_ctrl.setCurrentIndex(i)
+                w.cmb_ctrl.activated.emit(i)
+                self.app.processEvents()
+                return i
+        self.fail("★ の行がありません: " + " / ".join(w.cmb_ctrl.itemText(i) for i in range(w.cmb_ctrl.count())))
+
     def run_machine(self, w):
         import nd287_app.gui as G
 

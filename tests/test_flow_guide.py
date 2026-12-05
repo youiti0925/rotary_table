@@ -263,6 +263,7 @@ class TestMainWindowBar(unittest.TestCase):
         w.e_temp.setText("23.5")
         w._refresh_flow()
         self.assertEqual(w._flow_action, "start")
+        w._suffix_confirmed = True                           # 末尾は確かめ済み（確かめていないと取込開始の前に表の窓が出る）
         w._flow_do()                                         # 取込開始
         self.assertIsNotNone(w.seq)
         self.assertIn("測っています", w.lbl_flow.text())

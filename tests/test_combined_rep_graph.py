@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""分割+再現で、再現のグラフが画面・拡大・成績書に出る（2026-12-05 TWA-160 で再現のグラフが無かった）。"""
+import copy
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pyqtgraph as pg  # noqa: E402
+from PySide6 import QtWidgets  # noqa: E402
+
+from nd287_app import gui  # noqa: E402
+
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+class TestCombinedRepGraph(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from nd287_app import settings as S
+        cls._tmp = tempfile.mkdtemp()
+        cls._orig_path = S.settings_path
+        S.settings_path = lambda: Path(cls._tmp) / "settings.json"
+
+    @classmethod
+    def tearDownClass(cls):
+        from nd287_app import settings as S
+        S.settings_path = cls._orig_path
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def setUp(self):
+        from nd287_app.nd287 import DummyDevice
+        from nd287_app.settings import DEFAULTS
+        st = copy.deepcopy(DEFAULTS)
+        t = Path(self._tmp)
+        st.update(focas_auto_find=False, save_root=str(t / "save"), bs_save_root="", webapp_sync_enabled=False,
+                  user_rotary_csv=str(t / "r.csv"), user_tilt_csv=str(t / "t.csv"),
+                  user_rotary_repeat_csv=str(t / "rr.csv"), user_tilt_repeat_csv=str(t / "tr.csv"))
+        self.w = gui.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+        self.w.flow_timer.stop()
+        self.w.blink_timer.stop()
+
+    def tearDown(self):
+        self.w.flow_timer.stop()
+        self.w.blink_timer.stop()
+        self.w.close()
+        self.w.deleteLater()
+
+    def measure(self, mode):
+        w = self.w
+        w.mode_combo.setCurrentText(mode)
+        w.e_model.setText("RWE-200"); w.e_machine.setText("M1"); w.e_operator.setText("a"); w.e_temp.setText("20")
+        w.e_wheel.setValue(30); w.e_worm.setValue(1.0); w.e_range.setValue(5)
+        w.e_blocks.setValue(3); w.e_repeats.setValue(2)
+        w.start()
+        n = 0
+        while not w.seq.done() and n < 3000:
+            w.take_manual()
+            n += 1
+        self.assertTrue(w.seq.done())
+
+    def test_screen_zoom_and_report_show_the_repeat(self):
+        w = self.w
+        self.measure("回転分割+再現")
+        self.assertFalse(w.rep_box.isHidden())
+        xs, ys = w.rep_curves["cw"].getData()
+        self.assertEqual(len(xs), 3 * 2)                       # 3箇所 × 2回
+        dlg = gui.GraphZoomDialog(w)
+        self.assertEqual(len(dlg.findChildren(pg.PlotWidget)), 3)
+        doc = w.build_report_document()
+        self.assertIn("rep.png", doc.toHtml())
+        self.assertIn("再現性 総合", doc.toPlainText())
+        dlg.deleteLater()
+
+    def test_division_only_has_no_repeat_graph(self):
+        w = self.w
+        self.measure("回転分割")
+        self.assertTrue(w.rep_box.isHidden())
+        self.assertEqual(w.rep_curves, {})
+        self.assertNotIn("rep.png", w.build_report_document().toHtml())
+
+
+if __name__ == "__main__":
+    unittest.main()

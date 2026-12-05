@@ -78,6 +78,7 @@ class TestTiltRange(unittest.TestCase):
         w = self.w
         w.mode_combo.setCurrentText("回転分割")
         w.e_model.setText("RWE-200"); w.e_machine.setText("M1"); w.e_operator.setText("a"); w.e_temp.setText("20")
+        w._suffix_confirmed = True
         self.assertEqual(w.b_start.text(), "取込開始")
         w.b_start.click()
         self.assertTrue(w.is_capturing())

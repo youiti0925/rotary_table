@@ -192,6 +192,23 @@ def _legend_html(pairs):
         f'<span style="color:{c};">●</span> {name}' for name, c in pairs)
 
 
+def rep_scatter_xy(rep_points, rep_data):
+    """再現の読みを、グラフの点 {"cw": (x, y), "ccw": (x, y)} にする（x=指令角度、y=偏差["]）。"""
+    xs = {"cw": [], "ccw": []}
+    ys = {"cw": [], "ccw": []}
+    for (dirn, i), vals in (rep_data or {}).items():
+        if rep_points is None or i >= len(rep_points) or dirn not in xs:
+            continue
+        angle = rep_points[i]
+        for v in vals:
+            xs[dirn].append(angle)
+            ys[dirn].append((rep_unwrap(angle, v) - angle) * 3600.0)
+    return {k: (xs[k], ys[k]) for k in xs}
+
+
+REP_COLORS = {"cw": "#1f77b4", "ccw": "#d62728"}
+
+
 def mark_adjacent_peak(plot, t, d, spec=None, with_label=True):
     """系列(t,d)の「隣接誤差が最大の点」にひし形マーク＋値ラベルを付ける。
 
@@ -13250,6 +13267,16 @@ class GraphZoomDialog(QtWidgets.QDialog):
             if not win.is_tilt() or any(devs.get(k) and devs[k][0]
                                         for k in ("worm_cw", "worm_ccw")):
                 row.addWidget(_plot_box(leg_worm, worm), 3)
+            if win.view_kind == "combined" and win.has_repeat_data():
+                rp = pg.PlotWidget()
+                style_plot(rp, "再現")
+                pts = rep_scatter_xy(win.rep_points, win.rep_data)
+                for k in ("cw", "ccw"):
+                    rp.plot(*pts[k], pen=None, symbol=("o" if k == "cw" else "t"),
+                            symbolBrush=REP_COLORS[k], symbolSize=8)
+                leg_rep = _legend_label()
+                leg_rep.setText(_legend_html([("再現 CW", REP_COLORS["cw"]), ("再現 CCW", REP_COLORS["ccw"])]))
+                row.addWidget(_plot_box(leg_rep, rp), 3)
             layout.addLayout(row, 1)
 
         bottom = QtWidgets.QHBoxLayout()
@@ -13741,20 +13768,28 @@ class MainWindow(QtWidgets.QMainWindow):
         info_grid.addWidget(self.e_model, 0, 1)
         info_grid.addWidget(QtWidgets.QLabel("機番"), 1, 0)
         info_grid.addWidget(self.e_machine, 1, 1)
-        info_grid.addWidget(QtWidgets.QLabel("日付"), 2, 0)
-        info_grid.addWidget(self.e_date, 2, 1)
+        # 機番のすぐ下に、機番の末尾（2026-12-05 利用者）。選ぶまで点滅し、表で選ぶか「末尾なし」で止まる
+        self._suffix_confirmed = False
+        self.b_suffix_form = QtWidgets.QPushButton("末尾 ?　選ぶ…")
+        self.b_suffix_form.setObjectName("suffixButton")
+        self.b_suffix_form.setToolTip("社内の表から機番の末尾を選びます。末尾が無いときは、表の窓で「末尾なし」を押します。")
+        self.b_suffix_form.clicked.connect(lambda: self._open_suffix_dialog(True))
+        info_grid.addWidget(QtWidgets.QLabel("末尾"), 2, 0)
+        info_grid.addWidget(self.b_suffix_form, 2, 1)
+        info_grid.addWidget(QtWidgets.QLabel("日付"), 3, 0)
+        info_grid.addWidget(self.e_date, 3, 1)
         # 名前の下に測定温度（測定情報を縦に積んで横幅を詰める）
-        info_grid.addWidget(QtWidgets.QLabel("名前"), 3, 0)
-        info_grid.addWidget(self.e_operator, 3, 1)
-        info_grid.addWidget(QtWidgets.QLabel("温度℃"), 4, 0)
-        info_grid.addWidget(self.e_temp, 4, 1)
+        info_grid.addWidget(QtWidgets.QLabel("名前"), 4, 0)
+        info_grid.addWidget(self.e_operator, 4, 1)
+        info_grid.addWidget(QtWidgets.QLabel("温度℃"), 5, 0)
+        info_grid.addWidget(self.e_temp, 5, 1)
         # 測定の種類（モーター／駆動装置／フルクロ）。型式に種類の登録があるときだけ出す
         self.l_kind = QtWidgets.QLabel("測定の種類")
         self.cmb_kind = QtWidgets.QComboBox()
         self.cmb_kind.setToolTip("この型式には、種類別（モーター／駆動装置／フルクロ）の測り方が登録されています。")
         self.cmb_kind.currentIndexChanged.connect(self._on_kind_combo)
-        info_grid.addWidget(self.l_kind, 5, 0)
-        info_grid.addWidget(self.cmb_kind, 5, 1)
+        info_grid.addWidget(self.l_kind, 6, 0)
+        info_grid.addWidget(self.cmb_kind, 6, 1)
         self.l_kind.setVisible(False)
         self.cmb_kind.setVisible(False)
         # 型式の横に、その型式で登録済みの種類をボタンで並べる（押し直せる）。選ぶ本体は cmb_kind と同じ値
@@ -13763,13 +13798,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._kind_btn_lay.setContentsMargins(0, 0, 0, 0)
         self._kind_btn_lay.setSpacing(4)
         self._kind_btns = {}
-        info_grid.addWidget(self.kind_btn_box, 6, 0, 1, 2)
+        info_grid.addWidget(self.kind_btn_box, 7, 0, 1, 2)
         self.kind_btn_box.setVisible(False)
         self.lbl_kind_source = QtWidgets.QLabel("")
         self.lbl_kind_source.setWordWrap(False)                # 折り返すと窓が高くなる。長いときは切れ、全文は吹き出し
         self.lbl_kind_source.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         self.lbl_kind_source.setStyleSheet("color:#555;")
-        info_grid.addWidget(self.lbl_kind_source, 7, 0, 1, 2)
+        info_grid.addWidget(self.lbl_kind_source, 8, 0, 1, 2)
         self.lbl_kind_source.setVisible(False)
         self._kind_user_none = False      # 人が「今までの登録」を押した（自動で選び直さない）
         self.machine_closed_loop = None   # 機械から読めた "フル"/"セミ"（つながっていなければ None）
@@ -13787,6 +13822,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mode_combo = QtWidgets.QComboBox()
         self.mode_combo.addItems(MODES)
         self.mode_combo.currentTextChanged.connect(self.on_mode_changed)
+        self.blink_timer = QtCore.QTimer(self)
+        self.blink_timer.setInterval(600)
+        self.blink_timer.timeout.connect(self._blink_tick)
+        QtCore.QTimer.singleShot(0, self.blink_timer.start)
         # 人がモードを選び直したら、入っている型式の条件をそのモードの登録から入れ直す（2026-12-05: 回転で型式を入れてから
         # 傾斜分割+再現に変えると、傾斜の登録（TWA-160）ではなく仮の −30〜110 のまま残っていた）。読み込みでモードが変わるときは入れない。
         self.mode_combo.activated.connect(lambda _i: self.e_model.text().strip() and self.on_model_entered())
@@ -14291,7 +14330,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # ===== グラフ（分割: 左ホイール/右ウォーム 7:3。再現性: 左のみ）=====
         self.plot_wheel = pg.PlotWidget(title="ホイール")
         self.plot_worm = pg.PlotWidget(title="ウォーム")
-        for plot in (self.plot_wheel, self.plot_worm):
+        self.plot_rep = pg.PlotWidget(title="再現")          # 分割+再現のときだけ出す（2026-12-05 再現のグラフが無かった）
+        self.rep_curves = {}
+        for plot in (self.plot_wheel, self.plot_worm, self.plot_rep):
             # 凡例はグラフ内に置くとカーブに被るので addLegend は使わず、各グラフの上に
             # 色つきラベル（_plot_box）で出す。
             plot.setLabel("bottom", "指令角度", units="°")
@@ -14303,6 +14344,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 plot.getAxis(axis_name).enableAutoSIPrefix(False)
         self.legend_wheel = _legend_label()
         self.legend_worm = _legend_label()
+        self.legend_rep = _legend_label()
+        self.legend_rep.setText(_legend_html([("再現 CW", REP_COLORS["cw"]), ("再現 CCW", REP_COLORS["ccw"])]))
         self.curves = {}
         self.main_markers = {}  # 主点（1/N）グリッドの強調マーカー
         plots_widget = QtWidgets.QWidget()
@@ -14310,6 +14353,9 @@ class MainWindow(QtWidgets.QMainWindow):
         plots.setContentsMargins(0, 0, 0, 0)
         plots.addWidget(_plot_box(self.legend_wheel, self.plot_wheel), 7)
         plots.addWidget(_plot_box(self.legend_worm, self.plot_worm), 3)
+        self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
+        plots.addWidget(self.rep_box, 3)
+        self.rep_box.setVisible(False)
         self.update_legends()
 
         # ===== 結果表 =====
@@ -14863,6 +14909,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             a = dict(motor="normal", clamp=False, kinds=[], multi_axis=1, ng=0)
         self.suffix_sel.__init__(**a)
+        self._suffix_confirmed = False             # 型式・モードが変わったら、末尾はもう一度人が確かめる
         self._suffix_sync_panels()
 
     def make_suffix_panel(self, parent=None, tight=False):
@@ -14928,14 +14975,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.suffix_panel.setTitle("機番の末尾（ここを押すと表が別の窓で開きます）")
                 self.suffix_panel.toggled.connect(self._open_suffix_dialog)     # 開いたままだと窓が画面に収まらないので、別の窓で選ぶ
                 # 畳んだ枠も1段ぶん場所を取るので隠し、保存する名前の横のボタンから開く
-                self.suffix_panel.setVisible(False)
-                self.b_suffix.setVisible(True)
+                self.suffix_panel.setVisible(False)       # 開くのは、機番の下の「末尾」のボタンから
         except Exception:
             pass
 
     def _open_suffix_dialog(self, on):
         if not on:
-            return
+            return False
         from .serial_suffix_ui import SuffixDialog
         self.suffix_panel.blockSignals(True)
         self.suffix_panel.setChecked(False)               # 表は窓の中には広げない
@@ -14952,8 +14998,17 @@ class MainWindow(QtWidgets.QMainWindow):
         ah = scr.availableGeometry().height() if scr is not None else 700
         dlg.resize(min(1100, aw - 40), min(460, ah - 60))
         dlg.picker.changed.connect(self._suffix_changed)
-        dlg.exec()
+        before = (self.suffix_sel.motor, self.suffix_sel.clamp, list(self.suffix_sel.kinds),
+                  self.suffix_sel.multi_axis, self.suffix_sel.ng)
+        ok = dlg.exec() == QtWidgets.QDialog.Accepted
+        if ok:
+            self._suffix_confirmed = True
+        else:                                             # やめた: 窓の中で押したものは元に戻す
+            m, c, k, ma, ng = before
+            self.suffix_sel.motor, self.suffix_sel.clamp, self.suffix_sel.kinds = m, c, k
+            self.suffix_sel.multi_axis, self.suffix_sel.ng = ma, ng
         self._suffix_sync_panels()
+        return ok
 
     def _suffix_sync_panels(self):
         alive = []
@@ -14971,13 +15026,55 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_save_name()
 
     def _suffix_changed(self, *_):
+        if self.sender() is not None and not isinstance(self.sender().window(), QtWidgets.QDialog):
+            self._suffix_confirmed = True                 # 画面に広げた表で押した
         self._suffix_sync_panels()
+
+    def _sync_suffix_button(self):
+        b = getattr(self, "b_suffix_form", None)
+        if b is None:
+            return
+        try:
+            sfx = self.suffix_sel.suffix()
+        except ValueError:
+            sfx = "?"
+        b.setText(f"末尾 {sfx or 'なし'}　選ぶ…" if self._suffix_confirmed else f"末尾 {sfx or 'なし'}？　選ぶ…")
+
+    def needs_input(self):
+        """取込開始の前に人が入れる・確かめるもの（点滅させる欄）。"""
+        need = [w for name, w in (("型式", self.e_model), ("機番", self.e_machine),
+                                  ("名前", self.e_operator), ("測定温度", self.e_temp))
+                if name in self.missing_required_fields()]
+        if not self._suffix_confirmed and hasattr(self, "b_suffix_form"):
+            need.append(self.b_suffix_form)
+        return need
+
+    BLINK_ON = "background:#fde68a; border:2px solid #f59e0b; border-radius:4px;"
+    BLINK_OFF = "border:2px solid #f59e0b; border-radius:4px;"
+
+    def _blink_tick(self):
+        """入れてほしい欄を、少し目立つように点滅させる（2026-12-05 利用者）。入れたら止まる。"""
+        self._blink_on = not getattr(self, "_blink_on", False)
+        need = set(self.needs_input()) if not self.is_capturing() else set()
+        for w in (self.e_model, self.e_machine, self.e_operator, self.e_temp, getattr(self, "b_suffix_form", None)):
+            if w is None:
+                continue
+            want = (self.BLINK_ON if self._blink_on else self.BLINK_OFF) if w in need else ""
+            if w.styleSheet() != want:
+                w.setStyleSheet(want)
+
+    def _ask_suffix_before_start(self):
+        """取込開始の前に、末尾をまだ確かめていなければ表の窓を出して聞く（2026-12-05 利用者）。やめたら始めない。"""
+        if self._suffix_confirmed:
+            return True
+        return bool(self._open_suffix_dialog(True))
 
     def save_file_no(self):
         """保存に使う名前（機番＋末尾）。斜線の組み合わせなどで作れないときは ValueError。"""
         return str(self.e_machine.text().strip()) + self.suffix_sel.suffix()
 
     def refresh_save_name(self):
+        self._sync_suffix_button()
         lb = getattr(self, "lbl_save_name", None)
         if lb is None:
             return
@@ -15690,6 +15787,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """取込開始ボタン: 取込中なら中止、そうでなければ取込開始（前のデータは消して測り直す）。"""
         if self.is_capturing():
             self.cancel()
+        elif not self.missing_required_fields() and not self._ask_suffix_before_start():
+            pass                                          # 末尾の窓で「やめる」: 始めない
         else:
             self.start()
         self._sync_start_button()
@@ -16011,6 +16110,13 @@ class MainWindow(QtWidgets.QMainWindow):
             plot.clear()
             if plot.plotItem.legend is not None:
                 plot.plotItem.legend.clear()
+        self.plot_rep.clear()
+        combined = self.is_combined()
+        self.rep_box.setVisible(combined)
+        self.rep_curves = {} if not combined else {
+            k: self.plot_rep.plot([], [], pen=None, symbol=("o" if k == "cw" else "t"), symbolSize=7,
+                                  symbolBrush=REP_COLORS[k])
+            for k in ("cw", "ccw")}
         if self.is_repeat():
             self.curves = {
                 "rep_cw": self.plot_wheel.plot(
@@ -16500,7 +16606,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     wd.setFocus()
                     break
         elif act == "start":
-            self.start()
+            if self.missing_required_fields() or self._ask_suffix_before_start():
+                self.start()
         elif act == "save":
             self.save()
         elif act == "next_mode":
@@ -17345,6 +17452,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 curve.setData([], [])
         self._update_main_markers(devs)
         self._update_adjacent_markers(devs)
+        if self.rep_curves:
+            pts = rep_scatter_xy(self.rep_points, self.rep_data)
+            for k, c in self.rep_curves.items():
+                c.setData(*pts[k])
 
     def _update_adjacent_markers(self, devs):
         """各系列の隣接誤差が最大の点を◆でマーク（トグルON時）。本画面は値ラベル無し。"""
@@ -18820,6 +18931,7 @@ class MainWindow(QtWidgets.QMainWindow):
     # ホイールは紙の幅いっぱい・高さも取って波形が見えるように、ウォームは下の段で表と並べる。
     REPORT_WHEEL_SIZE = (930, 330)
     REPORT_WORM_SIZE = (360, 230)
+    REPORT_SIDE_SIZE = (455, 250)     # 分割+再現: ウォームと再現を下の段に2つ並べる大きさ
 
     def build_report_document(self, printer=None):
         document = QtGui.QTextDocument()
@@ -18871,7 +18983,21 @@ class MainWindow(QtWidgets.QMainWindow):
             summary, _ = summarize(self.data, self.applied_blcorr)
             results = self._results_html(summary)
             pcorr = self._pcorr_html(document)
-        if worm_html:
+        if self.view_kind == "combined" and self.has_repeat_data():
+            # 分割+再現: 1枚目はグラフ（ホイール全幅、下にウォームと再現を並べる）、2枚目に結果の表（再現性の値も入る）
+            rw, rh = self.REPORT_SIDE_SIZE
+            rep_img = self._plot_image(self.plot_rep, (rw * 1.3, rh * 1.3))
+            document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("rep.png"), rep_img)
+            cells = ""
+            if has_worm:
+                worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3))
+                document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("worm.png"), worm_img)
+                cells += f"<td valign='top'><img src='worm.png' width='{rw}' height='{rh}'></td>"
+            cells += f"<td valign='top' style='padding-left:8px;'><img src='rep.png' width='{rw}' height='{rh}'></td>"
+            graphs += f"<table cellspacing='0'><tr>{cells}</tr></table>"
+            results = ("<p style='page-break-before:always; margin:0;'></p>"     # 2枚目は表だけなので字を大きく
+                       + results.replace("font-size:7pt", "font-size:10pt"))
+        elif worm_html:
             results = (f"<table width='100%' cellspacing='0'><tr><td valign='top'>{worm_html}</td>"
                        f"<td valign='top' style='padding-left:8px;'>{results}</td></tr></table>")
         html = (

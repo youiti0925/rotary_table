@@ -55,7 +55,10 @@ class Step4Base(WizardBase):
     def step4(self, scenario=None, tamper=None, settle=True):
         w = self.ready(self.wizard(), motor="product")
         self.ws.append(w)
-        self.client = DirectClient(copy.deepcopy(scenario or {}))
+        sc = copy.deepcopy(scenario or {})
+        # 偽の機械は、測らない軸を操作盤で外してある形にする（外していないと、送る前に止めて人に聞く: 2軸の安全）
+        sc.setdefault("pmc", {("G", 124): 0xFF, ("F", 110): 0xFF})
+        self.client = DirectClient(sc)
         if tamper:
             orig = self.client.machine.add_program
             self.client.machine.add_program = lambda path, data, comment="": orig(path, tamper(data), comment)

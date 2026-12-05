@@ -212,6 +212,10 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
                     break
             dlg.close()
             dlg.deleteLater()
+            # processEvents だけでは deleteLater が実行されず、窓が溜まり続けて
+            # setStyleSheet が窓の数だけ遅くなる（全体で約4分かかっていた）。
+            from PySide6 import QtCore
+            self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
             self.app.processEvents()
         themes.apply_font(self.app, 7)
         return bad

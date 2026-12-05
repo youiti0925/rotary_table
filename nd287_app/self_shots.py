@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings):
+def run(out_dir, settings, kata=None):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -148,6 +148,8 @@ def run(out_dir, settings):
         w.deleteLater()
         pump()
 
+    if kata:
+        return kata_shots(kata, settings, out, say, pump, inside, Poller)
     code = 0
     try:
         one("1分割", "RNA-250R", "", [("回転", "Z")], ["cond_check", "fields", "axis_on", "start1"], 23, main_shot=True)
@@ -155,6 +157,105 @@ def run(out_dir, settings):
         one("3分割と再現_2軸", "RNA-250R", "回転分割+再現", [("回転", "Z"), ("傾斜", "X")], ["cond_check", "axis_on"], 120)
         say("おわり（最後まで写せました）")
     except Exception:
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    return code
+
+
+def kata_shots(query, settings, out, say, pump, inside, Poller):
+    """伝票番号が無いとき（修理品など）の「型式でさがす」を、本物の製品データ（共有。読むだけ）で写す（2026-12-05）。
+    起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --kata RTV-231`。索引は練習の場所に作る（初回は数分）。"""
+    import time
+    from PySide6 import QtWidgets
+    from . import easy_flow, easy_mode, nd287, product_search as PS
+    from . import gui as G
+    from .product_pick_ui import ProductPickDialog
+    code = 0
+    try:
+        say(f"製品データの場所: {settings.get('param_product_dir')}")
+        # ---- かんたん作成の「型式で探す」→ 一覧
+        w = G.ParamWizardDialog(None, settings)
+        w.show()
+        pump()
+        dlg = ProductPickDialog(w, **w.product_pick_args(query), auto=False)
+        dlg.sync = True
+        dlg.show()
+        pump()
+        t0 = time.time()
+        dlg.start()
+        pump()
+        say(f"型式『{query}』: {time.time() - t0:.1f} 秒　{dlg.lbl.text()}")
+        for i, g in enumerate(dlg.groups[:40]):
+            say(f"　{i + 1:2d}. " + "／".join(PS.card_lines(g)) + f"　（伝票 {len(g.get('seibans') or [])}件）")
+        dlg.grab().save(str(out / "4型式_一覧.png"))
+        say(f"4型式_一覧.png: 窓 {dlg.width()}x{dlg.height()}　画面の中に{inside(dlg)}")
+        hb = dlg.tbl.horizontalScrollBar()
+        if hb.maximum() > 0:
+            say(f"　一覧: 横に {hb.maximum()} はみ出しています（動かせば見える） ★")
+        pick = next((i for i, g in enumerate(dlg.groups) if g.get("fanuc", True)), None)
+        if pick is not None:
+            dlg.tbl.selectRow(pick)
+            pump()
+            dlg.grab().save(str(out / "4型式_一覧_選んだ.png"))
+            dlg._use()
+            w.use_product_group(dlg.chosen)
+            pump(12)
+            w.grab().save(str(out / "4型式_かんたん作成に入った.png"))
+            say(f"4型式_かんたん作成に入った.png: 伝票欄 {w.e_seiban.text()}　選んだ製品 "
+                + "・".join(f"{f['kind']} {f['meta'].get('model')} {f['meta'].get('capacity')}" for f in w._selected_files())
+                + f"　使える号機 {[str(c.unit) for c, _a in w._cand]}")
+        dlg.hide(); w.hide()
+        dlg.deleteLater(); w.deleteLater()
+        pump()
+        # ---- はじめてモードの「機械に入れる」→ 型式でさがす → 札 → 号機の一覧
+        mw = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(settings))
+        try:
+            mw.fit_before_show()
+        except Exception:
+            pass
+        mw.showMaximized()
+        pump(12)
+        d = easy_mode.EasyModeDialog(mw, Poller())
+        d.show()
+        pump()
+        d.flow = "measure"
+        d.history = [easy_flow.INDEX["home"]]
+        d._enter(easy_flow.INDEX["machine_in"])
+        pump(12)
+        p = d._wiz
+        if p is None or type(p).__name__ != "MachineInPanel":
+            say(f"★ はじめてモードの機械に入れる画面が開きませんでした（{type(p).__name__}）")
+            return 1
+        p.sync = True
+        p.e_kata.setText(query)
+        p._kata_search()
+        pump(12)
+
+        def snap(name):
+            pump()
+            f = out / f"5はじめて_{name}.png"
+            d.grab().save(str(f))
+            say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}")
+            sb = p.right_scroll.verticalScrollBar()
+            if sb.maximum() > 0:
+                say(f"　右の札: 縦に {sb.maximum()} 動かせます（札が多いため。動かせば見える）")
+        snap("型式でさがした")
+        cards = [b for b in p.findChildren(QtWidgets.QPushButton) if b.objectName().startswith("kata") and b.isEnabled()]
+        if cards:
+            cards[0].click()
+            pump(12)
+            snap("札を選んだ")
+            say(f"　選んだ: 伝票 {p.seiban}　製品 {[(x['kind'], x['cap'], x['voltage']) for x in p.products]}　合う号機 {p.cand.get('units')}")
+            p._main()
+            pump(12)
+            snap("号機の一覧")
+        d._close_wizard() if hasattr(d, "_close_wizard") else None
+        d.hide(); mw.hide()
+        mw.saved = True
+        pump()
+        say("おわり（最後まで写せました）")
+    except Exception:
+        import traceback
         say("★ 途中で止まりました:\n" + traceback.format_exc())
         code = 1
     return code

@@ -221,6 +221,22 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         from nd287_app import serial_suffix_ui as U
         self.assertEqual(self._check(lambda s: U.SuffixDialog(None, "123456")), [])
 
+    def test_product_pick_dialog(self):
+        """型式で製品データを探して選ぶ一覧（伝票番号が無い修理品など）。行が入った状態でも収まる。"""
+        from nd287_app import product_pick_ui as U
+        g = {"model": "RTV-231,AA", "two_axis": True, "fanuc": True, "seiban": "50014861", "seibans": ["50014861"],
+             "count": 3, "files": {}, "axes": [
+                 {"kind": "傾斜", "motor": "αiF8/3000-B", "system": "FANUC", "capacity": "40A", "voltage": "200V",
+                  "mode": "フル", "encoder": "HEIDENHAIN RCN8380", "gear": "1/90"},
+                 {"kind": "回転", "motor": "αiF12/4000HV-B", "system": "FANUC", "capacity": "20A", "voltage": "400V",
+                  "mode": "セミ", "encoder": "", "gear": "1/180"}]}
+
+        def make(s):
+            d = U.ProductPickDialog(None, folder="", query="RTV-231", auto=False)
+            d.set_groups([g] * 6, {"n_files": 18, "n_index": 15741}, "RTV-231")
+            return d
+        self.assertEqual(self._check(make), [])
+
     def test_result_guide_dialog(self):
         """結果を読む（自分のグラフで見る・いつもの値・次にやること）。"""
         from nd287_app import result_guide_ui as U

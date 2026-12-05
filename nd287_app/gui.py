@@ -6361,7 +6361,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         # 型式でも探せる（特注パラ＝製番が無いので型式で引く）
         mrow = QtWidgets.QHBoxLayout()
         self.e_model = QtWidgets.QLineEdit()
-        self.e_model.setPlaceholderText("型式で特注パラを探す（例 RTT-135 / MZF-50010）")
+        self.e_model.setPlaceholderText("伝票番号が無いとき（修理品など）: 型式で製品データ・特注パラを探す（例 RTV-231）")
         self.e_model.returnPressed.connect(self.search_by_model)
         b_msearch = QtWidgets.QPushButton("型式で探す")
         b_msearch.clicked.connect(self.search_by_model)
@@ -7784,16 +7784,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         models = set()
         # ① 製品データ(.prm) を探す（フォルダ名一致だけ＝速い）。型式が分かる。
         if pd and Path(pd).is_dir():
-            for fdict in seiban_flow.find_seiban_files(pd, seiban):
-                try:
-                    text = Path(fdict["path"]).read_text(encoding="cp932", errors="replace")
-                except Exception:
-                    text = ""
-                fdict["meta"] = seiban_flow.read_product_meta(
-                    text, kind=fdict["kind"], motor_caps=self._motor_caps)
-                if fdict["meta"].get("model"):
-                    models.add(fdict["meta"]["model"])
-                items.append(fdict)
+            items, models = self._load_product_fdicts(seiban_flow.find_seiban_files(pd, seiban))
         # ② 特注パラ＝索引から「製品の型式」で引く（特注は製番が無い）＋製番直一致も
         recs = []
         for m in models:
@@ -7818,6 +7809,25 @@ class ParamWizardDialog(QtWidgets.QDialog):
             extra.append("DB＝登録済みの変更点（実機吸い取り等）")
         note = ("見つかったものにチェック（両方／必要な方）"
                 + (f"　※{' / '.join(extra)}" if extra else ""))
+        self._show_items(items, note)
+
+    def _load_product_fdicts(self, fdicts):
+        """製品データのファイル（{kind,prefix,path,name}）を読んで meta を付ける。戻り値 (items, 型式の集合)。
+        受注番号で探したときと、型式で探して選んだとき（use_product_group）で同じ読み方にする。"""
+        items, models = [], set()
+        for fdict in fdicts:
+            try:
+                text = Path(fdict["path"]).read_text(encoding="cp932", errors="replace")
+            except Exception:
+                text = ""
+            fdict["meta"] = seiban_flow.read_product_meta(
+                text, kind=fdict["kind"], motor_caps=self._motor_caps)
+            if fdict["meta"].get("model"):
+                models.add(fdict["meta"]["model"])
+            items.append(fdict)
+        return items, models
+
+    def _show_items(self, items, note):
         self.lbl_found.setText(note)
         for fdict in items:
             self.found_lay.addWidget(self._make_found_checkbox(fdict))
@@ -7827,37 +7837,56 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._update_candidates()
         self._apply_probe()
 
-    def search_by_model(self):
-        """型式で特注パラ索引＋パラメータDBを引いて候補を出す（受注番号が無い/特注やDBを直接出す）。"""
-        model = self.e_model.text().strip()
+    # ----- 型式で探して選ぶ（修理品など受注伝票番号が無いとき。2026-12-05 利用者）-----
+    def product_pick_rows(self, model):
+        """一覧に混ぜる、特注パラ（Excel）・登録(DB)の行（product_search の行と同じ形）。"""
+        from . import product_search as PS
+        loop = (self.settings.get("closed_loop_number", "1815"), int(self.settings.get("closed_loop_bit", 1)),
+                int(self.settings.get("closed_loop_full", 1)))
+        rows = [PS.group_from_item(self._custom_item(r), "特注パラ", loop)
+                for r in self._dedup_recs(xls_param.search_index(self._custom_index, model=model))]
+        rows += [PS.group_from_item(self._db_item(e), "登録(DB)", loop)
+                 for e in self._dedup_entries(self._db_by_model(model))]
+        return rows
+
+    def product_pick_args(self, model):
+        from . import product_search as PS
+        return dict(folder=self._abs_dir("param_product_dir") or "", query=model,
+                    index_path=str(self.settings.get("product_list_index") or (app_dir() / PS.INDEX_NAME)),
+                    motor_caps=self._motor_caps,
+                    loop=(self.settings.get("closed_loop_number", "1815"), int(self.settings.get("closed_loop_bit", 1)),
+                          int(self.settings.get("closed_loop_full", 1))),
+                    extra_rows=self.product_pick_rows)
+
+    def use_product_group(self, g):
+        """型式で探した一覧から選んだ1行を、受注番号で探したときと同じ形で①に入れる（その先は今までどおり）。"""
         self._clear_found()
+        if g.get("item"):                                # 特注パラ・登録(DB)
+            items = [g["item"]]
+            note = f"型式から選んだ {g.get('source')} の値です（出力名用に受注伝票番号も入れられます）。"
+        else:
+            fds = [{"kind": k, "prefix": seiban_flow.KIND_PREFIX[k], "path": p, "name": Path(p).name}
+                   for k, p in sorted(g["files"].items(), key=lambda kv: ("傾斜", "回転").index(kv[0]))]   # T,R の順（受注番号で探したときと同じ）
+            items, _models = self._load_product_fdicts(fds)
+            self.e_seiban.setText(str(g.get("seiban") or ""))
+            more = f"（同じ中身 {g['count']}件のうち、いちばん新しいもの）" if g.get("count", 1) > 1 else ""
+            note = (f"型式から選んだ製品データ: もとの受注伝票 {g.get('seiban')}{more}。"
+                    "見つかったものにチェック（両方／必要な方）")
+        if g.get("model"):
+            self.e_model.setText(g["model"])
+        self._picked_group = g
+        self._show_items(items, note)
+
+    def search_by_model(self):
+        """型式で製品データ（T/R）・特注パラ・登録(DB)を探して一覧を出し、1つ選ぶ（受注番号が無い修理品など）。"""
+        model = self.e_model.text().strip()
         if not model:
             self.lbl_found.setText("型式を入力してください。")
-            self._update_candidates(); return
-        recs = self._dedup_recs(xls_param.search_index(self._custom_index, model=model))
-        db_hits = self._dedup_entries(self._db_by_model(model))
-        if not recs and not db_hits:
-            n = len(self._custom_index)
-            self.lbl_found.setText(
-                f"型式『{model}』の特注パラ・登録(DB)は見つかりません（特注索引 {n}件）。"
-                + ("" if n else "　特注を使うなら、まず『索引を更新』を押してください。"))
-            self._update_candidates(); return
-        bits = []
-        if recs:
-            bits.append(f"特注パラ {len(recs)}件")
-        if db_hits:
-            bits.append(f"登録(DB) {len(db_hits)}件")
-        self.lbl_found.setText(
-            f"型式『{model}』の {('・'.join(bits))}。チェックして作成（出力名用にSeibanも入力）:")
-        for rec in recs:
-            fdict = self._custom_item(rec)
-            self.found_lay.addWidget(self._make_found_checkbox(fdict))
-            self._files.append(fdict)
-        for e in db_hits:
-            fdict = self._db_item(e)
-            self.found_lay.addWidget(self._make_found_checkbox(fdict))
-            self._files.append(fdict)
-        self._update_candidates()
+            return
+        from .product_pick_ui import ProductPickDialog
+        dlg = ProductPickDialog(self, **self.product_pick_args(model))
+        if dlg.exec() == QtWidgets.QDialog.Accepted and dlg.chosen:
+            self.use_product_group(dlg.chosen)
 
     def _clear_found(self):
         for f in self._files:

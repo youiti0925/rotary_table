@@ -401,6 +401,22 @@ def standard_capacity(motor_model: str) -> str:
     return ""                                        # 範囲外(αiS100等)はマスタ外
 
 
+def product_capacity(amp_model="", motor="", motor_no="", motor_id="", motor_caps=None):
+    """製品の必要容量と、その出どころ（アンプ／対応表／標準／''）。
+    決め方（優先順）: ①Servo Amp Model（データに明記）→ ②モーター→容量 対応表
+    （ユーザー上書き・例外用）→ ③モーター型式の番手から標準組合せで自動判定。
+    受注番号で探すとき（read_product_meta）と型式で探すとき（product_search）で同じ決め方にする。"""
+    cap = derive_capacity(amp_model)
+    if cap:
+        return cap, "アンプ"
+    if motor_caps:
+        cap = capacity_for_motor(motor_caps, motor_no, motor, motor_id)
+        if cap:
+            return cap, "対応表"
+    cap = standard_capacity(motor)
+    return (cap, "標準") if cap else ("", "")
+
+
 def read_product_meta(text: str, *, kind="", motor_caps=None) -> dict:
     """製品データ(.prm)の付加情報を読む。ヘッダ＋CSV形式（System Version=…）専用。
 
@@ -439,21 +455,8 @@ def read_product_meta(text: str, *, kind="", motor_caps=None) -> dict:
         meta["motor_id"] = (prm_format.param_value(doc, "2020") or "").strip()
     except Exception:
         meta["motor_id"] = ""
-    # 容量の決め方（優先順）: ①Servo Amp Model（データに明記）→ ②モーター→容量 対応表
-    # （ユーザー上書き・例外用）→ ③モーター型式の番手から標準組合せで自動判定。
-    cap = derive_capacity(meta["amp_model"])
-    if cap:
-        meta["capacity_src"] = "アンプ"
-    if not cap and motor_caps:
-        cap = capacity_for_motor(motor_caps, meta["motor_no"], meta["motor"],
-                                 meta["motor_id"])
-        if cap:
-            meta["capacity_src"] = "対応表"
-    if not cap:
-        cap = standard_capacity(meta["motor"])
-        if cap:
-            meta["capacity_src"] = "標準"
-    meta["capacity"] = cap
+    meta["capacity"], meta["capacity_src"] = product_capacity(
+        meta["amp_model"], meta["motor"], meta["motor_no"], meta["motor_id"], motor_caps)
     meta["voltage"] = motor_voltage(meta["motor"])    # HV記載→400V
     meta["system"] = detect_system(text, meta["motor"], meta["amp_model"])
     # 別置検出器が入っていればフルクロの手がかり（最終判定は 1815）

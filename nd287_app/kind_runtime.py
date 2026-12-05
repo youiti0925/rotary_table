@@ -102,6 +102,24 @@ def kind_of_label(text):
     return K.normalize_kind(t)
 
 
+def kind_from_serial(serial):
+    """機番（または機番の末尾の記号）から測定の種類。取り込み側（旧データ）と同じ決め方:
+    末尾の英字に C があればフルクロ／K で始まれば駆動装置／ほかの英字ならモーター／英字が無ければ決めない ""。
+    NG の印（-X1 など）は見ない。"""
+    import re
+    t = str(serial or "").strip().upper()
+    t = re.sub(r"-X\d*$", "", t)
+    m = re.search(r"([A-Z]+)$", t)
+    if not m:
+        return ""
+    tail = m.group(1)
+    if "C" in tail:
+        return "フル・スケール付き"
+    if tail.startswith("K"):
+        return "セミ・駆動装置"
+    return "セミ・モーター"
+
+
 def kind_from_loop(machine_loop, last=""):
     """登録の無い型式で、機械の 1815 の読み（"フル"/"セミ"）から先に選んでおく種類。決まらなければ ""。
     フル → フルクロ。セミ → 前回がセミの種類ならそれ、無ければモーター（駆動装置は人が選び直す）。"""

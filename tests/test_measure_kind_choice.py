@@ -34,6 +34,16 @@ class TestRuntimeParts(unittest.TestCase):
         self.assertEqual(KR.kind_from_loop("セミ", "フル・スケール付き"), "セミ・モーター")
         self.assertEqual(KR.kind_from_loop(None, "セミ・駆動装置"), "")
 
+    def test_kind_from_serial(self):
+        self.assertEqual(KR.kind_from_serial("50014861C"), "フル・スケール付き")
+        self.assertEqual(KR.kind_from_serial("50014861KG"), "セミ・駆動装置")
+        self.assertEqual(KR.kind_from_serial("50014861KC"), "フル・スケール付き")
+        self.assertEqual(KR.kind_from_serial("50014861IG"), "セミ・モーター")
+        self.assertEqual(KR.kind_from_serial("50014861"), "")
+        self.assertEqual(KR.kind_from_serial("50014861C-X1"), "フル・スケール付き")
+        self.assertEqual(KR.kind_from_serial("C"), "フル・スケール付き")
+        self.assertEqual(KR.kind_from_serial(""), "")
+
     def test_screen_row(self):
         v = dict(wheel=5, worm=0.5, range=5, start=0, wstart=-30, wend=90, blocks=4, repeats=7, rstart=0, rend=270)
         self.assertEqual(KR.screen_row(False, v), {"ホイール刻み": "5", "ウォーム刻み": "0.5", "ウォーム範囲": "5", "ウォーム開始": "0"})
@@ -130,6 +140,27 @@ class TestMainScreen(_Host):
         w._kind_btns[""].click()                                  # 決めない → 機械の読みで戻さない
         w.on_model_entered()
         self.assertEqual(w.chosen_kind(), "")
+
+    def test_serial_suffix_picks_kind_when_not_chosen(self):
+        w = self.w
+        w.e_model.setText("NEW-8"); w.on_model_entered()
+        self.assertEqual(w.chosen_kind(), "")
+        w.e_machine.setText("50014861C")
+        w.e_machine.editingFinished.emit()
+        self.assertEqual(w.chosen_kind(), "フル・スケール付き")
+        w._kind_btns["セミ・モーター"].click()                    # 人が選んだら、末尾では変えない
+        w.e_machine.setText("50014861K")
+        w.e_machine.editingFinished.emit()
+        self.assertEqual(w.chosen_kind(), "セミ・モーター")
+
+    def test_suffix_table_picks_kind_when_not_chosen(self):
+        w = self.w
+        w.e_model.setText("NEW-9"); w.on_model_entered()
+        w.e_machine.setText("M9")
+        w.suffix_sel.__init__(motor="driver", clamp=False, kinds=[], multi_axis=1, ng=0)
+        w._suffix_changed()
+        self.assertEqual(w.chosen_kind(), "セミ・駆動装置")
+        self.assertEqual(w.suffix_sel.suffix(), "K")               # 表の選びは消さない
 
     def test_semi_machine_picks_motor(self):
         w = self.w

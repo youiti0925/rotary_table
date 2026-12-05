@@ -14323,6 +14323,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._suffix_fit_pending = True      # 開いたままで画面に収まらないときだけ、最初に畳む（_fit_suffix_panel）
         QtCore.QTimer.singleShot(0, self._fit_suffix_panel)
         self.e_machine.textChanged.connect(lambda *_: self.refresh_save_name())
+        self.e_machine.editingFinished.connect(lambda: self._kind_from_serial_text(self.e_machine.text()))
         self.apply_auto_suffix()
         lv.addWidget(self.bar_scroll, 0)
         lv.addWidget(plots_widget, 1)       # グラフは左下で縦に大きく
@@ -14810,6 +14811,27 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _suffix_changed(self, *_):
         self._suffix_sync_panels()
+        try:
+            self._kind_from_serial_text(self.suffix_sel.suffix())
+        except ValueError:
+            pass
+
+    def _kind_from_serial_text(self, text):
+        """機番の欄や末尾の表で付けた記号（C／K…）から、まだ種類を選んでいなければ種類を選ぶ（取り込み側と同じ決め方）。
+        人が選んだ種類は変えない。末尾の表の選びは消さない（apply_auto_suffix は呼ばない）。"""
+        if not hasattr(self, "_kind_btns") or self.chosen_kind() or getattr(self, "_kind_user_none", False):
+            return
+        if not self.e_model.text().strip():
+            return
+        k = KR.kind_from_serial(text)
+        if not k:
+            return
+        self.measure_kind = k
+        self._kind_model = self.e_model.text().strip()
+        self.refresh_kind_choices()
+        if self.active_kind():
+            self.on_model_entered()                 # 登録のある種類なら、その測り方を入れる
+        self.statusBar().showMessage(f"機番の末尾から、測定の種類を「{KR.label(k)}」にしました（違えば押し直してください）", 15000)
 
     def save_file_no(self):
         """保存に使う名前（機番＋末尾）。斜線の組み合わせなどで作れないときは ValueError。"""

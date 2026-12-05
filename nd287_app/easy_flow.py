@@ -576,3 +576,28 @@ def wizard_brief(step, kind="", text="", missing=(), done=False):
     elif "非常停止" in say:
         pic = "estop"
     return dict(title=title, say=say, pic=pic, kind=kind or "wait", detail=(t if kind == "stop" else ""))
+
+
+def program_axes(nc):
+    """測定プログラムで動かす軸の文字（例 ["X"]）。G04（ドゥエル）の行と ( ) の注釈は数えない。"""
+    import re
+    if isinstance(nc, (bytes, bytearray)):
+        nc = bytes(nc).decode("ascii", "replace")
+    found = []
+    for line in re.split(r"[;\r\n%]+", str(nc or "")):
+        line = re.sub(r"\([^)]*\)", "", line).upper()
+        if re.search(r"G0*4(?!\d)", line):
+            continue
+        for a in re.findall(r"(?<![A-Z])([XYZABC])\s*[-+]?[\d.]", line):
+            if a not in found:
+                found.append(a)
+    return found
+
+
+def axes_left_on(names, detached, used):
+    """測らない（プログラムで動かさない）のに、取り外していない軸。detached が None（読めない）なら None。"""
+    if detached is None:
+        return None
+    used = {str(a).upper() for a in (used or [])}
+    off = {str(a).upper() for a in detached}
+    return [str(n).upper() for n in (names or []) if str(n).upper() not in used and str(n).upper() not in off]

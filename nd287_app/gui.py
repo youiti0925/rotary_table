@@ -66,6 +66,7 @@ from .masters import (
     missing_masters,
 )
 from . import fanuc
+from . import easy_flow
 from .fanuc import FanucConfig, generate as generate_fanuc
 from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement
 from . import controller_import
@@ -4747,6 +4748,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
         super().reject()
 
 
+def _focas_read_detached(client, ident):
+    """PMC G0124・F0110 から取り外し中の軸。読めなければ None（人が目で確かめる）。"""
+    names = (ident or {}).get("axis_names") or []
+    if not names:
+        return None
+    try:
+        g = (client.call("pmc_read", {"area": "G", "start": 124, "end": 124}) or {}).get("bytes") or [0]
+        f = (client.call("pmc_read", {"area": "F", "start": 110, "end": 110}) or {}).get("bytes") or [0]
+    except Exception:
+        return None
+    return easy_flow.detached_axes(names, g[0], f[0])
+
+
 class FocasProgramSendDialog(QtWidgets.QDialog):
     """測定プログラムを機械へ直接書く（FOCAS）。測定プログラム作成画面の「機械へ送信」→ 送り方「機械へ直接（FOCAS）」から開く。
 
@@ -4790,6 +4804,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._on_ok = None
         self._on_err = None
         self._result = None
+        self._detached = None              # 操作盤で取り外し中の軸（None=読めていない）
         self.setWindowTitle("測定プログラムを機械へ直接書く（FOCAS）")
         fit_to_screen(self, 760, 620)
         v = QtWidgets.QVBoxLayout(self)
@@ -5107,12 +5122,13 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             client.call("connect", {"host": h, "port": port, "timeout": timeout, "families": families})
             ident = client.call("identify")
             unit = _focas_registry_unit(settings, ident, h) if auto else ""
-            return (ident, client.call("status"), client.call("alarms"), h, unit)
+            return (ident, client.call("status"), client.call("alarms"), h, unit, _focas_read_detached(client, ident))
 
         self._run(work, self._connected_ok)
 
     def _connected_ok(self, res):
-        ident, status, alarms, h, reg_unit = res
+        ident, status, alarms, h, reg_unit = res[:5]
+        self._detached = res[5] if len(res) > 5 else None
         if h and h != self.e_host.text().strip():
             self.e_host.setText(h)
             self._persist()
@@ -5264,6 +5280,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         return ("<b>機械に書きます。</b><br>"
                 f"機械: {self._machine_name()}（{self.e_host.text().strip()}）<br>"
                 f"書き込み先: {chk['folder']}<br>" + "<br>".join(rows)
+                + "<br><br>" + self.axis_safety_html()
                 + "<br><br>書いたあと機械から読み戻して、送った内容と比べます。起動（スタート）は機械側で押してください。")
 
     def _confirm(self, chk):
@@ -5294,9 +5311,62 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
 
         self._run(work, self._checked)
 
+    def axes_left_on(self):
+        """書くプログラムで動かさないのに、操作盤で取り外していない軸。None=機械から読めなかった。"""
+        names = (self._ident or {}).get("axis_names") or []
+        return easy_flow.axes_left_on(names, self._detached, easy_flow.program_axes(self._nc))
+
+    def axis_safety_html(self):
+        """確認の窓に出す、測らない軸の取り外しの1行（2軸テーブルの安全）。"""
+        used = "・".join(f"{a}軸" for a in easy_flow.program_axes(self._nc)) or "（読み取れません）"
+        left = self.axes_left_on()
+        if left is None:
+            return (f"動かす軸: <b>{used}</b>。<span style='color:#b45309'><b>軸の取り外しの状態は機械から読めません。"
+                    "2軸テーブルなら、測らない方の軸を操作盤で取り外したことを目で確かめてから書いてください。</b></span>")
+        if left:
+            return (f"動かす軸: <b>{used}</b>。<span style='color:#b91c1c'><b>"
+                    + "・".join(f"{a}軸" for a in left)
+                    + " が取り外されていません。2軸テーブルなら、測らない方の軸を必ず取り外してから書いてください"
+                    "（傾斜と回転を取り違えて動かすとケガになります）。</b></span>")
+        return f"動かす軸: <b>{used}</b>。ほかの軸は操作盤で取り外されています（機械を読んで確かめました）。"
+
+    def _axis_safety_ok(self, ask_unread=True):
+        """2軸テーブルで測らない軸を動かすとケガになる（2026-12-05 利用者）。
+        動かさない軸が外れていなければ、人が「確かめた」と押したときだけ先へ進む。"""
+        used = easy_flow.program_axes(self._nc)
+        left = self.axes_left_on()
+        if left == [] or (left is None and not ask_unread):
+            return True
+        used_t = "・".join(f"{a}軸" for a in used) or "（読み取れません）"
+        if left is None:
+            msg = ("機械から軸の取り外しの状態が読めませんでした。<br>"
+                   f"このプログラムで動かすのは <b>{used_t}</b> だけです。<br>"
+                   "2軸テーブルなら、<b>測らない方の軸を操作盤で取り外した</b>ことを目で確かめてください"
+                   "（傾斜と回転を取り違えて動かすとケガになります）。")
+        else:
+            left_t = "・".join(f"{a}軸" for a in left)
+            msg = (f"<span style='color:#b91c1c'><b>{left_t} が取り外されていません（有効のまま）。</b></span><br>"
+                   f"このプログラムで動かすのは <b>{used_t}</b> だけです。<br>"
+                   "2軸テーブルなら、測らない方の軸を操作盤で<b>必ず取り外して</b>から書いてください"
+                   "（傾斜と回転を取り違えて動かすとケガになります）。<br>"
+                   "何もつながっていない軸だと確かめた場合だけ、先へ進めます。")
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle("測らない軸の確認")
+        box.setTextFormat(QtCore.Qt.RichText)
+        box.setText(msg)
+        b_ok = box.addButton("確かめた（先へ進む）", QtWidgets.QMessageBox.AcceptRole)
+        b_no = box.addButton("やめる", QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(b_no)
+        box.exec()
+        return box.clickedButton() is b_ok
+
     def _checked(self, chk):
         if chk["reasons"]:
             self.txt_result.setPlainText("今は書けません。\n・" + "\n・".join(chk["reasons"]))
+            return
+        if self._wizard and not self._axis_safety_ok(ask_unread=False):
+            self.txt_result.setPlainText("やめました（測らない軸の取り外しを確かめてから、もう一度押してください。機械には何も書いていません）")
             return
         if self._wizard:                     # 「送る」を押したことが承認（確認の窓は出さない）
             self._write(chk)
@@ -14017,6 +14087,17 @@ class MainWindow(QtWidgets.QMainWindow):
         _wec.addWidget(self.eval_group)
 
         cond_v.addWidget(self.box_ranges)  # 評価範囲（傾斜のみ）は全幅
+        # 2軸テーブルの安全（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）
+        self.lbl_axis_caution = QtWidgets.QLabel(
+            "⚠ 2軸テーブル: 測らない方の軸は、操作盤で必ず取り外してから動かしてください（取り違えるとケガになります）")
+        self.lbl_axis_caution.setObjectName("axisCaution")
+        self.lbl_axis_caution.setWordWrap(True)
+        self.lbl_axis_caution.setStyleSheet(
+            "color:#b91c1c; font-weight:bold; background:#fef2f2; border:1px solid #fca5a5;"
+            " border-radius:4px; padding:3px 6px;")
+        self.lbl_axis_caution.setVisible(False)
+        cond_v.addWidget(self.lbl_axis_caution)
+        self.e_model.textChanged.connect(lambda _t: self._sync_axis_caution())
         # コメントはモード行に同居させたのでここには置かない
 
         # ===== 操作グループ（取込のメイン操作）=====
@@ -15475,6 +15556,18 @@ class MainWindow(QtWidgets.QMainWindow):
     def is_tilt(self):
         return self.current_mode().startswith("傾斜")
 
+    def is_two_axis(self):
+        """2軸テーブル（傾斜を持つ）か。傾斜のモード、または型式が傾斜の条件に登録されているとき。"""
+        if self.is_tilt():
+            return True
+        key = self.e_model.text().strip().upper()
+        m = self.masters or {}
+        return bool(key) and any(key in (m.get(k) or {}) for k in ("user_tilt", "user_tilt_repeat"))
+
+    def _sync_axis_caution(self):
+        if hasattr(self, "lbl_axis_caution"):
+            self.lbl_axis_caution.setVisible(self.is_two_axis())
+
     def is_iso(self):
         """ISO 230-2（JIS B 6190-2）位置決め精度の専用測定モードか。
 
@@ -15514,6 +15607,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "suffix_sel"):
             self.apply_auto_suffix()                # 回転／傾斜が変わると、末尾の自動の記号も変わる
         is_tilt, is_repeat, is_combined = self.is_tilt(), self.is_repeat(), self.is_combined()
+        self._sync_axis_caution()
         show_division = not is_repeat   # 分割系（単独 or 合体）で分割入力を出す
         show_repeat = is_repeat or is_combined
         # 群ごとにまとめて表示／非表示（ホイールとウォームが混ざらない）

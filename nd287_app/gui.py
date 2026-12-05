@@ -17580,6 +17580,12 @@ class MainWindow(QtWidgets.QMainWindow):
             pts = rep_scatter_xy(self.rep_points, self.rep_data)
             for k, c in self.rep_curves.items():
                 c.setData(*pts[k])
+            # 横の目盛りは再現の位置（0・90・180・270° など）だけにし、両端の点が枠にかからないよう少し空ける
+            xs = sorted({float(x) for k in pts for x in pts[k][0]})
+            if xs:
+                pad = max(10.0, (xs[-1] - xs[0]) * 0.08)
+                self.plot_rep.getAxis("bottom").setTicks([[(x, f"{x:g}") for x in xs], []])
+                self.plot_rep.setXRange(xs[0] - pad, xs[-1] + pad, padding=0)
 
     def _update_adjacent_markers(self, devs):
         """各系列の隣接誤差が最大の点を◆でマーク（トグルON時）。本画面は値ラベル無し。"""
@@ -19164,7 +19170,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         f"<td valign='top' style='padding-left:8px;'>"
                         f"{table.replace('font-size:7pt', f'font-size:{pt}pt')}</td></tr></table>")
 
-            for k, pt in ((1.0, 7), (0.95, 6.5), (0.9, 6), (0.85, 5.5), (0.8, 5)):
+            for k, pt in ((1.0, 7), (0.95, 6.5), (0.9, 6), (0.85, 5.5), (0.8, 5), (0.72, 4.5), (0.64, 4), (0.56, 3.5)):
                 document.setHtml(page(k, pt))
                 if report_pages(document, printer) <= 1:
                     break

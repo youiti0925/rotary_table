@@ -237,7 +237,7 @@ def step(step_id):
 
 # ------------------------------------------------------------------ 機械の状態
 
-def machine_state(status=None, alarms=None, *, online=False):
+def machine_state(status=None, alarms=None, *, online=False, detached=None):
     """読んだ値から st を作る。status は cnc_statinfo の {"values":{…}}、alarms は [{"code":…}]。
     読めていないものは None。"""
     vals = (status or {}).get("values") or {}
@@ -249,6 +249,8 @@ def machine_state(status=None, alarms=None, *, online=False):
         "run": vals.get("run"),
         "alarm": vals.get("alarm"),
         "pw": any(c.startswith("PW") for c in codes),   # PW0000（電源を入れ直してください）など
+        # 取り外し中の軸の文字（操作盤のスイッチ＝PMC の G0124/F0110 から）。None=読めていない
+        "detached": None if detached is None else [str(a).upper() for a in detached],
         "codes": codes,
         # None=読めていない（空の一覧=アラームなし とは別）
         "alarms": None if alarms is None else
@@ -256,6 +258,28 @@ def machine_state(status=None, alarms=None, *, online=False):
           "type": a.get("type"), "no": a.get("no"), "axis": a.get("axis")} for a in alarms],
     }
 
+
+def detached_axes(names, g124, f110):
+    """PMC の G0124（取り外しの指令 DTCHx）・F0110（取り外し完了 MDTCHx）から、取り外し中の軸の文字。
+    どちらかのビットが立っていれば取り外し中とみる（スイッチを動かした直後の途中も含める）。
+    names は軸の名前の並び（1軸目から）。8軸まで。"""
+    bits = (int(g124 or 0) | int(f110 or 0)) & 0xFF
+    return [str(n).upper() for i, n in enumerate(list(names or [])[:8]) if bits >> i & 1]
+
+
+def detach_status_line(axes, detached):
+    """取り外しの手順に出す、機械を読んだ結果の1行。読めないときは空（人が写真で確かめる）。"""
+    if detached is None:
+        return ""
+    want = [str(a or "").upper() for _k, a in (axes or []) if a]
+    if want:
+        off = [a for a in want if a in detached]
+        if off:
+            return "機械を読んだ結果: " + "・".join(f"{a}軸" for a in off) + " は、まだ取り外し中です。"
+        return "機械を読んだ結果: " + "・".join(f"{a}軸" for a in want) + " は、有効になっています。"
+    if detached:
+        return "機械を読んだ結果: いま取り外し中の軸は " + "・".join(f"{a}軸" for a in detached) + " です。"
+    return "機械を読んだ結果: 取り外し中の軸はありません。"
 
 OFFLINE = machine_state(None, None, online=False)
 

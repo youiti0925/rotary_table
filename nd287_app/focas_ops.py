@@ -1123,7 +1123,8 @@ def describe_pending_job(res):
     when = res.job_time or "日時不明"
     if res.job_kind == "completed":
         return (f"前回（{when}）に {n} 件を書きました。最後まで書けています。"
-                "そのあとの機械の値は確かめていません。")
+                "そのあとの機械の値は確かめていません。"
+                "元の値に戻すときは［前回書いた分を元の値に戻す］（一覧を見て確かめてから戻します）。")
     if res.job_kind == "undo_unreadable":
         text = (f"前回（{when}）の書込 {n} 件について、元に戻したかどうかは分かりません"
                 "（元に戻した記録が読めません）。機械の今の値も確かめていません。"

@@ -109,6 +109,7 @@ class FakeMachine:
         self.macro = (b"%\nG10L85P500(00000000000000000) \nG10L85P501(00000000000000000) \n"
                       b"SETVN549[] \nM02\n%")
         self.tool = b"%\nG10G90P1R0.000 \nG10G90P2R0.000 \n%"
+        self.pmc = dict(sc.get("pmc") or {})   # PMC の信号 {("G", 124): 7, ...}（読むだけ）
         self.writes = []                # cnc_wrparam で受けた (番号, ラベル, 値の文字)
         self.programs = {}
         self.extra_folders = {"//CNC_MEM/USER/PATH2/"}
@@ -195,7 +196,7 @@ class FakeFwlib:
              "cnc_rdaxisname", "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo",
              "cnc_rdsyssoft3",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
-             "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam",
+             "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam", "pmc_rdpmcrng",
              "cnc_wrparam",     # 書く関数はこれだけ（ヘルパーが呼べる）
              # 本物の DLL にはあるが、ヘルパーは呼べない（呼ばれたら試験が気づく）
              # プログラム書込・削除（prog_write だけが使う。2026-11-22 実機で確認した手順）
@@ -305,6 +306,13 @@ class FakeFwlib:
         order = ("hdck", "tmmode", "aut", "run", "motion", "mstb", "emergency", "alarm", "edit")
         for i, k in enumerate(order):
             arr[i] = self.m.status[k]
+        return 0
+
+    def _pmc_rdpmcrng(self, h, adr, dtype, s, e, length, buf):
+        area = {0: "G", 1: "F", 2: "Y", 3: "X"}[_val(adr)]
+        s, e = _val(s), _val(e)
+        data = bytes(self.m.pmc.get((area, n), 0) for n in range(s, e + 1))
+        _put(buf, struct.pack("<hhHH", _val(adr), _val(dtype), s, e) + data)
         return 0
 
     def _cnc_rdalmmsg(self, h, kind, num, buf):

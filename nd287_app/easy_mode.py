@@ -1013,6 +1013,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             title, lines = easy_flow.origin_lines(self.ctx.get("axes") or (), self.ctx.get("ref_axes"))
         if sid == "axis_on":
             title, lines = easy_flow.detach_lines(self.ctx.get("axes") or ())
+            # 操作盤のスイッチ（PMC）を読めた機械では、いまの取り外しの様子を出す（読めない機械は写真のまま）
+            got = easy_flow.detach_status_line(self.ctx.get("axes") or (), (self.st or {}).get("detached"))
+            if got:
+                lines = list(lines) + [got]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格から外れた所があります" if ng else ("ぜんぶ規格の中です" if spec else "結果")

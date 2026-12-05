@@ -43,6 +43,8 @@ ALLOWED_FUNCS = (
     "cnc_rdproginfo", "cnc_rdpdf_subdir", "cnc_rdpdf_alldir",
     "cnc_upstart4", "cnc_upload4", "cnc_upend4",
     "cnc_rdparainfo", "cnc_rdparam",
+    # PMC の信号を読むだけ（軸取り外しのスイッチ G0124・F0110。2026-12-05）。書く pmc_wrpmcrng は入れない
+    "pmc_rdpmcrng",
     "cnc_wrparam",
     # 測定プログラムの書込（2026-11-22 実機で確認した手順: 書込 cnc_dwnstart4/cnc_download4/cnc_dwnend4、
     # 削除 cnc_pdf_del）。使うのは prog_write だけ。削除は prog_write の overwrite=True のときだけ。
@@ -88,6 +90,7 @@ ALARM_PREFIX = {0: "SW", 1: "PW", 2: "IO", 3: "PS", 4: "OT", 5: "OH",
                 6: "SV", 7: "SR", 8: "MC", 9: "SP", 10: "DS"}
 
 DEFAULT_FAMILIES = {"31": "31i"}
+PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書）
 DLL_NAME = "Fwlib32.dll"
 DLL_SEARCH = (r"C:\Program Files (x86)\FANUC SERVO GUIDE", r"C:\Windows\SysWOW64")
 
@@ -995,11 +998,35 @@ class Helper:
         out["kind"] = kind
         return out
 
+    def cmd_pmc_read(self, a, emit):
+        """PMC の信号を読むだけ（pmc_rdpmcrng・バイト単位）。G・F・X・Y だけ、1回 32 バイトまで。
+        使い道: 軸取り外しの信号（G0124 DTCHx・F0110 MDTCHx）。会社の機械は操作盤のスイッチから
+        ラダー経由で外すので、パラメータ 12 だけでは分からない（2026-12-05）。"""
+        self.need_handle()
+        area = str(a.get("area", "")).upper()
+        if area not in PMC_AREAS:
+            raise FocasError("bad_args", message="読める PMC の種類は G・F・X・Y だけです")
+        try:
+            s, e = int(a.get("start")), int(a.get("end", a.get("start")))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="PMC のアドレスが正しくありません")
+        if s < 0 or e < s or e - s >= 32 or e > 9999:
+            raise FocasError("bad_args", message="PMC は1回に 32 バイトまで読めます")
+        n = e - s + 1
+        length = 8 + n
+        buf = ctypes.create_string_buffer(max(length, 16))
+        self.check("pmc_rdpmcrng", self.read_rc(
+            "pmc_rdpmcrng", self.h, ctypes.c_short(PMC_AREAS[area]), ctypes.c_short(0),
+            ctypes.c_ushort(s), ctypes.c_ushort(e), ctypes.c_ushort(length), buf))
+        data = list(buf.raw[8:8 + n])
+        return {"area": area, "start": s, "end": e, "bytes": data}
+
     def cmd_quit(self, a, emit):
         self.close()
         return {"bye": True}
 
     COMMANDS = {
+        "pmc_read": cmd_pmc_read,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,

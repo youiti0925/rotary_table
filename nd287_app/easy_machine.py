@@ -25,6 +25,7 @@ class MachinePoller:
         self._stop = threading.Event()
         self._thread = None
         self._client = None
+        self._axis_names = None          # つないだときに読んだ軸の名前（取り外しのビットを名前にする）
         self.last_error = ""
 
     # --- 画面から使う
@@ -97,6 +98,10 @@ class MachinePoller:
                                 "timeout": focas_client.connect_timeout(self.settings),
                                 "families": dict(self.settings.get("focas_families") or {})})
         self._host = host
+        try:
+            self._axis_names = (client.call("identify") or {}).get("axis_names") or None
+        except Exception:
+            self._axis_names = None
         return True
 
     def poll_once(self):
@@ -109,8 +114,19 @@ class MachinePoller:
             alarms = (self._client.call("alarms") or {}).get("alarms") or []
         except Exception:
             alarms = None                 # 読めなかった（「アラームなし」とは別。推測で空にしない）
-        self._set(easy_flow.machine_state(status, alarms, online=True))
+        self._set(easy_flow.machine_state(status, alarms, online=True, detached=self._read_detached()))
         return self.state()
+
+    def _read_detached(self):
+        """操作盤の軸取り外しのスイッチ（PMC G0124・F0110）から、取り外し中の軸。読めなければ None（写真で人が確かめる）。"""
+        if not self._axis_names:
+            return None
+        try:
+            g = (self._client.call("pmc_read", {"area": "G", "start": 124, "end": 124}) or {}).get("bytes") or [0]
+            f = (self._client.call("pmc_read", {"area": "F", "start": 110, "end": 110}) or {}).get("bytes") or [0]
+        except Exception:
+            return None
+        return easy_flow.detached_axes(self._axis_names, g[0], f[0])
 
     def _run(self):
         while not self._stop.is_set():

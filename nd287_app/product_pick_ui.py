@@ -53,7 +53,7 @@ class ProductPickDialog(QtWidgets.QDialog):
         self.setWindowTitle("型式で製品データを探す（伝票番号が無いとき）")
         self.folder, self.index_path, self.motor_caps, self.loop = folder, index_path, motor_caps, loop
         self.extra_rows = extra_rows or (lambda q: [])
-        self.groups, self.chosen = [], None
+        self.groups, self.chosen, self.make_standard = [], None, False
         self._gen = 0
         v = QtWidgets.QVBoxLayout(self)
         lead = QtWidgets.QLabel(
@@ -92,6 +92,10 @@ class ProductPickDialog(QtWidgets.QDialog):
         self.lbl_sel = QtWidgets.QLabel("")
         self.lbl_sel.setWordWrap(True)
         v.addWidget(self.lbl_sel)
+        self.chk_std = QtWidgets.QCheckBox("この型式の標準にする（次から型式だけで入る）")
+        self.chk_std.setToolTip("在庫品など伝票番号が無いものは、次から伝票番号の欄に型式を入れるだけで、ここで選んだものが入ります")
+        self.chk_std.setChecked(True)               # 在庫品は型式ごとにパラメータが揃うことが多い（2026-12-05 利用者）
+        v.addWidget(self.chk_std)
         foot = QtWidgets.QHBoxLayout()
         foot.addStretch(1)
         self.b_cancel = QtWidgets.QPushButton("やめる")
@@ -240,6 +244,7 @@ class ProductPickDialog(QtWidgets.QDialog):
         if g is None or not g.get("fanuc", True):
             return
         self.chosen = g
+        self.make_standard = self.chk_std.isChecked()
         self.accept()
 
     def reject(self):

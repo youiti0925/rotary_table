@@ -57,7 +57,7 @@ class WizardBase(unittest.TestCase):
             param_product_dir=str(prod), param_basic_dir=str(basic),
             controller_master_csv=str(REPO / "マスタ" / "制御装置マスタ.csv"),
             param_change_csv=str(self.work / "db.csv"),
-            param_custom_index_csv=str(self.work / "idx.csv"),
+            param_custom_index_csv=str(self.work / "idx.csv"), model_standard_csv=str(self.work / "型式の標準.csv"),
             motor_capacity_csv=str(REPO / "マスタ" / "モーター容量マスタ.csv"))
         self.opened = []
 
@@ -370,3 +370,41 @@ class TestModelPick(WizardBase):
         w2.search()
         self.assertEqual(w2._selected_files()[0]["meta"], sel[0]["meta"])
         self.assertEqual([str(c.unit) for c, _a in w._cand], [str(c.unit) for c, _a in w2._cand])
+
+    def test_model_in_order_field_uses_the_standard(self):
+        """在庫品: 1回目に選んで標準にしたら、2回目は伝票番号の欄に型式を入れるだけで同じものが入る（一覧は開かない）。"""
+        self.settings["product_list_index"] = str(self.work / "一覧索引.json")
+        self.settings["model_standard_csv"] = str(self.work / "型式の標準.csv")
+        from nd287_app import product_search as PS
+        w = self.wizard()
+        res = PS.search(**{k: v for k, v in w.product_pick_args("RTV-510").items() if k not in ("query", "extra_rows")},
+                        query="RTV-510")
+        w.use_product_group(res["groups"][0], register=True)
+        w2 = self.wizard()
+        import nd287_app.gui as G
+        opened = []
+        orig = G.ParamWizardDialog.search_by_model
+        G.ParamWizardDialog.search_by_model = lambda self_: opened.append(1)
+        try:
+            w2.e_seiban.setText("rtv-510")
+            w2.search()
+        finally:
+            G.ParamWizardDialog.search_by_model = orig
+        self.assertEqual(opened, [])
+        self.assertEqual(w2.e_seiban.text(), "50014984")
+        self.assertIn("RTV-510,WA の標準", w2.lbl_found.text())
+        self.assertEqual(len(w2._selected_files()), 1)
+
+    def test_model_without_standard_opens_the_list(self):
+        self.settings["model_standard_csv"] = str(self.work / "型式の標準.csv")
+        import nd287_app.gui as G
+        w = self.wizard()
+        opened = []
+        orig = G.ParamWizardDialog.search_by_model
+        G.ParamWizardDialog.search_by_model = lambda self_: opened.append(self_.e_model.text())
+        try:
+            w.e_seiban.setText("TWA-160")
+            w.search()
+        finally:
+            G.ParamWizardDialog.search_by_model = orig
+        self.assertEqual(opened, ["TWA-160"])

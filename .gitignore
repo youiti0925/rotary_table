@@ -28,5 +28,7 @@ focas_helper.log
 .claude/worktrees/
 製品の型式索引.json
 製品の一覧索引.json
+# 型式の標準（PCごとの登録。在庫品の型式→選んだ製品データ）
+マスタ/型式の標準.csv
 製品の一覧索引.json.tmp
 写真/

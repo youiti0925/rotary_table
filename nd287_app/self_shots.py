@@ -198,12 +198,22 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
             pump()
             dlg.grab().save(str(out / "4型式_一覧_選んだ.png"))
             dlg._use()
-            w.use_product_group(dlg.chosen)
+            w.use_product_group(dlg.chosen, register=dlg.make_standard)
             pump(12)
             w.grab().save(str(out / "4型式_かんたん作成に入った.png"))
             say(f"4型式_かんたん作成に入った.png: 伝票欄 {w.e_seiban.text()}　選んだ製品 "
                 + "・".join(f"{f['kind']} {f['meta'].get('model')} {f['meta'].get('capacity')}" for f in w._selected_files())
                 + f"　使える号機 {[str(c.unit) for c, _a in w._cand]}")
+            # 2回目: 伝票番号の欄に型式を入れるだけで、標準が入る（一覧は開かない）
+            w2 = G.ParamWizardDialog(None, settings)
+            w2.show()
+            pump()
+            w2.e_seiban.setText(query)
+            w2.search()
+            pump(12)
+            w2.grab().save(str(out / "6標準_かんたん作成.png"))
+            say(f"6標準_かんたん作成.png: {w2.lbl_found.text()[:80]}　伝票欄 {w2.e_seiban.text()}")
+            w2.hide(); w2.deleteLater()
         dlg.hide(); w.hide()
         dlg.deleteLater(); w.deleteLater()
         pump()
@@ -249,6 +259,13 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
             p._main()
             pump(12)
             snap("号機の一覧")
+            p._prev()                                   # 伝票番号の画面へもどって、型式を入れるだけ（標準が入る）
+            pump()
+            p.e_seiban.setText(query)
+            p._search()
+            pump(12)
+            snap("標準から入った")
+            say(f"　標準: 一覧 {'なし' if p.kata_res is None else 'あり'}　伝票 {p.seiban}　{p.lbl_msg.text()}")
         d._close_wizard() if hasattr(d, "_close_wizard") else None
         d.hide(); mw.hide()
         mw.saved = True

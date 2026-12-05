@@ -43,6 +43,10 @@ class TestRuntimeParts(unittest.TestCase):
         self.assertEqual(KR.kind_from_serial("50014861C-X1"), "フル・スケール付き")
         self.assertEqual(KR.kind_from_serial("C"), "フル・スケール付き")
         self.assertEqual(KR.kind_from_serial(""), "")
+        for x in ("246847K2", "246847K3", "246847K4", "246847KG2", "1578192K-2", "K2"):   # 数字で終わる末尾（旧データで約1,500本）
+            self.assertEqual(KR.kind_from_serial(x), "セミ・駆動装置", x)
+        self.assertEqual(KR.kind_from_serial("246847C2"), "フル・スケール付き")
+        self.assertEqual(KR.kind_from_serial("246847-2"), "")
 
     def test_screen_row(self):
         v = dict(wheel=5, worm=0.5, range=5, start=0, wstart=-30, wend=90, blocks=4, repeats=7, rstart=0, rend=270)

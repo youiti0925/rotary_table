@@ -108,11 +108,12 @@ def kind_from_serial(serial):
     NG の印（-X1 など）は見ない。"""
     import re
     t = str(serial or "").strip().upper()
-    t = re.sub(r"-X\d*$", "", t)
-    m = re.search(r"([A-Z]+)$", t)
-    if not m:
+    t = re.sub(r"-X\d*$", "", t)                      # NG の印
+    m = re.match(r"^\d+(.*)$", t)                     # 機番の数字のあとが末尾（K2・KG2・K-2 のように数字・- が混じってもよい）
+    rest = m.group(1) if m else t                      # 末尾の記号だけ（末尾の表から）のときは全部
+    tail = re.sub(r"[^A-Z]", "", rest)
+    if not tail:
         return ""
-    tail = m.group(1)
     if "C" in tail:
         return "フル・スケール付き"
     if tail.startswith("K"):

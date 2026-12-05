@@ -1767,6 +1767,21 @@ class MachineInPanel(QtWidgets.QWidget):
             self._render()
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit)), done)
 
+    def _prog_open_cleanup(self, items):
+        """古い測定プログラムの片付け（消すのは人が選んで確かめたものだけ）。"""
+        from .prog_cleanup_ui import LeftoverDialog
+        host, port = self._prog_host()
+        rd = self.prog_rd
+
+        def run(chosen, done):
+            self._spawn(self._prog_client_work(
+                lambda c: M.prog_cleanup(c, self.settings, rd, chosen, host=host, port=port)), done)
+        dlg = LeftoverDialog(self, items, run)
+        self._cleanup_dlg = dlg
+        dlg.exec()
+        if dlg.results:                          # 消したら、機械の中を読み直す（控えも取り直す）
+            self._prog_reread()
+
     def _prog_skip(self):
         if self._busy:
             return
@@ -1909,6 +1924,10 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._lab("プログラムは、非常停止をもどした状態で送ります（機械の運転はしません）。", GREY)
                 self.b_main.setEnabled(not self._busy)
+            left = M.prog_leftovers(self.prog_plan, rd)
+            if left:                             # 機械に増えた古いもの（2026-12-05 利用者）
+                self._btn(f"前にアプリが作った古いプログラムを片付ける（{len(left)}本）…",
+                          lambda: self._prog_open_cleanup(left), "fallback")
         if self.prog_sent and not self._busy and not self._prog_error:
             if self._prog_is_all_in():
                 self._lab("測定プログラムが機械に入りました。", GREENB)

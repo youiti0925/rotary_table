@@ -698,7 +698,22 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
     chk = focas_ops.check_program_send(client, nc, fanuc.DEFAULT_EOB, folder=folder, cnc_id=ident["cnc_id"], backup_info=info,
                                        allowed=prog_allowed(settings, unit))
     states = focas_ops.inspect_programs(client, nc, fanuc.DEFAULT_EOB, folder=folder) if not chk["reasons"] else {}
-    return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder}
+    return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder,
+            "backup_folder": str(res.folder)}
+
+
+def prog_leftovers(plan, rd):
+    """控えから、このアプリが作った古い測定プログラム（いま送る番号以外）を探す（読むだけ）。"""
+    if not rd or not rd.get("backup_folder"):
+        return []
+    return focas_ops.app_leftovers(rd["backup_folder"], folder=rd["folder"], keep=prog_numbers(plan))
+
+
+def prog_cleanup(client, settings, rd, items, *, host, port):
+    """選んだ古い測定プログラムを消す（人が［消す］を押して確かめたときだけ呼ぶ）。"""
+    client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
+                            "families": dict(settings.get("focas_families") or {})})
+    return focas_ops.run_leftover_delete(client, items, approved=True, folder=rd["folder"], cnc_id=rd["cnc_id"])
 
 
 def prog_recheck(client, settings, plan, rd, *, host, port, unit=""):

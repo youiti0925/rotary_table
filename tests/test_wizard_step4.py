@@ -192,6 +192,37 @@ class TestStep4Send(Step4Base):
         self.assertEqual(self.client.lib.called("cnc_dwnstart4"), 0)
         self.assertIn("もうあります", self.results(w)[1])
 
+    def test_old_app_programs_can_be_cleaned_up(self):
+        """2026-12-05 利用者: 送る窓から、前にアプリが作った古い測定プログラムを片付けられる（選んで確かめたものだけ）。"""
+        import base64
+        from nd287_app import prog_cleanup_ui as PC
+        old = base64.b64encode(b"%\nO0160(MEASURE KEISHA BUNKATSU) \nM30 \n%").decode()
+        w = self.step4({"program_bytes": {FOLDER + "O160": old}})
+        d = w._prog_dlg
+        self.assertTrue(d.b_cleanup.isVisible())
+        self.assertEqual([it["number"] for it in d.leftovers()], [160])
+        seen = {}
+
+        def run_dialog(dlg):
+            dlg._confirm = lambda items: True
+            dlg.delete_checked()
+            t0 = time.monotonic()
+            while dlg.results is None and time.monotonic() - t0 < 20:
+                self.app.processEvents()
+                time.sleep(0.01)
+            seen["results"] = dlg.results
+            seen["label"] = dlg.lbl.text()
+            return 1
+        orig = PC.LeftoverDialog.exec
+        PC.LeftoverDialog.exec = run_dialog
+        try:
+            d.b_cleanup.click()
+        finally:
+            PC.LeftoverDialog.exec = orig
+        self.assertEqual([(r["number"], r["ok"]) for r in seen["results"] or []], [(160, True)], seen.get("label"))
+        self.assertNotIn(FOLDER + "O160", self.client.machine.programs)
+        self.assertIn(FOLDER + "O901", self.client.machine.programs)        # 手で作ったものは残る
+
     def test_division_only_sends_one_and_reads_back(self):
         w = self.step4()
         self.choose(w, "division")

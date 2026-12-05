@@ -1457,6 +1457,55 @@ def is_app_made(comment):
     return bool(_APP_WORDS.search(str(comment or "").upper()))
 
 
+def app_leftovers(backup_folder, *, folder=DEFAULT_PROG_FOLDER, keep=()):
+    """控え（機械のプログラム一覧ごと）から、このアプリが作った測定プログラムのうち keep 以外の番号を探す（読むだけ）。
+    戻り値 [{"number","name","comment"}]（番号順）。2026-12-05 利用者: 機械に増える一方なので片付ける。"""
+    root = Path(backup_folder) / B.PROGRAM_DIR / folder.strip("/").replace("//", "/")
+    keep = {int(n) for n in keep}
+    out = []
+    if not root.is_dir():
+        return out
+    for p in root.iterdir():
+        m = re.fullmatch(r"[Oo]0*(\d+)", p.name)
+        if not m or not p.is_file() or int(m.group(1)) in keep:
+            continue
+        try:
+            head = head_comment(p.read_bytes()[:400])
+        except OSError:
+            continue
+        if is_app_made(head):
+            out.append({"number": int(m.group(1)), "name": p.name, "comment": head})
+    return sorted(out, key=lambda x: x["number"])
+
+
+def run_leftover_delete(client, items, *, approved, folder=DEFAULT_PROG_FOLDER, cnc_id=None, progress=None):
+    """選んだ古い測定プログラムを1本ずつ消す（人が承認したときだけ）。消す前にヘルパーが頭を読み直して、
+    アプリが作ったものと確かめる。消したあと一覧を読み直して、無くなったことを確かめる。
+    戻り値 [{"number","ok","text"}]。"""
+    if not approved:
+        raise WriteRefused(["人の承認がありません"])
+    ident = client.call("identify")
+    if not cnc_id or ident.get("cnc_id") != cnc_id:
+        raise WriteRefused(["控えを取った機械と、いまつながっている機械が違います（消しません）"])
+    out = []
+    for i, it in enumerate(items):
+        if progress:
+            progress(i, len(items), f"O{it['number']:04d} を消しています")
+        try:
+            r = client.call("prog_delete_app", {"folder": folder, "number": int(it["number"]),
+                                                "comment": it.get("comment") or ""})
+        except C.FocasError as e:
+            out.append({"number": it["number"], "ok": False, "text": f"消せませんでした: {getattr(e, 'message', e)}"})
+            continue
+        gone = _find_existing(client, folder, int(it["number"])) is None
+        if r.get("missing"):
+            out.append({"number": it["number"], "ok": True, "text": "もう無くなっていました"})
+        else:
+            out.append({"number": it["number"], "ok": gone,
+                        "text": "消しました" if gone else "消したはずですが、まだ一覧にあります"})
+    return out
+
+
 def inspect_programs(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER):
     """機械の中を読んで確かめる（読むだけ。何も書かない）。戻り値 {番号: 状態}。
       new      同じ番号が無い（送ります）

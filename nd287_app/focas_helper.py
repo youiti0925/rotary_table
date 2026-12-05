@@ -47,7 +47,8 @@ ALLOWED_FUNCS = (
     "pmc_rdpmcrng",
     "cnc_wrparam",
     # 測定プログラムの書込（2026-11-22 実機で確認した手順: 書込 cnc_dwnstart4/cnc_download4/cnc_dwnend4、
-    # 削除 cnc_pdf_del）。使うのは prog_write だけ。削除は prog_write の overwrite=True のときだけ。
+    # 削除 cnc_pdf_del）。削除は prog_write の overwrite=True のときと、prog_delete_app（このアプリが作った
+    # 測定プログラムだけ。頭のコメントを機械から読み直して確かめる。2026-12-05 利用者: 増えた古いものを片付ける）。
     "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del",
 )
 
@@ -398,6 +399,26 @@ def encode_param_value(kind, text, dec=None):
             raise FocasError("bad_args", message=f"値が大きすぎます: {t}")
         return struct.pack("<ii", n, int(dec))
     raise FocasError("bad_args", message=f"知らない型です: {kind}")
+
+
+_APP_COMMENT = re.compile(r"^(ND287|MEASURE)\b|BUNKATSU|SAIGEN")
+
+
+def app_head_comment(data):
+    """プログラムの頭（O番号の行）のコメント。focas_ops.head_comment と同じ（ヘルパーは単独で動くので写しを持つ）。"""
+    if isinstance(data, (bytes, bytearray)):
+        data = bytes(data).decode("ascii", "replace")
+    for line in str(data).replace("\r", "\n").split("\n"):
+        line = line.strip()
+        if not line or line == "%":
+            continue
+        m = re.match(r"[Oo]\d+\s*\((.*?)\)", line)
+        return m.group(1).strip() if m else ""
+    return ""
+
+
+def is_app_comment(comment):
+    return bool(_APP_COMMENT.search(str(comment or "").upper()))
 
 
 def _check_path(p):
@@ -951,6 +972,33 @@ class Helper:
                 "path": folder + name, "size": len(data), "end_rc": end_rc,
                 "sha256": hashlib.sha256(data).hexdigest()}
 
+    def cmd_prog_delete_app(self, a, emit):
+        """このアプリが作った測定プログラムを1本だけ消す（2026-12-05 利用者: 機械に増えた古いものを片付ける）。
+        消す前に機械から中身を読み直し、頭のコメントがアプリの印（ND287 など）で、アプリが見せたコメント
+        （comment）と同じときだけ消す。手で作ったものは消さない。運転中・動作中・非常停止中は消さない。"""
+        fam = self.need_family()
+        folder = _check_path(a.get("folder"))
+        if not folder.endswith("/") or folder.count("/") < 4:
+            raise FocasError("bad_args", message="場所は //CNC_MEM/USER/PATH1/ のようなフォルダで指定してください")
+        number = a.get("number")
+        if not isinstance(number, int) or isinstance(number, bool) or not 1 <= number <= 99999999:
+            raise FocasError("bad_args", message="プログラム番号が正しくありません")
+        want = str(a.get("comment") or "")
+        st = (ctypes.c_short * 16)()
+        self.check("cnc_statinfo", self.read_rc("cnc_statinfo", self.h, st))
+        v = parse_statinfo(list(st))["values"]
+        if v["run"] != 0 or v["motion"] != 0 or v["emergency"] != 0:
+            raise FocasError("refused", message="機械が運転中・動作中・非常停止中です。消しません", values=v)
+        exist = fam.prog_name_exists(self, folder, number)
+        if exist is None:
+            return {"deleted": False, "missing": True, "name": f"O{number}"}
+        data, _last, _end = fam.upload(self, 0, folder + exist["name"], float(PROG_READ_LIMIT), emit, exist["name"])
+        head = app_head_comment(data)
+        if not is_app_comment(head) or head != want:
+            raise FocasError("refused", message=f"O{number} はこのアプリが作ったものと確かめられないので消しません（頭: {head or 'なし'}）")
+        fam.prog_delete(self, folder, exist["name"])
+        return {"deleted": True, "name": exist["name"], "comment": head}
+
     def cmd_param_info(self, a, emit):
         fam = self.need_family()
         count = max(1, min(int(a.get("count", 100)), 100))
@@ -1031,6 +1079,7 @@ class Helper:
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,
         "prog_write": cmd_prog_write,
+        "prog_delete_app": cmd_prog_delete_app,
         "param_info": cmd_param_info, "param_read": cmd_param_read,
         "param_read_many": cmd_param_read_many, "param_write": cmd_param_write,
         "param_dump": cmd_param_dump,

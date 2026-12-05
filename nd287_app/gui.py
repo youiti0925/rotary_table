@@ -4921,7 +4921,12 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.b_write = QtWidgets.QPushButton("送る" if self._wizard else "確認して書く…")
         self.b_write.setObjectName("primary")
         self.b_write.clicked.connect(self.start_check)
-        f2.addWidget(hscroll_buttons(self._row(self.b_write)))
+        self.b_cleanup = QtWidgets.QPushButton("古いプログラムを片付ける…")
+        self.b_cleanup.setToolTip("前にこのアプリが作った測定プログラムで、いま送る番号ではないものを消します"
+                                  "（選んで確かめたものだけ。手で作ったものは出しません）")
+        self.b_cleanup.clicked.connect(self.open_cleanup)
+        self.b_cleanup.setVisible(self._wizard)
+        f2.addWidget(hscroll_buttons(self._row(self.b_write, self.b_cleanup)))
         self.txt_result = QtWidgets.QPlainTextEdit()
         self.txt_result.setReadOnly(True)
         self.txt_result.setPlaceholderText("書いた結果・読み戻しの照合がここに出ます")
@@ -4972,6 +4977,33 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             + (f"<br><span style='color:#b91c1c'>{self._split_err}</span>" if self._split_err else ""))
         self._refresh_enabled()
         if inspect:
+            self.start_inspect()
+
+    def leftovers(self):
+        """控えから、このアプリが作った古い測定プログラム（いま送る番号以外）を探す（読むだけ）。"""
+        if self._backup is None:
+            return []
+        return focas_ops.app_leftovers(self._backup[0], folder=self._folder(),
+                                       keep=[p["number"] for p in self._programs])
+
+    def open_cleanup(self):
+        """古い測定プログラムの片付け（2026-12-05 利用者: 機械に増える一方）。消すのは人が選んで確かめたものだけ。"""
+        from .prog_cleanup_ui import LeftoverDialog
+        items = self.leftovers()
+        if not items or not self._connected or self.client is None:
+            self.txt_result.setPlainText("片付ける古いプログラムはありません（前にこのアプリが作ったものは残っていません）。")
+            return
+        client, folder, cnc_id = self.client, self._folder(), (self._backup[1] or {}).get("cnc_id")
+
+        def run(chosen, done):
+            ok = self._run(lambda progress: focas_ops.run_leftover_delete(
+                client, chosen, approved=True, folder=folder, cnc_id=cnc_id, progress=progress),
+                done, lambda e: done({"__error__": getattr(e, "message", None) or str(e)}))
+            if not ok and self._busy:
+                done({"__error__": "ほかの操作の途中です。少し待ってから押してください"})
+        dlg = LeftoverDialog(self, items, run)
+        dlg.exec()
+        if dlg.results:
             self.start_inspect()
 
     def start_inspect(self):
@@ -5053,6 +5085,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.b_write.setEnabled(idle and self._connected and bool(self._programs)
                                 and self._backup is not None and self._backup[1].get("complete") is True
                                 and not self.lbl_estop.isVisible())
+        if hasattr(self, "b_cleanup"):
+            self.b_cleanup.setEnabled(idle and self._connected and self._backup is not None)
 
     # --- 別スレッドで命令する --------------------------------------------------
 

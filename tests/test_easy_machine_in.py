@@ -1055,6 +1055,43 @@ class TestPanelPrograms(PanelBase):
         self.assertEqual(asked, [])                                              # チェックが無いので聞かず、入れ替えない
         self.assertEqual(self.m.programs[path], old)
 
+    def test_old_app_programs_can_be_cleaned_up_after_confirmation(self):
+        """2026-12-05 利用者: 機械に増えた古い測定プログラム（アプリが作ったもの）を片付けられる。手で作ったものは出ない。"""
+        from PySide6 import QtWidgets
+        from nd287_app import prog_cleanup_ui as PC
+        self.m.status["emergency"] = 0
+        self.m.add_program(FOLDER + "O160", b"%\nO0160(MEASURE KEISHA BUNKATSU) \nM30 \n%", "OLD1")
+        self.m.add_program(FOLDER + "O1610", b"%\nO1610(SAIGEN SUB) \nM30 \n%", "OLD2")
+        p = self.panel()
+        self.connected(p)
+        p._skip_params()
+        btns = [p.extra.itemAt(i).widget() for i in range(p.extra.count())
+                if isinstance(p.extra.itemAt(i).widget(), QtWidgets.QPushButton)
+                and "片付ける" in p.extra.itemAt(i).widget().text()]
+        self.assertEqual(len(btns), 1)
+        self.assertIn("2本", btns[0].text())
+        seen = {}
+
+        def run_dialog(dlg):
+            seen["items"] = [it["number"] for it, _ck in dlg.checks]
+            dlg._confirm = lambda items: False                       # 確かめで［やめる］→ 何も消さない
+            dlg.delete_checked()
+            seen["kept"] = FOLDER + "O160" in self.m.programs
+            dlg._confirm = lambda items: True
+            dlg.delete_checked()
+            return QtWidgets.QDialog.Accepted
+        orig = PC.LeftoverDialog.exec
+        PC.LeftoverDialog.exec = run_dialog
+        try:
+            btns[0].click()
+        finally:
+            PC.LeftoverDialog.exec = orig
+        self.assertEqual(seen["items"], [160, 1610])
+        self.assertTrue(seen["kept"])
+        self.assertNotIn(FOLDER + "O160", self.m.programs)
+        self.assertNotIn(FOLDER + "O1610", self.m.programs)
+        self.assertIn(FOLDER + "O901", self.m.programs)                 # 手で作ったものは残る
+
     def test_overwrite_needs_the_check_and_an_explicit_confirmation(self):
         """前にこのアプリが作った古いもの（頭が ND287）は、入れ替えに初めからチェック。送る直前に確かめる。"""
         self.m.status["emergency"] = 0

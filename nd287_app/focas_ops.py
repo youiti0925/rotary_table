@@ -75,17 +75,17 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
         reasons.append("この機種は状態の読み方が未確認なので、書けるかどうか判定できません")
     else:
         if v.get("run") != 0:
-            reasons.append(f"運転中または停止中です（運転: {t.get('run')}・生の値 {v.get('run')}）。"
+            reasons.append(f"運転中または停止中です（運転: {t.get('run')}・機械の返事の数 {v.get('run')}）。"
                            "リセットの状態にしてください")
         if v.get("motion") != 0:
-            reasons.append(f"軸が動いています（動作: {t.get('motion')}・生の値 {v.get('motion')}）")
+            reasons.append(f"軸が動いています（動作: {t.get('motion')}・機械の返事の数 {v.get('motion')}）")
         mode = estop_mode(for_params)
         if mode == "estop_only":
             if v.get("emergency") != 1:
                 reasons.append("パラメータは非常停止にして書きます（社内の手順）。機械の非常停止ボタンを押してください"
-                               f"（いまの非常停止の値 {v.get('emergency')}）")
+                               f"（いまの非常停止の数 {v.get('emergency')}）")
         elif mode == "released_only" and v.get("emergency") != 0:
-            reasons.append(f"非常停止です（生の値 {v.get('emergency')}）")
+            reasons.append(f"非常停止です（機械の返事の数 {v.get('emergency')}）")
     codes = [a.get("code") for a in (alarms or [])]
     others = [a for a in (alarms or []) if a.get("code") not in allowed_alarms]
     if others:

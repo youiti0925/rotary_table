@@ -2854,7 +2854,7 @@ class FocasDialog(QtWidgets.QDialog):
         v, t = status["values"], status.get("text") or {}
         if status.get("interpreted", True) and t:
             self.lbl_status.setText(
-                f"モード {t['aut']}（生の値 {v['aut']}）／運転 {t['run']}（{v['run']}）／"
+                f"モード {t['aut']}（機械の返事の数 {v['aut']}）／運転 {t['run']}（{v['run']}）／"
                 f"動作 {t['motion']}（{v['motion']}）／非常停止 {t['emergency']}（{v['emergency']}）／"
                 f"アラーム信号 {t['alarm']}（{v['alarm']}）")
         else:

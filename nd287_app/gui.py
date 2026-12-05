@@ -78,6 +78,7 @@ from .export import (
     build_save_path,
     judgement_texts,
     load_measurement,
+    model_folder,
     repeat_result_rows,
     sanitize_filename,
     save_csv,
@@ -13242,35 +13243,30 @@ class GraphZoomDialog(QtWidgets.QDialog):
             for axis in ("left", "bottom"):
                 plot.getAxis(axis).enableAutoSIPrefix(False)
 
-        if win.view_kind == "repeat":
+        self.win = win
+        self.kind = "repeat" if win.view_kind == "repeat" else "series"
+        self._marks = []
+        self._curves = {}
+        self._rep_curves = {}
+        self._zoomed = set()                       # 利用者が手で拡大・移動したグラフ（縦軸を勝手に動かさない）
+        if self.kind == "repeat":
             plot = pg.PlotWidget()
             style_plot(plot, "再現性（ブロックごとのばらつき）")
-            xs = {"cw": [], "ccw": []}
-            ys = {"cw": [], "ccw": []}
-            for (dirn, i), vals in (win.rep_data or {}).items():
-                angle = win.rep_points[i]
-                for v in vals:
-                    xs[dirn].append(angle)
-                    ys[dirn].append((rep_unwrap(angle, v) - angle) * 3600.0)
-            plot.plot(xs["cw"], ys["cw"], pen=None, symbol="o",
-                      symbolBrush="#1f77b4", symbolSize=8, name="CW")
-            plot.plot(xs["ccw"], ys["ccw"], pen=None, symbol="o",
-                      symbolBrush="#d62728", symbolSize=8, name="CCW")
+            for k in ("cw", "ccw"):
+                self._rep_curves[k] = plot.plot([], [], pen=None, symbol="o", symbolBrush=REP_COLORS[k],
+                                                symbolSize=8, name=k.upper())
             leg = _legend_label()
-            leg.setText(_legend_html([("CW", "#1f77b4"), ("CCW", "#d62728")]))
+            leg.setText(_legend_html([("CW", REP_COLORS["cw"]), ("CCW", REP_COLORS["ccw"])]))
             layout.addWidget(_plot_box(leg, plot), 1)
+            self.wheel = self.worm = self.rp = None
         else:
-            devs = win.display_series_devs() or {}
-            wheel = pg.PlotWidget()
-            worm = pg.PlotWidget()
+            self.wheel = wheel = pg.PlotWidget()
+            self.worm = worm = pg.PlotWidget()
             style_plot(wheel, "ホイール")
             style_plot(worm, "ウォーム")
             for key, st in CURVE_STYLES.items():
-                ser = devs.get(key)
-                if ser and ser[0]:
-                    target = wheel if key.startswith("wheel") else worm
-                    target.plot(ser[0], ser[1], name=SERIES_LABELS.get(key, key), **st)
-                    mark_adjacent_peak(target, ser[0], ser[1])  # 隣接最大の位置を表示
+                target = wheel if key.startswith("wheel") else worm
+                self._curves[key] = target.plot([], [], name=SERIES_LABELS.get(key, key), **st)
             colors = {"wheel_cw": "#1f77b4", "wheel_ccw": "#d62728",
                       "worm_cw": "#2ca02c", "worm_ccw": "#ff7f0e"}
             leg_wheel, leg_worm = _legend_label(), _legend_label()
@@ -13278,24 +13274,21 @@ class GraphZoomDialog(QtWidgets.QDialog):
             leg_worm.setText(_legend_html([(SERIES_LABELS[k], colors[k]) for k in ("worm_cw", "worm_ccw")]))
             row = QtWidgets.QHBoxLayout()
             row.addWidget(_plot_box(leg_wheel, wheel), 7)
-            if not win.is_tilt() or any(devs.get(k) and devs[k][0]
-                                        for k in ("worm_cw", "worm_ccw")):
-                row.addWidget(_plot_box(leg_worm, worm), 3)
-            yr = common_y_range(devs)              # ホイールとウォームの縦軸を同じ数字に（2026-12-05 利用者）
-            if yr:
-                for pl in (wheel, worm):
-                    pl.setYRange(yr[0], yr[1], padding=0)
-            if win.view_kind == "combined" and win.has_repeat_data():
-                rp = pg.PlotWidget()
-                style_plot(rp, "再現")
-                pts = rep_scatter_xy(win.rep_points, win.rep_data)
-                for k in ("cw", "ccw"):
-                    rp.plot(*pts[k], pen=None, symbol=("o" if k == "cw" else "t"),
-                            symbolBrush=REP_COLORS[k], symbolSize=8)
-                leg_rep = _legend_label()
-                leg_rep.setText(_legend_html([("再現 CW", REP_COLORS["cw"]), ("再現 CCW", REP_COLORS["ccw"])]))
-                row.addWidget(_plot_box(leg_rep, rp), 3)
+            self.worm_box = _plot_box(leg_worm, worm)
+            row.addWidget(self.worm_box, 3)
+            self.rp = pg.PlotWidget()
+            style_plot(self.rp, "再現")
+            for k in ("cw", "ccw"):
+                self._rep_curves[k] = self.rp.plot([], [], pen=None, symbol=("o" if k == "cw" else "t"),
+                                                   symbolBrush=REP_COLORS[k], symbolSize=8)
+            leg_rep = _legend_label()
+            leg_rep.setText(_legend_html([("再現 CW", REP_COLORS["cw"]), ("再現 CCW", REP_COLORS["ccw"])]))
+            self.rep_box = _plot_box(leg_rep, self.rp)
+            row.addWidget(self.rep_box, 3)
             layout.addLayout(row, 1)
+            for pl in (wheel, worm):
+                pl.getViewBox().sigRangeChangedManually.connect(lambda *_a, _p=pl: self._zoomed.add(_p))
+        self.refresh()
 
         bottom = QtWidgets.QHBoxLayout()
         bottom.addStretch(1)
@@ -13303,6 +13296,45 @@ class GraphZoomDialog(QtWidgets.QDialog):
         b_close.clicked.connect(self.accept)
         bottom.addWidget(b_close)
         layout.addLayout(bottom)
+
+    def refresh(self):
+        """今の読みで描き直す。測っている間は読みのたびに呼ばれる（2026-12-05 利用者: 拡大もその場で）。"""
+        win = self.win
+        if ("repeat" if win.view_kind == "repeat" else "series") != self.kind:
+            return                                 # 測り方が変わった（開き直せば新しい形で出る）
+        if self.kind == "repeat":
+            pts = rep_scatter_xy(win.rep_points, win.rep_data)
+            for k, c in self._rep_curves.items():
+                c.setData(*pts[k])
+            return
+        devs = win.display_series_devs() or {}
+        for it in self._marks:
+            try:
+                it.getViewBox().removeItem(it) if it.getViewBox() else None
+            except Exception:
+                pass
+        self._marks = []
+        for key, c in self._curves.items():
+            ser = devs.get(key)
+            if ser and ser[0]:
+                c.setData(ser[0], ser[1])
+                self._marks += mark_adjacent_peak(self.wheel if key.startswith("wheel") else self.worm,
+                                                  ser[0], ser[1])          # 隣接最大の位置を表示
+            else:
+                c.setData([], [])
+        self.worm_box.setVisible(not win.is_tilt() or any(devs.get(k) and devs[k][0]
+                                                          for k in ("worm_cw", "worm_ccw")))
+        yr = common_y_range(devs)              # ホイールとウォームの縦軸を同じ数字に（2026-12-05 利用者）
+        if yr:
+            for pl in (self.wheel, self.worm):
+                if pl not in self._zoomed:
+                    pl.setYRange(yr[0], yr[1], padding=0)
+        show_rep = win.view_kind == "combined" and win.has_repeat_data()
+        self.rep_box.setVisible(show_rep)
+        if show_rep:
+            pts = rep_scatter_xy(win.rep_points, win.rep_data)
+            for k, c in self._rep_curves.items():
+                c.setData(*pts[k])
 
 
 class Iso230Dialog(QtWidgets.QDialog):
@@ -17450,6 +17482,15 @@ class MainWindow(QtWidgets.QMainWindow):
         return list(d - (d[-1] - d[0]) * np.arange(n) / (n - 1))
 
     def redraw(self):
+        self._redraw_main()
+        dlg = getattr(self, "_zoom_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            try:
+                dlg.refresh()
+            except Exception:
+                pass
+
+    def _redraw_main(self):
         if self.view_kind == "repeat":
             xs = {"cw": [], "ccw": []}
             ys = {"cw": [], "ccw": []}
@@ -18137,6 +18178,11 @@ class MainWindow(QtWidgets.QMainWindow):
         sel = self.suffix_sel
         return SS.suffix(sel.motor, sel.clamp, sel.kinds, sel.multi_axis, n)
 
+    def bs_dir(self, bs_root):
+        """サーバーの検査表の置き場所: 保存先 \\ 型式の系列（例 TWA-160 → データ\\TWA）。
+        今までの検査表も系列ごとのフォルダに入っている（2026-12-05 利用者: 直下に入っていた）。"""
+        return Path(bs_root) / model_folder(self.e_model.text())
+
     def save_existing_files(self, csv_path, file_no):
         """このセーブで書くファイルのうち、もう有るもの（上書きになるもの）。CSV・再現性CSV・検査表(.BS/.KS/.RS/.RSK)。"""
         out = []
@@ -18148,9 +18194,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if bs_root:
             stem = sanitize_filename(file_no)
             if self.view_kind in ("indexing", "combined"):
-                names.append(Path(bs_root) / (stem + (".KS" if self.is_tilt() else ".BS")))
+                names.append(self.bs_dir(bs_root) / (stem + (".KS" if self.is_tilt() else ".BS")))
             if self.view_kind == "repeat" or (self.view_kind == "combined" and self.has_repeat_data()):
-                names.append(Path(bs_root) / (stem + (".RSK" if self.is_tilt() else ".RS")))
+                names.append(self.bs_dir(bs_root) / (stem + (".RSK" if self.is_tilt() else ".RS")))
         for p_ in names:
             if p_.exists() and p_ not in out:
                 out.append(p_)
@@ -18326,7 +18372,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 wheel_n=self.master_cond["n_h"] if self.master_cond else 1,
                 worm_n=self.master_cond["n_w"] if self.master_cond else 1,
             )
-            bs_path = Path(bs_root) / f"{sanitize_filename(machine_no)}.BS"
+            bs_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}.BS"
             bs_path.parent.mkdir(parents=True, exist_ok=True)
             save_bs(bs_path, doc)
             self.statusBar().showMessage(
@@ -18358,7 +18404,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 date=self.e_date.date().toString("yyyy/MM/dd"),
                 operator=self.e_operator.text().strip(),
             )
-            rs_path = Path(bs_root) / f"{sanitize_filename(machine_no)}{ext}"
+            rs_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}{ext}"
             rs_path.parent.mkdir(parents=True, exist_ok=True)
             save_rs(rs_path, doc)
             self.statusBar().showMessage(
@@ -18569,7 +18615,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 b_corr=self.applied_blcorr,
                 order=order,
             )
-            ks_path = Path(bs_root) / f"{sanitize_filename(machine_no)}.KS"
+            ks_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}.KS"
             ks_path.parent.mkdir(parents=True, exist_ok=True)
             save_ks(ks_path, doc)
             self.statusBar().showMessage(
@@ -18647,12 +18693,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def show_graph_zoom(self):
         """グラフを画面いっぱいに拡大表示する"""
-        if not self.has_view_data():
+        if not self.has_view_data() and not self.is_capturing():
             self.statusBar().showMessage("拡大するグラフがありません")
             return
+        old = getattr(self, "_zoom_dlg", None)
+        if old is not None:
+            old.close()
+            old.deleteLater()
+        # 開いたままでも本体を使える（中止も押せる）ように、閉じるまで待たない窓にする。
+        # 測っている間は読みのたびに描き直す（2026-12-05 利用者）
         dlg = GraphZoomDialog(self)
+        self._zoom_dlg = dlg
         dlg.setWindowState(QtCore.Qt.WindowMaximized)
-        dlg.exec()
+        dlg.show()
 
     def show_iso230(self):
         """再現性データを JIS B 6190-2（ISO 230-2）で評価して表示する"""

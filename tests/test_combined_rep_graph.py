@@ -82,7 +82,7 @@ class TestCombinedRepGraph(unittest.TestCase):
         yr = gui.common_y_range(w.display_series_devs())
         self.assertIsNotNone(yr)
         dlg = gui.GraphZoomDialog(w)
-        plots = dlg.findChildren(pg.PlotWidget)
+        plots = (dlg.wheel, dlg.worm)
         ranges = [tuple(round(v, 6) for v in p.getViewBox().viewRange()[1]) for p in plots]
         self.assertEqual(len(set(ranges)), 1, ranges)
         dlg.deleteLater()
@@ -92,6 +92,30 @@ class TestCombinedRepGraph(unittest.TestCase):
         w.build_report_document()
         self.assertTrue(all(r == yr for _p, r in seen if _p in (w.plot_wheel, w.plot_worm)))
         self.assertTrue(any(p is w.plot_worm for p, _r in seen))
+
+    def test_zoom_updates_while_measuring(self):
+        # 2026-12-05 利用者: 測っているときはグラフ拡大もその場で描き直す
+        w = self.w
+        w.mode_combo.setCurrentText("回転分割+再現")
+        w.e_model.setText("RWE-200"); w.e_machine.setText("M1"); w.e_operator.setText("a"); w.e_temp.setText("20")
+        w.e_wheel.setValue(30); w.e_worm.setValue(1.0); w.e_range.setValue(5)
+        w.e_blocks.setValue(3); w.e_repeats.setValue(2)
+        w.start()
+        w.take_manual(); w.take_manual()
+        w.show_graph_zoom()
+        dlg = w._zoom_dlg
+        self.assertTrue(dlg.isVisible())
+        self.assertFalse(dlg.isModal())                       # 開いたままでも本体（中止）を使える
+        n0 = len(dlg._curves["wheel_cw"].getData()[0])
+        w.take_manual(); w.take_manual()
+        self.assertGreater(len(dlg._curves["wheel_cw"].getData()[0]), n0)
+        n = 0
+        while not w.seq.done() and n < 3000:
+            w.take_manual()
+            n += 1
+        self.assertFalse(dlg.rep_box.isHidden())
+        self.assertEqual(len(dlg._rep_curves["cw"].getData()[0]), 3 * 2)
+        dlg.close()
 
     def test_division_only_has_no_repeat_graph(self):
         w = self.w

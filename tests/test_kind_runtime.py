@@ -385,7 +385,7 @@ class TestHost(unittest.TestCase):
         w.on_model_entered()
         self.fill_data()
         w.easy_set_kind("セミ・モーター")
-        bs = self.t / "bs"
+        bs = self.t / "bs" / "TK"                                        # 検査表は型式の系列フォルダ（2026-12-05）
         bs.mkdir(parents=True, exist_ok=True)
         (bs / "M100.BS").write_text("OLD", encoding="cp932")             # CSV は無く、検査表だけ有る
         seen = []

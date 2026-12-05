@@ -14593,6 +14593,10 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(ops_group)
         bar.addWidget(self.corr_bar)        # 補正前/後（分割系のみ表示）
         bar.addWidget(self.b_zoom)          # グラフ拡大（全モードで常に表示）
+        self.b_detail = QtWidgets.QPushButton("詳細表示")
+        self.b_detail.setToolTip("いま測っている位置の読み・再現・ロストモーションを、測っている途中でも見る")
+        self.b_detail.clicked.connect(self.show_detail)
+        bar.addWidget(self.b_detail)
         bar.addWidget(self.b_jis)           # JIS B 6190-2 評価（再現データがあるとき）
         bar.addWidget(self.b_adjmark)       # 隣接位置マークの表示トグル
         bar.addWidget(self.counts)          # データ数（グラフ拡大の右・小さめ）
@@ -17548,12 +17552,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def redraw(self):
         self._redraw_main()
-        dlg = getattr(self, "_zoom_dlg", None)
-        if dlg is not None and dlg.isVisible():
-            try:
-                dlg.refresh()
-            except Exception:
-                pass
+        for name in ("_zoom_dlg", "_detail_dlg"):          # 開いている拡大・詳細表示も読みのたびに描き直す
+            dlg = getattr(self, name, None)
+            if dlg is not None and dlg.isVisible():
+                try:
+                    dlg.refresh()
+                except Exception:
+                    pass
 
     def _redraw_main(self):
         if self.view_kind == "repeat":
@@ -18778,6 +18783,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self._zoom_dlg = dlg
         dlg.setWindowState(QtCore.Qt.WindowMaximized)
         dlg.show()
+
+    def show_detail(self):
+        """［詳細表示］いまの位置の読み・再現・ロストモーションの窓。開いたままでも本体を使え、読みのたびに変わる。"""
+        from .detail_view import DetailDialog
+        dlg = getattr(self, "_detail_dlg", None)
+        if dlg is None:
+            dlg = self._detail_dlg = DetailDialog(self)
+        dlg.refresh()
+        dlg.show()
+        dlg.raise_()
 
     def show_iso230(self):
         """再現性データを JIS B 6190-2（ISO 230-2）で評価して表示する"""

@@ -75,6 +75,24 @@ class TestCombinedRepGraph(unittest.TestCase):
         self.assertIn("再現性 総合", doc.toPlainText())
         dlg.deleteLater()
 
+    def test_wheel_and_worm_share_the_vertical_numbers_in_zoom_and_report(self):
+        # 2026-12-05 利用者: 拡大・印刷・PDF はホイールとウォームの縦軸の数字をそろえる
+        w = self.w
+        self.measure("回転分割")
+        yr = gui.common_y_range(w.display_series_devs())
+        self.assertIsNotNone(yr)
+        dlg = gui.GraphZoomDialog(w)
+        plots = dlg.findChildren(pg.PlotWidget)
+        ranges = [tuple(round(v, 6) for v in p.getViewBox().viewRange()[1]) for p in plots]
+        self.assertEqual(len(set(ranges)), 1, ranges)
+        dlg.deleteLater()
+        seen = []
+        orig = w._plot_image
+        w._plot_image = lambda plot, size=None, yrange=None: (seen.append((plot, yrange)), orig(plot, size, yrange))[1]
+        w.build_report_document()
+        self.assertTrue(all(r == yr for _p, r in seen if _p in (w.plot_wheel, w.plot_worm)))
+        self.assertTrue(any(p is w.plot_worm for p, _r in seen))
+
     def test_division_only_has_no_repeat_graph(self):
         w = self.w
         self.measure("回転分割")

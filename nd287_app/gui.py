@@ -209,6 +209,20 @@ def rep_scatter_xy(rep_points, rep_data):
 REP_COLORS = {"cw": "#1f77b4", "ccw": "#d62728"}
 
 
+def common_y_range(devs, keys=("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw")):
+    """ホイールとウォームの縦軸をそろえる範囲 (下, 上)。値が無ければ None。少し余白を付ける。"""
+    vals = []
+    for k in keys:
+        ser = (devs or {}).get(k)
+        if ser and len(ser[1]):
+            vals.extend(float(v) for v in ser[1] if v is not None and np.isfinite(v))
+    if not vals:
+        return None
+    lo, hi = min(vals), max(vals)
+    pad = max((hi - lo) * 0.06, 1.0)
+    return lo - pad, hi + pad
+
+
 def mark_adjacent_peak(plot, t, d, spec=None, with_label=True):
     """系列(t,d)の「隣接誤差が最大の点」にひし形マーク＋値ラベルを付ける。
 
@@ -13267,6 +13281,10 @@ class GraphZoomDialog(QtWidgets.QDialog):
             if not win.is_tilt() or any(devs.get(k) and devs[k][0]
                                         for k in ("worm_cw", "worm_ccw")):
                 row.addWidget(_plot_box(leg_worm, worm), 3)
+            yr = common_y_range(devs)              # ホイールとウォームの縦軸を同じ数字に（2026-12-05 利用者）
+            if yr:
+                for pl in (wheel, worm):
+                    pl.setYRange(yr[0], yr[1], padding=0)
             if win.view_kind == "combined" and win.has_repeat_data():
                 rp = pg.PlotWidget()
                 style_plot(rp, "再現")
@@ -18792,17 +18810,24 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.statusBar().showMessage(f"検査成績書PDFを保存しました: {path}")
 
-    def _plot_image(self, plot, size=None):
+    def _plot_image(self, plot, size=None, yrange=None):
         """グラフを画像にする。size=(幅, 高さ) のときは、その大きさに描き直してから写す（成績書用）。
-        画面のグラフは横に細長いので、そのまま写すと成績書で波形が潰れて見えない（2026-12-05）。"""
-        if not size:
+        画面のグラフは横に細長いので、そのまま写すと成績書で波形が潰れて見えない（2026-12-05）。
+        yrange=(下, 上) のときは縦軸をその範囲にして写し、写したあと画面は自動に戻す。"""
+        if not size and not yrange:
             return plot.grab().toImage()
         old = plot.size()
+        vb = plot.getViewBox()
         try:
-            plot.resize(int(size[0]), int(size[1]))
+            if yrange:
+                vb.setYRange(yrange[0], yrange[1], padding=0)
+            if size:
+                plot.resize(int(size[0]), int(size[1]))
             QtWidgets.QApplication.sendPostedEvents(plot)
             return plot.grab().toImage()
         finally:
+            if yrange:
+                vb.enableAutoRange(axis="y")
             plot.resize(old)
             if plot.parentWidget() is not None and plot.parentWidget().layout() is not None:
                 plot.parentWidget().layout().invalidate()
@@ -18937,7 +18962,9 @@ class MainWindow(QtWidgets.QMainWindow):
         document = QtGui.QTextDocument()
 
         ww, wh = self.REPORT_WHEEL_SIZE
-        wheel_img = self._plot_image(self.plot_wheel, (ww * 1.3, wh * 1.3))
+        # ホイールとウォームの縦軸は同じ数字にそろえる（2026-12-05 利用者）。再現性だけのときはそろえない
+        yr = common_y_range(self.display_series_devs()) if self.view_kind != "repeat" else None
+        wheel_img = self._plot_image(self.plot_wheel, (ww * 1.3, wh * 1.3), yr)
         document.addResource(QtGui.QTextDocument.ImageResource,
                              QtCore.QUrl("wheel.png"), wheel_img)
         has_worm = (self.view_kind in ("indexing", "combined")
@@ -18945,7 +18972,7 @@ class MainWindow(QtWidgets.QMainWindow):
         worm_html = ""
         if has_worm:
             mw, mh = self.REPORT_WORM_SIZE
-            worm_img = self._plot_image(self.plot_worm, (mw * 1.3, mh * 1.3))
+            worm_img = self._plot_image(self.plot_worm, (mw * 1.3, mh * 1.3), yr)
             document.addResource(QtGui.QTextDocument.ImageResource,
                                  QtCore.QUrl("worm.png"), worm_img)
             worm_html = f"<img src='worm.png' width='{mw}' height='{mh}'>"
@@ -18990,7 +19017,7 @@ class MainWindow(QtWidgets.QMainWindow):
             document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("rep.png"), rep_img)
             cells = ""
             if has_worm:
-                worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3))
+                worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3), yr)
                 document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("worm.png"), worm_img)
                 cells += f"<td valign='top'><img src='worm.png' width='{rw}' height='{rh}'></td>"
             cells += f"<td valign='top' style='padding-left:8px;'><img src='rep.png' width='{rw}' height='{rh}'></td>"

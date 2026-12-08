@@ -363,7 +363,8 @@ class TestBasic(Base):
         bk = self.pc1 / "機械バックアップ" / "3C7B5D01_0i_号機29" / "20261205_112600_BASIC登録"
         bk.mkdir(parents=True)
         (bk / "パラメータ.DAT").write_bytes(b"P")
-        self.sync(self.pc1)
+        rep = self.sync(self.pc1)
+        self.assertEqual((rep.backup_up, rep.data_up), (1, 0))       # 測定データとは別に数える
         self.sync(self.pc2)
         self.assertEqual((self.pc2 / "機械バックアップ" / "3C7B5D01_0i_号機29" / "20261205_112600_BASIC登録" / "パラメータ.DAT").read_bytes(), b"P")
         s = dict(self.settings, focas_backup_dir=str(self.tmp / "外"))

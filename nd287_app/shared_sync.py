@@ -447,6 +447,8 @@ class Report:
         self.data_down = 0
         self.basic_up = 0
         self.basic_down = 0
+        self.backup_up = 0
+        self.backup_down = 0
         self.last_ok = ""         # 最後に共有サーバーと合わせた時刻（ISO）
         self.error = ""
 
@@ -714,7 +716,7 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         if data:
             local_bk = backup_folder(settings, app_dir)       # 機械の控え（足すだけ。どのPCで取ったものも見られる）
             if local_bk is not None:
-                sync_data(local_bk, root / MACHINE_BACKUP_DIR, state, rep, key="backup", kind=MACHINE_BACKUP_DIR)
+                sync_data(local_bk, root / MACHINE_BACKUP_DIR, state, rep, key="backup", kind=MACHINE_BACKUP_DIR, count="backup")
     except OSError as e:                                     # 途中で切れた
         rep.connected = False
         rep.error = f"途中で切れました（{e.__class__.__name__}）"
@@ -740,6 +742,8 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         log(app_dir, f"測定データ: 送った {rep.data_up} 件・写した {rep.data_down} 件")
     if rep.basic_up or rep.basic_down:
         log(app_dir, f"BASIC: 送った {rep.basic_up} 件・写した {rep.basic_down} 件")
+    if rep.backup_up or rep.backup_down:
+        log(app_dir, f"機械の控え: 送った {rep.backup_up} 件・写した {rep.backup_down} 件")
     if not rep.connected:
         log(app_dir, f"共有サーバー: {rep.error}")
     return rep

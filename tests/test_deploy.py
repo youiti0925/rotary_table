@@ -46,7 +46,9 @@ class TestInstallerFiles(unittest.TestCase):
         # コードページに左右されないよう、インストール.bat の中身は英数字だけにする
         data = (REPO / "installer" / "インストール.bat").read_bytes()
         data.decode("ascii")
-        self.assertIn(b'start "" /wait "%~dp0app\\nd287_bunkatsu.exe" --install', data)
+        self.assertIn(b'set "EXE=%~dp0app\\nd287_bunkatsu.exe"', data)              # USB などの配布セット
+        self.assertIn(b'set "EXE=%~dp0app_%V%\\nd287_bunkatsu.exe"', data)         # 共有: version.txt の版のフォルダ
+        self.assertIn(b'start "" /wait "%EXE%" --install', data)
         self.assertIn(b"pause", data)                          # 失敗したら止まって見せる
         self.assertIn(b"\r\n", data)
 

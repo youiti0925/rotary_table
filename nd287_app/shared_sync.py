@@ -39,6 +39,7 @@ MASTER_DIR = "マスタ"
 DATA_DIR = "測定データ"
 BACKUP_DIR = "控え"
 VERSION_FILE = "版.txt"
+VERSION_ASCII = "version.txt"      # インストール.bat が読む（英数字だけ）
 LOCK_NAME = "書き込み中.lock"
 BASE_DIR_NAME = ".共有の元"          # このPCのマスタの中: 前に共有サーバーと合わせたときの中身
 STATE_NAME = "共有サーバーの状態.json"
@@ -773,11 +774,16 @@ def own_build():
 
 
 def server_build(root):
-    try:
-        text = (Path(root) / DIST_DIR / BUNDLE_NAME / VERSION_FILE).read_text(encoding="utf-8")
-        return text.strip().splitlines()[0].split()[0] if text.strip() else ""
-    except (OSError, IndexError):
-        return ""
+    """共有の配布セットの版（version.txt の1行目。無ければ 版.txt）。"""
+    d = Path(root) / DIST_DIR / BUNDLE_NAME
+    for name in (VERSION_ASCII, VERSION_FILE):
+        try:
+            text = (d / name).read_text(encoding="utf-8")
+            if text.strip():
+                return text.strip().splitlines()[0].split()[0]
+        except (OSError, IndexError):
+            continue
+    return ""
 
 
 def update_available(settings, own=None):
@@ -790,7 +796,11 @@ def update_available(settings, own=None):
 
 
 def installer_exe(settings):
-    return root_of(settings) / DIST_DIR / BUNDLE_NAME / "app" / "nd287_bunkatsu.exe"
+    """共有の、いまの版の exe（app_<版>\。無ければ以前の形の app\）。"""
+    d = root_of(settings) / DIST_DIR / BUNDLE_NAME
+    build = server_build(root_of(settings))
+    exe = d / f"app_{build}" / "nd287_bunkatsu.exe"
+    return exe if build and exe.is_file() else d / "app" / "nd287_bunkatsu.exe"
 
 
 def launch_update(settings, pid=None):
@@ -814,24 +824,45 @@ def child_env():
 # 配布セットを共有へ置く（家・会社で exe を作ったあと。deploy.py から）
 # ---------------------------------------------------------------------------
 
-def publish_bundle(bundle_dir, root, build):
-    """作った配布セット（フォルダ）を 共有\\配布\\ND287分割測定 に置き、版.txt を最後に書く。報告の行。"""
+def publish_bundle(bundle_dir, root, build, keep=3):
+    """作った配布セット（フォルダ）を 共有\\配布\\ND287分割測定 に置く。報告の行。
+
+    共有の exe は、ほかのPCが入れている途中・ウイルス対策の検査などで開かれたままのことがあり、上書きできない
+    （2026-12-08 CR0579 で実際に「アクセスが拒否されました」）。なので版ごとに新しいフォルダ app_<版>\ に置き、
+    最後に version.txt（インストール.bat が読む）と 版.txt を書き換える。古い版のフォルダは新しい keep 個を残して消す（開かれていれば残す）。"""
     bundle_dir, root = Path(bundle_dir), Path(root)
     dst = root / DIST_DIR / BUNDLE_NAME
     dst.mkdir(parents=True, exist_ok=True)
-    try:                                                     # 入れている途中のPCが新旧を混ぜないよう、先に版を消す
-        (dst / VERSION_FILE).unlink()
-    except OSError:
-        pass
+    app_dst = dst / f"app_{build}"
     n = 0
     for rootd, _dirs, files in os.walk(bundle_dir):
         rel = Path(rootd).relative_to(bundle_dir)
-        (dst / rel).mkdir(parents=True, exist_ok=True)
+        if rel.parts and rel.parts[0] == "app":
+            to_dir = app_dst.joinpath(*rel.parts[1:])
+        else:
+            to_dir = dst / rel
+        to_dir.mkdir(parents=True, exist_ok=True)
         for f in files:
-            src, to = Path(rootd) / f, dst / rel / f
+            src, to = Path(rootd) / f, to_dir / f
             if to.exists() and _stat(to) and _stat(to)[0] == _stat(src)[0] and _read(to) == _read(src):
                 continue
             _copy(src, to)
             n += 1
-    (dst / VERSION_FILE).write_text(f"{build}\n作ったPC: {pc_name()}\n", encoding="utf-8")
-    return [f"共有サーバーに置きました: {dst}（書き換えたファイル {n} 個・版 {build}）"]
+    _write_atomic(dst / VERSION_ASCII, f"{build}\r\n".encode("ascii"))
+    _write_atomic(dst / VERSION_FILE, f"{build}\n作ったPC: {pc_name()}\n".encode("utf-8"))
+    removed = []
+    olds = sorted((p for p in dst.iterdir() if p.is_dir() and p.name.startswith("app_") and p != app_dst), key=lambda p: p.name)
+    for old in olds[:-(keep - 1)] if keep > 1 else olds:
+        try:
+            shutil.rmtree(old)
+            removed.append(old.name)
+        except OSError:
+            pass
+    if (dst / "app").is_dir():                               # 以前の形（版の無い app\）も、消せれば消す
+        try:
+            shutil.rmtree(dst / "app")
+            removed.append("app")
+        except OSError:
+            pass
+    return [f"共有サーバーに置きました: {app_dst}（書いたファイル {n} 個・版 {build}）"] + (
+        [f"古い版を片付けました: {'・'.join(removed)}"] if removed else [])

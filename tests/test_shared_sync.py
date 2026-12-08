@@ -314,7 +314,17 @@ class TestVersion(Base):
         lines = SS.publish_bundle(b, self.server, "20261209-0900")
         self.assertTrue(lines)
         self.assertEqual(SS.server_build(self.server), "20261209-0900")
-        self.assertEqual((self.server / "配布" / "ND287分割測定" / "app" / "nd287_bunkatsu.exe").read_bytes(), b"exe")
+        d = self.server / "配布" / "ND287分割測定"
+        self.assertEqual((d / "app_20261209-0900" / "nd287_bunkatsu.exe").read_bytes(), b"exe")
+        self.assertEqual((d / "version.txt").read_bytes(), b"20261209-0900\r\n")    # インストール.bat が読む
+        self.assertEqual(SS.installer_exe(self.settings), d / "app_20261209-0900" / "nd287_bunkatsu.exe")
+        # 次の版は別のフォルダ（前の exe が開かれていて上書きできなくても置ける）。古い版は3つまで
+        for v in ("20261210-0900", "20261211-0900", "20261212-0900"):
+            SS.publish_bundle(b, self.server, v)
+        self.assertEqual(SS.server_build(self.server), "20261212-0900")
+        self.assertEqual(sorted(p.name for p in d.iterdir() if p.is_dir()),
+                         ["app_20261210-0900", "app_20261211-0900", "app_20261212-0900"])
+        self.assertEqual((d / "インストール.bat").read_bytes(), b"bat")
 
     def test_when_text(self):
         self.assertEqual(SS.when_text("2026-12-08T22:05:00"), "12月8日 22時05分")

@@ -15930,7 +15930,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if hasattr(self, "axis_pic"):
                 self.axis_pic_cap.setText(("傾斜" if self.is_tilt() else "回転") + "を測る")
                 h = max(40, int(self.lbl_axis_caution.fontMetrics().height() * 2.8))
-                w = int(h * 200 / 150)
+                w = int(h * 240 / 80)
                 dpr = max(1.0, self.devicePixelRatioF()) * 2
                 self.axis_pic.setPixmap(main_top.svg_pixmap(easy_art.two_axis_icon(self.is_tilt()), w, h, dpr))
                 self.axis_pic.setFixedSize(w, h)

@@ -347,5 +347,5 @@ def kind_icon(tilt, h=16):
     from . import easy_art
     app = QtWidgets.QApplication.instance()
     dpr = app.devicePixelRatio() if app is not None else 1.0
-    w = int(round(h * 160 / 100))
+    w = int(round(h * 160 / 70))
     return QtGui.QIcon(svg_pixmap(easy_art.kind_icon(bool(tilt)), w, h, max(1.0, dpr) * 2))

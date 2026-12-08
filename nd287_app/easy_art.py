@@ -1126,12 +1126,12 @@ def _two_axis_which_body(measure_tilt, tilt_axis="", rot_axis=""):
 
 
 def kind_icon(tilt):
-    """一覧（測り方の選び）に付ける小さい絵。傾斜＝2軸テーブルと傾く矢印、回転＝1軸の円テーブルと回る矢印。余白を詰めた形。"""
+    """一覧（測り方の選び）に付ける小さい絵。傾斜＝2軸テーブルと傾く矢印、回転＝1軸の円テーブルと回る矢印。余白を詰めた形。字の高さほどに小さく出すので、傾斜も小窓は付けない（正面の絵と巻きつく矢印だけ）。"""
     if tilt:
-        return _svg(160, 100, _table2(80, 50, 0.48, tilt="on"), "傾斜")
-    return _svg(160, 100, _table1(80, 50, 0.9, arrow="on"), "回転")
+        return _svg(160, 70, _table2(81, 34, 0.66, tilt="on", window=False), "傾斜")
+    return _svg(160, 70, _table1(80, 35, 0.64, arrow="on"), "回転")
 
 
 def two_axis_icon(measure_tilt):
     """2軸テーブルで、いま動かす軸だけ橙の矢印（もう一方は灰色の点線と ✕）。文字なしの小さい絵。"""
-    return _svg(200, 150, _table2(100, 75, 0.6, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on"), "2軸テーブル: 動かす軸")
+    return _svg(240, 80, _table2(120, 40, 0.69, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on"), "2軸テーブル: 動かす軸")

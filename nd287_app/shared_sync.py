@@ -828,7 +828,7 @@ def publish_bundle(bundle_dir, root, build, keep=3):
     """作った配布セット（フォルダ）を 共有\\配布\\ND287分割測定 に置く。報告の行。
 
     共有の exe は、ほかのPCが入れている途中・ウイルス対策の検査などで開かれたままのことがあり、上書きできない
-    （2026-12-08 CR0579 で実際に「アクセスが拒否されました」）。なので版ごとに新しいフォルダ app_<版>\ に置き、
+    （2026-12-08 CR0579 で実際に「アクセスが拒否されました」）。なので版ごとに新しいフォルダ app_<版> に置き、
     最後に version.txt（インストール.bat が読む）と 版.txt を書き換える。古い版のフォルダは新しい keep 個を残して消す（開かれていれば残す）。"""
     bundle_dir, root = Path(bundle_dir), Path(root)
     dst = root / DIST_DIR / BUNDLE_NAME

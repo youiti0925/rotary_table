@@ -101,7 +101,7 @@ class AxisGateDialog(QtWidgets.QDialog):
     取り外されれば自動で［測る］が押せるようになる。両軸有効・読めないときは、チェックを入れたときだけ押せる。
     exec() のあと: self.override（チェックで通したか）。"""
 
-    def __init__(self, parent, first, read=None, interval_ms=1500, big=False, go_text="測る", verb="測る"):
+    def __init__(self, parent, first, read=None, interval_ms=1500, big=False, go_text="測る", verb="測る", which=None):
         super().__init__(parent)
         self.setWindowTitle("2軸テーブル: 測らない軸の確かめ")
         self.setModal(True)
@@ -119,11 +119,33 @@ class AxisGateDialog(QtWidgets.QDialog):
         lay.setSpacing(10)
         self.head = QtWidgets.QLabel()
         self.head.setWordWrap(True)
-        lay.addWidget(self.head)
         self.body = QtWidgets.QLabel()
         self.body.setWordWrap(True)
         self.body.setStyleSheet(f"font-size:{self._px['body']}px;")
-        lay.addWidget(self.body)
+        # which＝(傾斜を測るか, 傾斜の軸の文字, 回転の軸の文字)。渡すと、左に2軸テーブルの絵を出す
+        # （動かす軸＝橙の矢印、取り外す軸＝灰色の点線と ✕。取り違えるとケガになるので、字だけでなく絵でも見せる。2026-12-08 利用者）
+        self.pic = None
+        if which is not None:
+            from . import easy_art, main_top
+            top = QtWidgets.QHBoxLayout()
+            top.setSpacing(14)
+            ph = int(self._px["body"] * (10.5 if big else 10))
+            pw = int(ph * 520 / 250)
+            self.pic = QtWidgets.QLabel()
+            dpr = max(1.0, self.devicePixelRatioF()) * 2
+            self.pic.setPixmap(main_top.svg_pixmap(easy_art.two_axis_which(*which), pw, ph, dpr))
+            self.pic.setFixedSize(pw, ph)
+            top.addWidget(self.pic, 0, QtCore.Qt.AlignTop)
+            col = QtWidgets.QVBoxLayout()
+            col.setSpacing(8)
+            col.addWidget(self.head)
+            col.addWidget(self.body)
+            col.addStretch(1)
+            top.addLayout(col, 1)
+            lay.addLayout(top)
+        else:
+            lay.addWidget(self.head)
+            lay.addWidget(self.body)
         self.chk = QtWidgets.QCheckBox()
         self.chk.setStyleSheet(f"font-size:{self._px['body']}px;")
         self.chk.toggled.connect(lambda _c: self._sync())
@@ -151,7 +173,7 @@ class AxisGateDialog(QtWidgets.QDialog):
         self.timer.timeout.connect(self._tick)
         if read is not None:
             self.timer.start(interval_ms)
-        self.setMinimumWidth(900 if big else 680)
+        self.setMinimumWidth((1180 if big else 900) if which is not None else (900 if big else 680))
         lay.addStretch(0)
         self._show()
 

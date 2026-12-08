@@ -127,6 +127,7 @@ from . import focas_backup, focas_client, focas_ops, focas_find
 from . import wizard_steps as W
 from . import flow_guide
 from . import main_top
+from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
 from . import model_standard
@@ -145,6 +146,18 @@ from . import xls_param
 ISO230_MODE = "位置決め精度(ISO230)"
 MODES = ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性",
          "回転分割+再現", "傾斜分割+再現", ISO230_MODE)
+
+def set_kind_icons(combo, is_tilt_at):
+    """一覧の「回転」「傾斜」に絵を付ける（傾斜＝2軸テーブルと傾く矢印、回転＝1軸の円テーブルと回る矢印。2026-12-08 利用者）。"""
+    try:
+        h = max(16, int(combo.fontMetrics().height() * 1.3))
+        combo.setIconSize(QtCore.QSize(int(round(h * 160 / 100)), h))
+        icons = {True: main_top.kind_icon(True, h), False: main_top.kind_icon(False, h)}
+        for i in range(combo.count()):
+            combo.setItemIcon(i, icons[bool(is_tilt_at(i))])
+    except Exception:
+        pass
+
 
 # FANUCのコメントに書ける文字は英数字だけなので、モード名のローマ字表記を持つ
 MODE_TAGS = {
@@ -9159,6 +9172,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.cmb_p_kind = QtWidgets.QComboBox()
         self.cmb_p_kind.addItem("回転として作る", False)
         self.cmb_p_kind.addItem("傾斜として作る", True)
+        set_kind_icons(self.cmb_p_kind, lambda i: bool(self.cmb_p_kind.itemData(i)))
         self.cmb_p_kind.setVisible(False)
         self.cmb_p_kind.activated.connect(self._p_kind_chosen)
         krow.addWidget(self.lbl_p_kind, 1)
@@ -13991,6 +14005,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # ===== 測定条件グループ =====
         self.mode_combo = QtWidgets.QComboBox()
         self.mode_combo.addItems(MODES)
+        set_kind_icons(self.mode_combo, lambda i: str(self.mode_combo.itemText(i)).startswith("傾斜"))
         self.mode_combo.currentTextChanged.connect(self.on_mode_changed)
         self.blink_timer = QtCore.QTimer(self)
         self.blink_timer.setInterval(600)
@@ -14305,9 +14320,24 @@ class MainWindow(QtWidgets.QMainWindow):
         self.axis_box.setObjectName("axisCaution")
         self.axis_box.setStyleSheet(
             "QFrame#axisCaution { background:#fef2f2; border:2px solid #dc2626; border-radius:6px; }")
-        _ab = QtWidgets.QVBoxLayout(self.axis_box)
-        _ab.setContentsMargins(8, 4, 8, 4)
+        _abh = QtWidgets.QHBoxLayout(self.axis_box)
+        _abh.setContentsMargins(6, 4, 8, 4)
+        _abh.setSpacing(8)
+        self.axis_pic = QtWidgets.QLabel()             # 2軸テーブルの絵: いま動かす軸だけ橙の矢印（もう一方は灰色と ✕）
+        self.axis_pic.setStyleSheet("background:transparent; border:none;")
+        self.axis_pic.setToolTip("2軸テーブル: 橙の矢印が、いま測る（動かす）軸。灰色の ✕ の軸は取り外す")
+        _abh.addWidget(self.axis_pic, 0, QtCore.Qt.AlignVCenter)
+        self.axis_pic_cap = QtWidgets.QLabel()         # 絵の横に「傾斜を測る」（絵が小さくても字で分かる）
+        self.axis_pic_cap.setStyleSheet("color:#7A5600; background:#FFF3CF; border:2px solid #F0A400; border-radius:5px; padding:1px 6px;")
+        _cf = self.axis_pic_cap.font()
+        _cf.setPointSizeF(_cf.pointSizeF() * 1.2)
+        _cf.setBold(True)
+        self.axis_pic_cap.setFont(_cf)
+        _abh.addWidget(self.axis_pic_cap, 0, QtCore.Qt.AlignVCenter)
+        _ab = QtWidgets.QVBoxLayout()
+        _ab.setContentsMargins(0, 0, 0, 0)
         _ab.setSpacing(2)
+        _abh.addLayout(_ab, 1)
         self.lbl_axis_caution = QtWidgets.QLabel(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
         self.lbl_axis_caution.setWordWrap(True)
         _f = self.lbl_axis_caution.font()
@@ -15851,16 +15881,59 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.current_mode().startswith("傾斜")
 
     def is_two_axis(self):
-        """2軸テーブル（傾斜を持つ）か。傾斜のモード、または型式が傾斜の条件に登録されているとき。"""
+        """2軸テーブル（傾斜を持つ）か。傾斜のモード・型式が傾斜の条件（今までの登録／種類別の表）に登録されている・
+        製品（伝票番号で見つかった製品・機械に入れた軸）が傾斜と回転の2つだったと覚えている、のどれか。
+        2026-12-08: 傾斜の登録が無い TWA-160 を回転分割にすると赤い帯が出なかった（取り違えでケガにつながる）。登録の有無だけで決めない。"""
         if self.is_tilt():
             return True
         key = self.e_model.text().strip().upper()
+        if not key:
+            return False
         m = self.masters or {}
-        return bool(key) and any(key in (m.get(k) or {}) for k in ("user_tilt", "user_tilt_repeat"))
+        if any(key in (m.get(k) or {}) for k in ("user_tilt", "user_tilt_repeat")):
+            return True
+        if key in {str(x).strip().upper() for x in (self.settings.get("two_axis_models") or [])}:
+            return True
+        try:
+            if KR.K.hit_rows(getattr(self, "kind_table", None) or {}, key, True)[0]:
+                return True
+        except Exception:
+            pass
+        try:                                            # 型式の標準（在庫品）に、傾斜と回転の両方のファイルがある
+            from . import model_standard
+            rec = model_standard.lookup(key)
+            if rec and str(rec.get("傾斜のファイル") or "").strip() and str(rec.get("回転のファイル") or "").strip():
+                return True
+        except Exception:
+            pass
+        return False
+
+    def note_two_axis(self, model, kinds):
+        """製品の種別（"傾斜"/"回転" の並び）から、2軸テーブルの型式を覚える（次からは登録が無くても赤い帯を出す）。"""
+        key = str(model or "").strip().upper()
+        ks = {str(k or "") for k in (kinds or [])}
+        if not key or not ({"傾斜", "回転"} <= ks):
+            return False
+        cur = [str(x).strip().upper() for x in (self.settings.get("two_axis_models") or [])]
+        if key not in cur:
+            self.settings["two_axis_models"] = cur + [key]
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
+        self._sync_axis_caution()
+        return True
 
     def _sync_axis_caution(self, reset=False):
         if hasattr(self, "axis_box"):
             self.axis_box.setVisible(self.is_two_axis())
+            if hasattr(self, "axis_pic"):
+                self.axis_pic_cap.setText(("傾斜" if self.is_tilt() else "回転") + "を測る")
+                h = max(40, int(self.lbl_axis_caution.fontMetrics().height() * 2.8))
+                w = int(h * 240 / 80)
+                dpr = max(1.0, self.devicePixelRatioF()) * 2
+                self.axis_pic.setPixmap(main_top.svg_pixmap(easy_art.two_axis_icon(self.is_tilt()), w, h, dpr))
+                self.axis_pic.setFixedSize(w, h)
             if reset:                                  # 型式が変わったら、チェックはやり直し
                 self.chk_axis_both.setChecked(False)
             QtCore.QTimer.singleShot(0, self._fit_cond_box)
@@ -15931,7 +16004,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._show_axis_state(g)
         if g["state"] == axis_gate.OK:
             return True
-        dlg = axis_gate.AxisGateDialog(self, g, read)
+        dlg = axis_gate.AxisGateDialog(self, g, read, which=(self.is_tilt(), "", ""))
         ok = dlg.exec() == QtWidgets.QDialog.Accepted
         self._show_axis_state(dlg.g)
         if ok and dlg.override:
@@ -17184,6 +17257,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if h.get("model") and h["model"] != self.e_model.text().strip():
             self.e_model.setText(h["model"])
             notes.append(f"型式を {h['model']} にしました")
+        modes = [str(st.get("mode") or "") for st in self._flow_steps]
+        if any(md.startswith("傾斜") for md in modes) and any(md.startswith("回転") for md in modes):
+            self.note_two_axis(h.get("model") or self.e_model.text(), ["傾斜", "回転"])
         first = self._flow_steps[0]["mode"]
         if first != self.current_mode():
             self.mode_combo.setCurrentText(first)

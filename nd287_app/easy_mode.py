@@ -774,6 +774,28 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return []
         return [str(a).upper() for _k, a in (self.ctx.get("axes") or []) if a and str(a).upper() not in used]
 
+    def _axis_kinds(self):
+        """{軸の文字: "傾斜"/"回転"}（アプリが決めた軸）。絵のスイッチの列に「傾斜」「回転」の札を付けるため。"""
+        out = {}
+        for k, a in (self.ctx.get("axes") or []):
+            a = str(a or "").upper()[:1]
+            if a and str(k or "") in ("傾斜", "回転"):
+                out[a] = str(k)
+        return out
+
+    def _axis_which(self):
+        """2軸テーブルで、いま測るのはどちらか (傾斜を測るか, 傾斜の軸の文字, 回転の軸の文字)。2軸でない・決められないときは None。"""
+        kinds = self._axis_kinds()
+        tilt = [a for a, k in kinds.items() if k == "傾斜"]
+        rot = [a for a, k in kinds.items() if k == "回転"]
+        if len(tilt) != 1 or len(rot) != 1:
+            return None
+        try:
+            measure_tilt = bool(self.host.is_tilt())
+        except Exception:
+            return None
+        return (measure_tilt, tilt[0], rot[0])
+
     def _axis_gate_used(self):
         """いま測る軸の文字。2軸の製品は、アプリが決めた軸 [(種別, 文字)] のうち、いまの測り方（傾斜／回転）の種別のもの。
         決められなければ空（そのときは「有効な軸が2つ以上」を両軸有効とみる）。"""
@@ -801,7 +823,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             pass
         g = self._axis_gate_state()
         if g["state"] != axis_gate.OK:
-            dlg = axis_gate.AxisGateDialog(self, g, self._axis_gate_state, interval_ms=1000, big=True)
+            dlg = axis_gate.AxisGateDialog(self, g, self._axis_gate_state, interval_ms=1000, big=True,
+                                           which=getattr(self, "_axis_which", lambda: None)())
             if dlg.exec() != QtWidgets.QDialog.Accepted:
                 self._notice = "やめました。測らない軸を操作盤で取り外してから、もう一度［次へ］を押してください"
                 self._render()
@@ -2516,10 +2539,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     self.v_map.setVisible(True)          # 操作盤の全体の絵（どこを触るか）は、写真のときも残す
                 if s.get("art") == "axis_detach":        # 写真は実物の場所、絵は「どの軸をどちらへ」。両方出す（写真のスイッチの向きは、撮ったときのもの）
                     ax = [a for _k, a in self._axis_on_axes()]
-                    self.v_main.set_below(easy_art.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE, wide=True))
+                    self.v_main.set_below(easy_art.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE, wide=True,
+                                                               kinds=self._axis_kinds()))
                 elif s.get("art") == "axis_detach_off":
                     self.v_main.set_below(easy_art.axis_detach("".join(self._axis_gate_used()), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE,
-                                                               wide=True, off="".join(self._axis_gate_other())))
+                                                               wide=True, off="".join(self._axis_gate_other()), kinds=self._axis_kinds()))
 
     def _set_art_svg(self, s, st, c, done, ph):
         sid = s["id"]
@@ -2581,10 +2605,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             svg = A.cond_drawer()
         elif art == "axis_detach":
             ax = [a for _k, a in self._axis_on_axes()]
-            svg = A.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE)
+            svg = A.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE,
+                                kinds=self._axis_kinds())
         elif art == "axis_detach_off":
             svg = A.axis_detach("".join(self._axis_gate_used()), done, ph, on_side=easy_flow.DETACH_ON_SIDE,
-                                off="".join(self._axis_gate_other()))
+                                off="".join(self._axis_gate_other()), kinds=self._axis_kinds(), which=self._axis_which())
         elif art == "params_manual":
             svg = A.params_manual()
         elif art == "prog_manual":
@@ -2724,6 +2749,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._rz_after_wizard(res)
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
+        try:                                               # 製品が傾斜と回転の2つなら、2軸テーブルの型式として覚える（登録が無くても赤い帯・確かめを出す）
+            kinds = list(res.get("kinds") or []) + [k for k, _a in (res.get("axes") or [])]
+            if hasattr(self.host, "note_two_axis"):
+                self.host.note_two_axis(res.get("model") or self.host.e_model.text(), kinds)
+        except Exception:
+            pass
         if res.get("axes"):                                # アプリが決めた軸（原点にもどす手順・上の帯に、そのまま出す）
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])

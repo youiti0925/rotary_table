@@ -322,3 +322,30 @@ class ElidedStatusBar(QtWidgets.QStatusBar):
                 if left <= 0:
                     return
             QtWidgets.QStatusBar.showMessage(self, self._elide(self._full), left)
+
+
+def svg_pixmap(svg, w, h, dpr=1.0):
+    """SVG の文字列 → 縦横の比を保って (w, h) に収めた絵（すき間は透明）。"""
+    from PySide6 import QtSvg
+    r = QtSvg.QSvgRenderer(QtCore.QByteArray(svg.encode("utf-8")))
+    pm = QtGui.QPixmap(int(w * dpr), int(h * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(QtCore.Qt.transparent)
+    if r.isValid() and not r.defaultSize().isEmpty():
+        s = r.defaultSize()
+        k = min(w / s.width(), h / s.height())
+        rw, rh = s.width() * k, s.height() * k
+        p = QtGui.QPainter(pm)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        r.render(p, QtCore.QRectF((w - rw) / 2, (h - rh) / 2, rw, rh))
+        p.end()
+    return pm
+
+
+def kind_icon(tilt, h=16):
+    """測り方の一覧に付ける小さい絵（傾斜＝2軸テーブルと傾く矢印／回転＝1軸の円テーブルと回る矢印）。"""
+    from . import easy_art
+    app = QtWidgets.QApplication.instance()
+    dpr = app.devicePixelRatio() if app is not None else 1.0
+    w = int(round(h * 160 / 70))
+    return QtGui.QIcon(svg_pixmap(easy_art.kind_icon(bool(tilt)), w, h, max(1.0, dpr) * 2))

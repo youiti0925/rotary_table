@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None):
+def run(out_dir, settings, kata=None, tilt_art=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -150,6 +150,8 @@ def run(out_dir, settings, kata=None):
 
     if kata:
         return kata_shots(kata, settings, out, say, pump, inside, Poller)
+    if tilt_art:
+        return tilt_art_shots(settings, out, say, pump, inside, Poller)
     code = 0
     try:
         one("1分割", "RNA-250R", "", [("回転", "Z")], ["cond_check", "fields", "axis_on", "start1"], 23, main_shot=True)
@@ -273,6 +275,129 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
         say("おわり（最後まで写せました）")
     except Exception:
         import traceback
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    return code
+
+
+def tilt_art_shots(settings, out, say, pump, inside, Poller):
+    """傾斜と回転の絵（2026-12-08）を、入れたアプリの本物の画面で写す。
+    起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --tilt-art`。練習の場所で動く（本番を書かない・機械につながない）。"""
+    from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
+    from . import axis_gate, easy_art, easy_flow, easy_mode, nd287
+    from . import gui as G
+    code = 0
+    app = QtWidgets.QApplication.instance()
+    dpr = app.primaryScreen().devicePixelRatio()
+
+    def art(name, svg, w):
+        r = QtSvg.QSvgRenderer(QtCore.QByteArray(svg.encode("utf-8")))
+        sz = r.defaultSize()
+        h = int(w * sz.height() / sz.width())
+        img = QtGui.QImage(int(w * dpr), int(h * dpr), QtGui.QImage.Format_ARGB32)
+        img.fill(QtGui.QColor("#EEF1F4"))
+        p = QtGui.QPainter(img)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        r.render(p, QtCore.QRectF(0, 0, w * dpr, h * dpr))
+        p.end()
+        img.save(str(out / f"{name}.png"))
+        say(f"{name}.png: 絵 {w}x{h}")
+
+    try:
+        # ---- 絵そのもの（画面に出る大きさ）
+        art("絵_回転か傾斜か_回転", easy_art.choice_tilt(False), 200)
+        art("絵_回転か傾斜か_傾斜", easy_art.choice_tilt(True), 200)
+        art("絵_見つかった製品_2軸", easy_art.kinds([("傾斜", "X軸"), ("回転", "Y軸")]), 520)
+        art("絵_2軸_傾斜を測る", easy_art.two_axis_which(True, "X", "Y"), 520)
+        art("絵_2軸_回転を測る", easy_art.two_axis_which(False, "X", "Y"), 520)
+
+        # ---- 通常の画面: 測り方の一覧の絵・2軸の赤い帯の絵
+        for mode in ("傾斜分割", "回転分割"):
+            w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(settings))
+            try:
+                w.fit_before_show()
+            except Exception:
+                pass
+            w.showMaximized()
+            pump(12)
+            w.e_model.setText("TWA-160")
+            w.on_model_entered()
+            w.mode_combo.setCurrentText(mode)
+            w.on_model_entered()
+            pump()
+            if not w.is_two_axis():                    # 登録も標準も無いとき: 伝票番号で見つかった製品が傾斜と回転の2つだった、と同じにする
+                say(f"　{mode}: 登録・型式の標準からは2軸と分かりませんでした → 製品が傾斜と回転の2つ、として覚えさせます")
+                w.note_two_axis("TWA-160", ["傾斜", "回転"])
+                pump()
+            f = out / f"通常_{mode}.png"
+            w.grab().save(str(f))
+            say(f"{f.name}: 窓 {w.width()}x{w.height()}　画面の中に{inside(w)}　2軸の帯 {'出ています' if w.axis_box.isVisible() else '出ていません ★'}"
+                f"　絵 {w.axis_pic.width()}x{w.axis_pic.height()}")
+            if mode == "傾斜分割":
+                w.mode_combo.showPopup()
+                pump()
+                view = w.mode_combo.view()
+                top = view.window()
+                top.grab().save(str(out / "通常_測り方の一覧.png"))
+                say(f"通常_測り方の一覧.png: 一覧 {top.width()}x{top.height()}　絵の大きさ {w.mode_combo.iconSize().width()}x{w.mode_combo.iconSize().height()}")
+                w.mode_combo.hidePopup()
+                pump()
+
+            # ---- はじめてモード: 軸取り外しの手順（2軸）
+            d = easy_mode.EasyModeDialog(w, Poller())
+            d.show()
+            pump()
+            for sid in ("axis_on", "axis_off"):
+                d.ctx["axes"] = [("回転", "Y"), ("傾斜", "X")]
+                d.ctx["unit"] = "29"
+                d.flow = "measure"
+                d.history = [easy_flow.INDEX["home"]]
+                d._enter(easy_flow.INDEX[sid])
+                pump()
+                d._refresh()
+                pump()
+                f = out / f"はじめて_{mode}_{sid}.png"
+                d.grab().save(str(f))
+                say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}")
+            try:
+                d._timer.stop()
+            except Exception:
+                pass
+
+            # ---- 測る前の確かめの窓（2軸、測らない軸が有効のまま）
+            g = {"state": axis_gate.LEFT_ON, "left": ["Y" if mode == "傾斜分割" else "X"], "enabled": ["X", "Y"]}
+            for big in (False, True):
+                which = (mode == "傾斜分割", "X", "Y") if big else (mode == "傾斜分割", "", "")
+                dlg = axis_gate.AxisGateDialog(w, g, None, big=big, which=which)
+                dlg.show()
+                pump()
+                f = out / f"確かめの窓_{mode}_{'はじめて' if big else '通常'}.png"
+                dlg.grab().save(str(f))
+                say(f"{f.name}: 窓 {dlg.width()}x{dlg.height()}　画面の中に{inside(dlg)}")
+                dlg.reject()
+                dlg.deleteLater()
+            d.hide()
+            w.saved = True
+            w.hide()
+            d.deleteLater()
+            w.deleteLater()
+            pump()
+
+        # ---- 機械に入れる: 回転か傾斜かの選び（ボタン）
+        box = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(box)
+        for val, text in ((False, "回転として作る"), (True, "傾斜として作る")):
+            b = easy_mode.ChoiceButton(text, easy_art.choice_tilt(val), compact=True)
+            b.setChecked(not val)
+            lay.addWidget(b)
+        box.resize(640, 90)
+        box.show()
+        pump()
+        box.grab().save(str(out / "機械に入れる_回転か傾斜か.png"))
+        say(f"機械に入れる_回転か傾斜か.png: {box.width()}x{box.height()}")
+        box.hide()
+        say("おわり（最後まで写せました）")
+    except Exception:
         say("★ 途中で止まりました:\n" + traceback.format_exc())
         code = 1
     return code

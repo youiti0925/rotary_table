@@ -1830,6 +1830,17 @@ class MachineInPanel(QtWidgets.QWidget):
         box.exec()
         return box.clickedButton() is yes
 
+    def _prog_which(self):
+        """2軸の製品で、送るプログラムが動かすのはどちらか (傾斜か, 傾斜の軸の文字, 回転の軸の文字)。分からなければ None（絵を出さない）。"""
+        kinds = {}
+        for r in (self.rows or []):
+            k, a = str(r.get("kind") or ""), str(r.get("axis") or "").upper()[:1]
+            if a and k in ("傾斜", "回転"):
+                kinds.setdefault(k, a)
+        if "傾斜" not in kinds or "回転" not in kinds or not self.prog_plan:
+            return None
+        return (bool(self.prog_plan.get("tilt")), kinds["傾斜"], kinds["回転"])
+
     def _prog_axis_read(self):
         """送るプログラムで動かさない軸が、操作盤で取り外されているか（機械を読む。書かない）。axis_gate.gate の形。"""
         from . import axis_gate, easy_flow
@@ -1848,7 +1859,7 @@ class MachineInPanel(QtWidgets.QWidget):
         if ask is not None:
             return bool(ask(g))
         dlg = axis_gate.AxisGateDialog(self, g, self._prog_axis_read, interval_ms=1500, big=True,
-                                       go_text="送る", verb="送る")
+                                       go_text="送る", verb="送る", which=self._prog_which())
         return dlg.exec() == QtWidgets.QDialog.Accepted
 
     def _prog_do_send(self):

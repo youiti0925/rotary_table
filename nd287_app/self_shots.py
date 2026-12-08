@@ -232,6 +232,11 @@ def kind_shots(settings, out, say, pump, inside, Poller):
         pump()
         d.grab().save(str(out / "種類_5はじめて_登録なし.png"))
         say(f"種類_5はじめて_登録なし.png: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}　種類のボタン {len(d._kind_btns)}")
+        try:
+            vp, inner = d.right_scroll.viewport().height(), d.right_scroll.widget().minimumSizeHint().height()
+            say(f"　右の札の余り: {vp - inner} px")
+        except Exception:
+            pass
         sb = d.right_scroll.verticalScrollBar()
         if sb.maximum() > 0:
             say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")

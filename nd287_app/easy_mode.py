@@ -1450,7 +1450,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             r.setCursor(QtCore.Qt.PointingHandCursor)
             r.clicked.connect(self._cond_from_check)
         k = None
-        if hasattr(self.host, "easy_open_kind_conditions"):
+        # 登録が無いとき（下に大きいボタンが2つ）は出さない: 「登録する」が、選んだ種類の登録も一緒にする。札が縦にはみ出す（会社PCで2px）
+        if hasattr(self.host, "easy_open_kind_conditions") and not (lack and not once and self._kind_btns and not self._kind_axes()):
             # モーター・駆動装置・フルクロの3種類をまとめて登録する画面（専用 Excel にも保存）。型式を渡して開く
             k = QtWidgets.QPushButton("種類別にまとめて登録…")
             k.setToolTip("モーター・駆動装置・フルクロの3種類の測り方を、1つの画面でまとめて登録します（測定条件_種類別.xlsx）")
@@ -1541,6 +1542,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                                " padding:8px 12px; font-size:14px; font-weight:700;")
             lay.addWidget(band)
         axes = self._kind_axes()
+        lay.setSpacing(8)
         if not axes:
             self._fill_kind_free(lay, st)
             return
@@ -1560,6 +1562,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         allk = st.get("all") or []
         if not st.get("model") or not allk:
             return
+        lay.setSpacing(4)                                   # 登録が無いときは下にボタンが2つ出る。札が縦にはみ出さないよう詰める（会社PCで2px）
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
         head = QtWidgets.QLabel("何を測る？")
@@ -1575,7 +1578,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             b.setChecked(chosen == k["kind"])
             b.setCursor(QtCore.Qt.PointingHandCursor)
             b.setToolTip(k.get("hint", ""))
-            b.setStyleSheet("QPushButton{font-size:14px; font-weight:700; padding:6px 10px; border:2px solid #D5DBE1;"
+            b.setStyleSheet("QPushButton{font-size:14px; font-weight:700; padding:3px 10px; border:2px solid #D5DBE1;"
                             " border-radius:8px; background:#FFFFFF; color:#17212B;}"
                             "QPushButton:checked{background:#E3F5EA; border:3px solid #16864C; color:#0E5A32;}")
             b.clicked.connect(lambda _c=False, kk=k["kind"], tt=bool(st.get("tilt")): self._choose_kind(kk, tt))

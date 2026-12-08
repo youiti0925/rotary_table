@@ -381,7 +381,7 @@ def verdict(ok, saved=False):
 
 def table_picture():
     """回転テーブル（1軸の円テーブル）と、回る向きの矢印。"""
-    return _wide(_table1(250, 168, 1.55, arrow="on"), "回転テーブル")
+    return _wide(_table1(260, 150, 2.0, arrow="on"), "回転テーブル")
 
 
 def blank():
@@ -625,9 +625,9 @@ def choice_kind(kind):
 def choice_tilt(tilt):
     """回転（1軸の円テーブルに、回る向きの矢印）か、傾斜（2軸テーブルに、傾く向きの矢印）。"""
     if tilt:
-        body = _table2(96, 50, 0.5, tilt="on")
+        body = _table2(100, 43, 0.58, tilt="on")
     else:
-        body = _table1(100, 46, 0.62, arrow="on")
+        body = _table1(100, 43, 0.75, arrow="on")
     return _svg(200, 86, body, "傾斜" if tilt else "回転")
 
 
@@ -701,15 +701,15 @@ def measure_demo():
 
 def kinds(items, ok=True):
     """見つかった製品の絵。items = [(種別 "回転"/"傾斜", 「80A 200V」など)]。2つなら左右に並べる。"""
-    def one(cx, kind, sub):
+    def one(cx, kind, sub, two=True):
         if kind == "傾斜":                                # 2軸テーブルに、傾く向きの矢印
-            pic = _table2(cx - 8, 124, 0.66, tilt="on")
+            pic = _table2(cx, 120, 0.72 if two else 1.2, tilt="on")
         else:                                            # 1軸の円テーブルに、回る向きの矢印
-            pic = _table1(cx, 132, 0.72, arrow="on")
+            pic = _table1(cx, 118, 1.05 if two else 1.4, arrow="on")
         return pic + _t(cx, 214, 26, kind, fill=FG, weight=900) + _t(cx, 244, 16, sub, fill="#59636E")
     items = list(items)[:2] or [("回転", "")]
     xs = [260] if len(items) == 1 else [140, 380]
-    body = "".join(one(x, k, s) for x, (k, s) in zip(xs, items))
+    body = "".join(one(x, k, s, len(items) > 1) for x, (k, s) in zip(xs, items))
     if ok:
         body += (f'<circle cx="480" cy="34" r="22" fill="{GREEN}"/><path d="M470 35 L477 43 L491 26" fill="none" stroke="#fff" '
                  f'stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
@@ -986,65 +986,117 @@ def _arrow_style(state):
     return (HERE, False) if state == "on" else (OFF_GREY, True)
 
 
+CREAM, CREAM_EDGE, CREAM_DARK = "#EFE8D6", "#A89F88", "#DCD3BC"     # 本体のクリーム色（津田駒・北川の実物の色）
+STEEL, STEEL_EDGE = "#CDD2D8", "#8D959E"
+DRIVE, DRIVE_EDGE = "#3B3436", "#1E1A1B"                            # 駆動側の箱（濃い茶黒）
+MOTOR_RED = "#D6312B"
+
+
+def _motor(x, y, w, h):
+    """1軸の円テーブルの横に付くモーター（黒い箱に赤い帯）。"""
+    rw = min(18, w * .25)
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="5" fill="#25292E" stroke="#111" stroke-width="2"/>'
+            f'<rect x="{x + w - rw}" y="{y + 3}" width="{rw}" height="{h - 6}" rx="3" fill="{MOTOR_RED}"/>'
+            f'<rect x="{x + w * .3:.0f}" y="{y + 6}" width="{w * .3:.0f}" height="{h * .3:.0f}" rx="2" fill="{YELLOW}"/>')
+
+
+def _faceplate(cx, cy, r):
+    """正面を向いた円テーブルの面（外の輪・目盛りの輪・中心の穴）。"""
+    b = f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{DARK}"/>'
+    for i in range(12):
+        a = math.radians(i * 30)
+        b += f'<circle cx="{cx + r * .84 * math.cos(a):.1f}" cy="{cy + r * .84 * math.sin(a):.1f}" r="{r * .045:.1f}" fill="#555"/>'
+    b += f'<circle cx="{cx}" cy="{cy}" r="{r * .72:.1f}" fill="{STEEL}" stroke="{MOTOR_RED}" stroke-width="1.5"/>'
+    for i in range(8):
+        a = math.radians(i * 45 + 22)
+        b += f'<circle cx="{cx + r * .58 * math.cos(a):.1f}" cy="{cy + r * .58 * math.sin(a):.1f}" r="{r * .04:.1f}" fill="#8A929B"/>'
+    b += f'<circle cx="{cx}" cy="{cy}" r="{r * .32:.1f}" fill="#9AA2AB" stroke="{STEEL_EDGE}" stroke-width="2"/>'
+    return b
+
+
 def _table1(ox, oy, k=1.0, arrow="on"):
-    """1軸の回転テーブル（円テーブル）。原点＝テーブル面の中心の少し下。横はおよそ −110〜115、縦は −50〜52。"""
-    b = (f'<rect x="-100" y="36" width="200" height="16" rx="4" fill="{PANEL_EDGE}"/>'
-         f'<rect x="-72" y="-12" width="144" height="48" rx="6" fill="{PANEL}" stroke="{PANEL_EDGE}" stroke-width="2.5"/>'
-         f'<rect x="72" y="6" width="40" height="28" rx="5" fill="{DARK}"/>'
-         f'<rect x="-80" y="-14" width="160" height="9" fill="#D5D9DE" stroke="{PANEL_EDGE}" stroke-width="2"/>'
-         f'<ellipse cx="0" cy="-5" rx="80" ry="19" fill="#D5D9DE" stroke="{PANEL_EDGE}" stroke-width="2"/>'
-         f'<rect x="-78" y="-14" width="156" height="9" fill="#D5D9DE"/>'
-         f'<ellipse cx="0" cy="-14" rx="80" ry="19" fill="{KEY}" stroke="{PANEL_EDGE}" stroke-width="2.5"/>'
-         f'<line x1="-60" y1="-20" x2="60" y2="-20" stroke="{KEY_EDGE}" stroke-width="2"/>'
-         f'<line x1="-64" y1="-9" x2="64" y2="-9" stroke="{KEY_EDGE}" stroke-width="2"/>'
-         f'<circle cx="0" cy="-14" r="5" fill="{KEY}" stroke="{KEY_EDGE}" stroke-width="2"/>')
+    """1軸の円テーブルを正面から（実物 津田駒 RWA の形: クリーム色の箱の正面に円板、横にモーター）。回る向きは円板のまわりの矢印。
+    原点＝絵のまん中。k=1 で横およそ −72〜72、縦 −52〜52。"""
+    b = (f'<rect x="-120" y="78" width="260" height="14" rx="3" fill="#B9C0C7" stroke="{STEEL_EDGE}" stroke-width="2"/>'
+         f'<rect x="-95" y="-92" width="170" height="170" rx="8" fill="{CREAM}" stroke="{CREAM_EDGE}" stroke-width="2.5"/>'
+         + _motor(75, 10, 58, 50) + _faceplate(-10, -8, 70))
     if arrow:
         col, dash = _arrow_style(arrow)
-        b += _arc_arrow(0, -16, 104, 34, 160, 388, col, 7, dash=dash)
+        b += _arc_arrow(-10, -8, 88, 88, 200, 490, col, 9, dash=dash)
         if arrow == "off":
-            b += _cross(0, -50)
-    return f'<g transform="translate({ox},{oy}) scale({k})">{b}</g>'
+            b += _cross(-10, -104, 14)
+    return f'<g transform="translate({ox},{oy}) scale({k * 0.55:.4f}) translate(-10,0)">{b}</g>'
 
 
-def _table2(ox, oy, k=1.0, tilt="on", rot=None, ang=-18, tilt_r=118, tilt_span=(-62, -2)):
-    """2軸テーブル（回転テーブルを、傾ける台に載せたもの）。原点＝傾ける軸の中心（手前を向いた軸なので点で描く）。
-    tilt / rot: "on"（動かす・橙）／"off"（取り外す・灰色の点線と ✕）／None（矢印なし）。横はおよそ −120〜125、縦は −95〜66。"""
-    b = (f'<rect x="-110" y="50" width="220" height="16" rx="4" fill="{PANEL_EDGE}"/>'
-         f'<rect x="34" y="14" width="46" height="30" rx="5" fill="{DARK}"/>'
-         f'<rect x="-34" y="0" width="68" height="50" fill="{PANEL}" stroke="{PANEL_EDGE}" stroke-width="2.5"/>'
-         f'<circle cx="0" cy="0" r="34" fill="{PANEL}" stroke="{PANEL_EDGE}" stroke-width="2.5"/>'
-         f'<rect x="-31" y="0" width="62" height="12" fill="{PANEL}"/>')
-    g = (f'<rect x="-100" y="-34" width="22" height="22" rx="4" fill="{DARK}"/>'
-         f'<rect x="-78" y="-38" width="156" height="34" rx="5" fill="#D5D9DE" stroke="{PANEL_EDGE}" stroke-width="2.5"/>'
-         f'<rect x="-80" y="-50" width="160" height="9" fill="#D5D9DE" stroke="{PANEL_EDGE}" stroke-width="2"/>'
-         f'<ellipse cx="0" cy="-41" rx="80" ry="14" fill="#D5D9DE" stroke="{PANEL_EDGE}" stroke-width="2"/>'
-         f'<rect x="-78" y="-50" width="156" height="9" fill="#D5D9DE"/>'
-         f'<ellipse cx="0" cy="-50" rx="80" ry="14" fill="{KEY}" stroke="{PANEL_EDGE}" stroke-width="2.5"/>'
-         f'<line x1="-58" y1="-54" x2="58" y2="-54" stroke="{KEY_EDGE}" stroke-width="2"/>'
-         f'<line x1="-62" y1="-46" x2="62" y2="-46" stroke="{KEY_EDGE}" stroke-width="2"/>'
-         f'<circle cx="0" cy="-50" r="4" fill="{KEY}" stroke="{KEY_EDGE}" stroke-width="2"/>')
+def _table_top(cx, cy, rx):
+    """面が上の円テーブル（正面からは薄い楕円と厚み）。"""
+    return (f'<rect x="{cx - rx}" y="{cy}" width="{2 * rx}" height="14" fill="{STEEL}" stroke="{STEEL_EDGE}" stroke-width="2"/>'
+            f'<ellipse cx="{cx}" cy="{cy + 14}" rx="{rx}" ry="{rx * .15:.1f}" fill="{STEEL}" stroke="{STEEL_EDGE}" stroke-width="2"/>'
+            f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{rx * .15:.1f}" fill="#E3E7EB" stroke="{STEEL_EDGE}" stroke-width="2"/>'
+            f'<ellipse cx="{cx}" cy="{cy}" rx="{rx * .3:.1f}" ry="{rx * .05:.1f}" fill="#9AA2AB"/>')
+
+
+def _trunnion_front(tilt, rot):
+    """2軸テーブルを正面から（実物 津田駒 TWA/TWS・北川 TT に合わせた両持ちの形）。
+    左＝サポート側（四角い柱・正面に丸いふた）、右＝駆動側（背の高い濃い色の箱）、間＝回転軸のボディ、上に円テーブル。
+    傾ける軸は左右に通る一点鎖線。原点＝傾ける軸の中心。横 −232〜230、縦 −96〜93。"""
+    b = (f'<rect x="-208" y="80" width="416" height="13" rx="3" fill="#B9C0C7" stroke="{STEEL_EDGE}" stroke-width="2"/>'
+         f'<rect x="-192" y="-62" width="74" height="142" rx="7" fill="{CREAM}" stroke="{CREAM_EDGE}" stroke-width="2.5"/>'
+         f'<circle cx="-155" cy="0" r="27" fill="{CREAM_DARK}" stroke="{CREAM_EDGE}" stroke-width="2"/>'
+         f'<circle cx="-155" cy="0" r="9" fill="#BDB4A0"/><circle cx="-155" cy="52" r="11" fill="{DARK}"/>'
+         f'<path d="M112 80 L112 -80 Q112 -94 126 -94 L192 -94 Q206 -94 206 -80 L206 80 Z" fill="{DRIVE}" stroke="{DRIVE_EDGE}" stroke-width="2.5"/>'
+         f'<rect x="124" y="-80" width="8" height="40" rx="2" fill="{MOTOR_RED}"/>'
+         f'<circle cx="159" cy="0" r="22" fill="none" stroke="#5A5254" stroke-width="2"/>'
+         f'<path d="M-118 -30 L112 -30 L112 44 Q112 66 90 66 L-96 66 Q-118 66 -118 44 Z" fill="{CREAM}" stroke="{CREAM_EDGE}" stroke-width="2.5"/>'
+         + _table_top(-3, -44, 84)
+         + f'<line x1="-232" y1="0" x2="230" y2="0" stroke="#5B6672" stroke-width="2" stroke-dasharray="14 4 3 4"/>')
     if rot:
         col, dash = _arrow_style(rot)
-        g += _arc_arrow(0, -52, 102, 28, 160, 388, col, 7, dash=dash)
+        b += _arc_arrow(-3, -40, 104, 24, 160, 388, col, 8, dash=dash)
         if rot == "off":
-            g += _cross(0, -80)
-    b += f'<g transform="rotate({ang})">{g}</g>'
-    b += f'<circle cx="0" cy="0" r="11" fill="{DARK}"/><circle cx="0" cy="0" r="4" fill="{KEY}"/>'
+            b += _cross(-3, -72, 13)
     if tilt:
         col, dash = _arrow_style(tilt)
-        # 傾ける軸のまわりの弧（右の端が上下に振れる向き）。両方の端に矢じり（どちらへも傾く）
-        b += _arc_arrow(0, 0, tilt_r, tilt_r, tilt_span[0], tilt_span[1], col, 7, both=True, dash=dash)
+        b += _arc_arrow(-218, 0, 14, 50, -80, 240, col, 8, both=True, dash=dash)
         if tilt == "off":
-            mid = math.radians((tilt_span[0] + tilt_span[1]) / 2)
-            x, y = tilt_r * math.cos(mid), tilt_r * math.sin(mid)
-            b += _cross(x, y)
-    return f'<g transform="translate({ox},{oy}) scale({k})">{b}</g>'
+            b += _cross(-218, -66, 13)
+    return b
+
+
+def _trunnion_side(tilt, label=True):
+    """横から見た小窓（傾ける軸の向きに見る）: 柱の上でボディが軸のまわりに傾く。原点＝小窓のまん中。横 −75〜75、縦 −85〜85。"""
+    col, dash = _arrow_style(tilt or "on")
+    b = (f'<rect x="-75" y="-85" width="150" height="170" rx="12" fill="#fff" stroke="#C5CAD0" stroke-width="2.5"/>'
+         + (_t(0, -60, 19, "横から見ると", fill="#59636E") if label else "")
+         + f'<g transform="translate(0,{22 if label else 8}) scale({0.5 if label else 0.6})">'
+           f'<rect x="-90" y="70" width="180" height="14" fill="#B9C0C7"/>'
+           f'<rect x="-40" y="-40" width="80" height="110" rx="8" fill="{CREAM}" stroke="{CREAM_EDGE}" stroke-width="3"/>'
+           f'<g transform="rotate(-30 0 0)"><rect x="-70" y="-26" width="140" height="44" rx="6" fill="{CREAM_DARK}" stroke="{CREAM_EDGE}" stroke-width="3"/>'
+           f'<rect x="-62" y="-40" width="124" height="14" fill="{STEEL}" stroke="{STEEL_EDGE}" stroke-width="2"/></g>'
+           f'<circle cx="0" cy="0" r="9" fill="{DARK}"/>'
+         + _arc_arrow(0, 0, 120, 120, -70, 2, col, 12, both=True, dash=dash) + '</g>')
+    if tilt == "off":
+        b += _cross(42, -22, 11)
+    return b
+
+
+def _table2(ox, oy, k=1.0, tilt="on", rot=None, window=True):
+    """2軸テーブル: 正面の絵＋横から見た小窓（12/8 ゆうさんが選んだ案D）。
+    tilt / rot: "on"（動かす・橙）／"off"（取り外す・灰色の点線と ✕）／None（矢印なし）。
+    小さい絵（k が 0.7 より小さい）は、小窓の「横から見ると」の字を出さず、中の絵を大きくする。
+    原点＝絵全体のまん中。k=1 で、小窓ありは横 −156〜155・縦 −48〜47、小窓なしは横 −116〜116。"""
+    if window:
+        b = f'<g transform="translate(-79,0)">{_trunnion_front(tilt, None if rot is None else rot)}</g>' \
+            f'<g transform="translate(235,0)">{_trunnion_side(tilt, k >= 0.7)}</g>'
+    else:
+        b = _trunnion_front(tilt, rot)
+    return f'<g transform="translate({ox},{oy}) scale({k * 0.5:.4f})">{b}</g>'
 
 
 def axis_kind_pic(kind, sub="", two_axis=None):
     """「回転」「傾斜」の絵1枚（520x300）。傾斜は2軸テーブルに傾く向きの矢印、回転は1軸の円テーブルに回る向きの矢印。"""
     tilt = str(kind or "").startswith("傾斜")
-    body = _table2(250, 150, 1.25, tilt="on") if tilt else _table1(250, 160, 1.4, arrow="on")
+    body = _table2(260, 140, 1.5, tilt="on") if tilt else _table1(260, 140, 1.9, arrow="on")
     body += _t(260, 272, 24, "傾斜（傾く）" if tilt else "回転（回る）", fill=FG, weight=900)
     if sub:
         body += _t(260, 296, 14, sub, fill="#59636E")
@@ -1065,8 +1117,7 @@ def _which_labels(measure_tilt, tilt_axis="", rot_axis=""):
 
 def _two_axis_which_body(measure_tilt, tilt_axis="", rot_axis=""):
     on_lab, off_lab = _which_labels(measure_tilt, tilt_axis, rot_axis)
-    body = _table2(186, 172, 1.1, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on",
-                   tilt_r=150, tilt_span=(-48, 12))
+    body = _table2(184, 110, 1.1, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on")
     body += (f'<rect x="372" y="40" width="144" height="62" rx="10" fill="#FFF3CF" stroke="{HERE}" stroke-width="3"/>'
              + _t(444, 64, 12, "動かす（測る）", fill="#7A5600") + _t(444, 90, 19, on_lab, fill=FG, weight=900)
              + f'<rect x="372" y="114" width="144" height="62" rx="10" fill="#FDECEC" stroke="#DC2626" stroke-width="3"/>'
@@ -1077,11 +1128,10 @@ def _two_axis_which_body(measure_tilt, tilt_axis="", rot_axis=""):
 def kind_icon(tilt):
     """一覧（測り方の選び）に付ける小さい絵。傾斜＝2軸テーブルと傾く矢印、回転＝1軸の円テーブルと回る矢印。余白を詰めた形。"""
     if tilt:
-        return _svg(160, 100, _table2(72, 62, 0.58, tilt="on"), "傾斜")
-    return _svg(160, 100, _table1(78, 54, 0.68, arrow="on"), "回転")
+        return _svg(160, 100, _table2(80, 50, 0.48, tilt="on"), "傾斜")
+    return _svg(160, 100, _table1(80, 50, 0.9, arrow="on"), "回転")
 
 
 def two_axis_icon(measure_tilt):
     """2軸テーブルで、いま動かす軸だけ橙の矢印（もう一方は灰色の点線と ✕）。文字なしの小さい絵。"""
-    return _svg(200, 150, _table2(86, 92, 0.6, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on",
-                                  tilt_r=150, tilt_span=(-48, 12)), "2軸テーブル: 動かす軸")
+    return _svg(200, 150, _table2(100, 75, 0.6, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on"), "2軸テーブル: 動かす軸")

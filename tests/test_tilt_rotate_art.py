@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""傾斜と回転の絵（2026-12-08 利用者）: 傾斜＝2軸テーブルに傾く向きの矢印、回転＝1軸の円テーブルに回る向きの矢印。
+"""傾斜と回転の絵（2026-12-08 利用者）: 傾斜＝2軸テーブル（両持ち）を正面から見た絵＋横から見た小窓に傾く向きの矢印、回転＝1軸の円テーブルを正面から見た絵に回る向きの矢印。
 2軸の製品では、動かす軸＝橙の矢印・取り外す軸＝灰色の点線と ✕。"""
 import os
 import unittest
@@ -25,12 +25,14 @@ class TestPictures(unittest.TestCase):
 
     def test_tilt_is_two_axis_table(self):
         s = ok_svg(A.choice_tilt(True))
-        self.assertIn('rotate(-18)', s)                # 傾いた回転テーブル（2軸テーブル）
-        self.assertEqual(s.count(f'fill="{ORANGE}"/>'), 2)   # 傾く矢印は両方の端に矢じり（どちらへも傾く）
+        self.assertIn(A.DRIVE, s)                      # 正面の2軸テーブル（駆動側の濃い色の箱）
+        self.assertIn('rotate(-30 0 0)', s)            # 横から見た小窓（傾いたボディ）
+        self.assertEqual(s.count(f'fill="{ORANGE}"/>'), 4)   # 正面と小窓の傾く矢印は両方の端に矢じり（どちらへも傾く）
 
     def test_kinds_use_same_pictures(self):
         s = ok_svg(A.kinds([("傾斜", "80A 200V"), ("回転", "40A 200V")]))
-        self.assertIn('rotate(-18)', s)
+        self.assertIn(A.DRIVE, s)
+        self.assertIn("横から見ると", s)
         self.assertIn("傾斜", s)
         self.assertIn("回転", s)
         ok_svg(A.table_picture())

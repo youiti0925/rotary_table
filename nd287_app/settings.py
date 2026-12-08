@@ -128,6 +128,10 @@ DEFAULTS = dict(
     controller_master_csv=r"マスタ/制御装置マスタ.csv",
     kind_conditions_xlsx=r"マスタ/測定条件_種類別.xlsx",   # 測定条件の種類別（セミ・モーター／セミ・駆動装置／フル）と測る予定
     motor_rules_csv=r"マスタ/モーター規則.csv",
+    # 共有サーバー（2026-12-08 利用者の決定。shared_sync.py）: 配布セット・みんなのマスタ・測定データの置き場所。
+    # マスタは共有が正（起動時と1分ごとに写す）。このPCで直したものは、つながったときに送る。新しい版があれば下に「入れ直す」
+    shared_enabled=True,
+    shared_root=r"\\svn03\文書共有\工機部内\作業\生産\4344清水\分割測定管理",
     param_write_estop="estop_only",   # パラメータを書くときの非常停止: estop_only（既定。社内の手順）/ released_only / either
     # モーター→容量 対応表（例外の上書き用）。通常は容量をモーター型式の番手から標準組合せで
     # 自動判定する（αiS2/4→20A, 8/12→40A, 22/30→80A, 40/50→160A）。標準と違うアンプを

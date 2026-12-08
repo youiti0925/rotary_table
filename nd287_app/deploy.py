@@ -153,12 +153,66 @@ def build_bundle(out, *, exe, helper, masters, py32_dir=None, fwlib_dir=None, in
     return lines
 
 
+BUILD_INFO = "_build_info.py"
+
+
+def make_build_stamp(now=None):
+    """exe を作る日時と、元のコードの番号（'20261208-2215 abc1234'）。"""
+    import subprocess
+    import time
+    stamp = time.strftime("%Y%m%d-%H%M", time.localtime(now or time.time()))
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(repo_dir()),
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        head = ""
+    return f"{stamp} {head}".strip()
+
+
+def write_build_info(stamp):
+    """exe に入れる版（nd287_app\\_build_info.py）。アプリは共有の 版.txt と比べて、新しければ入れ直しを勧める。"""
+    p = repo_dir() / "nd287_app" / BUILD_INFO
+    p.write_text(f'# exe を作るとき deploy.py が書く（git には入れない）\nBUILD = "{stamp.split()[0]}"\nSOURCE = "{stamp}"\n',
+                 encoding="utf-8")
+    return p
+
+
+def read_build_info():
+    p = repo_dir() / "nd287_app" / BUILD_INFO
+    try:
+        ns = {}
+        exec(p.read_text(encoding="utf-8"), ns)
+        return str(ns.get("SOURCE") or ns.get("BUILD") or "")
+    except (OSError, SyntaxError):
+        return ""
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="各PCに入れる配布セットを作る")
     ap.add_argument("out", nargs="?", default=str(repo_dir() / "配布" / INSTALL_DIR_NAME))
     ap.add_argument("--exe", default=str(repo_dir() / "dist" / EXE_NAME))
     ap.add_argument("--no-focas", action="store_true", help="32bit Python と Fwlib32.dll を入れない")
+    ap.add_argument("--stamp", action="store_true", help="exe を作る前に、版（_build_info.py）だけ書く")
+    ap.add_argument("--publish", action="store_true", help="作った配布セットを共有サーバーの 配布\\ に置く")
     args = ap.parse_args(argv)
+    if args.stamp:
+        stamp = make_build_stamp()
+        write_build_info(stamp)
+        print(f"版: {stamp}")
+        return 0
+    if args.publish:
+        from . import shared_sync
+        build = read_build_info()
+        if not build:
+            print("[エラー] 版（_build_info.py）がありません。先に「配布セットを作る.bat」で exe を作ってください。")
+            return 1
+        root = shared_sync.root_of(S.load_settings())
+        if not shared_sync.reachable(root):
+            print(f"[エラー] 共有サーバーにつながりません: {root}")
+            return 1
+        for ln in shared_sync.publish_bundle(args.out, root, build.split()[0]):
+            print(ln)
+        return 0
     settings = S.load_settings()
     py32 = fw = None
     if not args.no_focas:

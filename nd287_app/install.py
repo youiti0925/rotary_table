@@ -334,30 +334,76 @@ def write_log(dst, text):
         pass
 
 
+def wait_pid(pid, timeout=60.0):
+    """アプリ（pid）が閉じるのを待つ。閉じたら True。Windows 以外・見つからないときはすぐ True。"""
+    if sys.platform != "win32" or not pid:
+        return True
+    import ctypes
+    SYNCHRONIZE = 0x00100000
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(SYNCHRONIZE, False, int(pid))
+    if not h:
+        return True                                      # もう閉じている
+    try:
+        return k32.WaitForSingleObject(h, int(timeout * 1000)) == 0
+    finally:
+        k32.CloseHandle(h)
+
+
+def _arg(argv, name):
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
 def main(argv=None):
-    """`nd287_bunkatsu.exe --install [--quiet] [--dest フォルダ]`。終了コード 0=入れた / 1=失敗。"""
+    """`nd287_bunkatsu.exe --install [--quiet] [--dest フォルダ] [--wait-pid N] [--start]`。終了コード 0=入れた / 1=失敗。
+
+    --wait-pid: アプリの「新しい版を入れる」から。そのアプリが閉じるのを待ってから入れる（exe を置き換えられるように）。
+    --start: 入れ終わったら、入れたアプリを起動する。"""
     argv = list(sys.argv[1:] if argv is None else argv)
     quiet = "--quiet" in argv
     dst = default_dest()
-    if "--dest" in argv:
-        i = argv.index("--dest")
-        if i + 1 < len(argv):
-            dst = Path(argv[i + 1])
+    if _arg(argv, "--dest"):
+        dst = Path(_arg(argv, "--dest"))
     from . import settings as S
     src = S.app_dir()
-    try:
-        text, ok = "\n".join(install(src, dst)), True
-    except InstallError as e:
-        text, ok = f"入れられませんでした。\n\n{e}", False
-    except Exception as e:                               # 想定外も、窓で知らせる（黙って落ちない）
-        text, ok = f"入れられませんでした。\n\n{type(e).__name__}: {e}", False
+    pid = _arg(argv, "--wait-pid")
+    if pid and pid.isdigit():
+        wait_pid(int(pid))
+    text, ok = "", False
+    for _attempt in range(10):                           # 閉じた直後は exe がまだ放されていないことがある
+        try:
+            text, ok = "\n".join(install(src, dst)), True
+            break
+        except InstallError as e:
+            text, ok = f"入れられませんでした。\n\n{e}", False
+            if not pid or "開いています" not in str(e):
+                break
+            time.sleep(2)
+        except Exception as e:                           # 想定外も、窓で知らせる（黙って落ちない）
+            text, ok = f"入れられませんでした。\n\n{type(e).__name__}: {e}", False
+            break
     write_log(dst, text)
+    start = ok and "--start" in argv
+    if start:
+        text += "\n\nOK を押すと、アプリを開きます。"
     if quiet:
-        print(text)
+        if sys.stdout is not None:                       # 窓だけの exe には文字を出す先が無い（結果は install.log）
+            print(text)
     else:
         from PySide6 import QtWidgets
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         box = QtWidgets.QMessageBox.information if ok else QtWidgets.QMessageBox.critical
         box(None, "ND287 分割測定アプリ インストール", text)
         del app
+    if start:
+        import subprocess
+        try:
+            from .shared_sync import child_env
+            subprocess.Popen([str(dst / EXE_NAME)], cwd=str(dst), close_fds=True, env=child_env())
+        except OSError as e:
+            write_log(dst, f"入れたあとアプリを開けませんでした: {e}")
     return 0 if ok else 1

@@ -18528,6 +18528,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     save_repeat_csv(rep_path, self.rep_points, self.rep_data, rsum, meta)
             self.statusBar().showMessage(f"保存しました: {path}")
             self._flow_saved, self._flow_saved_path = True, str(path)
+            if getattr(self, "_shared_panel", None) is not None:      # 共有サーバーへも写す（つながっていなければ、つながったとき）
+                self._shared_panel.soon()
         except Exception as e:
             self.statusBar().showMessage(f"保存失敗: {e}")
             return
@@ -19396,7 +19398,10 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     install_japanese_standard_buttons(app)
     apply_font(app, settings.get("ui_font_pt", DEFAULT_FONT_PT))
     apply_theme(app, settings.get("ui_theme", DEFAULT_THEME))
+    from . import shared_ui                  # 共有サーバーの最新マスタを、画面を作る前に写す（つながらなければ前の写しで動く）
+    shared_rep = shared_ui.startup(settings, app)
     win = MainWindow(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings)
+    shared_ui.attach(win, settings, shared_rep)
     win.fit_before_show()  # 低い画面では、最大にする前に最低の高さを画面に入る高さまで下げる
     win.showMaximized()  # 画面いっぱいで開く（グラフに十分な高さを確保）
     sys.exit(app.exec())

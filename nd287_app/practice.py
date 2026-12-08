@@ -21,7 +21,7 @@ SAFE = dict(
     focas_host="", focas_auto_connect=False, focas_auto_find=False, nc_ftp_host="",
     save_root="測定データ", bs_save_root="", focas_backup_dir="機械バックアップ",
     webapp_sync_enabled=False, webapp_commands_enabled=False, web_enabled=False,
-    switchbot_dry_run=True,
+    switchbot_dry_run=True, shared_enabled=False,
 )
 
 

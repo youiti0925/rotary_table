@@ -39,8 +39,12 @@ class TestLessons(unittest.TestCase):
     def test_one_card_per_metric_worst_series_and_ng_first(self):
         ls = RG.lessons(DEVS, LIMITS)
         self.assertEqual(len(ls), 4)                           # 精度・単一・隣接・傾き を1枚ずつ
-        self.assertEqual([le["over"] for le in ls[:2]], [True, True])
         by = {le["metric"]: le for le in ls}
+        # 単一誤差は参考（2026-12-05 利用者）: 規格を超えても外れ（over）にしない。合否は隣接誤差で見る
+        self.assertIs(by["single"]["over"], False)
+        self.assertTrue(any("参考" in x for x in by["single"]["lines"]))
+        self.assertIs(ls[0]["over"], True)                     # 外れ（隣接）が先頭
+        self.assertEqual(ls[0]["metric"], "adjacent")
         self.assertEqual(by["single"]["series"], "wheel_cw")
         self.assertEqual(by["single"]["value"], 7.0)
         self.assertIn("10°", by["single"]["lines"][0])
@@ -69,7 +73,7 @@ class TestLessons(unittest.TestCase):
     def test_over_kinds_adds_table_only_items(self):
         ls = RG.lessons(DEVS, LIMITS)
         kinds = RG.over_kinds(ls, [("総合バックラッシ MIN", "-0.9"), ("ホイール CW 単一誤差", "7.0")])
-        self.assertEqual(kinds, ["ホイール 単一誤差", "ホイール 隣接誤差", "総合バックラッシ"])
+        self.assertEqual(kinds, ["ホイール 隣接誤差", "総合バックラッシ", "ホイール 単一誤差"])   # 単一は札では外れにしない（表だけの項目として後ろに付く）
 
 
 class TestUsual(unittest.TestCase):

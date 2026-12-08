@@ -155,6 +155,17 @@ def _kind_rec(kind_table, model, tilt, kind, scale):
     return True, rec, name
 
 
+def _plain_rec(kind_table, model, tilt):
+    """種類別の表の「種類が空」の行（型式の標準の登録）。無ければ None。ほかに条件が無いときだけ使う。"""
+    if not kind_table or not str(model or "").strip():
+        return None
+    from . import kind_conditions as K
+    rec, is_kind, _via = K.find_via(kind_table, str(model).strip(), bool(tilt), "", "")
+    if rec is None or is_kind or rec.get("測定の種類"):
+        return None
+    return rec
+
+
 def repeat_conditions(masters, model, tilt, kind="", scale="", kind_table=None):
     """型式の再現性の条件。{"blocks":[角度…], "repeats":回数, "source":説明} か None。
 
@@ -186,6 +197,13 @@ def repeat_conditions(masters, model, tilt, kind="", scale="", kind_table=None):
         if cond and cond.get("blocks") and cond.get("repeats"):
             return {"blocks": [float(b) for b in cond["blocks"]], "repeats": int(cond["repeats"]),
                     "source": "測定条件の再現性"}
+    prec = _plain_rec(kind_table, model, tilt)            # 最後の頼り: 種類別の表の「種類が空」の行
+    if prec is not None:
+        from . import kind_conditions as K
+        r = K.repeat(prec)
+        if r:
+            return {"blocks": tilt_blocks(r["start"], r["end"], r["blocks_n"]), "repeats": r["repeats"],
+                    "source": f"種類別の登録（種類なし）の再現性（{r['blocks_n']}箇所×{r['repeats']}回）"}
     return None
 
 
@@ -218,7 +236,7 @@ def division_conditions(masters, model, tilt, kind="", scale="", kind_table=None
     if tilt:
         rec = _find(masters.get("user_tilt"), model)
         if not rec:
-            return None
+            return _plain_division(kind_table, model, True)
         p = user_condition_params(rec, tilt=True)
         return {"params": p, "cond": None, "source": "登録された傾斜の条件"}
     rec = _find(masters.get("user_rotary"), model)
@@ -232,7 +250,22 @@ def division_conditions(masters, model, tilt, kind="", scale="", kind_table=None
         if p.get("wheel_pitch"):
             p.update(wheel_start=0.0, wheel_end=360.0, worm_start=0.0)
             return {"params": p, "cond": cond, "source": "測定条件マスタ"}
-    return None
+    return _plain_division(kind_table, model, False)
+
+
+def _plain_division(kind_table, model, tilt):
+    """ほかに条件が無いとき: 種類別の表の「種類が空」の行から分割の条件。無ければ None。刻みが決まらなければ止める。"""
+    rec = _plain_rec(kind_table, model, tilt)
+    if rec is None:
+        return None
+    from . import kind_conditions as K
+    p = K.params(rec, bool(tilt))
+    if not p.get("_ok"):
+        return {"params": None, "cond": None, "source": "",
+                "error": f"種類別の登録（{model}・種類なし）の刻みが決まりません（「{'刻み' if tilt else 'ホイール刻み'}」が空）"}
+    if not tilt:
+        p.update(wheel_start=0.0, wheel_end=360.0)
+    return {"params": p, "cond": None, "source": "種類別の登録（種類なし）"}
 
 
 # ---------------------------------------------------------------- 分け方の自動判定
@@ -359,14 +392,14 @@ def build_programs(choice, slots, *, settings, div, rep, model, tilt, eob=None):
     nc は fanuc.nc_bytes(text, eob) の出力そのまま（区切りは既定で LF CR CR・1バイトも変えない）。"""
     eob = eob or fanuc.DEFAULT_EOB
     num = {s["role"]: s["number"] for s in slots}
-    sub = num.get("sub", int(settings.get("fanuc_rep_sub_number", 1000)))
+    sub = num.get("sub", int(settings.get("fanuc_rep_sub_number", 7910)))
     name = str(model or "").strip()
     out = []
 
     def add(key, label, main, include_division, include_repeat, tag):
         cfg = _cfg(settings, main, sub)
         text = _generate(div, rep, cfg, tilt=tilt, include_division=include_division,
-                         include_repeat=include_repeat, title=f"{name} {tag}".strip())
+                         include_repeat=include_repeat, title=f"ND287 {name} {tag}".replace("  ", " ").strip())
         has_sub = bool(include_repeat and cfg.use_subprogram and rep and rep["blocks"] and rep["repeats"])
         nums = [main] + ([sub] if has_sub else [])
         lines = {main: summarize(main, tilt=tilt, params=(div or {}).get("params") or {}, rep=rep,
@@ -391,8 +424,24 @@ def build_programs(choice, slots, *, settings, div, rep, model, tilt, eob=None):
     return out
 
 
+def program_axis(axes, tilt):
+    """測定プログラムで動かす軸の文字。axes=[(種別, 軸の文字)]（アプリが製品ごとに決めた軸）。
+    2軸の製品は、いま作る方（傾斜／回転）の種別の軸。決められなければ ""（2026-12-05: 設定の残り Z を使って軸違いになった）。"""
+    rows = [(str(k or ""), str(a or "").strip().upper()[:1]) for k, a in (axes or [])]
+    rows = [(k, a) for k, a in rows if a in ("X", "Y", "Z", "A", "B", "C")]
+    if not rows:
+        return ""
+    want = "傾斜" if tilt else "回転"
+    hit = sorted({a for k, a in rows if k == want})
+    if len(hit) == 1:
+        return hit[0]
+    if len({a for _k, a in rows}) == 1:
+        return rows[0][1]
+    return ""
+
+
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None):
+              kind="", scale="", kind_table=None, axes=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
 
     tilt    … None なら製品の種別（kinds）から自動。True/False は人が選び直したとき。
@@ -405,6 +454,16 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     auto_tilt, kind_note, ambiguous = decide_kind(kinds)
     if tilt is None:
         tilt = auto_tilt
+    axis = program_axis(axes, tilt)
+    axis_problem = ""
+    if axis:                                              # アプリが決めた軸で作る（設定の fanuc_axis は、決めていないときだけ）
+        settings = dict(settings, fanuc_axis=axis)
+    elif axes:
+        axis_problem = ("どの軸を動かすプログラムにするか決められません（" + "・".join(
+            f"{k or '種別なし'}={a}" for k, a in axes) + "）。製品の種別（回転／傾斜）を選び直してください")
+    elif axes is not None:                                # 軸を渡す画面なのに空: 設定の残り（Z）に落とさず止める（2026-12-05 洗い出し）
+        axis_problem = ("動かす軸が決まっていません。パラメータを書く先の軸を決めるか、動かす軸を選んでください"
+                        "（設定に残った軸では作りません）")
     div = division_conditions(masters, model, tilt, kind, scale, kind_table)
     rep = repeat_conditions(masters, model, tilt, kind, scale, kind_table)
     if div and div.get("error"):                          # 種類の条件が決まらない: 作らない・理由を出す（10° に落とさない）
@@ -421,14 +480,17 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     plan = dict(tilt=tilt, kind_note=kind_note, ambiguous=ambiguous, has_division=div is not None,
                 has_repeat=rep is not None, allowed=allowed, choice=choice, why=why, slots=[],
                 programs=[], problems=[], notes=[], div_source=(div or {}).get("source", ""),
-                rep_source=(rep or {}).get("source", ""))
+                rep_source=(rep or {}).get("source", ""), axis=str(settings.get("fanuc_axis", "Z")))
+    if axis_problem:
+        plan["problems"].append(axis_problem)
+        return plan
     if not choice:
         plan["problems"].append(why)
         return plan
     use_sub = bool(settings.get("fanuc_use_subprogram", True))
     try:
-        slots = assign_numbers(choice, int(settings.get("fanuc_main_number", 100)),
-                               int(settings.get("fanuc_rep_sub_number", 1000)), use_sub)
+        slots = assign_numbers(choice, int(settings.get("fanuc_main_number", 7900)),
+                               int(settings.get("fanuc_rep_sub_number", 7910)), use_sub)
     except ValueError as e:
         plan["problems"].append(str(e))
         return plan
@@ -470,7 +532,8 @@ def row_status(item):
 STATE_TEXT = {
     "new": "送ります",
     "same": "もう入っています（送らなくて大丈夫）",
-    "differs": "もうあります。中身が違います（入れ替えますか？）",
+    "differs": "手で作ったものなど、別のプログラムが入っています（消しません。設定で番号を変えてください）",
+    "app_old": "前にこのアプリが作った古いものがあります（送るときに入れ替えます）",
     "unknown": "もうあります。中身を読めませんでした（入れ替えますか？）",
 }
 

@@ -42,6 +42,7 @@ def masters(repeat=True, tilt_repeat=False):
 
 def settings(**kw):
     s = copy.deepcopy(DEFAULTS)
+    s.update(fanuc_main_number=100, fanuc_rep_sub_number=1000)   # この試験は前の番号で数を確かめる（既定は O7900 番台）
     s.update(kw)
     return s
 
@@ -132,7 +133,7 @@ class TestPlan(unittest.TestCase):
         pl = self.plan("division")
         cfg = fanuc.FanucConfig.from_settings(settings())
         cond = find_entry(masters()["conditions"], "RTV-506")
-        want = batch_build.program_for_model(cond, cfg, rotary=True, title="RTV-506 BUNKATSU")
+        want = batch_build.program_for_model(cond, cfg, rotary=True, title="ND287 RTV-506 BUNKATSU")
         self.assertEqual(pl["programs"][0]["text"], want)
 
     def test_last_choice_from_settings_is_the_default(self):
@@ -291,6 +292,38 @@ class Machine(unittest.TestCase):
             O.run_programs_send(c2, nc_of(555), EOB, approved=True, folder=FOLDER, cnc_id=self.cid,
                                 backup_info=self.info)
         self.assertEqual(c2.lib.called("cnc_dwnstart4"), 0)
+
+
+    def test_old_program_made_by_this_app_is_replaced_hand_made_is_not(self):
+        # 2026-12-05 利用者: 決まった番号にして、送る前にアプリが作った古いものだけ消して書く
+        def titled(n, title, body):
+            return fanuc.nc_bytes(f"%\nO{n:04d}({title})\n{body}\nM30\n%\n", EOB)
+        self.send(titled(7900, "ND287 TWA-160 BUNKATSU", "G90"))
+        st = O.inspect_programs(self.c, titled(7900, "ND287 TWA-160 BUNKATSU", "G91"), EOB, folder=FOLDER)
+        self.assertEqual(st[7900], "app_old")
+        self.assertEqual(O.plan_set_send([{"number": 7900}], st, [], [7900]), {7900: "replace"})
+        self.assertEqual(O.plan_set_send([{"number": 7900}], st, [], []), {7900: "hold_differs"})  # チェックが無ければ書かない
+        self.assertEqual(O.inspect_programs(self.c, nc_of(901), EOB, folder=FOLDER)[901], "differs")  # 手で作ったもの
+
+
+class TestAppMade(unittest.TestCase):
+    def test_head_comment_and_app_mark(self):
+        self.assertEqual(O.head_comment(b"%\nO7900(ND287 TWA-160 BUNKATSU) \nG90\n"), "ND287 TWA-160 BUNKATSU")
+        self.assertEqual(O.head_comment("O0100\nG90"), "")
+        for c in ("ND287 TWA-160 BUNKATSU", "ND287 SAIGEN SUB", "MEASURE KEISHA BUNKATSU", "SAIGEN SUB",
+                  "TWA-160 BUNKATSU SAIGEN"):
+            self.assertTrue(O.is_app_made(c), c)
+        for c in ("RT-110/261-KAITEN", "X-TN-101/131-RTT-111", "X1.", ""):
+            self.assertFalse(O.is_app_made(c), c)
+
+    def test_default_numbers_are_7900_and_programs_carry_the_mark(self):
+        s = copy.deepcopy(DEFAULTS)
+        self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (7900, 7910))
+        pl = WP.make_plan(s, masters(), "RTV-506", ["回転"], choice="two")
+        self.assertEqual([p["numbers"] for p in pl["programs"]], [[7900], [7901, 7910]])
+        for p in pl["programs"]:
+            for q in O.split_programs(p["nc"], fanuc.DEFAULT_EOB):
+                self.assertTrue(O.head_comment(q["expect"]).startswith("ND287"), q["expect"][:40])
 
 
 class TestLog(unittest.TestCase):

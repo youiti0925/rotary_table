@@ -74,6 +74,14 @@ def data_to_rs_doc(rep_points, rep_data, *, model, close="", date="", operator="
                 repeats=int(repeats), blocks=blocks)
 
 
+def block_stats(cw, ccw):
+    """1ブロックの (CW範囲, CCW範囲, 平均バックラッシ) ["]。.RS のブロック行と同じ値（詳細表示でも使う）。
+    CW範囲 = CW値の最大−最小、平均バックラッシ（ロストモーション）= mean(CCW) − mean(CW)。"""
+    cw_range = (max(cw) - min(cw)) if cw else 0.0
+    ccw_range = (max(ccw) - min(ccw)) if ccw else 0.0
+    return cw_range, ccw_range, _mean(ccw) - _mean(cw)
+
+
 def format_rs(doc: dict, newline: str = "\r\n") -> str:
     blocks = doc["blocks"]
     out = [
@@ -85,11 +93,9 @@ def format_rs(doc: dict, newline: str = "\r\n") -> str:
     backlash_all = []
     block_lines = []
     for i, (cw, ccw) in enumerate(blocks, start=1):
-        cw_range = (max(cw) - min(cw)) if cw else 0.0
-        ccw_range = (max(ccw) - min(ccw)) if ccw else 0.0
+        cw_range, ccw_range, mean_bl = block_stats(cw, ccw)
         total_rep = max(total_rep, cw_range, ccw_range)
         backlash_all += [b - a for a, b in zip(cw, ccw)]
-        mean_bl = _mean(ccw) - _mean(cw)
         block_lines.append(
             f"{i},{_f1(cw_range)},{_f1(ccw_range)},{_f1(mean_bl)}")
     bl_min = min(backlash_all) if backlash_all else 0.0

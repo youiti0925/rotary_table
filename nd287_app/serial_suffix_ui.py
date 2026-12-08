@@ -116,6 +116,11 @@ class SuffixDialog(QtWidgets.QDialog):
         lay.addWidget(self.picker, 1)
         self.serial = str(serial)
         b = QtWidgets.QHBoxLayout()
+        # 末尾が付かない品物（2026-12-05 利用者: 末尾が無いなら「なし」を選んで終わりにしたい）
+        self.b_none = QtWidgets.QPushButton("末尾なし")
+        self.b_none.setToolTip("機番に何も付けずに保存します")
+        self.b_none.clicked.connect(self._choose_none)
+        b.addWidget(self.b_none)
         b.addStretch(1)
         ok = QtWidgets.QPushButton("この末尾にする")
         ok.clicked.connect(self.accept)
@@ -129,6 +134,13 @@ class SuffixDialog(QtWidgets.QDialog):
 
     def _show(self):
         self.lbl_serial.setText(f"保存する名前: {self.serial}{self.picker.suffix()}　（押したマスの記号が末尾に付きます。表の左から順に並びます）")
+
+    def _choose_none(self):
+        sel = self.picker.sel
+        sel.motor, sel.clamp, sel.kinds, sel.multi_axis, sel.ng = "normal", False, [], 1, 0
+        self.picker._refresh()
+        self._show()
+        self.accept()
 
     def result_name(self):
         return f"{self.serial}{self.picker.suffix()}"

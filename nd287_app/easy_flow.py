@@ -92,6 +92,10 @@ STEPS = [
          lines=["キーを ①→②→③ の順に押します。"], part="keys", zoom="keys"),
     dict(id="override", ch=3, kind="machine", title="早送りのつまみを 100% に上げる",
          lines=["低いと時間がかかります。"], part="rapid", zoom="knob"),
+    # 2軸テーブル（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）。測らない軸を「取り外し」にしてから起動する
+    dict(id="axis_off", ch=3, kind="machine", title="測らない軸を「取り外し」にする",
+         lines=["操作盤の「軸取り外し」の列で、測らない方の軸のスイッチを、取り外しの向きにします。",
+                "測る軸だけ有効にします。"], art="axis_detach_off", detect="other_off"),
     dict(id="start1", ch=4, kind="machine", title="緑の起動ボタンを押す",
          lines=["PC は、もう受け取れます。"], part="start", zoom="start", detect="running"),
     dict(id="counter0", ch=4, kind="machine", title="表示器を 0 にする",
@@ -162,6 +166,8 @@ WHY = {
     "dial_mem": "メモリ運転は、機械に入れたプログラムを動かすモードです。測定プログラムは、このモードで動かします。",
     "prog_select": "機械には、プログラムがいくつも入っています。今回動かす測定プログラムを、番号で選びます。",
     "override": "このつまみは、軸が移動する速さの割合です。低いと、1か所ごとの移動に時間がかかります。",
+    "axis_off": "2軸のテーブルで、測らない方の軸が有効のままだと、まちがえてその軸を動かすことがあります。"
+                "傾斜と回転を取り違えて動かすとケガになるので、測る軸だけ有効にします。",
     "start1": "PC は、取込を始めたあとに来た値だけを受け取ります。だから PC の用意が先、機械の起動があとです。"
               "1回目の起動では、機械は歯車のすき間を片側に寄せる動きをして、いったん止まります（まだ測りません）。",
     "counter0": "測るのは、最初の位置から見た角度のずれです。機械が止まったこの位置を 0 にして、基準にします。",
@@ -237,7 +243,7 @@ def step(step_id):
 
 # ------------------------------------------------------------------ 機械の状態
 
-def machine_state(status=None, alarms=None, *, online=False):
+def machine_state(status=None, alarms=None, *, online=False, detached=None):
     """読んだ値から st を作る。status は cnc_statinfo の {"values":{…}}、alarms は [{"code":…}]。
     読めていないものは None。"""
     vals = (status or {}).get("values") or {}
@@ -249,6 +255,8 @@ def machine_state(status=None, alarms=None, *, online=False):
         "run": vals.get("run"),
         "alarm": vals.get("alarm"),
         "pw": any(c.startswith("PW") for c in codes),   # PW0000（電源を入れ直してください）など
+        # 取り外し中の軸の文字（操作盤のスイッチ＝PMC の G0124/F0110 から）。None=読めていない
+        "detached": None if detached is None else [str(a).upper() for a in detached],
         "codes": codes,
         # None=読めていない（空の一覧=アラームなし とは別）
         "alarms": None if alarms is None else
@@ -256,6 +264,28 @@ def machine_state(status=None, alarms=None, *, online=False):
           "type": a.get("type"), "no": a.get("no"), "axis": a.get("axis")} for a in alarms],
     }
 
+
+def detached_axes(names, g124, f110):
+    """PMC の G0124（取り外しの指令 DTCHx）・F0110（取り外し完了 MDTCHx）から、取り外し中の軸の文字。
+    どちらかのビットが立っていれば取り外し中とみる（スイッチを動かした直後の途中も含める）。
+    names は軸の名前の並び（1軸目から）。8軸まで。"""
+    bits = (int(g124 or 0) | int(f110 or 0)) & 0xFF
+    return [str(n).upper() for i, n in enumerate(list(names or [])[:8]) if bits >> i & 1]
+
+
+def detach_status_line(axes, detached):
+    """取り外しの手順に出す、機械を読んだ結果の1行。読めないときは空（人が写真で確かめる）。"""
+    if detached is None:
+        return ""
+    want = [str(a or "").upper() for _k, a in (axes or []) if a]
+    if want:
+        off = [a for a in want if a in detached]
+        if off:
+            return "機械を読んだ結果: " + "・".join(f"{a}軸" for a in off) + " は、まだ取り外し中です。"
+        return "機械を読んだ結果: " + "・".join(f"{a}軸" for a in want) + " は、有効になっています。"
+    if detached:
+        return "機械を読んだ結果: いま取り外し中の軸は " + "・".join(f"{a}軸" for a in detached) + " です。"
+    return "機械を読んだ結果: 取り外し中の軸はありません。"
 
 OFFLINE = machine_state(None, None, online=False)
 
@@ -281,6 +311,9 @@ def is_done(detect, st, track=None):
         return st["run"] == RUN_RUNNING
     if detect == "cycled":
         return bool(track.get("offline")) and not st["pw"]
+    if detect == "other_off":                        # 測らない軸（track["other"]）が、ぜんぶ取り外し中
+        det, other = st.get("detached"), track.get("other") or []
+        return det is not None and bool(other) and all(str(a).upper() in det for a in other)
     return False
 
 
@@ -288,6 +321,8 @@ def can_detect(detect, st):
     """この状態で「できた」を機械から読めるか。読めない値のとき、人が押す小さなボタンを出す。"""
     if not st["online"]:
         return detect == "online"
+    if detect == "other_off":
+        return st.get("detached") is not None
     key = {"estop_off": "emergency", "estop_on": "emergency", "aut_mdi": "aut", "aut_mem": "aut", "aut_ref": "aut", "running": "run"}.get(detect)
     if key is None:
         return detect == "cycled"
@@ -316,9 +351,13 @@ def needed(step_id, st, ctx):
     if step_id == "rz_return":
         return bool(ctx.get("rz_can_return")) and not ctx.get("rz_return_mode") and not ctx.get("rz_return_done")
     if step_id == "cond_check" and (ctx.get("rz_pos") or (ctx.get("rz_unit") or 1) >= 2 or ctx.get("rz_return_mode")):
-        return False                                  # 型式・種類は最初の1台の最初に決めた。2つ目の工程・載せ替えでは聞き直さない
+        return False
+    params0, prog0 = ctx.get("params") or "auto", ctx.get("prog") or "auto"
+    if (step_id == "cond_check" and ctx.get("cond_missing") and not (params0 == "manual" and prog0 == "manual")
+            and not ctx.get("handoff") and not ctx.get("skip_machine")):
+        return False                                  # 型式は、このあと受注伝票番号から入る（先に型式を聞かない。2026-12-05 写真で見つかった）                                  # 型式・種類は最初の1台の最初に決めた。2つ目の工程・載せ替えでは聞き直さない
     if ctx.get("rz_return_mode") and step_id in ("fields", "dial_mem", "prog_select", "override", "start1", "counter0",
-                                                  "start2", "measuring", "summary", "result", "prog_manual", "axis_on"):
+                                                  "start2", "measuring", "summary", "result", "prog_manual", "axis_on", "axis_off"):
         return False                                  # フルへもどすだけ（測らない）
     if ctx.get("rz_skip_write") and step_id in ("power", "estop", "dial_mdi", "estop_press", "machine_in", "params_manual",
                                                 "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin", "axis_on"):
@@ -353,6 +392,9 @@ def needed(step_id, st, ctx):
         return bool(ctx.get("ref_needed")) and origin
     if step_id in ("counter0", "start2"):
         return bool(ctx.get("counter_reset", True))
+    if step_id == "axis_off":                        # 2軸テーブルで、測らない軸が分かっているとき。もう取り外してあれば出さない
+        other = ctx.get("axis_other") or []
+        return bool(other) and not is_done("other_off", st, {"other": other})
     if step_id == "finish":
         return True
     return True
@@ -367,6 +409,8 @@ def done_now(step_id, st, ctx, track=None):
         return True
     if k == "machine":
         d = s.get("detect")
+        if d == "other_off":
+            track = dict(track or {}, other=ctx.get("axis_other") or [])
         return bool(d) and is_done(d, st, track)
     if step_id == "choose":
         return bool(ctx.get("params")) and bool(ctx.get("prog"))
@@ -552,3 +596,28 @@ def wizard_brief(step, kind="", text="", missing=(), done=False):
     elif "非常停止" in say:
         pic = "estop"
     return dict(title=title, say=say, pic=pic, kind=kind or "wait", detail=(t if kind == "stop" else ""))
+
+
+def program_axes(nc):
+    """測定プログラムで動かす軸の文字（例 ["X"]）。G04（ドゥエル）の行と ( ) の注釈は数えない。"""
+    import re
+    if isinstance(nc, (bytes, bytearray)):
+        nc = bytes(nc).decode("ascii", "replace")
+    found = []
+    for line in re.split(r"[;\r\n%]+", str(nc or "")):
+        line = re.sub(r"\([^)]*\)", "", line).upper()
+        if re.search(r"G0*4(?!\d)", line):
+            continue
+        for a in re.findall(r"(?<![A-Z])([XYZABC])\s*[-+]?[\d.]", line):
+            if a not in found:
+                found.append(a)
+    return found
+
+
+def axes_left_on(names, detached, used):
+    """測らない（プログラムで動かさない）のに、取り外していない軸。detached が None（読めない）なら None。"""
+    if detached is None:
+        return None
+    used = {str(a).upper() for a in (used or [])}
+    off = {str(a).upper() for a in detached}
+    return [str(n).upper() for n in (names or []) if str(n).upper() not in used and str(n).upper() not in off]

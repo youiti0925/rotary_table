@@ -241,23 +241,32 @@ class UnknownMachineBase(WizardBase):
         if job is not None:
             job.wait(10000)
         self.app.processEvents()
+        self.assertEqual(w.cmb_ctrl.currentData(), -1)          # 号機はアプリが選ばない（★を先頭に出すだけ）
+        if any(w.cmb_ctrl.itemText(i).startswith("★") for i in range(w.cmb_ctrl.count())):
+            self.pick_star(w)                                   # 人が★の行を選ぶ
+
+    def pick_first(self, w):
+        """★が無い（同じ仕様の号機が複数）ときに、人が一覧の先頭を選ぶ。"""
+        w.cmb_ctrl.setCurrentIndex(1)
+        w.cmb_ctrl.activated.emit(1)
+        self.app.processEvents()
 
     def cand_units(self, w):
         return [str(c.unit) for c, _a in w._cand]
 
 class WizardUnknownMachine(UnknownMachineBase):
-    def test_one_guess_is_selected_without_asking(self):
+    def test_one_guess_is_starred_and_person_picks_it(self):
         w, client = self.make()
         pr = w._machine_probe
         self.assertEqual((pr["unit"], pr["unit_from"], pr["unit_guess"]), ("20", "guess", ["20"]))
         self.assertIn("20号機", w.lbl_conn.text())
         self.assertNotIn("23号機", w.lbl_conn.text())
-        self.search(w)
-        self.assertIn("この機械は 20号機 と判断しました", w.lbl_need.text())
-        self.assertIn("違えば選び直してください", w.lbl_need.text())
+        self.search(w)                                                       # ★の行を人が選ぶところまで
+        self.assertIn("つながっている機械は 20号機 と同じ仕様です", w.lbl_need.text())
+        self.assertIn("目の前の号機を選んでください", w.lbl_need.text())
         self.assertNotIn("78通り", w.lbl_need.text())
         c, asg = w._cand[w.cmb_ctrl.currentData()]
-        self.assertEqual(str(c.unit), "20")                                  # 制御装置は選んである
+        self.assertEqual(str(c.unit), "20")                                  # ★の行（人が選んだ）
         self.assertEqual(self.cand_units(w)[0], "20")                        # 全部の号機×軸の一覧が先頭ではない
         self.assertEqual(client.machine.writes, [])                          # 読むだけ
         self.assertEqual(set(focas_find.load_registry(focas_find.registry_path(self.settings))), {OLD_ID})
@@ -322,7 +331,8 @@ class WizardUnknownMachine(UnknownMachineBase):
         self.assertIn("20号機か90号機（同じ仕様）", w.lbl_conn.text())
         self.search(w)
         self.assertEqual(set(self.cand_units(w)), {"20", "90"})                  # 同じ条件の号機だけ出す
-        c, asg = w._cand[w.cmb_ctrl.currentData()]                               # 止めない: 先頭の号機・決めた軸で先へ進める
+        self.pick_first(w)                                                       # 号機は人が選ぶ
+        c, asg = w._cand[w.cmb_ctrl.currentData()]                               # 軸は機械から決めた軸
         self.assertEqual((str(c.unit), list(asg)), ("20", ["X"]))
         self.assertTrue(w.b_next.isEnabled())
         w._step = 2
@@ -365,6 +375,7 @@ class WizardRegister(UnknownMachineBase):
         pr = w._machine_probe
         self.assertEqual((pr["unit"], pr["unit_guess"]), ("", ["20", "21"]))
         self.search(w)
+        self.pick_first(w)                                                       # 人が一覧から選べば先へ進める
         self.assertNotEqual(w.cmb_ctrl.currentData(), -1)
         self.assertTrue(w.b_next.isEnabled())
         w._step = 2
@@ -382,7 +393,7 @@ class WizardRegister(UnknownMachineBase):
         self.assertTrue(st["can_next"])
         self.assertTrue(st["warnings"])
 
-    def test_register_existing_basic_only_writes_registry_then_preselects_unit(self):
+    def test_register_existing_basic_only_writes_registry_then_stars_unit(self):
         w, client = self.make(master=self.master)
         self.search(w)
         w.cmb_reg_unit.setEditText("21")
@@ -396,6 +407,8 @@ class WizardRegister(UnknownMachineBase):
         self.assertEqual(client.machine.writes, [])
         pr = w._machine_probe
         self.assertEqual((pr["unit"], pr["unit_from"]), ("21", "registry"))
+        self.assertTrue(w.cmb_ctrl.itemText(1).startswith("★"))                 # 登録した号機に★（選ぶのは人）
+        self.pick_star(w)
         c, _a = w._cand[w.cmb_ctrl.currentData()]
         self.assertEqual(str(c.unit), "21")
         w._step = 2

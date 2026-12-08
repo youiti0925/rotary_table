@@ -684,6 +684,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         except Exception:
             c["kind_missing"] = False
         c["cond_unreg"] = bool(self._cond_lacking()) and self.ctx.get("cond_once") != self._model_text()
+        c["axis_other"] = self._axis_gate_other()               # 2軸テーブル: 取り外しにする、測らない軸（分からなければ空）
         return self._rz_ctx(c)
 
     def _model_text(self):
@@ -719,6 +720,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     def _enter(self, i):
         import time
+        cur = getattr(self, "i", None)
+        if STEPS[i]["id"] == "start1" and (cur is None or STEPS[cur]["id"] != "start1") and not self._axis_gate_ok():
+            if self.history and self.history[-1] == self.i:
+                self.history.pop()                      # 進まなかったので、積んだ「もどり先」も取り消す
+            return                                      # 2軸: 測らない軸が有効のまま（やめた）。いまの手順のまま
         self.i = i
         s = STEPS[i]
         if s["id"] != "alarm_look":
@@ -734,6 +740,97 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._start_capture()
         self._shown_key = None
         self._render()
+
+    def _axis_gate_state(self):
+        """いまの機械の様子（1秒ごとに読んでいるもの）から、測らない軸の確かめ。読めなければ UNKNOWN。"""
+        from . import axis_gate
+        st = self.poller.state() if self.poller is not None else easy_flow.OFFLINE
+        names = self.poller.axis_names() if (self.poller is not None and hasattr(self.poller, "axis_names")) else None
+        used = self._axis_gate_used()
+        if not st.get("online"):
+            return axis_gate.gate(None, None)
+        return axis_gate.gate(names, st.get("detached"), used)
+
+    def _axis_gate_need(self):
+        try:
+            return bool(self.host.axis_gate_needed())
+        except Exception:
+            return False
+
+    def _axis_on_axes(self):
+        """「軸取り外しを有効にする」手順で有効にする軸 [(種別, 文字)]。2軸テーブルは、いま測る軸だけ。"""
+        axes = [(k, a) for k, a in (self.ctx.get("axes") or []) if a]
+        other = self._axis_gate_other()
+        return [(k, a) for k, a in axes if str(a).upper() not in other] if other else axes
+
+    def _axis_gate_other(self):
+        """2軸テーブルで、取り外しにする（測らない）軸の文字。測る軸が決められないとき・1軸のときは空。
+        案内（手順の文と絵）なので、練習用のにせ物の表示器でも同じに出す（確かめの窓は _axis_gate_need のときだけ）。"""
+        try:
+            used = self._axis_gate_used()
+        except Exception:
+            return []
+        if not used:
+            return []
+        return [str(a).upper() for _k, a in (self.ctx.get("axes") or []) if a and str(a).upper() not in used]
+
+    def _axis_kinds(self):
+        """{軸の文字: "傾斜"/"回転"}（アプリが決めた軸）。絵のスイッチの列に「傾斜」「回転」の札を付けるため。"""
+        out = {}
+        for k, a in (self.ctx.get("axes") or []):
+            a = str(a or "").upper()[:1]
+            if a and str(k or "") in ("傾斜", "回転"):
+                out[a] = str(k)
+        return out
+
+    def _axis_which(self):
+        """2軸テーブルで、いま測るのはどちらか (傾斜を測るか, 傾斜の軸の文字, 回転の軸の文字)。2軸でない・決められないときは None。"""
+        kinds = self._axis_kinds()
+        tilt = [a for a, k in kinds.items() if k == "傾斜"]
+        rot = [a for a, k in kinds.items() if k == "回転"]
+        if len(tilt) != 1 or len(rot) != 1:
+            return None
+        try:
+            measure_tilt = bool(self.host.is_tilt())
+        except Exception:
+            return None
+        return (measure_tilt, tilt[0], rot[0])
+
+    def _axis_gate_used(self):
+        """いま測る軸の文字。2軸の製品は、アプリが決めた軸 [(種別, 文字)] のうち、いまの測り方（傾斜／回転）の種別のもの。
+        決められなければ空（そのときは「有効な軸が2つ以上」を両軸有効とみる）。"""
+        axes = [(str(k or ""), str(a or "").upper()) for k, a in (self.ctx.get("axes") or []) if a]
+        if len(axes) <= 1:
+            return [a for _k, a in axes]
+        try:
+            want = "傾斜" if self.host.is_tilt() else "回転"
+        except Exception:
+            return []
+        hit = [a for k, a in axes if k == want]
+        return hit if len(hit) == 1 else []
+
+    def _axis_gate_ok(self):
+        """2軸テーブル: 緑の起動ボタンの前に、測らない軸が取り外されているかを確かめる（2026-12-05 利用者）。
+        有効のまま・読めないときは大きい窓を出し、取り外す（自動で変わる）か、チェックを入れたときだけ進む。"""
+        from . import axis_gate
+        h = self.host
+        if not self._axis_gate_need():
+            return True
+        try:
+            if self._hctx().get("capturing"):
+                return True
+        except Exception:
+            pass
+        g = self._axis_gate_state()
+        if g["state"] != axis_gate.OK:
+            dlg = axis_gate.AxisGateDialog(self, g, self._axis_gate_state, interval_ms=1000, big=True,
+                                           which=getattr(self, "_axis_which", lambda: None)())
+            if dlg.exec() != QtWidgets.QDialog.Accepted:
+                self._notice = "やめました。測らない軸を操作盤で取り外してから、もう一度［次へ］を押してください"
+                self._render()
+                return False
+        h._axis_gate_pass_once = True                  # 取込開始で、もう一度機械へつながない（同じ機械へ2本つながない）
+        return True
 
     def _start_capture(self):
         """機械を動かす前に、PC の「取込」を始めておく（値を取りこぼさない。取込開始が先、起動があと）。"""
@@ -783,6 +880,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._enter(INDEX["home"])
 
     def _next(self):
+        self._notice = ""                               # 前の知らせは、人が先へ進むときに消す（ずっと残っていた）
         s = STEPS[self.i]
         c = self._all_ctx()
         if s["id"] == "rz_plan":
@@ -821,6 +919,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._enter(j)
 
     def _back(self):
+        self._notice = ""
         c = self._hctx()
         if c.get("capturing") and not c.get("finished"):
             self._open_pause()                          # 測っている途中: 黙って前へもどらない（取込が続いたままになるため）
@@ -1013,7 +1112,29 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if sid == "jog_origin":
             title, lines = easy_flow.origin_lines(self.ctx.get("axes") or (), self.ctx.get("ref_axes"))
         if sid == "axis_on":
-            title, lines = easy_flow.detach_lines(self.ctx.get("axes") or ())
+            on_axes = self._axis_on_axes()
+            title, lines = easy_flow.detach_lines(on_axes)
+            # 操作盤のスイッチ（PMC）を読めた機械では、いまの取り外しの様子を出す（読めない機械は写真のまま）
+            got = easy_flow.detach_status_line(on_axes, (self.st or {}).get("detached"))
+            if got:
+                lines = list(lines) + [got]
+            other = self._axis_gate_other()
+            if other:                                       # 2軸テーブル: 測らない軸は有効にしない（2026-12-05 写真で見つかった）
+                lines = list(lines) + ["2軸テーブル: 測らない " + "・".join(f"{a}軸" for a in other)
+                                       + " は、取り外しのまま（有効にしない）。傾斜と回転を取り違えて動かすとケガになります。"]
+        if sid == "axis_off":
+            other, used = self._axis_gate_other(), self._axis_gate_used()
+            if other:
+                title = "・".join(f"{a}軸" for a in other) + "を「取り外し」にする"
+                lines = ["操作盤の「軸取り外し」の列の " + "・".join(f"「{a}軸」" for a in other) + " のスイッチを、取り外しの向きにします。",
+                         "測る " + "・".join(f"{a}軸" for a in used) + " は、有効のままにします。傾斜と回転を取り違えて動かすとケガになります。"]
+                det = (self.st or {}).get("detached")
+                if det is None:
+                    lines.append("機械から読めません。目で確かめてから押してください（起動の前に、もう一度確かめます）。")
+                else:
+                    left = [a for a in other if a not in det]
+                    lines.append("機械を読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
+                                                          else "取り外しになりました。"))
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格から外れた所があります" if ng else ("ぜんぶ規格の中です" if spec else "結果")
@@ -1145,8 +1266,34 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         self._remeasure()
 
+    @staticmethod
+    def _mode_for_kinds(mode, kinds):
+        """製品の種別が傾斜だけ（回転だけ）なら、測り方の「回転／傾斜」をそれに合わせる。2軸・分からないときはそのまま。"""
+        ks = {k for k in (kinds or []) if k in ("回転", "傾斜")}
+        mode = str(mode or "")
+        if ks == {"傾斜"}:
+            return mode.replace("回転", "傾斜")
+        if ks == {"回転"}:
+            return mode.replace("傾斜", "回転")
+        return mode
+
+    def _wiz_product(self):
+        """機械に入れる画面の途中で、伝票番号から決まった (型式, [種別…])。無ければ ("", [])。"""
+        w = self._wiz
+        if w is None or type(w).__name__ != "MachineInPanel":
+            return "", []
+        try:
+            return w._model(), [str(p.get("kind") or "") for p in (w.products or [])]
+        except Exception:
+            return "", []
+
     def _update_status(self, c, st):
         """上の「いまの様子」の帯。変わったときだけ作り直す。"""
+        model, kinds = self._wiz_product()          # 機械に入れる途中: 測定の画面の入力欄はまだ空でも、決まった製品を出す（2026-12-05 洗い出し）
+        if model and not str((c or {}).get("model") or "").strip():
+            c = dict(c or {}, model=model)
+        if kinds:
+            c = dict(c or {}, mode=self._mode_for_kinds((c or {}).get("mode"), kinds))
         try:
             chips = easy_live.status_chips(c, st, self.ctx)
         except Exception:
@@ -2453,8 +2600,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 if s.get("part"):
                     self.v_map.setVisible(True)          # 操作盤の全体の絵（どこを触るか）は、写真のときも残す
                 if s.get("art") == "axis_detach":        # 写真は実物の場所、絵は「どの軸をどちらへ」。両方出す（写真のスイッチの向きは、撮ったときのもの）
-                    ax = [a for _k, a in (self.ctx.get("axes") or []) if a]
-                    self.v_main.set_below(easy_art.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE, wide=True))
+                    ax = [a for _k, a in self._axis_on_axes()]
+                    self.v_main.set_below(easy_art.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE, wide=True,
+                                                               kinds=self._axis_kinds()))
+                elif s.get("art") == "axis_detach_off":
+                    self.v_main.set_below(easy_art.axis_detach("".join(self._axis_gate_used()), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE,
+                                                               wide=True, off="".join(self._axis_gate_other()), kinds=self._axis_kinds()))
 
     def _set_art_svg(self, s, st, c, done, ph):
         sid = s["id"]
@@ -2515,8 +2666,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif art == "cond_reg":
             svg = A.cond_drawer()
         elif art == "axis_detach":
-            ax = [a for _k, a in (self.ctx.get("axes") or []) if a]
-            svg = A.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE)
+            ax = [a for _k, a in self._axis_on_axes()]
+            svg = A.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE,
+                                kinds=self._axis_kinds())
+        elif art == "axis_detach_off":
+            svg = A.axis_detach("".join(self._axis_gate_used()), done, ph, on_side=easy_flow.DETACH_ON_SIDE,
+                                off="".join(self._axis_gate_other()), kinds=self._axis_kinds(), which=self._axis_which())
         elif art == "params_manual":
             svg = A.params_manual()
         elif art == "prog_manual":
@@ -2647,16 +2802,36 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if w is None or self._wiz_closing:
             return
         res = (w.result() if type(w).__name__ == "MachineInPanel" else self.host.easy_wizard_result(w)) or {}
+        if type(w).__name__ == "MachineInPanel" and hasattr(self.host, "set_suffix_motor"):
+            try:                                           # 機番の末尾: 通常画面と同じ決め方（仮モーター→I）。2026-12-05 洗い出し: C と IC で違った
+                self.host.set_suffix_motor(bool(res.get("motor_temp")), bool(res.get("semi_written")))
+            except Exception as e:
+                self._notice = f"機番の末尾を決められませんでした: {e}"
         self._drop_wizard()
         self._rz_after_wizard(res)
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
+        try:                                               # 製品が傾斜と回転の2つなら、2軸テーブルの型式として覚える（登録が無くても赤い帯・確かめを出す）
+            kinds = list(res.get("kinds") or []) + [k for k, _a in (res.get("axes") or [])]
+            if hasattr(self.host, "note_two_axis"):
+                self.host.note_two_axis(res.get("model") or self.host.e_model.text(), kinds)
+        except Exception:
+            pass
         if res.get("axes"):                                # アプリが決めた軸（原点にもどす手順・上の帯に、そのまま出す）
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
         if res.get("program_manual"):                      # 測定プログラムを送らなかったときは、機械で用意する
             self.ctx["prog"] = "manual"
+        if not res.get("program_handoff"):                 # 送らなかったとき: 伝票番号で決まった製品を、測定の画面に入れる（帯が「まだ決まっていません」に戻った）
+            try:
+                if res.get("model") and not self.host.e_model.text().strip():
+                    self.host.e_model.setText(str(res["model"]))
+                mode = self._mode_for_kinds(self.host.current_mode(), res.get("kinds"))
+                if mode and mode != self.host.current_mode():
+                    self.host.mode_combo.setCurrentText(mode)
+            except Exception:
+                pass
         if res.get("program_handoff"):                     # 送ったとき: 型式・測り方を、送ったプログラムに合わせる
             try:
                 self.host.easy_apply_handoff(res["program_handoff"])

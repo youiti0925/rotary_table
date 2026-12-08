@@ -82,8 +82,11 @@ DEFAULTS = dict(
     fanuc_dwell_sec=1.0,        # 測定ドゥエル[秒]（測定点で静止・読取前。G04 X… 1.0〜5.0）
     fanuc_mcode="M80",          # 完了信号Mコード（カウンターへ送る）
     fanuc_use_subprogram=True,  # True: 再現をサブプロ / False: 1本に展開
-    fanuc_main_number=100,
-    fanuc_rep_sub_number=1000,  # O8000〜O9999は保護領域で転送が弾かれることがある
+    # 測定プログラムの番号はアプリ専用の O7900 番台（2026-12-05 利用者が決めた）。
+    # O0100・O1000 は手で作ったプログラムに使っている機械が多い。O8000〜O9999 は保護領域で転送が弾かれることがある。
+    # O7600〜O7999 は 21・23・29号機で空いていた。設定で変えられる
+    fanuc_main_number=7900,       # 分割（1本にまとめるときはその1本）。再現は次の番号 7901
+    fanuc_rep_sub_number=7910,    # 再現のサブ
     wizard_prog_choice="one",   # かんたん作成 段④の前回の分け方（one/two/division/repeat）
     fanuc_return_to_start=True,
     fanuc_counter_reset=True,   # 先頭にカウンターリセット（M00）を入れる
@@ -125,6 +128,10 @@ DEFAULTS = dict(
     controller_master_csv=r"マスタ/制御装置マスタ.csv",
     kind_conditions_xlsx=r"マスタ/測定条件_種類別.xlsx",   # 測定条件の種類別（セミ・モーター／セミ・駆動装置／フル）と測る予定
     motor_rules_csv=r"マスタ/モーター規則.csv",
+    # 共有サーバー（2026-12-08 利用者の決定。shared_sync.py）: 配布セット・みんなのマスタ・測定データの置き場所。
+    # マスタは共有が正（起動時と1分ごとに写す）。このPCで直したものは、つながったときに送る。新しい版があれば下に「入れ直す」
+    shared_enabled=True,
+    shared_root=r"\\svn03\文書共有\工機部内\作業\生産\4344清水\分割測定管理",
     param_write_estop="estop_only",   # パラメータを書くときの非常停止: estop_only（既定。社内の手順）/ released_only / either
     # モーター→容量 対応表（例外の上書き用）。通常は容量をモーター型式の番手から標準組合せで
     # 自動判定する（αiS2/4→20A, 8/12→40A, 22/30→80A, 40/50→160A）。標準と違うアンプを
@@ -306,6 +313,7 @@ def load_settings(path=None) -> dict:
             {k: raw[k] for k in CONN_KEYS if k in raw}
         )
     _migrate_fanuc(settings, raw)
+    _migrate_prog_numbers(settings, raw)
     apply_active_profile(settings)
     return settings
 
@@ -326,10 +334,21 @@ def _migrate_fanuc(settings: dict, raw: dict):
         return  # 新規（既定値のまま）は直すものが無い
     try:
         if 8000 <= int(raw.get("fanuc_rep_sub_number", 0)) <= 9999:
-            settings["fanuc_rep_sub_number"] = 1000
+            settings["fanuc_rep_sub_number"] = 7910
     except (TypeError, ValueError):
         pass
     settings["fanuc_migrated"] = True
+
+
+def _migrate_prog_numbers(settings: dict, raw: dict):
+    """1度だけ、測定プログラムの番号を O7900・O7910 にする（2026-12-05 利用者「O7900でいいよ」）。
+    それまでの番号（O0100・O1000、29号機で手のプログラムを避けた O0161・O1610 など）は
+    決める前の仮の番号なので全部移す。以後は設定で変えた番号をそのまま使う（prog_numbers_7900_all を立てる。前の版の prog_numbers_7900 は 100・1000 だけ移していたので使わない）。"""
+    if not raw or settings.get("prog_numbers_7900_all"):
+        return
+    settings["fanuc_main_number"] = 7900
+    settings["fanuc_rep_sub_number"] = 7910
+    settings["prog_numbers_7900_all"] = True
 
 
 def save_settings(settings: dict, path=None):

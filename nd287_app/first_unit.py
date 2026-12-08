@@ -100,11 +100,25 @@ def add_provisional_to_master(master_path, ctl):
     return "added"
 
 
+def capacity_diff(machine_ctl, master_ctl):
+    """機械（控えから作った行）とマスタの行の容量の違い ["Z軸 機械 40A／マスタ 80A", ...]。機械で容量が読めない軸は比べない。"""
+    out = []
+    for a in controllers.AXES:
+        m = controllers._norm_cap(machine_ctl.caps.get(a) or "")
+        if not m:
+            continue
+        k = controllers._norm_cap(master_ctl.caps.get(a) or "")
+        if m != k:
+            out.append(f"{a}軸 機械 {m}／マスタ {k or 'なし'}")
+    return out
+
+
 def register_first_unit(settings, folder, info, unit, *, app_dir=None):
     """控え(folder, info)を号機 unit の BASIC として登録する。戻り値は結果の dict。
 
-    既に同じ号機の BASIC（別フォルダ含む）か制御装置マスタの行があれば、何も書かず
-    FirstUnitError（「もうあります」）。
+    既に同じ号機の BASIC（別フォルダ含む）があれば、何も書かず FirstUnitError（「もうあります」）。
+    制御装置マスタに同じ号機の行があるときは、機械の容量がその行と合えば BASIC と台帳だけ残し（マスタは触らない。
+    master="exists"）、合わなければ何も書かず FirstUnitError。
     """
     u = clean_unit(unit)
     cnc_id = (info or {}).get("cnc_id")
@@ -122,14 +136,21 @@ def register_first_unit(settings, folder, info, unit, *, app_dir=None):
     if controllers.basic_file_for_unit(basic_dir, u) or controllers.basic_file_for_unit(str(dest_dir), u):
         raise FirstUnitError(f"号機{u}の BASIC はもうあります（上書きしません）")
     ctl = provisional_controller(folder, info, u)
-    if master and Path(master).exists() and any(
-            str(c.unit).strip() == u for c in controllers.load_controllers(master)):
-        raise FirstUnitError(f"号機{u}は制御装置マスタにもうあります（上書きしません）")
+    known = None
+    if master and Path(master).exists():
+        known = next((c for c in controllers.load_controllers(master) if str(c.unit).strip() == u), None)
+    if known is not None:
+        # マスタにある号機で、台帳・BASIC だけ無い機械（2026-12-05 23号機）。容量が合えば、マスタは触らず
+        # BASIC と台帳だけ残す。合わなければ、別の機械の取り違えかもしれないので登録しない。
+        diff = capacity_diff(ctl, known)
+        if diff:
+            raise FirstUnitError(f"号機{u}は制御装置マスタにありますが、機械の容量が違います（"
+                                 + "／".join(diff) + "）。号機の番号を確かめてください（マスタは上書きしません）")
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"F{u}BASIC.dat"
     shutil.copyfile(src, dest)                      # 実機が出したバイトのまま
-    master_state = add_provisional_to_master(master, ctl)
+    master_state = "exists" if known is not None else add_provisional_to_master(master, ctl)
     focas_find.remember(focas_find.registry_path(settings, app_dir), cnc_id, unit=u)
     blank = [n for n, v in (("電圧", ctl.voltage), ("SERVO", ctl.servo)) if not v]
     blank += [f"{a}軸の容量" for a in controllers.AXES if ctl.amps.get(a) and not ctl.caps.get(a)]

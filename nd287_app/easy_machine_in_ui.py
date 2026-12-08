@@ -509,7 +509,26 @@ class MachineInPanel(QtWidgets.QWidget):
         cb(res)
 
     def _on_progress(self, text):
+        if text.startswith("kata:"):                   # 型式でさがす途中: 札の上の帯と棒に出す（下の小さい字だけだと固まったように見える）
+            self._kata_prog_text = text[5:]
+            self._kata_prog_update()
+            return
         self.lbl_prog.setText(text)
+
+    def _kata_prog_update(self):
+        from . import product_search as PS
+        try:
+            lab, bar = getattr(self, "_kata_lab", None), getattr(self, "_kata_bar", None)
+            if lab is not None and getattr(self, "_kata_prog_text", ""):
+                lab.setText(self._kata_prog_text)
+            if bar is not None:
+                on = bool(PS.STATE["busy"] and PS.STATE["total"])
+                bar.setVisible(on)
+                if on:
+                    bar.setMaximum(PS.STATE["total"])
+                    bar.setValue(PS.STATE["done"])
+        except RuntimeError:
+            pass                                       # 画面が描き直されて、帯はもう無い
 
     # ---------------------------------------------------------------- 外から使うもの
     @property
@@ -523,6 +542,13 @@ class MachineInPanel(QtWidgets.QWidget):
     def start(self):
         """伝票番号から始める。すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
         self._go("order")
+        if not self.sync:                                 # 型式でさがすための索引を、裏で作っておく（読むだけ。初回は数分）
+            try:
+                from . import product_search as PS
+                a = self.planner.w.product_pick_args("")
+                PS.warm(a["folder"], a["index_path"])
+            except Exception:
+                pass
         self._spawn(lambda: M.read_machine(self.settings, self.factory, port_open=self.port_open), self._on_probe)
 
     def result(self):
@@ -530,6 +556,11 @@ class MachineInPanel(QtWidgets.QWidget):
                "unit": self.unit, "program_manual": not self.prog_sent, "panel": True,
                "semi_written": any(self.semi_on(i) for i in range(len(self.products))),       # 連続測定: 実際にセミクロの値で書いたか
                "has_full_product": any(o.get("full") for o in self.semi_opts)}
+        out["kinds"] = [str(p.get("kind") or "") for p in (self.products or [])]
+        try:                                                  # 機番の末尾（I=仮モーター）を、通常画面と同じに決めるため
+            out["motor_temp"] = any(r.get("motor") == "temp" for r in (self.rows or []))
+        except Exception:
+            out["motor_temp"] = False
         try:                                                  # アプリが決めた軸（種別, 軸の文字）。はじめてモードの「原点にもどす」と上の帯が、そのまま出す
             out["axes"] = [(str(r.get("kind") or ""), str(r.get("axis") or "")) for r in (self.rows or []) if r.get("axis")]
             out["ref_axes"] = [a for a in (self.ref_axes or []) if a]
@@ -867,7 +898,7 @@ class MachineInPanel(QtWidgets.QWidget):
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
-        e.setPlaceholderText("例 50014623　（在庫品は型式 TWA-160）")
+        e.setPlaceholderText("例 50014623 ／ TWA-160")
         e.returnPressed.connect(self._search)
         self.extra.addWidget(e)
         self.e_seiban = e
@@ -909,7 +940,14 @@ class MachineInPanel(QtWidgets.QWidget):
         self.e_kata = e
         if getattr(self, "_kata_busy", False):
             b.setEnabled(False)
-            self._lab("さがしています…（初めての時だけ数分かかります。下に進み具合が出ます）", GREY)
+            self._kata_lab = self._lab(getattr(self, "_kata_prog_text", "") or "さがしています…（読むだけです）", AMBER)
+            bar = QtWidgets.QProgressBar()
+            bar.setVisible(False)
+            self.extra.addWidget(bar)
+            self._kata_bar = bar
+            self._kata_prog_update()
+            for ms in (30, 200):
+                QtCore.QTimer.singleShot(ms, lambda w_=bar: self._kata_reveal(w_))
             return
         chk = QtWidgets.QCheckBox("選んだものを、この型式の標準にする（次から型式を入れるだけで入ります）")
         chk.setChecked(getattr(self, "kata_make_std", True))
@@ -974,7 +1012,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"ほか {len(groups) - self.KATA_MAX} 通り。型式を詳しく入れると絞れます", GREY)
         if first is not None and getattr(self, "_kata_scroll", False):      # 探したら・選んだら、札が見える所まで右の札を動かす
             self._kata_scroll = False
-            QtCore.QTimer.singleShot(30, lambda b=first: self._kata_reveal(b))
+            for ms in (30, 200, 600):                  # 会社PCは並べるのに時間がかかる（30ms だけでは動かなかった）
+                QtCore.QTimer.singleShot(ms, lambda b=first: self._kata_reveal(b))
 
     def _kata_reveal(self, b):
         """札の上の説明（何通りか）から見えるように、右の札を縦に動かす（並べ終わって大きさが決まってから）。"""
@@ -999,15 +1038,15 @@ class MachineInPanel(QtWidgets.QWidget):
             self._msg("型式を入れてください", AMBER)
             return
         self.kata_query, self.kata_res, self._kata_busy = q, None, True
+        self._kata_prog_text = ""
         self._kata_gen = getattr(self, "_kata_gen", 0) + 1
         gen = self._kata_gen
         self._render()
 
         def prog(n, total):
-            t = (f"製品データの見出しを読んでいます {n:,} / {total:,} 件" if n >= 0
-                 else f"型式が合ったものの中身を読んでいます {(-1 - n):,} / {total:,} 件")
+            from .product_pick_ui import progress_text
             try:
-                self.progress_sig.emit(t)
+                self.progress_sig.emit("kata:" + progress_text(n, total))
             except RuntimeError:
                 pass
 
@@ -1602,10 +1641,11 @@ class MachineInPanel(QtWidgets.QWidget):
         tilt（これから作るプログラムが傾斜か）を渡すと、その軸（回転/傾斜）で選んだ種類を使う。"""
         try:
             kind, scale = (self.env["kind_fn"](tilt) if tilt is not None else self.env["kind_fn"]()) if self.env.get("kind_fn") else ("", "")
-            table = self.env["kind_table_fn"]() if (kind and self.env.get("kind_table_fn")) else None
+            # 表は種類を選んでいなくても渡す（種類が空の行＝型式の標準の登録を、最後の頼りに使う。2026-12-05 洗い出し）
+            table = self.env["kind_table_fn"]() if self.env.get("kind_table_fn") else None
         except Exception:
             return "", "", None
-        return (kind or ""), (scale or ""), (table if kind else None)
+        return (kind or ""), (scale or ""), table
 
     def _skip_params(self):
         """［パラメータは書かない］: 書き込みも電源の入れ直しもしないで、測定プログラムだけ送る。"""
@@ -1618,8 +1658,31 @@ class MachineInPanel(QtWidgets.QWidget):
         self.prog_rd, self.prog_results, self.prog_sent = None, {}, False
         self._prog_error, self._prog_checks = "", {}
         self._prog_tilt, self._prog_choice = None, None
+        self._prog_axis = ""                     # パラメータを書かなかったとき、人が選んだ動かす軸
         self._prog_make_plan()
         self._go("prog")
+
+    def _prog_axes(self):
+        """測定プログラムで動かす軸の候補 [(種別, 軸の文字)]。書いた軸（rows）。書いていなければ、人が選んだ軸。"""
+        axes = [(str(r.get("kind") or ""), str(r.get("axis") or "")) for r in (self.rows or []) if r.get("axis")]
+        if not axes and getattr(self, "_prog_axis", ""):
+            kinds = [p.get("kind") or "" for p in (self.products or [])]
+            axes = [(kinds[0] if len(kinds) == 1 else "", self._prog_axis)]
+        return axes
+
+    def _prog_axis_names(self):
+        try:
+            names = [str(n).upper() for n in ((self.rd or {}).get("probe") or {}).get("axis_names") or [] if n]
+        except Exception:
+            names = []
+        return names or ["X", "Y", "Z", "A", "B", "C"]
+
+    def _prog_pick_axis(self, letter):
+        self._prog_axis = str(letter or "").upper()[:1]
+        self._prog_choice = None
+        self._prog_reset()
+        self._prog_make_plan()
+        self._render()
 
     def _prog_make_plan(self):
         try:
@@ -1629,7 +1692,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self.prog_plan = M.prog_plan(self.settings, self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
-                                         kind=kind, scale=scale, kind_table=table)
+                                         kind=kind, scale=scale, kind_table=table,
+                                         axes=self._prog_axes())
         except Exception as e:
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}
@@ -1733,6 +1797,21 @@ class MachineInPanel(QtWidgets.QWidget):
             self._render()
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit)), done)
 
+    def _prog_open_cleanup(self, items):
+        """古い測定プログラムの片付け（消すのは人が選んで確かめたものだけ）。"""
+        from .prog_cleanup_ui import LeftoverDialog
+        host, port = self._prog_host()
+        rd = self.prog_rd
+
+        def run(chosen, done):
+            self._spawn(self._prog_client_work(
+                lambda c: M.prog_cleanup(c, self.settings, rd, chosen, host=host, port=port)), done)
+        dlg = LeftoverDialog(self, items, run)
+        self._cleanup_dlg = dlg
+        dlg.exec()
+        if dlg.results:                          # 消したら、機械の中を読み直す（控えも取り直す）
+            self._prog_reread()
+
     def _prog_skip(self):
         if self._busy:
             return
@@ -1751,6 +1830,38 @@ class MachineInPanel(QtWidgets.QWidget):
         box.exec()
         return box.clickedButton() is yes
 
+    def _prog_which(self):
+        """2軸の製品で、送るプログラムが動かすのはどちらか (傾斜か, 傾斜の軸の文字, 回転の軸の文字)。分からなければ None（絵を出さない）。"""
+        kinds = {}
+        for r in (self.rows or []):
+            k, a = str(r.get("kind") or ""), str(r.get("axis") or "").upper()[:1]
+            if a and k in ("傾斜", "回転"):
+                kinds.setdefault(k, a)
+        if "傾斜" not in kinds or "回転" not in kinds or not self.prog_plan:
+            return None
+        return (bool(self.prog_plan.get("tilt")), kinds["傾斜"], kinds["回転"])
+
+    def _prog_axis_read(self):
+        """送るプログラムで動かさない軸が、操作盤で取り外されているか（機械を読む。書かない）。axis_gate.gate の形。"""
+        from . import axis_gate, easy_flow
+        host, port = self._prog_host()
+        used = easy_flow.program_axes(M.prog_nc(self.prog_plan))
+        st = dict(self.settings, focas_port=port) if port else self.settings
+        names, det = axis_gate.read_machine(st, host, self.factory)
+        return axis_gate.gate(names, det, used or None)
+
+    def _prog_axis_ok(self, g):
+        """測らない軸が有効のまま・読めないときは、大きい窓で止める（通常の画面の送る前の確かめと同じ。2026-12-05 写真で見つかった）。"""
+        from . import axis_gate
+        if g.get("state") == axis_gate.OK:
+            return True
+        ask = self.env.get("axis_gate_ask")             # 試験用: 窓の代わりに答える
+        if ask is not None:
+            return bool(ask(g))
+        dlg = axis_gate.AxisGateDialog(self, g, self._prog_axis_read, interval_ms=1500, big=True,
+                                       go_text="送る", verb="送る", which=self._prog_which())
+        return dlg.exec() == QtWidgets.QDialog.Accepted
+
     def _prog_do_send(self):
         """［送る］。1回だけ。機械に書くのは、ここだけ。"""
         plan, rd = self.prog_plan, self.prog_rd
@@ -1763,6 +1874,22 @@ class MachineInPanel(QtWidgets.QWidget):
         ow = sorted(n for n, ck in self._prog_checks.items() if ck.isChecked())
         if ow and not self._confirm_overwrite(ow):
             return
+        # 送る前に、測らない軸の取り外しを機械から読んで確かめる（読むだけ）
+        self._busy = True
+        self._msg("測らない軸が取り外されているか、機械を読んでいます…", AMBER)
+
+        def checked(g):
+            self._busy = False
+            if not isinstance(g, dict) or "state" not in g:
+                from . import axis_gate
+                g = {"state": axis_gate.UNKNOWN, "left": [], "enabled": []}
+            if not self._prog_axis_ok(g):
+                self._msg("やめました（測らない軸を操作盤で取り外してから、もう一度［送る］を押してください。機械には何も書いていません）", RED)
+                return
+            self._prog_send_now(plan, rd, ow)
+        self._spawn(self._prog_axis_read, checked)
+
+    def _prog_send_now(self, plan, rd, ow):
         host, port = self._prog_host()
         self._busy = self.prog_sent = True
         self._msg("送っています…（終わるまで機械にさわらないでください）", AMBER)
@@ -1820,6 +1947,19 @@ class MachineInPanel(QtWidgets.QWidget):
             self.lbl_text.setText("送るプログラムを作れません。")
             for t in plan["problems"]:
                 self._lab(t, RED)
+            if any("動かす軸が決まっていません" in t for t in plan["problems"]):     # パラメータを書かなかった: 測る軸を人が選ぶ（Z に落とさない）
+                self._lab("パラメータを書かなかったので、動かす軸が分かりません。つないだテーブルの軸を選んでください（違う軸が回るとケガになります）。",
+                          AMBER)
+                row = QtWidgets.QHBoxLayout()
+                for a in self._prog_axis_names():
+                    b = QtWidgets.QPushButton(f"{a}軸")
+                    b.setObjectName("back")
+                    b.setMinimumSize(80, 40)
+                    b.setStyleSheet("font-size:16px; font-weight:bold;")
+                    b.clicked.connect(lambda _c=False, aa=a: self._prog_pick_axis(aa))
+                    row.addWidget(b)
+                row.addStretch(1)
+                self.extra.addLayout(row)
             try:
                 kinds, cur = self.env["kinds_fn"]() if self.env.get("kinds_fn") else ([], "")
             except Exception:
@@ -1834,22 +1974,37 @@ class MachineInPanel(QtWidgets.QWidget):
                     self._btn("測り方を種類別に登録する…", lambda: self._prog_register("register_kind"), "back")
                 if self.env.get("register_cond"):
                     self._btn("測り方を手で入れる（今までの登録画面）…", lambda: self._prog_register("register_cond"), "back")
-            else:
+            elif not self._model():                                      # 型式が本当に無いときだけ（型式があるのに出ていた）
                 self._lab("型式が入っていないときは、通常の画面で型式を入れてから、もう一度来てください。", GREY)
             self._btn("プログラムは機械で用意する（送らない）", self._prog_skip, "fallback")
             return
         self.lbl_text.setText("送るのは " + "・".join(f"O{n:04d}" for n in nums) + "（型式 " + (self._model() or "-") + "）。"
                               "書く前に、機械の今の中身は控えます。")
-        if plan["ambiguous"]:                                  # 製品が無いので、回転か傾斜かを選ぶ
-            cb = QtWidgets.QComboBox()
-            cb.addItem("回転として作る", False)
-            cb.addItem("傾斜として作る", True)
-            cb.setCurrentIndex(1 if plan["tilt"] else 0)
-            cb.activated.connect(lambda _i, c=cb: self._prog_kind_changed(c.currentData()))
-            self.extra.addWidget(cb)
+        if plan.get("axis"):
+            picked = bool(getattr(self, "_prog_axis", "")) and not any(r.get("axis") for r in (self.rows or []))
+            self._lab(f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else "（パラメータを書いた軸と同じ）"),
+                      "color:#17212B; font-size:15px; font-weight:bold;")
+            if picked and not self.prog_sent:
+                self._btn("動かす軸を選び直す", lambda: self._prog_pick_axis(""), "back")
+        if plan["ambiguous"]:                                  # 製品が無い・2軸: 回転か傾斜かを選ぶ
+            # 大きい選びのボタン（小さい選び枠はつぶれて、押せるか分からなかった。2026-12-05 洗い出し）
+            from .easy_mode import ChoiceButton
+            self._lab("どちらのプログラムを作りますか", "color:#17212B; font-size:15px; font-weight:bold;")
+            row = QtWidgets.QHBoxLayout()
+            row.setSpacing(10)
+            self.prog_kind_btns = {}
+            for val, text in ((False, "回転として作る"), (True, "傾斜として作る")):
+                b = ChoiceButton(text, easy_art.choice_tilt(val), compact=True)
+                b.setChecked(bool(plan["tilt"]) == val)
+                b.clicked.connect(lambda _c=False, v=val: self._prog_kind_changed(v))
+                row.addWidget(b)
+                self.prog_kind_btns[val] = b
+            self.extra.addLayout(row)
             self._lab(plan["kind_note"], GREY)
         if len(plan["allowed"]) > 1:
             cc = QtWidgets.QComboBox()
+            cc.setMinimumHeight(34)                            # 低い窓でもつぶれない高さ
+            cc.setStyleSheet("font-size:14px;")
             for key, label in WP.CHOICES:
                 if key in plan["allowed"]:
                     cc.addItem(label, key)
@@ -1875,6 +2030,10 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._lab("プログラムは、非常停止をもどした状態で送ります（機械の運転はしません）。", GREY)
                 self.b_main.setEnabled(not self._busy)
+            left = M.prog_leftovers(self.prog_plan, rd)
+            if left:                             # 機械に増えた古いもの（2026-12-05 利用者）
+                self._btn(f"前にアプリが作った古いプログラムを片付ける（{len(left)}本）…",
+                          lambda: self._prog_open_cleanup(left), "fallback")
         if self.prog_sent and not self._busy and not self._prog_error:
             if self._prog_is_all_in():
                 self._lab("測定プログラムが機械に入りました。", GREENB)
@@ -1915,9 +2074,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 continue
             self._lab(f"・{name}　{WP.state_text(st)}",
                       f"font-size:{self._fs(16)}px; color:" + ("#16864C" if st == "same" else "#92400E" if st != "new" else "#17212B") + ";")
-            if st in ("differs", "unknown") and not self.prog_sent:
+            if st in ("unknown", "app_old") and not self.prog_sent:
                 ck = QtWidgets.QCheckBox(f"O{n:04d} を入れ替える（機械の O{n:04d} は消えます。消す前の中身は控えに入っています）")
                 ck.setStyleSheet("font-size:13px;")
+                ck.setChecked(st == "app_old")      # 前にアプリが作った古いものは初めから入れ替える（2026-12-05 利用者）
                 self.extra.addWidget(ck)
                 self._prog_checks[n] = ck
 

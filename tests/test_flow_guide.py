@@ -237,7 +237,7 @@ class TestMainWindowBar(unittest.TestCase):
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         st = copy.deepcopy(DEFAULTS)
         st.update(focas_auto_find=False, save_root=str(Path(self._tmp) / "save"), bs_save_root="",
-                  webapp_sync_enabled=False)
+                  webapp_sync_enabled=False, fanuc_main_number=100, fanuc_rep_sub_number=1000)
         self.w = G.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
         self.w.flow_timer.stop()
         self.w.show()
@@ -263,6 +263,7 @@ class TestMainWindowBar(unittest.TestCase):
         w.e_temp.setText("23.5")
         w._refresh_flow()
         self.assertEqual(w._flow_action, "start")
+        w._suffix_confirmed = True                           # 末尾は確かめ済み（確かめていないと取込開始の前に表の窓が出る）
         w._flow_do()                                         # 取込開始
         self.assertIsNotNone(w.seq)
         self.assertIn("測っています", w.lbl_flow.text())

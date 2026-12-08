@@ -383,6 +383,21 @@ def allowed_codes(settings, ignore_unit=None):
     return base + tuple(c for c in ignored_codes(settings, ignore_unit) if c not in base)
 
 
+# パラメータを書いた結果の「電源を入れ直して」。書く前から出ていても続けて書ける。
+# DS0300（原点を決め直して）は書く前からあれば今までどおり止める（原点が無いまま書き進めない）
+PARAM_WAIT_ALARMS = ("PW0000",)
+
+
+def param_allowed_codes(settings, ignore_unit=None):
+    """パラメータを書く前の点検で許すアラーム。許したもの＋ PW0000（電源の入れ直し待ち）。
+
+    電源の入れ直しが要る番号を書くと（同じ値を書く確認でも）PW0000 が出る。電源を入れ直すまでに続けて
+    パラメータを書くのはふつうの手順なので、これで止めない（2026-12-05 23号機の実機: 同じ値を書く確認の
+    1821 で PW0000 が出て、残りの確認と12件の書込が全部止まった）。プログラムの送信には使わない。"""
+    base = tuple(allowed_codes(settings, ignore_unit))
+    return base + tuple(c for c in PARAM_WAIT_ALARMS if c not in base)
+
+
 def same_value(kind, a, b):
     """機械の値と控えの値の比べ。ビットは文字、ほかは10進の数として（20000.0 と 20000 は同じ）。"""
     return _same(kind, a, b)
@@ -444,7 +459,7 @@ def plan_writes(raw, plan, types, *, verified):
             # 機械から読んだ桁数で、もう一度同じ点検をする
             try:
                 H.encode_param_value(it["kind"], new,
-                                     H.real_decimals(old) if it["kind"] == "real" else None)
+                                     H.write_decimals(H.real_decimals(old), new) if it["kind"] == "real" else None)
             except H.FocasError as e:
                 it["problems"].append(e.detail.get("message", "書けない値です"))
         lk = H.label_kind(label)
@@ -742,7 +757,8 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
     prog = progress or (lambda d, t, n: None)
     stop = cancel or (lambda: False)
     ver = verified_list(settings, family)
-    allowed = allowed_codes(settings, ignore_unit)
+    # 電源の入れ直し待ち（PW0000）は、書く前から出ていても続けて書ける（param_allowed_codes）
+    allowed = param_allowed_codes(settings, ignore_unit)
     if not items:
         raise WriteRefused(["書くものがありません"])
     bad = []
@@ -838,8 +854,13 @@ def verify_all(client, newtext, types, items, *, progress=None):
 
 
 def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None, cancel=None,
-             progress=None, on_item=None, log_path=None, job_path=None, verified_extra=()):
+             progress=None, on_item=None, log_path=None, job_path=None, verified_extra=(),
+             allow_completed=False):
     """書いた分（touched）を、逆の順で旧値に書き戻す。自動では呼ばない（ボタンから）。
+
+    allow_completed=True: 前回の、最後まで成功した書込（電源を入れ直したあと・画面を閉じたあと）も戻す。
+    人が一覧を見て確かめたときだけ渡す（2026-12-05 利用者: 測定・保存のあとで元に戻したい）。
+    その場合も、1件ごとに今の値が『書いた値』でなければ止める（人が機械で変えたかもしれない）。
 
     各件の直前の値が「書いた値」（または読み戻した値）でも「元の値」でもなければ止める
     （人が機械で変えたかもしれない）。もう元の値になっていれば何もしない。
@@ -850,7 +871,7 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
     stop = cancel or (lambda: False)
     # 前回の、最後まで成功した書込（書込ジョブ.json から探した結果）は戻さない。
     # 今の画面で書いた直後の結果（job_kind が無い）だけ戻せる
-    if getattr(result, "job_kind", None) == "completed":
+    if getattr(result, "job_kind", None) == "completed" and not allow_completed:
         raise WriteRefused(["前回の、最後まで成功した書込は、ここからは戻しません。"
                             "そのあとに機械の値が変わっているかもしれないので、何も戻していません"])
     # verified_extra: 同じ値を書く確認が通らなかった型を、その1件だけ元に戻すときに渡す
@@ -932,7 +953,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
     add_verified_kind で表に足す（ここでは足さない）。戻り値 {"ok","key","note",...}。
     """
     ctx = dict(ctx or {})
-    allowed = allowed_codes(settings, ignore_unit)
+    allowed = param_allowed_codes(settings, ignore_unit)   # PW0000 が出ていても確かめられる
     key = it.get("key")
     if not key or it.get("problems"):
         raise WriteRefused(["この番号は確かめられません（型が分からない・書けない行です）"])
@@ -1102,7 +1123,8 @@ def describe_pending_job(res):
     when = res.job_time or "日時不明"
     if res.job_kind == "completed":
         return (f"前回（{when}）に {n} 件を書きました。最後まで書けています。"
-                "そのあとの機械の値は確かめていません。")
+                "そのあとの機械の値は確かめていません。"
+                "元の値に戻すときは［前回書いた分を元の値に戻す］（一覧を見て確かめてから戻します）。")
     if res.job_kind == "undo_unreadable":
         text = (f"前回（{when}）の書込 {n} 件について、元に戻したかどうかは分かりません"
                 "（元に戻した記録が読めません）。機械の今の値も確かめていません。"
@@ -1412,12 +1434,86 @@ def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAU
     return {"items": items, "ok": ok, "folder": folder}
 
 
+APP_MARK = "ND287"
+_APP_WORDS = re.compile(r"^(ND287|MEASURE)\b|BUNKATSU|SAIGEN")
+
+
+def head_comment(data):
+    """プログラムの頭（O番号の行）のコメント。無ければ ""。data は bytes か str。"""
+    if isinstance(data, (bytes, bytearray)):
+        data = bytes(data).decode("ascii", "replace")
+    for line in str(data).replace("\r", "\n").split("\n"):
+        line = line.strip()
+        if not line or line == "%":
+            continue
+        m = re.match(r"[Oo]\d+\s*\((.*?)\)", line)
+        return m.group(1).strip() if m else ""
+    return ""
+
+
+def is_app_made(comment):
+    """このアプリが作った測定プログラムか（頭のコメントで見分ける）。
+    今は "ND287 型式 BUNKATSU" の形。前の形（MEASURE…・…BUNKATSU/SAIGEN・SAIGEN SUB）も含める。"""
+    return bool(_APP_WORDS.search(str(comment or "").upper()))
+
+
+def app_leftovers(backup_folder, *, folder=DEFAULT_PROG_FOLDER, keep=()):
+    """控え（機械のプログラム一覧ごと）から、このアプリが作った測定プログラムのうち keep 以外の番号を探す（読むだけ）。
+    戻り値 [{"number","name","comment"}]（番号順）。2026-12-05 利用者: 機械に増える一方なので片付ける。"""
+    root = Path(backup_folder) / B.PROGRAM_DIR / folder.strip("/").replace("//", "/")
+    keep = {int(n) for n in keep}
+    out = []
+    if not root.is_dir():
+        return out
+    for p in root.iterdir():
+        m = re.fullmatch(r"[Oo]0*(\d+)", p.name)
+        if not m or not p.is_file() or int(m.group(1)) in keep:
+            continue
+        try:
+            head = head_comment(p.read_bytes()[:400])
+        except OSError:
+            continue
+        if is_app_made(head):
+            out.append({"number": int(m.group(1)), "name": p.name, "comment": head})
+    return sorted(out, key=lambda x: x["number"])
+
+
+def run_leftover_delete(client, items, *, approved, folder=DEFAULT_PROG_FOLDER, cnc_id=None, progress=None):
+    """選んだ古い測定プログラムを1本ずつ消す（人が承認したときだけ）。消す前にヘルパーが頭を読み直して、
+    アプリが作ったものと確かめる。消したあと一覧を読み直して、無くなったことを確かめる。
+    戻り値 [{"number","ok","text"}]。"""
+    if not approved:
+        raise WriteRefused(["人の承認がありません"])
+    ident = client.call("identify")
+    if not cnc_id or ident.get("cnc_id") != cnc_id:
+        raise WriteRefused(["控えを取った機械と、いまつながっている機械が違います（消しません）"])
+    out = []
+    for i, it in enumerate(items):
+        if progress:
+            progress(i, len(items), f"O{it['number']:04d} を消しています")
+        try:
+            r = client.call("prog_delete_app", {"folder": folder, "number": int(it["number"]),
+                                                "comment": it.get("comment") or ""})
+        except C.FocasError as e:
+            out.append({"number": it["number"], "ok": False, "text": f"消せませんでした: {getattr(e, 'message', e)}"})
+            continue
+        gone = _find_existing(client, folder, int(it["number"])) is None
+        if r.get("missing"):
+            out.append({"number": it["number"], "ok": True, "text": "もう無くなっていました"})
+        else:
+            out.append({"number": it["number"], "ok": gone,
+                        "text": "消しました" if gone else "消したはずですが、まだ一覧にあります"})
+    return out
+
+
 def inspect_programs(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER):
     """機械の中を読んで確かめる（読むだけ。何も書かない）。戻り値 {番号: 状態}。
       new      同じ番号が無い（送ります）
       same     同じ番号があって、中身も同じ（もう入っています。送らなくて大丈夫）
       differs  同じ番号があって、中身が違う（入れ替えますか？）
-      unknown  同じ番号はあるが、中身を読めなかった（違うものとして扱う）"""
+      app_old  同じ番号に、このアプリが前に作った古いものがある（入れ替えます。人が送るを押したとき）
+      unknown  同じ番号はあるが、中身を読めなかった（違うものとして扱う）
+    differs は、手で作ったものなど、アプリが作ったものではない（消さない）。"""
     out = {}
     for p in split_programs(nc, eob):
         ex = _find_existing(client, folder, p["number"])
@@ -1430,7 +1526,10 @@ def inspect_programs(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER):
             out[p["number"]] = "unknown"
             continue
         kind, _ = compare_readback(p["expect"], back)
-        out[p["number"]] = "same" if kind in ("exact", "padded") else "differs"
+        if kind in ("exact", "padded"):
+            out[p["number"]] = "same"
+        else:
+            out[p["number"]] = "app_old" if is_app_made(head_comment(back)) else "differs"
     return out
 
 
@@ -1451,7 +1550,7 @@ def plan_set_send(progs, states, groups, overwrite_numbers):
         g = [n for n in g if n in states]
         if not g:
             continue
-        bad = [n for n in g if states[n] in ("differs", "unknown")]
+        bad = [n for n in g if states[n] in ("differs", "unknown", "app_old")]
         if not bad:
             for n in g:
                 act[n] = "send" if states[n] == "new" else "same"

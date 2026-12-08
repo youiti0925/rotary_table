@@ -292,8 +292,9 @@ class TestPreviousJobDialog(WriteDialogBase):
         self.assertIn("そのあとの機械の値は確かめていません", text)
         self.assertNotIn("今もそのまま", text)
         self.assertNotIn("書いたままです", text)
-        self.assertTrue(d2.b_undo.isHidden())
-        self.assertFalse(d2.b_undo.isEnabled())
+        # 2026-12-05 利用者: 測定・保存のあとで戻したい。前回の書込も、一覧を見て確かめてから戻せる
+        self.assertFalse(d2.b_undo.isHidden())
+        self.assertIn("前回書いた分を元の値に戻す", d2.b_undo.text())
 
     def test_the_result_of_this_session_names_the_time_when_the_backup_is_retaken(self):
         d = self.dialog()

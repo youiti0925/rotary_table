@@ -228,7 +228,9 @@ import csv as _csv
 
 ROTARY_USER_FIELDS = ["型式", "ホイール刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始"]
 TILT_USER_FIELDS = ["型式", "開始角度", "終了角度", "刻み",
-                    "ウォーム刻み", "ウォーム範囲", "ウォーム開始"]
+                    "ウォーム刻み", "ウォーム範囲", "ウォーム開始",
+                    # 評価範囲（客先要求の部分抜き出し）。空なら使わない（2026-12-05 TWA-160: 0〜90 と -30〜90）
+                    "評価範囲1開始", "評価範囲1終了", "評価範囲2開始", "評価範囲2終了"]
 # 再現性の条件（回転・傾斜とも同じ項目。ファイルは分けて保存する）
 REPEAT_USER_FIELDS = ["型式", "ブロック数", "回数", "再現開始", "再現終了"]
 
@@ -304,4 +306,12 @@ def user_condition_params(rec: dict, tilt: bool) -> dict:
     if tilt:
         params["wheel_start"] = num("開始角度", -30.0)
         params["wheel_end"] = num("終了角度", 110.0)
+        ranges = []
+        for i in (1, 2):
+            a, b = str(rec.get(f"評価範囲{i}開始", "") or "").strip(), str(rec.get(f"評価範囲{i}終了", "") or "").strip()
+            try:
+                ranges.append((float(a), float(b)) if a and b else None)
+            except ValueError:
+                ranges.append(None)
+        params["eval_ranges"] = ranges
     return params

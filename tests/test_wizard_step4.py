@@ -42,6 +42,7 @@ class Step4Base(WizardBase):
             user_rotary_csv=str(self.work / "none1.csv"), user_tilt_csv=str(self.work / "none2.csv"),
             user_tilt_repeat_csv=str(self.work / "none3.csv"), judgement_csv=str(self.work / "none4.csv"),
             prog_log_csv=str(self.work / "log.csv"),
+            fanuc_main_number=100, fanuc_rep_sub_number=1000,   # 偽物の機械の O100・O1000 と重ねて確かめる（既定は O7900 番台）
             focas_host="127.0.0.1", focas_backup_dir=str(self.work / "控え"), focas_prog_folder=FOLDER)
         self.ws = []
 
@@ -55,7 +56,10 @@ class Step4Base(WizardBase):
     def step4(self, scenario=None, tamper=None, settle=True):
         w = self.ready(self.wizard(), motor="product")
         self.ws.append(w)
-        self.client = DirectClient(copy.deepcopy(scenario or {}))
+        sc = copy.deepcopy(scenario or {})
+        # 偽の機械は、測らない軸を操作盤で外してある形にする（外していないと、送る前に止めて人に聞く: 2軸の安全）
+        sc.setdefault("pmc", {("G", 124): 0xFF, ("F", 110): 0xFF})
+        self.client = DirectClient(sc)
         if tamper:
             orig = self.client.machine.add_program
             self.client.machine.add_program = lambda path, data, comment="": orig(path, tamper(data), comment)
@@ -182,11 +186,42 @@ class TestStep4Send(Step4Base):
     def test_one_choice_with_existing_sub_holds_the_whole_set(self):
         w = self.step4()                                             # 機械には別の中身の O1000 がある
         self.assertEqual(self.numbers(w), [100, 1000])
-        self.assertIn("入れ替えますか", self.results(w)[1])
+        self.assertIn("別のプログラム", self.results(w)[1])       # 手で作ったものなど（消さない）
         self.send(w)
         self.assertNotIn(FOLDER + "O100", self.client.machine.programs)   # 片方だけは送らない
         self.assertEqual(self.client.lib.called("cnc_dwnstart4"), 0)
         self.assertIn("もうあります", self.results(w)[1])
+
+    def test_old_app_programs_can_be_cleaned_up(self):
+        """2026-12-05 利用者: 送る窓から、前にアプリが作った古い測定プログラムを片付けられる（選んで確かめたものだけ）。"""
+        import base64
+        from nd287_app import prog_cleanup_ui as PC
+        old = base64.b64encode(b"%\nO0160(MEASURE KEISHA BUNKATSU) \nM30 \n%").decode()
+        w = self.step4({"program_bytes": {FOLDER + "O160": old}})
+        d = w._prog_dlg
+        self.assertTrue(d.b_cleanup.isVisible())
+        self.assertEqual([it["number"] for it in d.leftovers()], [160])
+        seen = {}
+
+        def run_dialog(dlg):
+            dlg._confirm = lambda items: True
+            dlg.delete_checked()
+            t0 = time.monotonic()
+            while dlg.results is None and time.monotonic() - t0 < 20:
+                self.app.processEvents()
+                time.sleep(0.01)
+            seen["results"] = dlg.results
+            seen["label"] = dlg.lbl.text()
+            return 1
+        orig = PC.LeftoverDialog.exec
+        PC.LeftoverDialog.exec = run_dialog
+        try:
+            d.b_cleanup.click()
+        finally:
+            PC.LeftoverDialog.exec = orig
+        self.assertEqual([(r["number"], r["ok"]) for r in seen["results"] or []], [(160, True)], seen.get("label"))
+        self.assertNotIn(FOLDER + "O160", self.client.machine.programs)
+        self.assertIn(FOLDER + "O901", self.client.machine.programs)        # 手で作ったものは残る
 
     def test_division_only_sends_one_and_reads_back(self):
         w = self.step4()

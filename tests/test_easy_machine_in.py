@@ -274,7 +274,9 @@ class PanelBase(WizardBase):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         env = {"settings": self.settings, "sync": True, "client_factory": lambda st: DirectClient(lib=self.lib),
                "port_open": lambda ip, port, timeout=0.3: True, "set_model": self.models.append,
-               "save_settings": lambda: self.saved.append(1), "backup_root": self.work / "控え"}
+               "save_settings": lambda: self.saved.append(1), "backup_root": self.work / "控え",
+               "axis_gate_ask": lambda g: (self.gate_asked.append(g), True)[1]}
+        self.gate_asked = getattr(self, "gate_asked", [])
         env.update(extra)
         p = MachineInPanel(env)
         self.addCleanup(p.reject)
@@ -857,13 +859,40 @@ class TestPanelPrograms(PanelBase):
             conditions_csv=str(cond), user_rotary_repeat_csv=str(rep),
             user_rotary_csv=str(self.work / "none1.csv"), user_tilt_csv=str(self.work / "none2.csv"),
             user_tilt_repeat_csv=str(self.work / "none3.csv"), judgement_csv=str(self.work / "none4.csv"),
+            fanuc_main_number=100, fanuc_rep_sub_number=1000,   # 偽物の機械の O100・O1000 と重ねて確かめる（既定は O7900 番台）
             prog_log_csv=str(self.work / "proglog.csv"), focas_prog_folder=FOLDER)
         self.m = self.lib.m
         self.m.programs.pop(FOLDER + "O1000", None)                  # 偽物の機械にもともとある O1000（別の中身）は、別の試験で使う
 
     def panel(self, **extra):
         extra.setdefault("model_fn", lambda: "RTV-510")             # 製品を探さずに来たときの、測定の画面の型式
-        return super().panel(**extra)
+        p = super().panel(**extra)
+        orig = p._skip_params
+
+        def skip():                                                 # パラメータを書かないと動かす軸が分からない: 人が X を選んだことにする
+            orig()
+            if any("動かす軸が決まっていません" in t for t in (p.prog_plan or {}).get("problems") or []):
+                p._prog_pick_axis("X")
+        p._skip_params = skip
+        p._skip_params_raw = orig
+        return p
+
+    def test_skipped_params_ask_for_the_axis_not_z(self):
+        """パラメータを書かずに来たら、設定の Z で作らず、動かす軸を選ばせる（2026-12-05 洗い出し）。"""
+        self.m.status["emergency"] = 0
+        p = self.panel()
+        self.connected(p)
+        p._skip_params_raw()
+        self.assertTrue(any("動かす軸が決まっていません" in t for t in p.prog_plan["problems"]))
+        self.assertEqual(p.prog_plan["programs"], [])
+        texts = " ".join(self.labels(p))
+        self.assertIn("動かす軸が分かりません", texts)
+        p._prog_pick_axis("Y")
+        self.assertEqual(p.prog_plan["problems"], [])
+        self.assertEqual(p.prog_plan["axis"], "Y")
+        nc = M.prog_nc(p.prog_plan).decode("ascii", "replace")
+        self.assertIn("Y", nc)
+        self.assertNotIn("G00Z", nc)
 
     def written(self):
         return list(getattr(self.m, "written_programs", []))
@@ -901,6 +930,25 @@ class TestPanelPrograms(PanelBase):
         self.assertIn("送っていません", texts)
         self.assertIn("もう一度確かめる", texts)
         self.assertFalse(p.b_main.isEnabled())
+
+    def test_axis_left_on_blocks_program_send(self):
+        """はじめてモードでも、送る前に測らない軸の取り外しを機械から読んで確かめる（2026-12-05 写真で見つかった）。"""
+        from nd287_app import axis_gate
+        self.m.status["emergency"] = 0
+        p = self.panel(axis_gate_ask=lambda g: (self.gate_asked.append(g), False)[1])
+        self.gate_asked = []
+        self.connected(p)
+        p._skip_params()
+        p._prog_do_send()
+        self.assertEqual(self.written(), [])                                     # やめた: 書かない
+        self.assertEqual(self.gate_asked[-1]["state"], axis_gate.LEFT_ON)        # にせ物の機械は、どの軸も取り外していない
+        self.assertFalse(p.prog_sent)
+        self.m.pmc[("G", 124)] = 0xFF                                            # 全部の軸を取り外し中にしても、動かす軸は数えない
+        self.m.pmc[("F", 110)] = 0xFF
+        self.gate_asked.clear()
+        p.env["axis_gate_ask"] = lambda g: (self.gate_asked.append(g), True)[1]
+        p._prog_do_send()
+        self.assertTrue(self.written())
 
     def test_battery_alarm_blocks_program_send_until_ignored_on_the_connect_band(self):
         self.m.status["emergency"] = 0
@@ -1046,25 +1094,63 @@ class TestPanelPrograms(PanelBase):
         p._skip_params()
         self.assertEqual(p.prog_rd["states"][main], "differs")
         texts = self.labels(p)
-        self.assertTrue(any("中身が違います" in t for t in texts), texts)        # 何が上書きになるか見える
-        self.assertIn(main, p._prog_checks)
-        self.assertFalse(p._prog_checks[main].isChecked())                       # 初めは入れ替えない
+        self.assertTrue(any("別のプログラム" in t for t in texts), texts)        # 何が入っているか見える
+        self.assertNotIn(main, p._prog_checks)          # 手で作ったものなどは入れ替えを選べない（2026-12-05 利用者）
         asked = []
         p._confirm_overwrite = lambda nums: (asked.append(nums), True)[1]
         p._prog_do_send()
         self.assertEqual(asked, [])                                              # チェックが無いので聞かず、入れ替えない
         self.assertEqual(self.m.programs[path], old)
 
+    def test_old_app_programs_can_be_cleaned_up_after_confirmation(self):
+        """2026-12-05 利用者: 機械に増えた古い測定プログラム（アプリが作ったもの）を片付けられる。手で作ったものは出ない。"""
+        from PySide6 import QtWidgets
+        from nd287_app import prog_cleanup_ui as PC
+        self.m.status["emergency"] = 0
+        self.m.add_program(FOLDER + "O160", b"%\nO0160(MEASURE KEISHA BUNKATSU) \nM30 \n%", "OLD1")
+        self.m.add_program(FOLDER + "O1610", b"%\nO1610(SAIGEN SUB) \nM30 \n%", "OLD2")
+        p = self.panel()
+        self.connected(p)
+        p._skip_params()
+        btns = [p.extra.itemAt(i).widget() for i in range(p.extra.count())
+                if isinstance(p.extra.itemAt(i).widget(), QtWidgets.QPushButton)
+                and "片付ける" in p.extra.itemAt(i).widget().text()]
+        self.assertEqual(len(btns), 1)
+        self.assertIn("2本", btns[0].text())
+        seen = {}
+
+        def run_dialog(dlg):
+            seen["items"] = [it["number"] for it, _ck in dlg.checks]
+            dlg._confirm = lambda items: False                       # 確かめで［やめる］→ 何も消さない
+            dlg.delete_checked()
+            seen["kept"] = FOLDER + "O160" in self.m.programs
+            dlg._confirm = lambda items: True
+            dlg.delete_checked()
+            return QtWidgets.QDialog.Accepted
+        orig = PC.LeftoverDialog.exec
+        PC.LeftoverDialog.exec = run_dialog
+        try:
+            btns[0].click()
+        finally:
+            PC.LeftoverDialog.exec = orig
+        self.assertEqual(seen["items"], [160, 1610])
+        self.assertTrue(seen["kept"])
+        self.assertNotIn(FOLDER + "O160", self.m.programs)
+        self.assertNotIn(FOLDER + "O1610", self.m.programs)
+        self.assertIn(FOLDER + "O901", self.m.programs)                 # 手で作ったものは残る
+
     def test_overwrite_needs_the_check_and_an_explicit_confirmation(self):
+        """前にこのアプリが作った古いもの（頭が ND287）は、入れ替えに初めからチェック。送る直前に確かめる。"""
         self.m.status["emergency"] = 0
         p = self.panel()
         self.connected(p)
         main = 100
         path = FOLDER + f"O{main}"
-        self.m.add_program(path, self.old_program(main), "OLD")
+        self.m.add_program(path, b"%\nO0100(ND287 RTV-510 BUNKATSU SAIGEN) \nM30 \n%", "OLD")
         old = self.m.programs[path]
         p._skip_params()
-        p._prog_checks[main].setChecked(True)
+        self.assertEqual(p.prog_rd["states"][main], "app_old")
+        self.assertTrue(p._prog_checks[main].isChecked())
         p._confirm_overwrite = lambda nums: False                                # 確認で［やめる］
         p._prog_do_send()
         self.assertEqual(self.m.programs[path], old)

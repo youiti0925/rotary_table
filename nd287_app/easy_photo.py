@@ -32,7 +32,7 @@ FOR_ART = {
     "power": "power", "power_cycle": "power", "estop": "estop", "estop_press": "estop", "dial": "dial",
     "knob": "knob", "start": "start", "start_again": "start", "keys": "keys", "jog": "jog",
     "counter": "counter", "scene": "scene", "table": "table", "measure": "table", "alarm": "alarm",
-    "params_manual": "param_sheet", "axis_detach": "detach",
+    "params_manual": "param_sheet", "axis_detach": "detach", "axis_detach_off": "detach",
 }
 
 

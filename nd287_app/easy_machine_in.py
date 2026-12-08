@@ -635,11 +635,11 @@ def check_step(settings, client_factory, job):
 #   1本ずつ書いて読み戻して比べる（run_program_send）。機械に書くのは、prog_send を呼んだときだけ。
 
 def prog_plan(settings, model, kinds, *, tilt=None, choice=None, numbers=None, masters_dict=None,
-              kind="", scale="", kind_table=None):
+              kind="", scale="", kind_table=None, axes=None):
     """送るプログラムを決める（機械には触らない）。製品の種別 kinds が無ければ、回転か傾斜かを人が選べる（plan["ambiguous"]）。"""
     m = masters_dict if masters_dict is not None else masters.load_masters(settings)
     return WP.make_plan(settings, m, model, list(kinds or []), tilt=tilt, choice=choice, numbers=numbers,
-                        kind=kind, scale=scale, kind_table=kind_table)
+                        kind=kind, scale=scale, kind_table=kind_table, axes=axes)
 
 
 def prog_nc(plan):
@@ -698,7 +698,22 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
     chk = focas_ops.check_program_send(client, nc, fanuc.DEFAULT_EOB, folder=folder, cnc_id=ident["cnc_id"], backup_info=info,
                                        allowed=prog_allowed(settings, unit))
     states = focas_ops.inspect_programs(client, nc, fanuc.DEFAULT_EOB, folder=folder) if not chk["reasons"] else {}
-    return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder}
+    return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder,
+            "backup_folder": str(res.folder)}
+
+
+def prog_leftovers(plan, rd):
+    """控えから、このアプリが作った古い測定プログラム（いま送る番号以外）を探す（読むだけ）。"""
+    if not rd or not rd.get("backup_folder"):
+        return []
+    return focas_ops.app_leftovers(rd["backup_folder"], folder=rd["folder"], keep=prog_numbers(plan))
+
+
+def prog_cleanup(client, settings, rd, items, *, host, port):
+    """選んだ古い測定プログラムを消す（人が［消す］を押して確かめたときだけ呼ぶ）。"""
+    client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
+                            "families": dict(settings.get("focas_families") or {})})
+    return focas_ops.run_leftover_delete(client, items, approved=True, folder=rd["folder"], cnc_id=rd["cnc_id"])
 
 
 def prog_recheck(client, settings, plan, rd, *, host, port, unit=""):

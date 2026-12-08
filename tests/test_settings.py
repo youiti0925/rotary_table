@@ -158,11 +158,20 @@ class TestFanucMigration(unittest.TestCase):
 
     def test_protected_sub_number_moved(self):
         s = self._load({"fanuc_rep_sub_number": 9001})
-        self.assertEqual(s["fanuc_rep_sub_number"], 1000)
+        self.assertEqual(s["fanuc_rep_sub_number"], 7910)
+
+    def test_old_default_numbers_move_to_7900_once(self):
+        # 2026-12-05 利用者: 測定プログラムはアプリ専用の O7900 番台。前の既定（100・1000）のままなら1度だけ移す
+        s = self._load({"fanuc_main_number": 100, "fanuc_rep_sub_number": 1000})
+        self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (7900, 7910))
+        s = self._load({"fanuc_main_number": 161, "fanuc_rep_sub_number": 1610})      # 決める前の仮の番号も移す
+        self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (7900, 7910))
+        s = self._load({"fanuc_main_number": 100, "fanuc_rep_sub_number": 1000, "prog_numbers_7900_all": True})
+        self.assertEqual((s["fanuc_main_number"], s["fanuc_rep_sub_number"]), (100, 1000))
 
     def test_runs_only_once(self):
         # 1度移行したあとは、O番号も手動設定を尊重する
-        s = self._load({"fanuc_rep_sub_number": 9001, "fanuc_migrated": True})
+        s = self._load({"fanuc_rep_sub_number": 9001, "fanuc_migrated": True, "prog_numbers_7900_all": True})
         self.assertEqual(s["fanuc_rep_sub_number"], 9001)
 
     def test_other_axis_kept(self):

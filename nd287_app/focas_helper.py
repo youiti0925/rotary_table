@@ -43,9 +43,12 @@ ALLOWED_FUNCS = (
     "cnc_rdproginfo", "cnc_rdpdf_subdir", "cnc_rdpdf_alldir",
     "cnc_upstart4", "cnc_upload4", "cnc_upend4",
     "cnc_rdparainfo", "cnc_rdparam",
+    # PMC の信号を読むだけ（軸取り外しのスイッチ G0124・F0110。2026-12-05）。書く pmc_wrpmcrng は入れない
+    "pmc_rdpmcrng",
     "cnc_wrparam",
     # 測定プログラムの書込（2026-11-22 実機で確認した手順: 書込 cnc_dwnstart4/cnc_download4/cnc_dwnend4、
-    # 削除 cnc_pdf_del）。使うのは prog_write だけ。削除は prog_write の overwrite=True のときだけ。
+    # 削除 cnc_pdf_del）。削除は prog_write の overwrite=True のときと、prog_delete_app（このアプリが作った
+    # 測定プログラムだけ。頭のコメントを機械から読み直して確かめる。2026-12-05 利用者: 増えた古いものを片付ける）。
     "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del",
 )
 
@@ -88,6 +91,7 @@ ALARM_PREFIX = {0: "SW", 1: "PW", 2: "IO", 3: "PS", 4: "OT", 5: "OH",
                 6: "SV", 7: "SR", 8: "MC", 9: "SP", 10: "DS"}
 
 DEFAULT_FAMILIES = {"31": "31i"}
+PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書）
 DLL_NAME = "Fwlib32.dll"
 DLL_SEARCH = (r"C:\Program Files (x86)\FANUC SERVO GUIDE", r"C:\Windows\SysWOW64")
 
@@ -351,6 +355,19 @@ def real_decimals(text):
     return len(t.split(".", 1)[1]) if "." in t else 0
 
 
+def write_decimals(machine_dec, value):
+    """実数を書くときの小数点以下の桁数。機械の今の値の桁数と、書く値の桁数の大きい方。
+    機械の今の値は "-1.0" のように1桁で出てくる（実機 BASIC は 80,185 個すべて1桁）ので、それだけで決めると
+    9999.999 が「書けません」で止まった（2026-12-05 写真）。値は丸めない（書く値をそのままの桁で渡す）。
+    機械がその桁を持てずに丸めたときは、書いたあとの読み戻しの比べで食い違いとして止まる。"""
+    try:
+        m = int(machine_dec)
+    except (TypeError, ValueError):
+        m = 0
+    # 広げるのは小数3桁（0.001）まで。それより細かい値は、今までどおり「丸めて書くことはしません」で断る。
+    return max(m, min(real_decimals(value), 3)) if m >= 0 else m
+
+
 _INT_RE = re.compile(r"[+-]?[0-9]+")
 _REAL_RE = re.compile(r"[+-]?[0-9]+([.][0-9]+)?")
 INT_RANGE = {"byte": (-128, 127), "word": (-32768, 32767), "dword": (-2147483648, 2147483647)}
@@ -395,6 +412,26 @@ def encode_param_value(kind, text, dec=None):
             raise FocasError("bad_args", message=f"値が大きすぎます: {t}")
         return struct.pack("<ii", n, int(dec))
     raise FocasError("bad_args", message=f"知らない型です: {kind}")
+
+
+_APP_COMMENT = re.compile(r"^(ND287|MEASURE)\b|BUNKATSU|SAIGEN")
+
+
+def app_head_comment(data):
+    """プログラムの頭（O番号の行）のコメント。focas_ops.head_comment と同じ（ヘルパーは単独で動くので写しを持つ）。"""
+    if isinstance(data, (bytes, bytearray)):
+        data = bytes(data).decode("ascii", "replace")
+    for line in str(data).replace("\r", "\n").split("\n"):
+        line = line.strip()
+        if not line or line == "%":
+            continue
+        m = re.match(r"[Oo]\d+\s*\((.*?)\)", line)
+        return m.group(1).strip() if m else ""
+    return ""
+
+
+def is_app_comment(comment):
+    return bool(_APP_COMMENT.search(str(comment or "").upper()))
 
 
 def _check_path(p):
@@ -589,7 +626,7 @@ class Family31i(Family):
             rc = hp.read_rc("cnc_rdparam", hp.h, ctypes.c_short(no), ctypes.c_short(ax),
                             ctypes.c_short(12), buf)
             hp.check("cnc_rdparam", rc)
-            dec = struct.unpack("<ii", buf.raw[4:12])[1]
+            dec = write_decimals(struct.unpack("<ii", buf.raw[4:12])[1], value)
         data = struct.pack("<hh", no, ax) + encode_param_value(kind, value, dec)
         t0 = hp.clock()
         while True:
@@ -694,11 +731,19 @@ class Family0iD(Family):
     name = "0i-D"
 
 
+class Family0iF(Family31i):
+    """0i-F（系列 D4F1・D6F1）。FOCAS の命令は 30i 系と同じ並び（FOCAS2 の説明書で 30i/31i と同じ組）。
+    2026-12-05 実機（0i-F 版 22.0）: 状態の並びは 31i と同じ値の出方（自動 4・リセット 0・非常停止 1）。
+    書込は「確認済みの型」を機種ごとに持つので、0i-F では同じ値を書く確認を通すまで書かない。"""
+    name = "0i-F"
+    implemented = True
+
 class Family18i(Family):
     name = "18i"
 
 
-FAMILY_CLASSES = {"31i": Family31i, "0i-D": Family0iD, "18i": Family18i}
+FAMILY_CLASSES = {"31i": Family31i, "0i-D": Family0iD, "0i-F": Family0iF, "18i": Family18i}
+ZERO_I_F_SERIES = ("D4F", "D6F")      # 0i-F の系列（D4F1＝M系・D6F1＝T系）
 
 
 # ---------------------------------------------------------------------------
@@ -798,6 +843,8 @@ class Helper:
             raise
         self.info = info
         fam = self.families.get(info["cnc_type"])
+        if fam is None and info["cnc_type"] == "0" and str(info.get("series") or "").upper().startswith(ZERO_I_F_SERIES):
+            fam = "0i-F"                     # 0i-D とは系列で分ける（設定に無くても 0i-F は系列で決める）
         self.family = fam if fam in FAMILY_CLASSES else None
         return {"connected": True, "cnc_type": info["cnc_type"], "family": self.family,
                 "supported": bool(self.family and FAMILY_CLASSES[self.family].implemented)}
@@ -938,6 +985,33 @@ class Helper:
                 "path": folder + name, "size": len(data), "end_rc": end_rc,
                 "sha256": hashlib.sha256(data).hexdigest()}
 
+    def cmd_prog_delete_app(self, a, emit):
+        """このアプリが作った測定プログラムを1本だけ消す（2026-12-05 利用者: 機械に増えた古いものを片付ける）。
+        消す前に機械から中身を読み直し、頭のコメントがアプリの印（ND287 など）で、アプリが見せたコメント
+        （comment）と同じときだけ消す。手で作ったものは消さない。運転中・動作中・非常停止中は消さない。"""
+        fam = self.need_family()
+        folder = _check_path(a.get("folder"))
+        if not folder.endswith("/") or folder.count("/") < 4:
+            raise FocasError("bad_args", message="場所は //CNC_MEM/USER/PATH1/ のようなフォルダで指定してください")
+        number = a.get("number")
+        if not isinstance(number, int) or isinstance(number, bool) or not 1 <= number <= 99999999:
+            raise FocasError("bad_args", message="プログラム番号が正しくありません")
+        want = str(a.get("comment") or "")
+        st = (ctypes.c_short * 16)()
+        self.check("cnc_statinfo", self.read_rc("cnc_statinfo", self.h, st))
+        v = parse_statinfo(list(st))["values"]
+        if v["run"] != 0 or v["motion"] != 0 or v["emergency"] != 0:
+            raise FocasError("refused", message="機械が運転中・動作中・非常停止中です。消しません", values=v)
+        exist = fam.prog_name_exists(self, folder, number)
+        if exist is None:
+            return {"deleted": False, "missing": True, "name": f"O{number}"}
+        data, _last, _end = fam.upload(self, 0, folder + exist["name"], float(PROG_READ_LIMIT), emit, exist["name"])
+        head = app_head_comment(data)
+        if not is_app_comment(head) or head != want:
+            raise FocasError("refused", message=f"O{number} はこのアプリが作ったものと確かめられないので消しません（頭: {head or 'なし'}）")
+        fam.prog_delete(self, folder, exist["name"])
+        return {"deleted": True, "name": exist["name"], "comment": head}
+
     def cmd_param_info(self, a, emit):
         fam = self.need_family()
         count = max(1, min(int(a.get("count", 100)), 100))
@@ -985,15 +1059,40 @@ class Helper:
         out["kind"] = kind
         return out
 
+    def cmd_pmc_read(self, a, emit):
+        """PMC の信号を読むだけ（pmc_rdpmcrng・バイト単位）。G・F・X・Y だけ、1回 32 バイトまで。
+        使い道: 軸取り外しの信号（G0124 DTCHx・F0110 MDTCHx）。会社の機械は操作盤のスイッチから
+        ラダー経由で外すので、パラメータ 12 だけでは分からない（2026-12-05）。"""
+        self.need_handle()
+        area = str(a.get("area", "")).upper()
+        if area not in PMC_AREAS:
+            raise FocasError("bad_args", message="読める PMC の種類は G・F・X・Y だけです")
+        try:
+            s, e = int(a.get("start")), int(a.get("end", a.get("start")))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="PMC のアドレスが正しくありません")
+        if s < 0 or e < s or e - s >= 32 or e > 9999:
+            raise FocasError("bad_args", message="PMC は1回に 32 バイトまで読めます")
+        n = e - s + 1
+        length = 8 + n
+        buf = ctypes.create_string_buffer(max(length, 16))
+        self.check("pmc_rdpmcrng", self.read_rc(
+            "pmc_rdpmcrng", self.h, ctypes.c_short(PMC_AREAS[area]), ctypes.c_short(0),
+            ctypes.c_ushort(s), ctypes.c_ushort(e), ctypes.c_ushort(length), buf))
+        data = list(buf.raw[8:8 + n])
+        return {"area": area, "start": s, "end": e, "bytes": data}
+
     def cmd_quit(self, a, emit):
         self.close()
         return {"bye": True}
 
     COMMANDS = {
+        "pmc_read": cmd_pmc_read,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,
         "prog_write": cmd_prog_write,
+        "prog_delete_app": cmd_prog_delete_app,
         "param_info": cmd_param_info, "param_read": cmd_param_read,
         "param_read_many": cmd_param_read_many, "param_write": cmd_param_write,
         "param_dump": cmd_param_dump,

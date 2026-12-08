@@ -679,6 +679,10 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
     root = root_of(settings)
     if not reachable(root, timeout):
         rep.error = "つながりません"
+        if state.get("last_status") != "offline":          # 切れたときに1回だけ記録に書く（1分ごとに増やさない）
+            log(app_dir, f"共有サーバーにつながりません: {root}（前の写しで動きます）")
+            state["last_status"] = "offline"
+            save_state(app_dir, state)
         return rep
     rep.connected = True
     try:
@@ -694,6 +698,9 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         rep.connected = False
         rep.error = "途中で切れました"
     if rep.connected:
+        if state.get("last_status") == "offline":
+            log(app_dir, "共有サーバーにつながりました")
+        state["last_status"] = "online"
         state["last_ok"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         rep.last_ok = state["last_ok"]
     save_state(app_dir, state)

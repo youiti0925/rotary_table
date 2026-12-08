@@ -9,6 +9,7 @@
   共有から新しいマスタが来たら読み直す（取込中は、終わってから）。
 """
 import threading
+from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
@@ -31,10 +32,27 @@ def startup(settings, app=None):
         splash.show()
         app.processEvents()
     try:
-        return SS.sync(settings, app_dir(), data=False)
+        rep = SS.sync(settings, app_dir(), data=False)
+        use_shared_basic(settings, app_dir())
+        return rep
     finally:
         if splash is not None:
             splash.close()
+
+
+def use_shared_basic(settings, folder, save=True):
+    """BASIC の場所が空か、もう無い場所のとき、共有から写したこのPCの BASIC（アプリの中）を見るようにする。
+    ほかに在る場所を自分で決めている PC はそのまま。変えたら True。"""
+    local = Path(folder) / SS.BASIC_DIR
+    cur = str(settings.get("param_basic_dir") or "").strip()
+    if not local.is_dir() or (cur and Path(cur).is_dir()):
+        return False
+    settings["param_basic_dir"] = str(local)
+    if save:
+        from .settings import save_settings
+        save_settings(settings)
+    SS.log(folder, f"BASIC の場所を、共有から写したこのPCの BASIC にしました（前: {cur or '空'}）")
+    return True
 
 
 class SharedPanel(QtCore.QObject):

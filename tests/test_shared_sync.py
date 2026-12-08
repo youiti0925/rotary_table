@@ -331,5 +331,59 @@ class TestVersion(Base):
         self.assertEqual(SS.when_text(""), "")
 
 
+class TestBasic(Base):
+    """BASIC（号機ごとの基本パラメータ）も共有に置いてみんなで使う（2026-12-08 ゆうさん）。"""
+
+    def test_basic_and_machine_basic_go_to_every_pc(self):
+        (self.pc1 / "BASIC").mkdir()
+        (self.pc1 / "BASIC" / "F10BASIC.dat").write_bytes(b"F10")
+        (self.pc1 / "機械から取ったBASIC").mkdir()
+        (self.pc1 / "機械から取ったBASIC" / "F23BASIC.dat").write_bytes(b"F23")
+        rep = self.sync(self.pc1, data=False)                  # 起動時（測定データは無し）でも BASIC は送る
+        self.assertEqual(rep.basic_up, 2)
+        self.assertEqual((self.server / "BASIC" / "F10BASIC.dat").read_bytes(), b"F10")
+        rep = self.sync(self.pc2, data=False)
+        self.assertEqual(rep.basic_down, 2)
+        self.assertEqual((self.pc2 / "機械から取ったBASIC" / "F23BASIC.dat").read_bytes(), b"F23")
+        (self.pc2 / "機械から取ったBASIC" / "F29BASIC.dat").write_bytes(b"F29")   # PC2 で機械から取った
+        self.sync(self.pc2)
+        self.sync(self.pc1)
+        self.assertEqual((self.pc1 / "機械から取ったBASIC" / "F29BASIC.dat").read_bytes(), b"F29")
+
+    def test_same_name_in_both_folders_is_kept_apart(self):
+        for d, b in (("BASIC", b"A"), ("機械から取ったBASIC", b"B")):
+            (self.pc1 / d).mkdir()
+            (self.pc1 / d / "F23BASIC.dat").write_bytes(b)
+        self.sync(self.pc1)
+        self.sync(self.pc2)
+        self.assertEqual((self.pc2 / "BASIC" / "F23BASIC.dat").read_bytes(), b"A")
+        self.assertEqual((self.pc2 / "機械から取ったBASIC" / "F23BASIC.dat").read_bytes(), b"B")
+
+    def test_machine_backups_are_shared_when_inside_the_app(self):
+        bk = self.pc1 / "機械バックアップ" / "3C7B5D01_0i_号機29" / "20261205_112600_BASIC登録"
+        bk.mkdir(parents=True)
+        (bk / "パラメータ.DAT").write_bytes(b"P")
+        self.sync(self.pc1)
+        self.sync(self.pc2)
+        self.assertEqual((self.pc2 / "機械バックアップ" / "3C7B5D01_0i_号機29" / "20261205_112600_BASIC登録" / "パラメータ.DAT").read_bytes(), b"P")
+        s = dict(self.settings, focas_backup_dir=str(self.tmp / "外"))
+        self.assertIsNone(SS.backup_folder(s, self.pc1))
+
+
+    def test_setting_points_at_synced_basic_only_when_empty_or_missing(self):
+        from nd287_app import shared_ui
+        (self.pc1 / "BASIC").mkdir()
+        s = {"param_basic_dir": str(self.tmp / "もう無い")}
+        self.assertTrue(shared_ui.use_shared_basic(s, self.pc1, save=False))
+        self.assertEqual(s["param_basic_dir"], str(self.pc1 / "BASIC"))
+        own = self.tmp / "自分の場所"
+        own.mkdir()
+        s = {"param_basic_dir": str(own)}
+        self.assertFalse(shared_ui.use_shared_basic(s, self.pc1, save=False))
+        self.assertEqual(s["param_basic_dir"], str(own))
+        s = {"param_basic_dir": ""}
+        self.assertFalse(shared_ui.use_shared_basic(s, self.pc2, save=False))   # 写したものが無ければ触らない
+
+
 if __name__ == "__main__":
     unittest.main()

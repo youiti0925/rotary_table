@@ -37,6 +37,9 @@ DIST_DIR = "配布"
 BUNDLE_NAME = "ND287分割測定"
 MASTER_DIR = "マスタ"
 DATA_DIR = "測定データ"
+BASIC_DIR = "BASIC"                 # 号機ごとの基本パラメータ（F10BASIC.dat など）
+MACHINE_BASIC_DIR = "機械から取ったBASIC"
+MACHINE_BACKUP_DIR = "機械バックアップ"   # 機械から取った控え（初めての制御装置の登録・書き込む前）
 BACKUP_DIR = "控え"
 VERSION_FILE = "版.txt"
 VERSION_ASCII = "version.txt"      # インストール.bat が読む（英数字だけ）
@@ -442,6 +445,8 @@ class Report:
         self.notes = []           # 知らせたいこと（合わせ方・重なり）
         self.data_up = 0
         self.data_down = 0
+        self.basic_up = 0
+        self.basic_down = 0
         self.last_ok = ""         # 最後に共有サーバーと合わせた時刻（ISO）
         self.error = ""
 
@@ -583,11 +588,15 @@ def _walk(folder):
     return out
 
 
-def sync_data(local, server, state, rep, *, now=None):
-    """測定データを両方へ写す（どちらにも無いものだけ・変わったものだけ）。消さない。"""
+def sync_data(local, server, state, rep, *, now=None, key="data", kind=DATA_DIR, count="data"):
+    """測定データ（と BASIC）を両方へ写す（どちらにも無いものだけ・変わったものだけ）。消さない。
+    key: 状態に覚える名前、kind: 共有の控えの中の置き場所、count: rep の数える欄（data / basic）。"""
     local, server = Path(local), Path(server)
     server.mkdir(parents=True, exist_ok=True)
-    known = state.setdefault("data", {})
+    known = state.setdefault(key, {})
+
+    def add(way):
+        setattr(rep, f"{count}_{way}", getattr(rep, f"{count}_{way}") + 1)
     lf, sf = _walk(local), _walk(server)
     now = now or time.time()
     for rel in sorted(set(lf) | set(sf)):
@@ -600,11 +609,11 @@ def sync_data(local, server, state, rep, *, now=None):
             if l and not s:
                 _copy(lp, sp)
                 known[rel] = {"l": l, "s": _stat(sp)}
-                rep.data_up += 1
+                add("up")
             elif s and not l:
                 _copy(sp, lp)
                 known[rel] = {"l": _stat(lp), "s": s}
-                rep.data_down += 1
+                add("down")
             else:
                 lc, sc = l != k.get("l"), s != k.get("s")
                 if not lc and not sc:
@@ -615,23 +624,23 @@ def sync_data(local, server, state, rep, *, now=None):
                         continue
                     lc, sc = l[1] > s[1], l[1] <= s[1]        # 新しい方を正にする（古い方は控えへ）
                 if lc and not sc:
-                    _backup_data(server, rel, _read(sp))
+                    _backup_data(server, rel, _read(sp), kind=kind)
                     _copy(lp, sp)
                     known[rel] = {"l": l, "s": _stat(sp)}
-                    rep.data_up += 1
+                    add("up")
                 elif sc and not lc:
                     _copy(sp, lp)
                     known[rel] = {"l": _stat(lp), "s": s}
-                    rep.data_down += 1
+                    add("down")
                 else:                                        # 両方で変わった: 新しい方を正に、古い方を共有の控えへ
                     if _read(lp) != _read(sp):
                         if l[1] >= s[1]:
-                            _backup_data(server, rel, _read(sp))
+                            _backup_data(server, rel, _read(sp), kind=kind)
                             _copy(lp, sp)
                         else:
-                            _backup_data(server, rel, _read(lp), label=pc_name())
+                            _backup_data(server, rel, _read(lp), label=pc_name(), kind=kind)
                             _copy(sp, lp)
-                        rep.notes.append(f"測定データ {rel}: このPCとほかのPCの両方で書き換えられていました（新しい方にし、古い方は共有の控えに残しました）")
+                        rep.notes.append(f"{kind} {rel}: このPCとほかのPCの両方で書き換えられていました（新しい方にし、古い方は共有の控えに残しました）")
                     known[rel] = {"l": _stat(lp), "s": _stat(sp)}
         except PermissionError:
             rep.pending.append((rel, "ファイルが開かれています"))
@@ -647,10 +656,10 @@ def _copy(src, dst):
     os.replace(tmp, dst)
 
 
-def _backup_data(server_data, rel, data, label=""):
+def _backup_data(server_data, rel, data, label="", kind=DATA_DIR):
     if data is None:
         return
-    p = Path(server_data).parent / BACKUP_DIR / DATA_DIR / rel
+    p = Path(server_data).parent / BACKUP_DIR / kind / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p = p.with_name(f"{p.stem}_{_stamp()}{('_' + label) if label else ''}{p.suffix}")
     p.write_bytes(data)
@@ -663,6 +672,14 @@ def _backup_data(server_data, rel, data, label=""):
 def data_folder(settings, app_dir):
     """このPCの測定データの置き場所。アプリの中（既定の「測定データ」など相対の場所）のときだけ共有する。"""
     root = str((settings or {}).get("save_root") or "測定データ")
+    if Path(root).is_absolute():
+        return None
+    return Path(app_dir) / root
+
+
+def backup_folder(settings, app_dir):
+    """このPCの機械の控えの置き場所。アプリの中（既定の「機械バックアップ」など相対の場所）のときだけ共有する。"""
+    root = str((settings or {}).get("focas_backup_dir") or MACHINE_BACKUP_DIR)
     if Path(root).is_absolute():
         return None
     return Path(app_dir) / root
@@ -692,6 +709,12 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
             local_data = data_folder(settings, app_dir)
             if local_data is not None:
                 sync_data(local_data, root / DATA_DIR, state, rep)
+        for d in (BASIC_DIR, MACHINE_BASIC_DIR):            # BASIC も（どちらの向きも。消さない）
+            sync_data(app_dir / d, root / d, state, rep, key=f"basic:{d}", kind=d, count="basic")
+        if data:
+            local_bk = backup_folder(settings, app_dir)       # 機械の控え（足すだけ。どのPCで取ったものも見られる）
+            if local_bk is not None:
+                sync_data(local_bk, root / MACHINE_BACKUP_DIR, state, rep, key="backup", kind=MACHINE_BACKUP_DIR)
     except OSError as e:                                     # 途中で切れた
         rep.connected = False
         rep.error = f"途中で切れました（{e.__class__.__name__}）"
@@ -715,6 +738,8 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         log(app_dir, t)
     if rep.data_up or rep.data_down:
         log(app_dir, f"測定データ: 送った {rep.data_up} 件・写した {rep.data_down} 件")
+    if rep.basic_up or rep.basic_down:
+        log(app_dir, f"BASIC: 送った {rep.basic_up} 件・写した {rep.basic_down} 件")
     if not rep.connected:
         log(app_dir, f"共有サーバー: {rep.error}")
     return rep

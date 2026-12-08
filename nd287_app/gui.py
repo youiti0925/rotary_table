@@ -15881,12 +15881,48 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.current_mode().startswith("傾斜")
 
     def is_two_axis(self):
-        """2軸テーブル（傾斜を持つ）か。傾斜のモード、または型式が傾斜の条件に登録されているとき。"""
+        """2軸テーブル（傾斜を持つ）か。傾斜のモード・型式が傾斜の条件（今までの登録／種類別の表）に登録されている・
+        製品（伝票番号で見つかった製品・機械に入れた軸）が傾斜と回転の2つだったと覚えている、のどれか。
+        2026-12-08: 傾斜の登録が無い TWA-160 を回転分割にすると赤い帯が出なかった（取り違えでケガにつながる）。登録の有無だけで決めない。"""
         if self.is_tilt():
             return True
         key = self.e_model.text().strip().upper()
+        if not key:
+            return False
         m = self.masters or {}
-        return bool(key) and any(key in (m.get(k) or {}) for k in ("user_tilt", "user_tilt_repeat"))
+        if any(key in (m.get(k) or {}) for k in ("user_tilt", "user_tilt_repeat")):
+            return True
+        if key in {str(x).strip().upper() for x in (self.settings.get("two_axis_models") or [])}:
+            return True
+        try:
+            if KR.K.hit_rows(getattr(self, "kind_table", None) or {}, key, True)[0]:
+                return True
+        except Exception:
+            pass
+        try:                                            # 型式の標準（在庫品）に、傾斜と回転の両方のファイルがある
+            from . import model_standard
+            rec = model_standard.lookup(key)
+            if rec and str(rec.get("傾斜のファイル") or "").strip() and str(rec.get("回転のファイル") or "").strip():
+                return True
+        except Exception:
+            pass
+        return False
+
+    def note_two_axis(self, model, kinds):
+        """製品の種別（"傾斜"/"回転" の並び）から、2軸テーブルの型式を覚える（次からは登録が無くても赤い帯を出す）。"""
+        key = str(model or "").strip().upper()
+        ks = {str(k or "") for k in (kinds or [])}
+        if not key or not ({"傾斜", "回転"} <= ks):
+            return False
+        cur = [str(x).strip().upper() for x in (self.settings.get("two_axis_models") or [])]
+        if key not in cur:
+            self.settings["two_axis_models"] = cur + [key]
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
+        self._sync_axis_caution()
+        return True
 
     def _sync_axis_caution(self, reset=False):
         if hasattr(self, "axis_box"):
@@ -17221,6 +17257,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if h.get("model") and h["model"] != self.e_model.text().strip():
             self.e_model.setText(h["model"])
             notes.append(f"型式を {h['model']} にしました")
+        modes = [str(st.get("mode") or "") for st in self._flow_steps]
+        if any(md.startswith("傾斜") for md in modes) and any(md.startswith("回転") for md in modes):
+            self.note_two_axis(h.get("model") or self.e_model.text(), ["傾斜", "回転"])
         first = self._flow_steps[0]["mode"]
         if first != self.current_mode():
             self.mode_combo.setCurrentText(first)

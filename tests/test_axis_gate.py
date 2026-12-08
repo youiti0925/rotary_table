@@ -88,6 +88,29 @@ class TestMainWindowGate(unittest.TestCase):
         self.w.e_model.setText("")
         self.assertTrue(self.w.axis_box.isHidden())
 
+    def test_two_axis_without_tilt_registration(self):
+        """2026-12-08: 傾斜の登録が無い型式を回転分割にしても、製品が傾斜と回転の2つなら赤い帯を出す。"""
+        from unittest import mock
+        w = self.w
+        w.e_model.setText("TWA-999")
+        w.mode_combo.setCurrentText("回転分割")
+        self.assertFalse(w.is_two_axis())
+        self.assertTrue(w.note_two_axis("TWA-999", ["傾斜", "回転"]))
+        self.assertTrue(w.is_two_axis())
+        self.assertFalse(w.axis_box.isHidden())
+        self.assertFalse(w.note_two_axis("RNA-250", ["回転"]))       # 回転だけの製品は覚えない
+        w.e_model.setText("RNA-250")
+        self.assertFalse(w.is_two_axis())
+        # 種類別の表に傾斜の行がある
+        w.kind_table = {"rotary": [], "tilt": [{"型式": "TWB-100", "測定の種類": ""}], "plan": [], "problems": []}
+        with mock.patch("nd287_app.kind_conditions.norm_model", side_effect=lambda x: str(x).strip().upper()):
+            w.e_model.setText("TWB-100")
+            self.assertTrue(w.is_two_axis())
+        # 型式の標準に傾斜と回転の両方のファイル
+        with mock.patch("nd287_app.model_standard.lookup", return_value={"傾斜のファイル": "T1.prm", "回転のファイル": "R1.prm"}):
+            w.e_model.setText("TWC-200")
+            self.assertTrue(w.is_two_axis())
+
     def test_dummy_skips(self):
         self.assertFalse(self.w.axis_gate_needed())
         self.assertTrue(self.w._axis_gate_ok())

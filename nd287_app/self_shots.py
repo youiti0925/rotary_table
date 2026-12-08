@@ -325,6 +325,10 @@ def tilt_art_shots(settings, out, say, pump, inside, Poller):
             w.mode_combo.setCurrentText(mode)
             w.on_model_entered()
             pump()
+            if not w.is_two_axis():                    # 登録も標準も無いとき: 伝票番号で見つかった製品が傾斜と回転の2つだった、と同じにする
+                say(f"　{mode}: 登録・型式の標準からは2軸と分かりませんでした → 製品が傾斜と回転の2つ、として覚えさせます")
+                w.note_two_axis("TWA-160", ["傾斜", "回転"])
+                pump()
             f = out / f"通常_{mode}.png"
             w.grab().save(str(f))
             say(f"{f.name}: 窓 {w.width()}x{w.height()}　画面の中に{inside(w)}　2軸の帯 {'出ています' if w.axis_box.isVisible() else '出ていません ★'}"

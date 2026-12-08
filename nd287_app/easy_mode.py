@@ -2749,6 +2749,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._rz_after_wizard(res)
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
+        try:                                               # 製品が傾斜と回転の2つなら、2軸テーブルの型式として覚える（登録が無くても赤い帯・確かめを出す）
+            kinds = list(res.get("kinds") or []) + [k for k, _a in (res.get("axes") or [])]
+            if hasattr(self.host, "note_two_axis"):
+                self.host.note_two_axis(res.get("model") or self.host.e_model.text(), kinds)
+        except Exception:
+            pass
         if res.get("axes"):                                # アプリが決めた軸（原点にもどす手順・上の帯に、そのまま出す）
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])

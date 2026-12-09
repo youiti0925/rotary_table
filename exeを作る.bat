@@ -14,7 +14,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 ".venv\Scripts\python.exe" -m pip install pyinstaller xlrd
-".venv\Scripts\python.exe" -m PyInstaller --onefile --windowed --name nd287_bunkatsu --hidden-import xlrd --paths . nd287_exe_entry.py
+".venv\Scripts\python.exe" -m PyInstaller --onefile --windowed --name nd287_bunkatsu --hidden-import xlrd --add-data "nd287_app\help_images;nd287_app\help_images" --paths . nd287_exe_entry.py
 if errorlevel 1 (
     echo [エラー] ビルドに失敗しました。
     pause

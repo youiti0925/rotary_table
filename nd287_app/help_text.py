@@ -1596,7 +1596,9 @@ LEARNED_20261124 = """
 </ul>
 """
 
-HELP_SECTIONS = [
+from .help_operation import OPERATION_SECTIONS  # noqa: E402  操作説明（写真つき。2026-12-09）
+
+HELP_SECTIONS = list(OPERATION_SECTIONS) + [
     ("はじめての手順（最初から最後まで）【新】", FIRST_TIME),
     ("2026-11-24 に分かったこと（-D・-B・軸・ファイル名ほか）【新】", LEARNED_20261124),
     ("このアプリについて", APP_OVERVIEW),

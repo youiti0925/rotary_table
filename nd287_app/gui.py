@@ -13563,7 +13563,7 @@ class HelpDialog(QtWidgets.QDialog):
     def __init__(self, parent=None, start_title=None):
         super().__init__(parent)
         self.setWindowTitle("詳細ヘルプ")
-        fit_to_screen(self, 860, 620)
+        fit_to_screen(self, 1180, 640)          # 操作説明の写真が読める大きさ（2026-12-09。画面より大きければ画面に合わせる）
         layout = QtWidgets.QVBoxLayout(self)
 
         split = QtWidgets.QHBoxLayout()

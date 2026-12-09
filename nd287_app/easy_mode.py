@@ -1287,6 +1287,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         except Exception:
             return "", []
 
+    def _wiz_page_changed(self):
+        """機械に入れる画面の頁が変わった: 見張りは止まっているので、ここで上の帯だけ合わせる。"""
+        try:
+            self._update_status(self._all_ctx(), self.st)
+        except Exception:
+            pass
+
     def _update_status(self, c, st):
         """上の「いまの様子」の帯。変わったときだけ作り直す。"""
         model, kinds = self._wiz_product()          # 機械に入れる途中: 測定の画面の入力欄はまだ空でも、決まった製品を出す（2026-12-05 洗い出し）
@@ -2774,6 +2781,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)
             panel.finished.connect(self._wizard_finished)
+            panel.page_changed.connect(self._wiz_page_changed)   # 伝票番号で製品が決まったら、上の帯の「製品」をすぐ変える（2026-12-09）
             self._wiz = panel
             if self.poller is not None:
                 self.poller.pause()

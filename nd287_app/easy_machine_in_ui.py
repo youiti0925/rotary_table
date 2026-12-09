@@ -334,6 +334,7 @@ class MachineInPanel(QtWidgets.QWidget):
     """「機械に入れる」の画面一式。終わると finished(1) を出し、result() に結果を入れる。"""
     finished = QtCore.Signal(int)
     progress_sig = QtCore.Signal(str)
+    page_changed = QtCore.Signal()      # 頁を描き直した（見せている側が上の「いまの様子」の帯を合わせる。帯の見張りはこの画面のあいだ止まっている）
 
     def __init__(self, env, parent=None):
         super().__init__(parent)
@@ -668,6 +669,13 @@ class MachineInPanel(QtWidgets.QWidget):
         return int(px * self._k)
 
     def _render(self):
+        self._render_page()
+        try:
+            self.page_changed.emit()
+        except RuntimeError:            # 閉じたあと
+            pass
+
+    def _render_page(self):
         k = self._k
         self.right_w.setStyleSheet(
             f"QLabel#title{{font-size:{self._fs(26)}px;}} QLabel#line{{font-size:{self._fs(17)}px;}}"

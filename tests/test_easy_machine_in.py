@@ -275,7 +275,8 @@ class PanelBase(WizardBase):
         env = {"settings": self.settings, "sync": True, "client_factory": lambda st: DirectClient(lib=self.lib),
                "port_open": lambda ip, port, timeout=0.3: True, "set_model": self.models.append,
                "save_settings": lambda: self.saved.append(1), "backup_root": self.work / "控え",
-               "axis_gate_ask": lambda g: (self.gate_asked.append(g), True)[1]}
+               "axis_gate_ask": lambda g: (self.gate_asked.append(g), True)[1],
+               "lan_run": lambda script, timeout=20: "[]"}          # 本物の PC の LAN の口は読まない・変えない
         self.gate_asked = getattr(self, "gate_asked", [])
         env.update(extra)
         p = MachineInPanel(env)
@@ -712,6 +713,39 @@ class TestPanelNewOrder(PanelBase):
         p._read()
         self.assertTrue(p.rd["ok"])
         self.assertTrue(p.b_main.isEnabled())
+
+    def test_connect_failure_offers_the_lan_address_and_retries(self):
+        """PC の有線の口に住所が無い（169.254.…）: 入れるボタンを出し、押すと入れて、つなぎ直す（2026-12-12 利用者）。"""
+        from PySide6 import QtWidgets
+        from test_lan_setup import FakePS, eth
+        ps = FakePS([eth(["169.254.167.182/16"])])
+        real = ps.__call__
+
+        def run(script, timeout=20):
+            out = real(script, timeout)
+            if "static" in script:
+                self.up[0] = True                                         # 住所が入ったので、機械が見える
+            return out
+        p = self.panel(lan_run=run)
+        TestPanel.to_connect(self, p)
+        p._read()
+        QtWidgets.QApplication.processEvents()
+        self.assertFalse(p.rd["ok"])
+        labels = " ".join(self.labels(p))
+        self.assertIn("169.254.167.182", labels)
+        btn = [p.extra.itemAt(i).widget() for i in range(p.extra.count())
+               if isinstance(p.extra.itemAt(i).widget(), QtWidgets.QPushButton) and "192.168.1.2 を入れる" in p.extra.itemAt(i).widget().text()]
+        self.assertTrue(btn, labels)
+        btn[0].click()
+        self.assertIn("-Verb RunAs", ps.calls[0])
+        self.assertTrue(p.rd["ok"])                                       # 入れたあと、自動でつなぎ直した
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
+    def test_connect_failure_without_a_port_to_fix_shows_no_lan_button(self):
+        p = self.panel()
+        TestPanel.to_connect(self, p)
+        p._read()
+        self.assertNotIn("を入れる", " ".join(self.labels(p)))
 
     def test_full_flow_unit_then_connect_then_axes_then_write(self):
         p = self.panel()

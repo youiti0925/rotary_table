@@ -10,6 +10,8 @@
   機械の様子   … easy_machine.MachinePoller（読むだけ。非常停止・操作モード・運転中・アラーム）
 手順の決め方は easy_flow（Qt なし）。絵は easy_art（SVG。Qt なし）。
 """
+import threading
+
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 from . import easy_art, easy_flow, easy_live, easy_photo, easy_words, flow_guide
@@ -206,6 +208,10 @@ class TileButton(QtWidgets.QAbstractButton):
             p.drawRoundedRect(br, 14, 14)
             p.setPen(QtGui.QColor("#FFFFFF"))
             p.drawText(br, QtCore.Qt.AlignCenter, self._badge)
+
+
+class _LanSignal(QtCore.QObject):
+    done = QtCore.Signal(object)
 
 
 class ChoiceButton(QtWidgets.QAbstractButton):
@@ -532,6 +538,16 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_manual.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_manual.clicked.connect(self._manual_done)
         right.addWidget(self.b_manual)
+        # 機械が見えないとき: PC の有線の口に、機械と話せる住所が無ければ入れる（2026-12-12 利用者）
+        self.b_lan = QtWidgets.QPushButton("")
+        self.b_lan.setObjectName("fallback")
+        self.b_lan.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_lan.clicked.connect(self._lan_apply)
+        self.b_lan.setVisible(False)
+        right.addWidget(self.b_lan)
+        self._lan = {"fix": None, "at": 0.0, "busy": False}
+        self._lan_sig = _LanSignal()
+        self._lan_sig.done.connect(self._lan_done)
         self.v_map.setParent(self.right_w)          # 操作盤の全体の絵（どこを触るか）は右の空きに置き、左は拡大の絵を大きく
         self.v_map.setMinimumSize(200, 130)
         self.v_map.setMaximumHeight(300)
@@ -1058,6 +1074,64 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.host.easy_cancel()
         except Exception as e:
             self._notice = f"中止できませんでした: {e}"
+
+    # ---------------------------------------------------------------- PC の LAN の口に住所を入れる
+    def _lan_show(self, offline):
+        """機械が見えないまま待っているとき: 直す口があれば、ボタンを出す（調べるのは15秒に1回・裏で）。"""
+        import time as _t
+        lan = self._lan
+        if not offline:
+            self.b_lan.setVisible(False)
+            return
+        if not lan["busy"] and _t.time() - lan["at"] > 15:
+            lan["busy"], lan["at"] = True, _t.time()
+            settings = dict(getattr(self.host, "settings", {}) or {})
+            run = getattr(self, "_lan_run", None)
+
+            def work():
+                from . import lan_setup
+                try:
+                    res = {"fix": lan_setup.suggest(settings, run)}
+                except Exception:
+                    res = {"fix": None}
+                self._lan_sig.done.emit(res)
+            threading.Thread(target=work, daemon=True).start()
+        fix = lan["fix"]
+        self.b_lan.setVisible(bool(fix) and not lan["busy"])
+        if fix:
+            self.b_lan.setText(f"このPCの LAN の口に、機械と話せる住所を入れる\n（{fix['alias']} に {fix['ip']}）")
+            self.b_lan.setToolTip(fix["why"] + "\nPC の設定を変えます（機械には何もしません）。")
+
+    def _lan_done(self, res):
+        lan = self._lan
+        lan["busy"] = False
+        if "applied" in res:
+            ok, msg = res["applied"]
+            lan["fix"] = None if ok else lan["fix"]
+            lan["at"] = 0.0
+            self._notice = msg
+            self._notice_ok = msg if ok else None          # うまくいった知らせは緑で出す
+            self._render()
+            return
+        lan["fix"] = res.get("fix")
+
+    def _lan_apply(self):
+        lan = self._lan
+        fix = lan["fix"]
+        if not fix or lan["busy"]:
+            return
+        lan["busy"] = True
+        self.b_lan.setVisible(False)
+        run = getattr(self, "_lan_run", None)
+
+        def work():
+            from . import lan_setup
+            try:
+                res = lan_setup.set_static(fix, run)
+            except Exception as e:
+                res = (False, f"住所を入れられませんでした: {e}")
+            self._lan_sig.done.emit({"applied": res})
+        threading.Thread(target=work, daemon=True).start()
 
     def _manual_done(self):
         self.manual = True
@@ -2369,7 +2443,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         # 機械の様子（読めたものだけ）
         wl = easy_flow.watch_line(sid, st, c, self.track)
         if self._notice:
-            wl = ("stop", self._notice)
+            wl = ("ok" if self._notice == getattr(self, "_notice_ok", None) else "stop", self._notice)
         if sid == "measuring":
             cur, total = c.get("count") or (0, 0)
             wl = ("wait", f"{cur} ／ {total} か所" if total else "値を待っています…")
@@ -2407,6 +2481,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if d == "online":                                      # 電源: 機械が見えないまま待ちつづけない
             show_manual = bool(s["kind"] == "machine" and not done and not st["online"] and waited > FALLBACK_SEC)
             self.b_manual.setText(OFFLINE_TEXT)
+            self._lan_show(show_manual)
         else:
             show_manual = bool(s["kind"] == "machine" and d and not done
                                and (not easy_flow.can_detect(d, st) and st["online"] or waited > FALLBACK_SEC or offline_go

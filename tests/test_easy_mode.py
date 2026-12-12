@@ -398,6 +398,7 @@ class TestDialog(unittest.TestCase):
         from nd287_app import easy_mode
         host, poller = FakeHost(), FakePoller(st)
         dlg = easy_mode.EasyModeDialog(host, poller)
+        dlg._lan_run = lambda script, timeout=20: "[]"      # 本物の PC の LAN の口は読まない・変えない
         dlg.photo_base = __import__("tempfile").mkdtemp()   # アプリの隣の「写真」に左右されない（写真の試験は自分で置く）
         dlg.show()
         self.app.processEvents()
@@ -990,6 +991,37 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(dlg.b_next.isEnabled())
         dlg.close()
 
+    def test_power_step_offers_the_lan_address_when_the_pc_port_has_none(self):
+        """機械が見えない・PC の有線の口が 169.254.…: 住所を入れるボタンを出し、押すと入れる（2026-12-12 利用者）。"""
+        import time
+        from test_lan_setup import FakePS, eth
+        dlg, host, poller = self.make(F.OFFLINE)
+        ps = FakePS([eth(["169.254.167.182/16"])])
+        dlg._lan_run = ps
+        self.pass_choose(dlg)
+        self.assertEqual(self.sid(dlg), "power")
+        dlg._refresh()
+        self.assertTrue(dlg.b_lan.isHidden())                  # はじめは待つ（調べない）
+        dlg._entered_at -= 40
+        dlg._refresh()
+        for _ in range(100):                                   # 裏で調べ終わるまで
+            self.app.processEvents()
+            if dlg._lan["fix"]:
+                break
+            time.sleep(0.02)
+        dlg._refresh()
+        self.assertFalse(dlg.b_lan.isHidden())
+        self.assertIn("192.168.1.2", dlg.b_lan.text())
+        dlg.b_lan.click()
+        for _ in range(100):
+            self.app.processEvents()
+            if not dlg._lan["busy"]:
+                break
+            time.sleep(0.02)
+        self.assertTrue(ps.calls and "-Verb RunAs" in ps.calls[0])
+        self.assertIn("192.168.1.2 を入れました", dlg._notice)
+        dlg.close()
+
     def test_manual_fallback_is_a_real_button(self):
         from PySide6 import QtWidgets
         dlg, host, poller = self.make(S(aut=1, emergency=0))
@@ -1221,6 +1253,7 @@ class TestAlarmStep(unittest.TestCase):
         from nd287_app import easy_mode
         host, poller = FakeHost(), FakePoller(st)
         dlg = easy_mode.EasyModeDialog(host, poller)
+        dlg._lan_run = lambda script, timeout=20: "[]"
         dlg._alarm_log_path = lambda: self.log            # 記録は一時の場所へ（本番の場所は触らない）
         dlg.photo_base = __import__("tempfile").mkdtemp()
         dlg.show()

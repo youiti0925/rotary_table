@@ -704,6 +704,50 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.page in ("order", "unit"):
             self._render()
 
+    # ---------------------------------------------------------------- PC の LAN の口に住所を入れる（2026-12-12 利用者）
+    def _lan_offer(self):
+        """つながらないとき: PC の有線の口に、機械と話せる住所が無ければ、入れるボタンを出す。"""
+        from . import lan_setup
+        st = getattr(self, "_lan_state", None)
+        if st is None:                                       # 調べる（読むだけ・1秒ほど）
+            self._lan_state = {"busy": True}
+            run = self.env.get("lan_run")
+            self._spawn(lambda: {"fix": lan_setup.suggest(self.settings, run)}, self._lan_checked)
+            st = self._lan_state
+        if st.get("msg"):
+            self._lab(st["msg"], GREENB if st.get("ok") else RED)
+        fix = st.get("fix")
+        if fix and not st.get("ok"):
+            self._lab(fix["why"] + " 下のボタンで、この口に住所を入れられます（PC の設定を変えます。機械には何もしません）。", AMBER)
+            self._btn(f"このPCの LAN の口（{fix['alias']}）に {fix['ip']} を入れる", self._lan_apply)
+
+    def _lan_checked(self, res):
+        self._lan_state = {"fix": (res or {}).get("fix")}
+        if self.page == "connect":
+            QtCore.QTimer.singleShot(0, self._render)        # 描いている途中に呼ばれることがある（試験の同期のとき）
+
+    def _lan_apply(self):
+        from . import lan_setup
+        fix = (getattr(self, "_lan_state", None) or {}).get("fix")
+        if not fix or self._busy:
+            return
+        self._busy = True
+        self._render()
+        run = self.env.get("lan_run")
+        self._spawn(lambda: lan_setup.set_static(fix, run), lambda res, f=fix: self._lan_applied(f, res))
+
+    def _lan_applied(self, fix, res):
+        self._busy = False
+        if isinstance(res, dict):                            # 失敗（_spawn の形）
+            ok, msg = False, "住所を入れられませんでした: " + str(res.get("__error__"))
+        else:
+            ok, msg = res
+        self._lan_state = {"fix": fix, "ok": ok, "msg": msg}
+        if ok:
+            self._read()                                     # 入った: すぐ機械をさがし直す
+        else:
+            self._render()
+
     def _read(self):
         self._busy = True
         self.page = "connect"
@@ -744,6 +788,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self.lbl_text.setText(rd["error"])
             for line in M.lan_guide(self.settings, self.unit)[:1]:
                 self._lab(line, f"color:#5A6876; font-size:{self._fs(14)}px;")
+            self._lan_offer()
             self._btn("もう一度つなぐ", self._read)
             self.b_main.setEnabled(False)
             return

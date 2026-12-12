@@ -11,7 +11,7 @@ STEPS = (1, 2, 3, 4)
 
 
 def step_state(step, *, found=False, selected=0, non_fanuc=False, motor="", seiban="",
-               ctrl_chosen=False, basic_ok=False, semi_stop=""):
+               ctrl_chosen=False, basic_ok=False, semi_stop="", ask_which=False, driver=False):
     """戻り値 {"can_next": 次へ進めるか, "missing": [足りないものの文…]}。"""
     missing = []
     warnings = []
@@ -21,9 +21,13 @@ def step_state(step, *, found=False, selected=0, non_fanuc=False, motor="", seib
         elif not found:
             missing.append("『探す』を押して、製品データを見つけてください")
         elif not selected:
-            missing.append("作るもの（傾斜／回転）にチェックを入れてください")
+            missing.append("今回使うもの（傾斜だけ／回転だけ／両方）を選んでください" if ask_which else
+                           "作るもの（傾斜／回転）にチェックを入れてください")
         elif non_fanuc:
             missing.append("FANUC 以外の製品は作れません。FANUC の製品だけにチェックしてください")
+        if driver:                     # 駆動装置で測る: 社内のモーター・号機は使わない（右下の『測定へ進む』）
+            missing = [m for m in missing if not m.startswith(("今回使うもの", "作るもの"))]
+            return {"can_next": False, "missing": missing, "warnings": warnings, "driver": True}
         if found and selected and not non_fanuc and not motor:
             missing.append("機械に付いているモーターを選んでください（製品のモーター／社内の仮モーター）")
         if found and selected and not non_fanuc and semi_stop:

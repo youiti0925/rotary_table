@@ -760,3 +760,17 @@ class TestDataFolderNotSeen(PanelBase):
         p.planner.data_folder_seen = lambda: True
         p._set_products([])
         self.assertIn("見つかりません", p.lbl_msg.text())
+
+
+class TestRewriteOnlyMismatch(PanelBase):
+    """読み戻しで違った所だけを書き直す道（洗い出し D10）。"""
+
+    def test_rewrite_only(self):
+        p = self.panel()
+        p.start()
+        p.job = {"items": [{"no": 1815, "value": 1}, {"no": 2084, "value": 2}], "host": "x", "port": 8193}
+        p._go = lambda page: setattr(p, "_went", page)
+        p._rewrite_only([2084])
+        self.assertEqual([it["no"] for it in p.job["items"]], [2084])
+        self.assertEqual(p._went, "write")
+        self.assertIsNone(p._checked)

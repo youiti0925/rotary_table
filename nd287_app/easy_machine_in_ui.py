@@ -2474,6 +2474,11 @@ class MachineInPanel(QtWidgets.QWidget):
             self.b_main.setEnabled(not self._outcome.get("state") == "done")
         if self._outcome.get("text"):
             self._msg(self._outcome["text"], RED if self._outcome.get("state") in ("protected", "failed", "stopped") else AMBER)
+        if self._outcome.get("state") == "stopped" and self.trial_ok:
+            # 書いている途中で止まった: 次の手を出す（洗い出し D9）。同じ値を書き直すので、書き終わった所はそのまま
+            self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
+                      "全部を書き直します（書き終わった所は同じ値なので変わりません）。"
+                      "元に戻したいときは、書く前の控えから戻せます。", AMBER)
 
     def _log_path(self):
         return self.settings.get("focas_write_log_csv") or None
@@ -2580,6 +2585,19 @@ class MachineInPanel(QtWidgets.QWidget):
         self._set_bands(self._battery_bands(M.split_alarms(ck["alarms"], self.settings, self.unit)[0]))
         self.b_main.setText("次へ ▶" if ck["all_ok"] else "もう一度確かめる")
         self.b_main.setEnabled(True)
+        bad = [r["no"] for r in ck["rows"] if not r["ok"]]
+        if bad:                                          # 読み戻しが違う: 違う所だけ書き直す道（洗い出し D10）
+            self._btn(f"違う所だけ、もう一度書く（{len(bad)} 件）", lambda: self._rewrite_only(bad), "back")
+
+    def _rewrite_only(self, nos):
+        """読み戻しで違った番号だけを、書く頁でもう一度書く（書くのは、書く頁で［書く］を押したとき）。"""
+        want = set(nos)
+        items = [it for it in (self.job or {}).get("items") or [] if it.get("no") in want]
+        if not items:
+            return
+        self.job = dict(self.job, items=items)
+        self._checked, self._outcome = None, {}
+        self._go("write")
 
     def _do_check(self):
         if self._busy:

@@ -102,9 +102,14 @@ class PreWatch(QtCore.QObject):
                 return "choose"                                  # 種類ごとの登録はあるが、まだ種類を選んでいない
         except Exception:
             pass
-        if getattr(w, "master_cond", None) is not None:
+        try:
+            if regs and w.chosen_kind() and w.chosen_kind() not in regs:
+                return "list"                                    # 選んだ種類の登録は無い→今までの値（会社の一覧）で入っている
+        except Exception:
+            pass
+        if getattr(w, "_reg_snap", None) is not None:          # 登録（種類別・今までの登録・会社の一覧）の値が入った
             return True
-        if getattr(w, "_reg_snap", None) is not None:          # 測定条件_種類別（種類ごとの登録）から入った
+        if getattr(w, "master_cond", None) is not None:
             return True
         try:
             from . import kind_conditions as K

@@ -560,7 +560,7 @@ def normal_shots(settings, out, say, pump, inside):
         pump()
         w.grab().save(str(out / f"通常_{name}.png"))
         note = w.lbl_note.text() if not w.band_note.isHidden() else "（知らせなし）"
-        btns = [b.text() for b in w._note_btns if not b.isHidden()]
+        btns = [b.text() for b in w._note_btns if not b.isHidden()] if not w.band_note.isHidden() else []
         say(f"通常_{name}.png: 窓 {w.width()}x{w.height()}　画面の中に{inside(w)}　知らせ「{note}」 {btns}")
         # 言っていることが同じかを見るための字（写真の矛盾 原因4）: 上の帯・下の帯・保存する名前・点検の札
         try:
@@ -568,6 +568,8 @@ def normal_shots(settings, out, say, pump, inside):
             rows = [x.text() for x in pre.panel.findChildren(QtWidgets.QLabel)] if pre is not None and not pre.panel.isHidden() else []
         except Exception:
             rows = []
+        if w.axis_box.isVisibleTo(w):
+            say(f"　2軸の帯「{w.lbl_axis_caution.text()}」「{w.lbl_axis_state.text()}」")
         say(f"　上の帯「{w.lbl_flow.text()}」　下の帯「{w.statusBar().currentMessage()}」　{w.lbl_save_name.text()}")
         say(f"　種類 {w.chosen_kind() or '未選択'}　点検 {[r for r in rows if r][:6]}")
 

@@ -286,3 +286,23 @@ class TestKindVsList(MainBase):
         w._note_btns[2].click()                                     # このまま測る
         self.assertEqual(self.note(w), "")
         self.assertEqual(w.e_worm.value(), 0.6)
+
+    def test_driver_without_registration_says_company_list(self):
+        """2026-12-12 写真 5c: 駆動装置の登録が無いのに、点検が「この型式の登録から入りました」と言っていた。
+        駆動装置は社内の号機につながないので、2軸の帯も「機械を読んで確かめます」と言わない・機械を読まない。"""
+        w = self.make()
+        x = Path(w.settings["kind_conditions_xlsx"])
+        x.unlink()
+        K.build_template(x, [{"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
+                              "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0}])
+        w.reload_kind_table()
+        w.e_model.setText("TWA-200")
+        w._on_model_typed()
+        w.set_measure_kind("セミ・駆動装置")
+        self.assertEqual(w.chosen_kind(), "セミ・駆動装置")
+        self.assertEqual(w.better.pre._has_conditions("TWA-200"), "list")
+        self.assertIsNone(w._axis_read_fn())
+        self.assertIn("駆動装置で測るので、機械は読みません", w.lbl_axis_state.text())
+        w.set_measure_kind("セミ・モーター")
+        self.assertIs(w.better.pre._has_conditions("TWA-200"), True)
+        self.assertIn("取込開始のときに機械を読んで", w.lbl_axis_state.text())

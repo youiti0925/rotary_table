@@ -448,10 +448,15 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow(self.c_comp_bl)
         form.addRow("測定データ保存先", root_row)
         form.addRow(".BS/.KS保存先（旧形式）", bs_row)
-        form.addRow("測定条件CSV", self.e_conditions.row)
+        _cond_note = QtWidgets.QLabel("測定条件を引く順: ①種類別の登録（測定条件_種類別.xlsx。登録は「測定条件の登録」で）"
+                                      " → ②今までのユーザー条件CSV（古い） → ③会社の一覧（測定条件CSV・読むだけ）")
+        _cond_note.setWordWrap(True)
+        _cond_note.setStyleSheet("color:#475569;")
+        form.addRow(_cond_note)
+        form.addRow("会社の一覧（測定条件CSV）", self.e_conditions.row)
         form.addRow("合否判定CSV", self.e_judgement.row)
-        form.addRow("ユーザー回転条件CSV", self.e_user_rotary.row)
-        form.addRow("ユーザー傾斜条件CSV", self.e_user_tilt.row)
+        form.addRow("ユーザー回転条件CSV（古い）", self.e_user_rotary.row)
+        form.addRow("ユーザー傾斜条件CSV（古い）", self.e_user_tilt.row)
 
         note = QtWidgets.QLabel(
             "相対パスはアプリフォルダ基準。温度別の合否規格（ホイール/ウォーム/総合）は"
@@ -14770,7 +14775,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_past = QtWidgets.QPushButton("過去データ")
         self.b_past.clicked.connect(self.show_past_data)
         self.b_cond = QtWidgets.QPushButton("測定条件の登録")
-        self.b_cond.clicked.connect(self.show_condition_editor)
+        # 登録の入口は種類別の表（測定条件_種類別.xlsx）に1つにする（11-25「専用Excelに型式ごと一括登録」。写真の矛盾 C12）。
+        # 今までのユーザー条件CSVの窓は「その他」の中に「今までの登録（古い）」として残す（傾斜の評価範囲など、まだそちらにしか無い欄がある）
+        self.b_cond.setToolTip("型式ごと・種類（モーター／駆動装置／フルクロ）ごとの測り方を登録します（測定条件_種類別.xlsx）")
+        self.b_cond.clicked.connect(lambda _c=False: self.show_kind_conditions())
         self.b_pcorr = QtWidgets.QPushButton("ピッチエラー補正")
         self.b_pcorr.setToolTip("提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷")
         self.b_pcorr.clicked.connect(self.show_pitch_correction)
@@ -14844,10 +14852,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._top_overflow_sep = tools_menu.addSeparator()
         self._top_overflow_sep.setVisible(False)
         for text, slot, tip in (
-            ("測定条件の登録…", self.show_condition_editor,
-             "型式ごとの測り方（刻みなど）を登録する"),
-            ("測定条件を種類別に登録…", self.show_kind_conditions,
-             "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録（専用の Excel にも保存）"),
+            ("測定条件の登録（種類別）…", self.show_kind_conditions,
+             "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録（測定条件_種類別.xlsx。登録はここ）"),
+            ("今までの登録（ユーザー条件CSV・古い）…", self.show_condition_editor,
+             "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見る・直す。種類別の登録が無い型式だけ、こちらの値が入ります"),
             ("ピッチエラー補正…", self.show_pitch_correction,
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
@@ -15741,6 +15749,8 @@ class MainWindow(QtWidgets.QMainWindow):
     @measure_kind.setter
     def measure_kind(self, v):
         self.kind_by_axis[self._axis_tilt()] = v or ""
+        if hasattr(self, "lbl_axis_state"):            # 駆動装置かどうかで、2軸の帯の文が変わる
+            self._sync_axis_caution()
 
     def active_kind(self, tilt=None):
         """いま使う測定の種類（tilt を渡すと、その軸のもの）。型式に種類の登録が無ければ ""（今までどおり）。"""
@@ -16751,7 +16761,18 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.axis_pic.setFixedSize(w, h)
             if reset:                                  # 型式が変わったら、チェックはやり直し
                 self.chk_axis_both.setChecked(False)
+                self._axis_shown = None
+            if getattr(self, "_axis_shown", None) is None:   # まだ機械を読んでいないときの文（駆動装置は機械を読まない）
+                self.lbl_axis_state.setText(self._axis_state_first())
+                self.lbl_axis_caution.setText(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
+                self.lbl_axis_caution.setStyleSheet("color:#b91c1c; background:transparent; border:none;")
             QtCore.QTimer.singleShot(0, self._fit_cond_box)
+
+    def _axis_state_first(self):
+        if self.chosen_kind() == "セミ・駆動装置":
+            return ("駆動装置で測るので、機械は読みません。測らない方の軸を外したのを目で確かめてから測ってください"
+                    "（取込開始のときに確かめを聞きます）。")
+        return "取込開始のときに機械を読んで確かめます。測らない軸が有効のままなら、始めません。"
 
     _axis_reader = None        # 試験用。None のとき機械を読む（axis_gate.read_machine）
 
@@ -16759,13 +16780,18 @@ class MainWindow(QtWidgets.QMainWindow):
         """測らない軸の様子を読む関数（別の糸で呼ぶ）。機械が見えていなければ None。"""
         if self._axis_reader is not None:
             return self._axis_reader
+        if self.chosen_kind() == "セミ・駆動装置":   # 駆動装置は社内の号機につながない→機械は読まない（目で確かめる）
+            return None
         host = (getattr(self, "_focas_watch_host", "") or str(self.settings.get("focas_host") or "")).strip()
         if not host:
             return None
         settings = dict(self.settings)
         return lambda: axis_gate.gate(*axis_gate.read_machine(settings, host))
 
+    _axis_shown = None
+
     def _show_axis_state(self, g):
+        self._axis_shown = g
         self.lbl_axis_caution.setText(axis_gate.headline(g).replace("\n", "　"))
         ok = g["state"] == axis_gate.OK
         self.lbl_axis_caution.setStyleSheet(("color:#166534;" if ok else "color:#b91c1c;") + " background:transparent; border:none;")

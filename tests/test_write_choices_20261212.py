@@ -533,3 +533,42 @@ class TestCondFlowFromProductPage(PanelBase):
         QtCore.QCoreApplication.processEvents()
         self.assertEqual(entered[-1], INDEX["cond_check"])
         self.assertEqual(dlg.ctx["other_preset"], {"query": "50015213", "measure_tilt": True})
+
+
+class TestPatternWalkFixes(PanelBase):
+    """2026-12-12 全場面を本物の画面で通して見つけた所。"""
+
+    def test_once_builds_program_from_screen_values(self):
+        seen = []
+        p = self.panel(cond_once_fn=lambda: True, once_masters=lambda base: seen.append(1) or dict(base, user_rotary={"X": {}}))
+        m = p._masters()
+        self.assertEqual(seen, [1])
+        self.assertIn("user_rotary", m)
+
+    def test_not_once_uses_registration(self):
+        p = self.panel(cond_once_fn=lambda: False, once_masters=lambda base: 1 / 0)
+        self.assertIsInstance(p._masters(), dict)
+
+    def test_connect_failure_has_other_ways(self):
+        from PySide6 import QtWidgets
+        went = []
+        from tests.test_easy_machine_in import TestPanel
+        p = self.panel(skip_machine=lambda: went.append("skip"))
+        TestPanel.to_connect(self, p, "23")
+        p.rd = {"ok": False, "error": "機械が見つかりません"}
+        p._rd_unit = p.unit
+        p._render()
+        texts = [b.text() for b in p.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(p)]
+        self.assertIn("号機を選び直す", texts)
+        self.assertIn("機械に入れずに進む（もう入っている）", texts)
+
+    def test_once_default_kind_follows_main_mode(self):
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        host = FakeHost()
+        host.current_mode = lambda: "回転分割"
+        dlg = easy_mode.EasyModeDialog(host, FakePoller(S(aut=0, emergency=0)))
+        self.addCleanup(dlg.close)
+        self.assertEqual(dlg._default_cond_kind(), "division")
+        host.current_mode = lambda: "傾斜再現性"
+        self.assertEqual(dlg._default_cond_kind(), "repeat")

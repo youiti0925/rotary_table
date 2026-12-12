@@ -17419,6 +17419,25 @@ class MainWindow(QtWidgets.QMainWindow):
                 out.append(f"{KR.label(mk)}の測り方としては登録できませんでした: {e}")
         return out
 
+    def easy_once_masters(self, base):
+        """「今回だけ手で入れる」: 型式の測り方を、主画面の値にした写し（登録はしない）。機械に送るプログラムを作るのに使う。"""
+        model = self.e_model.text().strip()
+        m = dict(base or {})
+        if not model:
+            return m
+        keys = {"回転分割": "user_rotary", "傾斜分割": "user_tilt",
+                "回転再現": "user_rotary_repeat", "傾斜再現": "user_tilt_repeat"}
+        for name, spec in condition_targets().items():
+            try:
+                rec = condition_record(self, spec)
+            except Exception:
+                rec = None
+            if rec:
+                k = keys[name]
+                m[k] = dict(m.get(k) or {})
+                m[k][model.upper()] = rec
+        return m
+
     def easy_register_state(self):
         """保存後の画面の「この測定条件で登録する」用。いまの型式・種類・軸の登録が、画面の条件と同じか。
         {"ok","why","model","kind","label","tilt","had","same","axes":{"傾斜":bool,"回転":bool}}"""

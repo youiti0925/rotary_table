@@ -348,6 +348,10 @@ class _Worker(QtCore.QThread):
         self.done.emit(res)
 
 
+SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color:#0E5A33; font-weight:bold;"
+                " border-radius:8px; padding:4px 12px;}")
+
+
 class MachineInPanel(QtWidgets.QWidget):
     """「機械に入れる」の画面一式。終わると finished(1) を出し、result() に結果を入れる。"""
     finished = QtCore.Signal(int)
@@ -920,6 +924,11 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._lab(line, f"color:#5A6876; font-size:{self._fs(14)}px;")
             self._lan_offer()
             self._btn("もう一度つなぐ", self._read)
+            # 行き止まりにしない（設計 C10・決まりB）: 号機を選び直す・機械に入れずに進む
+            self._lab("ほかの道: 号機が違うなら選び直す。パラメータもプログラムも機械に入っているなら、つながずに進めます。", GREY)
+            self._btn("号機を選び直す", lambda: self._go("unit"), "back")
+            if self.env.get("skip_machine"):
+                self._btn("機械に入れずに進む（もう入っている）", self.env["skip_machine"], "back")
             self.b_main.setEnabled(False)
             return
         probe, alarms = rd["probe"], rd["alarms"]
@@ -1141,10 +1150,12 @@ class MachineInPanel(QtWidgets.QWidget):
             if len(cs["kinds"]) > 1 or not cs["kind"]:
                 row = QtWidgets.QHBoxLayout()
                 for k in cs["kinds"]:
-                    b = QtWidgets.QPushButton(KR.label(k) + ("（いま）" if k == cs["kind"] else ""))
+                    on = k == cs["kind"]
+                    b = QtWidgets.QPushButton(("✓ " if on else "") + KR.label(k))
                     b.setObjectName("back")
                     b.setMinimumHeight(36)
-                    b.setEnabled(k != cs["kind"])
+                    if on:
+                        b.setStyleSheet(SELECTED_QSS)
                     b.clicked.connect(lambda _c=False, kk=k: self._cond_pick_kind(kk))
                     row.addWidget(b)
                 row.addStretch(1)
@@ -1272,11 +1283,14 @@ class MachineInPanel(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         self.connect_btns = {}
         for both, text in ((False, f"{k}だけつなぐ（1軸）"), (True, "両方つなぐ（2軸）")):
-            b = QtWidgets.QPushButton(text + ("　✓" if bool(self.connect_both) is both else ""))
+            on = bool(self.connect_both) is both
+            b = QtWidgets.QPushButton(("✓ " if on else "") + text)
             b.setObjectName("back")
             b.setMinimumHeight(38)
             b.setCheckable(True)
-            b.setChecked(bool(self.connect_both) is both)
+            b.setChecked(on)
+            if on:                                     # 選んでいる方は緑（灰色だと押せないように見えた。2026-12-12 本物の画面）
+                b.setStyleSheet(SELECTED_QSS)
             b.clicked.connect(lambda _c=False, bb=both: self._connect_pick(bb))
             row.addWidget(b)
             self.connect_btns[both] = b
@@ -1287,6 +1301,8 @@ class MachineInPanel(QtWidgets.QWidget):
         self.measure_tilt = bool(v)
         self._apply_connect()
         self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
+        for ms in (260, 400):                          # 下に出た「今回、制御装置につなぐのは」が見えるように
+            QtCore.QTimer.singleShot(ms, self._reveal_choice)
 
     def _keep_bands(self):
         return []
@@ -1668,6 +1684,34 @@ class MachineInPanel(QtWidgets.QWidget):
             self.env["model"] = models[0]
             self.env["set_model"](models[0])
         self._render()
+        self._reveal_later()                               # さがした下の「今回測るのは」・測り方の札まで送る（2026-12-12 隠れていて次へが押せない訳が見えなかった）
+
+    def _reveal_later(self):
+        for ms in (60, 250):
+            QtCore.QTimer.singleShot(ms, self._reveal_choice)
+
+    def _reveal_choice(self):
+        """製品の頁で、いま人が選ぶ所（2軸の測る方 → つなぐ軸 → 測り方の札の下の端）が見えるように送る。"""
+        try:
+            if self.page != "order":
+                return
+            mb, cb = getattr(self, "measure_btns", {}) or {}, getattr(self, "connect_btns", {}) or {}
+            if self.two_axis() and self.measure_tilt is None and mb.get(True) is not None:
+                w = mb[True]
+            elif self.two_axis() and cb.get(False) is not None:
+                w = cb[False]
+            else:
+                lay = self.extra
+                w = None
+                for i in range(lay.count() - 1, -1, -1):
+                    it = lay.itemAt(i)
+                    if it is not None and it.widget() is not None and it.widget().isVisible():
+                        w = it.widget()
+                        break
+            if w is not None:
+                self._show_widget(w)
+        except (RuntimeError, AttributeError):
+            pass
 
     def _after_order(self):
         """製品が決まった。合う号機の一覧を出す（選ぶのは人）。"""
@@ -1701,7 +1745,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line():                                # 前提（何軸つなぐか）を一覧の上に出す。違えば製品の頁で変える
             self._lab(self.connect_line(), AMBER)
-            self._btn("つなぐ軸を変える（製品の頁へ）", lambda: self._go("order"), "back")
+            self._btn("つなぐ軸を変える（製品の頁へ）", lambda: (self._go("order"), self._reveal_later()), "back")
         self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap:
             self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",
@@ -2353,7 +2397,18 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._masters_cache = masters.load_masters(self.settings)
             except Exception:
                 self._masters_cache = {}
+        if self._cond_once():                              # 「今回だけ手で入れる」: 主画面の値で作る（登録はしない。2026-12-12 送る頁で作れなかった）
+            try:
+                return self.env["once_masters"](self._masters_cache)
+            except Exception:
+                pass
         return self._masters_cache
+
+    def _cond_once(self):
+        try:
+            return bool(self.env.get("once_masters") and self.env.get("cond_once_fn") and self.env["cond_once_fn"]())
+        except Exception:
+            return False
 
     def _model(self):
         m = str(self.env.get("model") or "").strip()
@@ -2818,7 +2873,7 @@ class MachineInPanel(QtWidgets.QWidget):
             cc.activated.connect(lambda _i, c=cc: self._prog_choice_changed(c.currentData()))
             self.extra.addWidget(cc)
         if plan.get("div_source"):                       # どの登録で作ったか（設計 B5b: 黙って別の登録を使わない）
-            self._lab("測り方: " + str(plan["div_source"]), GREY)
+            self._lab("測り方: " + ("今回だけ手で入れた値（登録していません）" if self._cond_once() else str(plan["div_source"])), GREY)
         self._prog_rows(plan, rd)
         if self._prog_error:
             self._lab(self._prog_error, RED)

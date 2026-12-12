@@ -1918,6 +1918,19 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._enter(INDEX["cond_check"])
         QtCore.QTimer.singleShot(0, go)
 
+    def _default_cond_kind(self):
+        """測り方を決める頁の「何を測りますか」の初め: 主画面のモードに合わせる（分割なら分割だけ）。
+        2026-12-12 本物の画面: 初めが「両方」で、今回だけを選ぶと主画面が「分割+再現」に変わっていた。"""
+        try:
+            m = str(self.host.current_mode() or "")
+        except Exception:
+            m = ""
+        if "再現" in m and "分割" in m:
+            return "one"
+        if "再現" in m:
+            return "repeat"
+        return "division"
+
     def _cond_once_from_check(self):
         """今回だけ手で入れる（登録しない）。値を入れる画面だけ通って、ここにもどる。"""
         self._cond_from_check(once=True)
@@ -1926,7 +1939,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         """測るの流れの途中から、測り方の流れへ。終わったら、ここにもどる。"""
         self.ctx["cond_return"] = self.i
         self.ctx["cond_once_flow"] = bool(once)
-        self.ctx.update(cond_kind="one", cond_tilt=self._default_tilt(), cond_registered=False, cond_msgs=[])
+        self.ctx.update(cond_kind=self._default_cond_kind(), cond_tilt=self._default_tilt(), cond_registered=False, cond_msgs=[])
         self.flow = "cond"
         self.history.append(self.i)
         self._enter(easy_flow.first_index(self.st, self._all_ctx(), "cond"))
@@ -3034,6 +3047,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 svg = A.estop(False, ph)
             else:
                 svg = A.alarm_screen(bool(st.get("alarms")), online=bool(st.get("online", True)))
+        elif art == "auto_done" and s["id"] == "cond_done":
+            svg = A.cond_drawer()                          # 測り方は PC の中だけ（機械へ入れる絵にしない。2026-12-12 本物の画面）
         elif art == "auto_done":
             svg = A.auto(True, "入りました")
 
@@ -3129,7 +3144,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if self.ctx.get("choice_pref"):                  # 再現性を続けて測る: 再現性のプログラムを作る
                 env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
-                       cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text())
+                       cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
+                       skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine))   # つながらないときの別の道
+            if hasattr(self.host, "easy_once_masters"):
+                env = dict(env, once_masters=self.host.easy_once_masters)
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)

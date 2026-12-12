@@ -302,3 +302,29 @@ class TestCondOnProductPage(PanelBase):
                    if type(p.extra.itemAt(i).widget()).__name__ == "QPushButton" and p.extra.itemAt(i).widget().text().startswith("いま登録する"))
         btn.click()
         self.assertEqual(reg, [1])
+
+
+class TestNoProductData(PanelBase):
+    """製品データが無い型式: 型式でさがして 0 件でも、測る軸を選んで、パラメータは書かずにプログラムの頁へ進める（設計 A6）。"""
+
+    def test_no_data_path_reaches_the_program_page(self):
+        p = self.panel()
+        p.start()
+        p.kata_query = "ZZZ-999"
+        p._no_data_go(True)
+        self.assertEqual([x["kind"] for x in p.products], ["傾斜"])
+        self.assertEqual(self.models[-1:], ["ZZZ-999"])
+        p._main()
+        self.assertEqual(p.page, "unit")
+        p._apply_unit("23")
+        p._main()
+        self.assertEqual(p.page, "connect")
+        p._read()
+        self.assertTrue(p.rd["ok"], p.rd)
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertIsNone(p.job)                                              # 書く内容は作らない
+        self.assertEqual(p.b_main.text(), "プログラムを送る頁へ ▶")
+        p._main()
+        self.assertEqual(p.page, "prog")
+        self.assertTrue(p.params_skipped)

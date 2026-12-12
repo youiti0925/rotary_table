@@ -684,6 +684,9 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._read()
         elif self.page == "decide":
+            if getattr(self, "_no_data", False):            # 製品データが無い: パラメータは書かない
+                self._skip_params()
+                return
             if (self.job is not None and not self.job["items"]) or (
                     self.job is None and str(self._job_error).startswith("書くものがありません")):
                 self._skip_params()                          # 書くものが無い: パラメータは書かずにプログラムへ
@@ -1244,6 +1247,17 @@ class MachineInPanel(QtWidgets.QWidget):
         groups = res.get("groups") or []
         if not groups:
             self._lab(f"型式『{self.kata_query}』の製品データは見つかりませんでした", AMBER)
+            # 行き止まりにしない（設計 A6）: 型式はこのまま、号機と測る軸を選んで、パラメータは書かずに進む
+            self._lab("製品データなしで進むこともできます（パラメータは書かず、機械の今の設定のまま測ります）。測るのは:", GREY)
+            row = QtWidgets.QHBoxLayout()
+            for tilt, text in ((True, "傾斜を測る（データなし）"), (False, "回転を測る（データなし）")):
+                b = QtWidgets.QPushButton(text)
+                b.setObjectName("back")
+                b.setMinimumHeight(40)
+                b.clicked.connect(lambda _c=False, tt=tilt: self._no_data_go(tt))
+                row.addWidget(b)
+            row.addStretch(1)
+            self.extra.addLayout(row)
             return
         n_prod = sum(1 for g in groups if not g.get("source"))
         self._lab(f"型式『{self.kata_query}』: {len(groups)} 通り（製品データ {res.get('n_files', 0)} 件を、中身の同じものでまとめました）。"
@@ -1353,6 +1367,21 @@ class MachineInPanel(QtWidgets.QWidget):
         if rec is not None:
             self._msg(f"{model_standard.label(rec)} のデータが見つかりません。一覧から選び直してください", AMBER)
         self._kata_search()
+
+    def _no_data_go(self, tilt):
+        """製品データなしで進む: 型式は入れたもの、種別は人が選んだもの。号機は一覧のほかの号機から選ぶ。"""
+        model = str(getattr(self, "kata_query", "") or "").strip()
+        prod = {"kind": "傾斜" if tilt else "回転", "cap": "", "voltage": "", "motor_id": "", "model": model,
+                "motor": "", "name": "", "values": {}, "gear": None, "path": ""}
+        self.kata_pick, self.seiban = None, ""
+        self._from_model = True
+        self._set_products([prod])
+        self._no_data = True
+        self.cand = {"units": [], "assign": {}, "notes": ["製品データが無いので、容量で号機を絞っていません"]}
+        if model and self.env.get("set_model"):
+            self.env["model"] = model
+            self.env["set_model"](model)
+        self._render()
 
     def _kata_use(self, g, from_std=False):
         """選んだ1行を使う。伝票番号で探したときと同じところから先へ（合う号機の一覧 → 人が選ぶ → つなぐ → 軸は自動）。"""
@@ -1496,6 +1525,7 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _set_products(self, products):
         """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
+        self._no_data = False
         self.products = products
         self.measure_tilt = None                           # 製品が変わったら、測る方は選び直す
         self.job, self.rows, self._job_error = None, [], ""
@@ -1634,6 +1664,15 @@ class MachineInPanel(QtWidgets.QWidget):
 
     # ---------------------------------------------------------------- ④ 決まったこと
     def _page_decide(self):
+        if getattr(self, "_no_data", False):
+            self._set_bands([])
+            self.lbl_title.setText("決まったこと")
+            self.lbl_text.setText(f"使う機械: {self.unit}号機　型式 {self._model()}（製品データなし）")
+            self._lab("製品データが無いので、パラメータは書きません（機械の今の設定のまま測ります）。"
+                      "動かす軸は、次のプログラムの頁で選びます。", AMBER)
+            self.b_main.setText("プログラムを送る頁へ ▶")
+            self.b_main.setEnabled(True)
+            return
         if not self.rows:
             ctl = M.controller_of(self.planner.controllers(), self.unit)
             self.rows = M.decide_rows(self.products, self.rd["probe"], ctl)
@@ -1757,6 +1796,8 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _make_job(self):
         """書く内容を作る（かんたん作成と同じ中身）。控えを取る所は裏で、一覧は表で作る。"""
+        if getattr(self, "_no_data", False):
+            return
         try:
             plan_fn = self.planner.build(self.seiban, self.unit, self.rows, semi=list(self.semi), soft=self.soft)
         except PlanError as e:

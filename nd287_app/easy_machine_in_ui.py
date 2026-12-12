@@ -497,6 +497,29 @@ class MachineInPanel(QtWidgets.QWidget):
         self.extra.addWidget(b)
         return b
 
+    WAIT_STYLE = ("color:#5A3B00; background:#FFF1C9; border:2px solid #E0A800; border-radius:8px;"
+                  " padding:12px; font-size:22px; font-weight:bold;")
+
+    def _wait_box(self, text):
+        """待ってもらう間の大きい札（2026-12-12 利用者: 読み込み中は大きい字で「お待ちください」）。
+        何を読んでいるかと進み具合（控え 12/167 など）を、下の小さい字ではなく、ここに出す。"""
+        lb = self._lab("", self.WAIT_STYLE)
+        lb.setAlignment(QtCore.Qt.AlignCenter)
+        self._wait_head = "お待ちください\n" + text
+        self._wait_lab = lb
+        self._wait_update()
+        return lb
+
+    def _wait_update(self):
+        lb = getattr(self, "_wait_lab", None)
+        if lb is None:
+            return
+        prog = str(getattr(self, "_wait_prog", "") or "").split(" //")[0].strip()      # 「控え 12/167 //CNC_MEM/…」の前だけ
+        try:
+            lb.setText(self._wait_head + (f"\n{prog}" if prog else ""))
+        except RuntimeError:
+            self._wait_lab = None                      # 画面が描き直されて、札はもう無い
+
     def _lab(self, text, style="", lay=None):
         lb = QtWidgets.QLabel(text)
         lb.setWordWrap(True)
@@ -530,6 +553,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._kata_prog_update()
             return
         self.lbl_prog.setText(text)
+        self._wait_prog = text
+        self._wait_update()
 
     def _kata_prog_update(self):
         from . import product_search as PS
@@ -1578,7 +1603,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(self._job_error, RED)
             self._btn("もう一度作る", self._retry_job, "back")
         if self._busy:
-            self._lab("機械の今の中身を控えています（読むだけ。1分ほど）…", AMBER)
+            self._wait_box("機械の今の中身を控えています（読むだけ。1分ほど）")
         if self.job is not None:
             self._choices_box()
 
@@ -2548,7 +2573,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(self._prog_error, RED)
             self._btn("もう一度確かめる", self._prog_reread, "back")
         elif self._busy and not self.prog_sent:
-            self._lab("機械の今の中身を控えています（読むだけ。1分ほど）…", AMBER)
+            self._wait_box("機械の今の中身を控えています（読むだけ。1分ほど）")
         elif rd is None and not self._busy:
             self._prog_read()
             return

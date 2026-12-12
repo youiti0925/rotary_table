@@ -241,3 +241,14 @@ class TestRemeasureFromFinish(PanelBase):
         dlg._unsaved = lambda: False
         b[0].click()
         self.assertEqual(entered, [INDEX["prog_select"]])
+
+
+class TestWaitBox(PanelBase):
+    def test_wait_box_shows_progress_big(self):
+        p = self.panel()
+        lb = p._wait_box("機械の今の中身を控えています")
+        p._on_progress("控え 12/167 //CNC_MEM/USER/PATH1/O1610")
+        self.assertIn("お待ちください", lb.text())
+        self.assertIn("控え 12/167", lb.text())
+        self.assertNotIn("CNC_MEM", lb.text())
+        self.assertIn("font-size:22px", lb.styleSheet())

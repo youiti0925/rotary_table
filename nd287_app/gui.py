@@ -14869,6 +14869,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for text, slot, tip in (
             ("測定条件の登録（種類別）…", self.show_kind_conditions,
              "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録（測定条件_種類別.xlsx。登録はここ）"),
+            ("型式ごとの登録を1枚で見る…", self.show_model_overview,
+             "型式を1つ入れると、回転・傾斜 × モーター・駆動装置・フルクロの登録の有無と、測る予定を1枚で見られます（「まだ」を押すと登録へ）"),
             ("今までの登録（ユーザー条件CSV・古い）…", self.show_condition_editor,
              "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見る・直す。種類別の登録が無い型式だけ、こちらの値が入ります"),
             ("ピッチエラー補正…", self.show_pitch_correction,
@@ -16052,6 +16054,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reload_kind_table()          # 登録し直したあとの表を読み直す（問題があれば状態欄に出る）
         if self.active_kind():
             self.on_model_entered()
+
+    def show_model_overview(self, model=None):
+        """型式ごとの登録を1枚で見る（model_overview_ui）。「まだ」を押すと、その型式の登録の窓へ。"""
+        from .model_overview_ui import ModelOverviewDialog
+        if model is None or isinstance(model, bool):
+            model = self.e_model.text().strip() if hasattr(self, "e_model") else ""
+        ModelOverviewDialog(self, self.settings, model=model, open_register=self.show_kind_conditions).exec()
 
     def kind_screen_values(self):
         """その場の測定条件（画面の値）を、種類別の表の欄にしたもの。分割・再現性は今のモードで要る分だけ。"""

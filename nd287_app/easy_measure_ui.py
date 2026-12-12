@@ -30,6 +30,9 @@ QLabel { background:transparent; color:#17212B; }
 QWidget#gbox { background:#FFFFFF; }
 QLabel#cap { color:#5A6876; font-size:12px; font-weight:700; }
 QLabel#big { font-size:30px; font-weight:900; }
+QLabel#huge { font-size:40px; font-weight:900; }
+QLabel#hugemid { font-size:22px; font-weight:900; }
+QLabel#alarmbar { background:#C8362B; color:#FFFFFF; font-size:22px; font-weight:900; border-radius:8px; padding:8px 14px; }
 QLabel#mid { font-size:16px; font-weight:800; }
 QLabel#txt { font-size:13px; }
 QLabel#small { font-size:12px; color:#5A6876; }
@@ -235,9 +238,18 @@ class MeasureView(QtWidgets.QWidget):
         self.setStyleSheet(QSS)
         self.clock = clock
         self._t0, self._seq = None, None
-        root = QtWidgets.QHBoxLayout(self)
+        outer = QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
+        # 値が来ないとき、画面の上に赤い帯を横いっぱいに出す（機械の前から見える。案12）
+        self.bar_alarm = _label("", "alarmbar")
+        self.bar_alarm.setAlignment(QtCore.Qt.AlignCenter)
+        self.bar_alarm.setVisible(False)
+        outer.addWidget(self.bar_alarm)
+        root = QtWidgets.QHBoxLayout()
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
+        outer.addLayout(root, 1)
         # ---- 左: グラフ
         gcard, gv = _card()
         top = QtWidgets.QHBoxLayout()
@@ -267,18 +279,15 @@ class MeasureView(QtWidgets.QWidget):
         sv = QtWidgets.QVBoxLayout(side)
         sv.setContentsMargins(0, 0, 0, 0)
         sv.setSpacing(8)
-        self.lbl_care = _label("終わるまで、機械と測定器にさわらないでください。"
-                               "小さなずれ（1度の 3600 分の1）を測っているので、ゆれが値に入ります。", "warn")
+        self.lbl_care = _label("終わるまで、機械と測定器にさわらないでください。", "warn")
+        self.lbl_care.setToolTip("小さなずれ（1度の 3600 分の1）を測っているので、ゆれが値に入ります。")
         sv.addWidget(self.lbl_care)
         c1, v1 = _card()
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(10)
-        self.lbl_count = _label("", "big", wrap=False)
-        self.lbl_remain = _label("", "mid", wrap=False)
-        self.lbl_remain.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignBottom)
-        row.addWidget(self.lbl_count)
-        row.addWidget(self.lbl_remain, 1)
-        v1.addLayout(row)
+        # 3m 離れて読める大きさ（案12）: 「87 ／ 168 点」と「あと約 3 分」を上下に大きく
+        self.lbl_count = _label("", "huge", wrap=False)
+        self.lbl_remain = _label("", "hugemid", wrap=False)
+        v1.addWidget(self.lbl_count)
+        v1.addWidget(self.lbl_remain)
         self.bar = QtWidgets.QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(12)
@@ -388,6 +397,8 @@ class MeasureView(QtWidgets.QWidget):
         self.lbl_warn.setVisible(bool(warn))
         self.lbl_stall.setText(stall)
         self.lbl_stall.setVisible(bool(stall))
+        self.bar_alarm.setText("⚠ " + stall if stall else "")
+        self.bar_alarm.setVisible(bool(stall))
         try:
             self.graph.refresh(host, live=True)
         except Exception:

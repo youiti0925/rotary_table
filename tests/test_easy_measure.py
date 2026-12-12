@@ -164,6 +164,27 @@ class TestRealScreens(unittest.TestCase):
         d._refresh()
         self.assertEqual(v.graph.points, 8)
 
+    def test_red_bar_when_values_stop_coming(self):
+        """案12: 値が来ないときは、画面の上に赤い帯を横いっぱいに出す。来ていれば出さない。"""
+        from nd287_app import live_guide as LG
+        w, d = self.w, self.dlg
+        d._enter(F.INDEX["measuring"])
+        w.start()
+        w.take_manual()
+        d._refresh()
+        v = d.v_measure
+        self.assertTrue(v.bar_alarm.isHidden())
+        orig = LG.stall_watch
+        LG.stall_watch = lambda *a, **k: "もう 90 秒、値が入っていません"
+        try:
+            b = w.better
+            b.live._last_t = b.live.clock() - 100
+            d._refresh()
+        finally:
+            LG.stall_watch = orig
+        self.assertFalse(v.bar_alarm.isHidden())
+        self.assertIn("90 秒", v.bar_alarm.text())
+
     def test_summary_shows_the_same_values_as_the_right_table(self):
         w, d = self.w, self.dlg
         d._enter(F.INDEX["measuring"])

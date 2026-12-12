@@ -1908,12 +1908,19 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _cond_from_panel(self, query, tilt=None):
         """製品の頁（型式が空で始めた流れ）で登録が無かった: 型式を先に入れたときと同じ「測り方を確かめる」頁へ。
         選び終わって次へ進むと、同じ伝票番号・測る軸で製品の頁から続ける（2026-12-12 利用者・決まり）。"""
-        if query:
+        if isinstance(query, dict):                        # 製品データなしで進んでいた
+            self.ctx["other_preset"] = dict(query)
+        elif query:
             self.ctx["other_preset"] = {"query": query, "measure_tilt": tilt}
 
         def go():
             if self._wiz is not None and not self._close_wizard():
                 return
+            if tilt is not None:                           # 測る軸のまま（2026-12-12 本物の画面: 傾斜を選んだのに回転分割で開いた）
+                try:
+                    self.host.easy_cond_mode(self._default_cond_kind(), bool(tilt))
+                except Exception:
+                    pass
             self.history.append(self.i)
             self._enter(INDEX["cond_check"])
         QtCore.QTimer.singleShot(0, go)

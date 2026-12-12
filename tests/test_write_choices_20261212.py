@@ -506,7 +506,7 @@ class TestCondFlowFromProductPage(PanelBase):
         p._render()
         btn = next(w for w in self._labs(p) if type(w).__name__ == "QPushButton" and w.text().startswith("測り方を決める"))
         btn.click()
-        self.assertEqual(went, [("50014984", None)])
+        self.assertEqual(went[0][0], "50014984")
 
     def test_once_chosen_is_not_asked_again(self):
         p = self.panel(cond_flow=lambda q, t: None, cond_once_fn=lambda: True)
@@ -572,3 +572,30 @@ class TestPatternWalkFixes(PanelBase):
         self.assertEqual(dlg._default_cond_kind(), "division")
         host.current_mode = lambda: "傾斜再現性"
         self.assertEqual(dlg._default_cond_kind(), "repeat")
+
+
+class TestPatternWalkFixes2(PanelBase):
+    def test_new_kata_search_drops_old_product(self):
+        p = self.panel()
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        self.assertTrue(p.products)
+        p.e_kata.setText("ZZZ-99")
+        p.planner.search_model = lambda q, cancel=None, progress=None: {"groups": []}
+        p._kata_search()
+        self.assertEqual(p.products, [])
+        self.assertFalse(p.b_main.isEnabled())
+
+    def test_no_data_comes_back_to_the_same_place(self):
+        went = []
+        p = self.panel(cond_flow=lambda q, t: went.append(q), cond_once_fn=lambda: False)
+        p.start()
+        p.kata_query = "ZZZ-99"
+        p._no_data_go(True)
+        p._cond_flow_go()
+        self.assertEqual(went, [{"no_data": True, "model": "ZZZ-99"}])
+        p2 = self.panel(preset={"no_data": True, "model": "ZZZ-99"})
+        p2.start()
+        self.assertTrue(p2._no_data)
+        self.assertEqual(p2.products[0]["kind"], "傾斜")

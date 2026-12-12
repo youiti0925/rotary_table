@@ -617,7 +617,15 @@ class MachineInPanel(QtWidgets.QWidget):
                 pass
         self._spawn(lambda: M.read_machine(self.settings, self.factory, port_open=self.port_open), self._on_probe)
         pre = self.env.get("preset") or {}
-        if pre.get("query"):                              # 2軸のもう片方を測る: 同じ伝票番号（型式）と、測る方を初めから入れる
+        if pre.get("no_data") is not None:               # 製品データなしで進んでいた所へもどる
+            try:
+                self.kata_query = str(pre.get("model") or "")
+                if getattr(self, "e_kata", None) is not None:
+                    self.e_kata.setText(self.kata_query)
+                self._no_data_go(bool(pre["no_data"]))
+            except Exception:
+                pass
+        elif pre.get("query"):                              # 2軸のもう片方を測る: 同じ伝票番号（型式）と、測る方を初めから入れる
             try:
                 self.e_seiban.setText(str(pre["query"]))
                 self._search()
@@ -1192,7 +1200,13 @@ class MachineInPanel(QtWidgets.QWidget):
             q = self.e_seiban.text().strip()
         except Exception:
             q = ""
-        self.env["cond_flow"](q, self.measure_tilt if self.two_axis() else None)
+        if getattr(self, "_no_data", False) and self.products:      # 製品データなしで進んでいた: もどったら同じ所（型式・測る軸）から
+            q = {"no_data": self.products[0].get("kind") == "傾斜", "model": self._model()}
+        try:
+            tilt = bool(self._cond_state()["tilt"])         # 測る軸（1軸の製品・データなしでも）。測り方の頁を、この軸で開く
+        except Exception:
+            tilt = self.measure_tilt
+        self.env["cond_flow"](q, tilt)
 
     def _cond_pick_kind(self, kind):
         try:
@@ -1443,6 +1457,12 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         self.kata_query, self.kata_res, self._kata_busy = q, None, True
         self._kata_prog_text = ""
+        if self.products:                                  # 前に決めた製品を残さない（2026-12-12 本物の画面: ZZZ-99 で見つからないのに TWA-200 のまま次へ進めた）
+            self.products, self.products_all, self._filtered = [], [], False
+            self.measure_tilt, self.connect_both = None, False
+            self.cand = {"units": [], "assign": {}, "notes": []}
+            self.unit = ""
+            self.job, self.rows = None, []
         self._kata_gen = getattr(self, "_kata_gen", 0) + 1
         gen = self._kata_gen
         self._render()
@@ -1538,7 +1558,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB)
         models = sorted({p["model"] for p in self.products if p["model"]})
         if models:
-            self._lab("型式: " + "・".join(models) + "（製品のデータから入れました）", GREY)
+            self._lab("型式: " + "・".join(models) + ("（手で入れた型式です。製品データはありません）" if getattr(self, "_no_data", False) else "（製品のデータから入れました）"), GREY)
         self._semi_choices()
 
     # ---------------------------------------------------------------- 位置を読む検出器（フルクロの製品だけ）
@@ -1687,29 +1707,26 @@ class MachineInPanel(QtWidgets.QWidget):
         self._reveal_later()                               # さがした下の「今回測るのは」・測り方の札まで送る（2026-12-12 隠れていて次へが押せない訳が見えなかった）
 
     def _reveal_later(self):
-        for ms in (60, 250):
+        for ms in (60, 250, 800):                          # 型式でさがすの札を見せる送り（600ms まで）より後にも
             QtCore.QTimer.singleShot(ms, self._reveal_choice)
 
     def _reveal_choice(self):
-        """製品の頁で、いま人が選ぶ所（2軸の測る方 → つなぐ軸 → 測り方の札の下の端）が見えるように送る。"""
+        """製品の頁で、いま人が選ぶ所（2軸の測る方 → つなぐ軸）が見えるように送る。それ以外は下の端（測り方の札）まで送る。"""
         try:
             if self.page != "order":
                 return
+            self.right_w.layout().activate()
             mb, cb = getattr(self, "measure_btns", {}) or {}, getattr(self, "connect_btns", {}) or {}
+            w = None
             if self.two_axis() and self.measure_tilt is None and mb.get(True) is not None:
                 w = mb[True]
             elif self.two_axis() and cb.get(False) is not None:
                 w = cb[False]
+            if w is not None and self.right_w.isAncestorOf(w):
+                self.right_scroll.ensureWidgetVisible(w, 0, 60)
             else:
-                lay = self.extra
-                w = None
-                for i in range(lay.count() - 1, -1, -1):
-                    it = lay.itemAt(i)
-                    if it is not None and it.widget() is not None and it.widget().isVisible():
-                        w = it.widget()
-                        break
-            if w is not None:
-                self._show_widget(w)
+                sb = self.right_scroll.verticalScrollBar()
+                sb.setValue(sb.maximum())
         except (RuntimeError, AttributeError):
             pass
 

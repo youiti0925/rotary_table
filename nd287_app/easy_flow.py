@@ -84,6 +84,56 @@ STEPS = [
                 "「＋送り」のボタンを、テーブルが止まるまで押し続けます。"], part="jog", zoom="jog"),
     dict(id="prog_done", ch=None, fl={"program": 2}, kind="info", title="入りました",
          lines=["機械に入れ終わりました。"], art="auto_done", button="ホームへ"),
+    # ---- 社内の作業標準「クレードルタイプ傾斜作業手順」（K30-099 2版）の準備（2026-12-12 利用者「作業標準も入れて、誰でもできるように」）。
+    # 傾斜を測るときだけ出す（needed）。人が機械でやること（機械から読めない）なので「やりました」で進む。写真は作業標準の写真（help_images/ws_tilt_*.jpg）。
+    # 1つの製品で最初の1回だけ（分割のあとの再現性・フル→セミの2つ目では出さない。ctx["ws_done"]）。
+    dict(id="ws_tools", ch=3, kind="machine", title="傾斜を測る道具をそろえる",
+         lines=["縦型の分割測定機・ベース・分割用の面板の組（シャフト・面板・インロー）と締め付けボルト。",
+                "ダイヤルゲージ（1目盛り 0.002mm）と長いスタンド・白ブロックゲージ（10mm か 7mm）・スケアブロックゲージ・長いスケアブロックゲージ。",
+                "チェックシート: デスクトップの「K32⇔Q20特注機_検査チェックシート」→「RTT(Q20-861)」→「RTT-4XX」。機種専用のシートがあれば、そちらを使います。"],
+         art="table", ws_photo="ws_tilt_01_tools"),
+    dict(id="ws_check", ch=3, kind="machine", title="仕様を確かめ、テーブルを見る",
+         lines=["手配書・品質規格・外観図で、仕様・測る項目・使う角度の範囲を確かめます。",
+                "定盤とテーブルをきれいにし、キズ・錆・巣（小さな穴）がないか見ます。あれば職長に知らせます。",
+                "制御装置とのケーブルのつなぎ間違いがないか、モーターの電流の値に異常がないかも見ます。"],
+         art="table"),
+    dict(id="ws_plate", ch=3, kind="machine", title="面板の組を、テール側に仮締めする",
+         lines=["シャフト・面板・インローの3つを組み合わせたものを、テール側に仮締めします。",
+                "本締めは、このあと振れを合わせてからです。"],
+         art="table", ws_photo="ws_tilt_03_plate"),
+    dict(id="ws_base", ch=3, kind="machine", title="ベースを置き、その上に分割測定機を置く",
+         lines=["シャフトの位置が高く、分割測定機が届かないので、ベースを置きます。",
+                "ベースの高さは機種で違います。高さが合うものを使います。"],
+         art="table", ws_photo="ws_tilt_04_on_base"),
+    dict(id="ws_runout", ch=3, kind="machine", title="シャフトの振れを合わせて、本締めする",
+         lines=["ダイヤルゲージをシャフトに当て、使う角度の範囲の中で、振れを 0.005mm 以内に合わせます（範囲は外観図で確かめる）。",
+                "合ったら、面板の締め付けボルトを本締めします。"],
+         art="table", ws_photo="ws_tilt_05_runout"),
+    dict(id="ws_height", ch=3, kind="machine", title="分割測定機の高さを、シャフトに合わせる",
+         lines=["分割測定機の側面のハンドルを回して、高さを合わせます。",
+                "ダイヤルゲージで見た相互差が ±0 になるようにします。"],
+         art="table", ws_photo="ws_tilt_06_height"),
+    dict(id="ws_air", ch=3, kind="machine", title="エアーで分割測定機を寄せて、止める",
+         lines=["分割測定機にエアーをつなぎます。つまみが上＝動かせる、下＝止まる。",
+                "つまみを上にして、シャフトの頭が全部入るくらいまで動かし、つまみを下にもどして止めます。横から見ると、シャフトの先が見えます。"],
+         art="table", ws_photo="ws_tilt_07_air"),
+    dict(id="ws_lever", ch=3, kind="machine", title="レバーで前に出して、つまみを手で締める",
+         lines=["側面のレバーを倒して、写真くらいまで前に出します。分割測定機とシャフトは、くっつけません。",
+                "横のつまみを、ゆるまない程度に手で締めます。つまみとイモネジが付いた分割測定機もあるので、そのつど確かめます。"],
+         art="table", ws_photo="ws_tilt_08_lever"),
+    dict(id="ws_parallel", ch=3, kind="machine", title="回転テーブルの平行を出す",
+         lines=["回転テーブルの面を、平行に合わせます。",
+                "歯車のすき間（バックラッシ）が効くので、合わせるときに動かす向きに気をつけます。"],
+         art="table"),
+    dict(id="ws_counter", ch=3, kind="machine", title="表示器をつないで、0 にする",
+         lines=["完了信号の線を、制御装置につなぎます。",
+                "表示器の線を分割測定機につなぎ、表示器の電源を入れます（電源のスイッチは後ろ）。",
+                "表示の＋と－の向きを確かめます。平行を出した位置なので、ここで表示器を 0 にします。"],
+         art="counter"),
+    dict(id="ws_backlash", ch=3, kind="machine", title="バックラッシ補正が 0 か確かめる",
+         lines=["PC が機械から、測る軸のパラメータ 1851（バックラッシ補正量）と 1852（早送りのときのバックラッシ補正量）を読みます。",
+                "0 でないときは、組立の人がその値をパラメータ表に書いたか確かめてから、機械で 0 にします。"],
+         art="backlash", detect="backlash_zero"),
     dict(id="fields", ch=3, kind="input", title="機番・名前・温度を入れる",
          lines=["型式と測り方は、もう入っています。"], art="table"),
     dict(id="dial_mem", ch=3, kind="machine", title="つまみをメモリ運転に合わせる",
@@ -107,10 +157,21 @@ STEPS = [
          lines=["終わるまで、機械と測定器にさわらないでください。"], art="measure"),
     dict(id="summary", ch=5, kind="pc", title="こういう結果でした",
          lines=[], art="verdict", button="保存へ進む ▶"),
+    dict(id="ws_record", ch=5, kind="machine", title="品質規格とチェックシートに書く",
+         lines=["分割: 前の画面の精度を書きます。正と逆があるときは、大きい方を精度にします。",
+                "再現性: 出た再現精度の値を書きます。"],
+         art="verdict"),
     dict(id="result", ch=5, kind="pc", title="名前を決めて、保存する",
          lines=[], art="verdict", button="保存する"),
     dict(id="rz_return", ch=5, kind="pc", title="フルクロにもどしますか？",
          lines=["セミクロで測り終わりました。", "もどす・もどさないは、どちらでも選べます。"], art="renzoku"),
+    dict(id="ws_after", ch=5, kind="machine", title="このあと: ほかの検査と、片付け",
+         lines=["クローズでも測るときは、パラメータをクローズに変えて、同じ手順で分割と再現を測ります。分割測定機と表示器は、つないだままにします。",
+                "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90° の平行）をチェックシートに書き写します。",
+                "高さ・センターハイト・通りの差を測ります（傾斜 90°・-90° は、表示器の値で合わせる）。",
+                "全部が規格の中か確かめ、検査表の Excel に入れて品質規格に書き写します。"
+                "片付けは、制御装置と PC の電源を切り、線を全部外し、手で締めたつまみとイモネジをゆるめてから分割測定機を外します。"],
+         art="table"),
     dict(id="finish", ch=5, kind="info", title="おつかれさまでした",
          lines=["保存しました。"], art="verdict_saved", button="ホームへ"),
     dict(id="open_past", ch=None, fl={"results": 0}, kind="pc", title="保存した結果をえらぶ",
@@ -162,6 +223,19 @@ WHY = {
     "axis_on": "「取り外し」（その軸を使わない）のままだと、その軸は使えず、動きません。使う軸だけ、有効にします。",
     "jog_origin": "軸選択のつまみと「＋送り」は、人が手で軸を動かすときだけ使います。この操作盤は6つの軸で「＋送り」を1組だけ共用しているので、"
                   "動かす軸をつまみで選びます。測定が始まると、プログラムが軸を動かすので、どちらも使いません。",
+    "ws_tools": "途中で取りに行くと、取り付けた分割測定機にさわったり、時間がたって温度が変わったりします。最初に全部そろえます。",
+    "ws_check": "使う角度の範囲で、このあとの振れの合わせ方と測る範囲が決まります。キズや汚れは、取り付けと値をくるわせます。",
+    "ws_plate": "分割測定機の軸を、傾斜の回る中心にそろえてつなぐための台です。振れを見ながら動かせるよう、まだ仮締めにします。",
+    "ws_base": "分割測定機の軸の高さを、テーブルのシャフトの高さに近づけるためです。",
+    "ws_runout": "シャフトが傾斜の回る中心からずれていると、分割測定機の軸がふられて、角度の値に誤差が入ります。",
+    "ws_height": "分割測定機の軸とシャフトの高さがずれたままつなぐと、無理な力がかかって値がくるいます。",
+    "ws_air": "重い分割測定機を、エアーで浮かせて軽く動かすためです。止めないと、測っているあいだに動きます。",
+    "ws_lever": "くっつけると、テーブルが動いたときに分割測定機が引っぱられて、値がくるいます。",
+    "ws_parallel": "ここが 0° の基準になります。このあと、この位置で表示器を 0 にします。",
+    "ws_counter": "完了信号は、機械が止まったことを知らせる合図で、そのときの表示器の値が PC に入ります。＋と－が逆だと、ずれの向きが逆に記録されます。",
+    "ws_backlash": "分割はバックラッシ補正を 0 にして測る決まりです。補正が入ったままだと、テーブルそのものではなく、機械が補正したあとの値を測ることになります。",
+    "ws_record": "品質規格とチェックシートは、出荷の記録です。PC の保存とは別に、決まった用紙に残します。",
+    "ws_after": "分割測定機と表示器をつないだままにすると、センターハイトを測るときに、傾斜の角度を表示器で正しく合わせられます。",
     "fields": "機番は保存するファイルの名前に、温度はバックラッシの規格を決めるのに、名前はだれが測ったかの記録に使います。",
     "dial_mem": "メモリ運転は、機械に入れたプログラムを動かすモードです。測定プログラムは、このモードで動かします。",
     "prog_select": "機械には、プログラムがいくつも入っています。今回動かす測定プログラムを、番号で選びます。",
@@ -243,7 +317,7 @@ def step(step_id):
 
 # ------------------------------------------------------------------ 機械の状態
 
-def machine_state(status=None, alarms=None, *, online=False, detached=None):
+def machine_state(status=None, alarms=None, *, online=False, detached=None, backlash=None):
     """読んだ値から st を作る。status は cnc_statinfo の {"values":{…}}、alarms は [{"code":…}]。
     読めていないものは None。"""
     vals = (status or {}).get("values") or {}
@@ -257,6 +331,8 @@ def machine_state(status=None, alarms=None, *, online=False, detached=None):
         "pw": any(c.startswith("PW") for c in codes),   # PW0000（電源を入れ直してください）など
         # 取り外し中の軸の文字（操作盤のスイッチ＝PMC の G0124/F0110 から）。None=読めていない
         "detached": None if detached is None else [str(a).upper() for a in detached],
+        # 軸の文字 → {"1851": 値, "1852": 値}（作業標準の「バックラッシ補正が 0 か」で読むときだけ。None=読んでいない）
+        "backlash": None if backlash is None else {str(k).upper(): dict(v or {}) for k, v in backlash.items()},
         "codes": codes,
         # None=読めていない（空の一覧=アラームなし とは別）
         "alarms": None if alarms is None else
@@ -287,6 +363,68 @@ def detach_status_line(axes, detached):
         return "機械を読んだ結果: いま取り外し中の軸は " + "・".join(f"{a}軸" for a in detached) + " です。"
     return "機械を読んだ結果: 取り外し中の軸はありません。"
 
+BACKLASH_PARAMS = ("1851", "1852")      # バックラッシ補正量／早送りのときのバックラッシ補正量（作業標準: 分割は 0 で測る）
+
+
+def _num(v):
+    try:
+        return float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def backlash_state(axes, backlash):
+    """測る軸の 1851・1852 を読んだ結果 → (状態, [(軸, 番号, 値)] 0 でないもの)。
+    状態: "zero"（全部 0）/ "nonzero"（0 でないものがある）/ "unknown"（読めていない・測る軸が分からない）。"""
+    axes = [str(a or "").upper()[:1] for a in (axes or []) if a]
+    if not axes or backlash is None:
+        return "unknown", []
+    bad, unread = [], False
+    for a in axes:
+        got = backlash.get(a)
+        if not got:
+            unread = True
+            continue
+        for no in BACKLASH_PARAMS:
+            v = _num(got.get(no))
+            if v is None:
+                unread = True
+            elif v != 0:
+                bad.append((a, no, got.get(no)))
+    if bad:
+        return "nonzero", bad
+    return ("unknown", []) if unread else ("zero", [])
+
+
+def backlash_rows(axes, backlash):
+    """絵に出す [(軸の文字, 番号, 値 or None)]。"""
+    axes = [str(a or "").upper()[:1] for a in (axes or []) if a]
+    if not axes and backlash:
+        axes = sorted(backlash)
+    out = []
+    for a in axes:
+        got = (backlash or {}).get(a) or {}
+        for no in BACKLASH_PARAMS:
+            out.append((a, no, got.get(no)))
+    return out
+
+
+def backlash_line(axes, backlash):
+    """バックラッシ補正の手順の「機械の様子」の1行 (kind, 文)。"""
+    state, bad = backlash_state(axes, backlash)
+    names = "・".join(f"{str(a).upper()[:1]}軸" for a in (axes or []) if a)
+    if not names:
+        return ("wait", "測る軸が分かりません。操作盤のパラメータの画面で 1851・1852 を見て、0 なら「やりました」を押します")
+    if state == "zero":
+        return ("ok", f"機械を読んだ結果: {names}の 1851・1852 は 0 です")
+    if state == "nonzero":
+        vals = "　".join(f"{a}軸 {no}={v}" for a, no, v in bad)
+        return ("stop", f"0 ではありません（{vals}）。パラメータ表に書いてあるか確かめてから、0 にします")
+    if backlash is None:
+        return ("wait", "機械から読んでいます…")
+    return ("wait", f"{names}の 1851・1852 を読めませんでした。操作盤のパラメータの画面で見て、0 なら「やりました」を押します")
+
+
 OFFLINE = machine_state(None, None, online=False)
 
 
@@ -311,6 +449,8 @@ def is_done(detect, st, track=None):
         return st["run"] == RUN_RUNNING
     if detect == "cycled":
         return bool(track.get("offline")) and not st["pw"]
+    if detect == "backlash_zero":                    # 測る軸（track["axes"]）の 1851・1852 が、ぜんぶ 0
+        return backlash_state(track.get("axes"), st.get("backlash"))[0] == "zero"
     if detect == "other_off":                        # 測らない軸（track["other"]）が、ぜんぶ取り外し中
         det, other = st.get("detached"), track.get("other") or []
         return det is not None and bool(other) and all(str(a).upper() in det for a in other)
@@ -323,6 +463,8 @@ def can_detect(detect, st):
         return detect == "online"
     if detect == "other_off":
         return st.get("detached") is not None
+    if detect == "backlash_zero":                    # つながっていれば、この手順のあいだ PC が読む（測る軸が分からないときは easy_mode が人のボタンを出す）
+        return True
     key = {"estop_off": "emergency", "estop_on": "emergency", "aut_mdi": "aut", "aut_mem": "aut", "aut_ref": "aut", "running": "run"}.get(detect)
     if key is None:
         return detect == "cycled"
@@ -392,6 +534,18 @@ def needed(step_id, st, ctx):
         return bool(ctx.get("ref_needed")) and origin
     if step_id in ("counter0", "start2"):
         return bool(ctx.get("counter_reset", True))
+    if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
+        if not (ctx.get("tilt") and ctx.get("ws_on", True)) or ctx.get("rz_return_mode"):
+            return False
+        if step_id == "ws_record":
+            return True
+        if step_id == "ws_after":                    # 続けてもう1つ測るときは、最後の1回のあとだけ
+            return bool(ctx.get("ws_last", True))
+        if ctx.get("ws_done"):                       # 準備は1つの製品で最初の1回だけ
+            return False
+        if step_id == "ws_backlash":                 # 機械から読める確かめは、「準備は済んでいる」でも出す
+            return True
+        return not ctx.get("ws_skip")
     if step_id == "axis_off":                        # 2軸テーブルで、測らない軸が分かっているとき。もう取り外してあれば出さない
         other = ctx.get("axis_other") or []
         return bool(other) and not is_done("other_off", st, {"other": other})
@@ -411,6 +565,8 @@ def done_now(step_id, st, ctx, track=None):
         d = s.get("detect")
         if d == "other_off":
             track = dict(track or {}, other=ctx.get("axis_other") or [])
+        if d == "backlash_zero":
+            track = dict(track or {}, axes=ctx.get("ws_axes") or [])
         return bool(d) and is_done(d, st, track)
     if step_id == "choose":
         return bool(ctx.get("params")) and bool(ctx.get("prog"))
@@ -489,6 +645,10 @@ def watch_line(step_id, st, ctx=None, track=None):
     if s["kind"] != "machine" or not d:
         return None
     done = is_done(d, st, track)
+    if d == "backlash_zero":
+        if not st["online"]:
+            return ("wait", "機械が見えません。操作盤のパラメータの画面で 1851・1852 を見て、0 なら「やりました」を押します")
+        return backlash_line((ctx or {}).get("ws_axes"), st.get("backlash"))
     if d == "online":
         return ("ok", "機械が見つかりました") if done else ("wait", "機械をさがしています…")
     if not st["online"]:

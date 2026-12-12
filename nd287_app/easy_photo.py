@@ -50,12 +50,30 @@ def find(name, base):
     return None
 
 
+def _builtin(name):
+    d = builtin_dir()
+    for ext in EXTS:
+        cand = d / (name + ext)
+        if cand.is_file():
+            return cand
+    return None
+
+
 def name_for(art_or_zoom):
     return FOR_ART.get(art_or_zoom)
 
 
+def builtin_dir():
+    """アプリに入れて配る写真（作業標準の写真など）。exe では help_images と一緒に入る。"""
+    return Path(__file__).resolve().parent / "help_images"
+
+
 def step_photo(step, base):
-    """手順（easy_flow の1つ）に合う写真のファイル。無ければ None。"""
+    """手順（easy_flow の1つ）に合う写真のファイル。無ければ None。
+    作業標準の写真（ws_photo）は、`写真` フォルダに同じ名前があればそちら（撮り直した写真）、無ければアプリに入れたもの。"""
+    ws = step.get("ws_photo")
+    if ws:
+        return find(ws, base) or _builtin(ws)
     key = step.get("zoom") or step.get("art")
     name = name_for(key) if key else None
     return find(name, base) if name else None

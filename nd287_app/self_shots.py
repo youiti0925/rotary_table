@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None, kind=False, tilt_art=False):
+def run(out_dir, settings, kata=None, kind=False, tilt_art=False, work_standard=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -154,6 +154,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False):
         return kind_shots(settings, out, say, pump, inside, Poller)
     if tilt_art:
         return tilt_art_shots(settings, out, say, pump, inside, Poller)
+    if work_standard:
+        return work_standard_shots(settings, out, say, pump, inside, Poller)
     code = 0
     try:
         one("1分割", "RNA-250R", "", [("回転", "Z")], ["cond_check", "fields", "axis_on", "start1"], 23, main_shot=True)
@@ -505,6 +507,83 @@ def tilt_art_shots(settings, out, say, pump, inside, Poller):
         box.grab().save(str(out / "機械に入れる_回転か傾斜か.png"))
         say(f"機械に入れる_回転か傾斜か.png: {box.width()}x{box.height()}")
         box.hide()
+        say("おわり（最後まで写せました）")
+    except Exception:
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    return code
+
+
+def work_standard_shots(settings, out, say, pump, inside, Poller):
+    """作業標準（クレードルタイプ傾斜作業手順。2026-12-12）の手順を、入れたアプリの本物のはじめてモードで写す。
+    起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --work-standard`。練習の場所で動く（本番を書かない・機械につながない）。"""
+    from . import easy_flow, easy_mode, nd287
+    from . import gui as G
+    code = 0
+    try:
+        w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(settings))
+        try:
+            w.fit_before_show()
+        except Exception:
+            pass
+        w.showMaximized()
+        pump(12)
+        w.e_model.setText("TWA-160")
+        w.on_model_entered()
+        w.mode_combo.setCurrentText("傾斜分割")
+        w.on_model_entered()
+        pump()
+        say(f"測り方: {w.current_mode()}　傾斜か: {w.is_tilt()}")
+
+        class P(Poller):
+            bl = None
+
+            def want_backlash(self, axes):
+                pass
+
+            def state(self):
+                st = dict(self.st)
+                st["backlash"] = self.bl
+                return st
+        poller = P()
+        d = easy_mode.EasyModeDialog(w, poller)
+        d.show()
+        pump()
+        ws = [s["id"] for s in easy_flow.STEPS if s["id"].startswith("ws_")]
+        cases = [(sid, None) for sid in ws if sid != "ws_backlash"]
+        cases[10:10] = [("ws_backlash", {"B": {"1851": "12", "1852": "12"}}), ("ws_backlash", {"B": {"1851": "0", "1852": "0"}})]
+        for n, (sid, bl) in enumerate(cases, start=1):
+            poller.bl = bl
+            d.ctx["axes"] = [("傾斜", "B")]
+            d.ctx["unit"] = "23"
+            d.flow = "measure"
+            d.history = [easy_flow.INDEX["home"]]
+            d._enter(easy_flow.INDEX[sid])
+            pump()
+            d.st = poller.state()
+            d._refresh()
+            pump()
+            tag = sid + ("" if bl is None else ("_0でない" if bl["B"]["1851"] != "0" else "_0"))
+            f = out / f"{n:02d}_{tag}.png"
+            d.grab().save(str(f))
+            say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}　次へ「{d.b_next.text()}」{'押せる' if d.b_next.isEnabled() else '押せない'}"
+                f"　写真 {'あり' if not d.b_photo.isHidden() else 'なし'}")
+            try:
+                sb = d.right_scroll.verticalScrollBar()
+                if d.right_scroll.isVisible() and sb.maximum() > 0:
+                    say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+            except Exception as e:
+                say(f"　（切れの点検はできませんでした: {e}）")
+        try:
+            d._timer.stop()
+        except Exception:
+            pass
+        d.hide()
+        w.saved = True
+        w.hide()
+        d.deleteLater()
+        w.deleteLater()
+        pump()
         say("おわり（最後まで写せました）")
     except Exception:
         say("★ 途中で止まりました:\n" + traceback.format_exc())

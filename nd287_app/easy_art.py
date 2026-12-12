@@ -551,6 +551,27 @@ def params_manual():
     return _wide(body, "パラメータを手で打つ")
 
 
+def backlash(rows=()):
+    """作業標準「分割はバックラッシ補正 0 で測る」: 機械から読んだ 1851・1852 の値。rows=[(軸の文字, 番号, 値 or None)]。
+    0 は緑、0 でないものは赤、読めていないものは「―」。"""
+    rows = list(rows or [])[:6] or [("", "1851", None), ("", "1852", None)]
+    body = (f'<rect x="60" y="30" width="400" height="{70 + 34 * len(rows)}" rx="10" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="2"/>'
+            + _t(260, 62, 16, "機械の中の値（PC が読む）", fill=FG))
+    for i, (ax, no, v) in enumerate(rows):
+        y = 100 + i * 34
+        try:
+            zero = float(str(v).strip()) == 0
+        except (TypeError, ValueError):
+            zero = None
+        col = "#59636E" if zero is None else ("#16864C" if zero else "#C8362B")
+        val = "―" if v is None else str(v)
+        name = {"1851": "バックラッシ補正", "1852": "早送りのとき"}.get(str(no), "")
+        body += (_t(110, y, 15, f"{ax + '軸 ' if ax else ''}{no}", "start", FG)
+                 + _t(250, y, 13, name, "start", "#59636E")
+                 + _t(430, y, 18, val, "end", col))
+    return _wide(body, "分割は、補正 0 で測る")
+
+
 def prog_manual():
     body = (_cnc(70, 80) + _t(102, 170, 14, "機械", fill=FG)
             + f'<rect x="250" y="40" width="190" height="200" rx="8" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="2"/>'

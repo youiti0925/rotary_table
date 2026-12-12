@@ -26,6 +26,9 @@ class MachinePoller:
         self._thread = None
         self._client = None
         self._axis_names = None          # つないだときに読んだ軸の名前（取り外しのビットを名前にする）
+        self._want_bl = None             # バックラッシ補正（1851・1852）を読む軸の文字。None=読まない（作業標準の手順にいるときだけ読む）
+        self._bl = None
+        self._bl_at = 0.0
         self.last_error = ""
 
     # --- 画面から使う
@@ -64,6 +67,12 @@ class MachinePoller:
 
     def host(self):
         return self._host
+
+    def want_backlash(self, axes):
+        """作業標準の「バックラッシ補正が 0 か」の手順にいる間だけ、その軸の 1851・1852 を読む（読むだけ。書かない）。
+        axes=軸の文字の並び（空なら、つないだ機械の全部の軸）。None でやめる。"""
+        self._want_bl = None if axes is None else [str(a).upper()[:1] for a in axes if a]
+        self._bl, self._bl_at = None, 0.0
 
     def axis_names(self):
         """つないだときに読んだ軸の名前（読めていなければ None）。"""
@@ -118,7 +127,8 @@ class MachinePoller:
             alarms = (self._client.call("alarms") or {}).get("alarms") or []
         except Exception:
             alarms = None                 # 読めなかった（「アラームなし」とは別。推測で空にしない）
-        self._set(easy_flow.machine_state(status, alarms, online=True, detached=self._read_detached()))
+        self._set(easy_flow.machine_state(status, alarms, online=True, detached=self._read_detached(),
+                                          backlash=self._read_backlash()))
         return self.state()
 
     def _read_detached(self):
@@ -131,6 +141,29 @@ class MachinePoller:
         except Exception:
             return None
         return easy_flow.detached_axes(self._axis_names, g[0], f[0])
+
+    def _read_backlash(self):
+        """測る軸の 1851・1852（2秒ごと）。頼まれていない・軸の名前が読めていないときは None。"""
+        want = self._want_bl
+        if want is None or not self._axis_names:
+            return None
+        if self._bl is not None and time.time() - self._bl_at < 2.0:
+            return self._bl
+        names = [str(n).upper()[:1] for n in self._axis_names]
+        out = {}
+        for a in (want or names):
+            if a not in names:
+                continue
+            got = {}
+            for no in easy_flow.BACKLASH_PARAMS:
+                try:
+                    r = self._client.call("param_read", {"no": int(no), "label": f"A{names.index(a) + 1}"}) or {}
+                    got[no] = r.get("value")
+                except Exception:
+                    got[no] = None
+            out[a] = got
+        self._bl, self._bl_at = out, time.time()
+        return out
 
     def _run(self):
         while not self._stop.is_set():

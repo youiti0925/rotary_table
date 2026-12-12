@@ -90,6 +90,7 @@ DEFAULTS = dict(
     wizard_prog_choice="one",   # かんたん作成 段④の前回の分け方（one/two/division/repeat）
     fanuc_return_to_start=True,
     fanuc_counter_reset=True,   # 先頭にカウンターリセット（M00）を入れる
+    easy_work_standard=True,    # はじめてモード: 傾斜を測るとき、社内の作業標準（クレードルタイプ傾斜作業手順）の準備・記入・片付けの手順を出す
     # クランプ分割: 各測定点でクランプ→読取→アンクランプ（軸ロックして測る）
     fanuc_clamp_enabled=False,
     fanuc_clamp_mcode="M10",      # クランプ信号Mコード（軸ごとに決まる。例 4軸 M10）

@@ -312,7 +312,7 @@ class RenzokuMixin:
             self._notice = f"次の1台を始められませんでした: {e}"
         prev_choice = dict(prog=self.ctx.get("prog") or "auto", params=self.ctx.get("params") or "auto")      # 人が選んだ「手で」を引き継ぐ
         self.ctx.update(RZ_CTX_RESET)
-        self.ctx.update(rz_unit=unit, rz_prev_model=model, handoff=False, skip_machine=False, cycled=False,
+        self.ctx.update(rz_unit=unit, rz_prev_model=model, ws_done=False, ws_skip=False, handoff=False, skip_machine=False, cycled=False,
                         cycled_in_wizard=False, powered_on=False, prog=prev_choice["prog"], params=prev_choice["params"], finish_seen=False)
         self.history.append(self.i)
         self._enter(INDEX["rz_plan"])

@@ -5508,12 +5508,43 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         box.exec()
         return box.clickedButton() is b_ok
 
+    def _range_ok(self):
+        """動かす軸に範囲（1320/1321）が入っていたら、送る前に止めて人に確かめる（2026-12-12 29号機で客先の範囲のまま測りかけた）。
+        控え（機械の今の全部の値）から読む。読めなければ聞かない。"""
+        from . import easy_machine_in as EM
+        try:
+            raw = (Path(self._backup[0]) / "パラメータ.DAT").read_bytes().decode("cp932", errors="replace")
+        except Exception:
+            return True
+        lines = []
+        for a in easy_flow.program_axes(self._nc):
+            if a in EM.AXES:
+                plus, minus, limited = EM.axis_limits(raw, f"A{EM.AXES.index(a) + 1}")
+                if limited:
+                    lines.append(f"{a}軸: {minus:+g}°〜{plus:+g}°")
+        if not lines:
+            return True
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle("動かす軸の範囲")
+        box.setText("動かす軸に、範囲（1320/1321）が入っています。<br><b>" + "<br>".join(lines) + "</b><br>"
+                    "測る範囲がこの中に入らないと、範囲の端で機械が止まります。<br>"
+                    "入らないときは、かんたん作成で「ソフトリミット：無効化する」にして書き直してください。")
+        b_ok = box.addButton("範囲の中で測る（先へ進む）", QtWidgets.QMessageBox.AcceptRole)
+        b_no = box.addButton("やめる", QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(b_no)
+        box.exec()
+        return box.clickedButton() is b_ok
+
     def _checked(self, chk):
         if chk["reasons"]:
             self.txt_result.setPlainText("今は書けません。\n・" + "\n・".join(chk["reasons"]))
             return
         if self._wizard and not self._axis_safety_ok(ask_unread=False):
             self.txt_result.setPlainText("やめました（測らない軸の取り外しを確かめてから、もう一度押してください。機械には何も書いていません）")
+            return
+        if not self._range_ok():
+            self.txt_result.setPlainText("やめました（動かす軸の範囲 1320/1321 を確かめてから、もう一度押してください。機械には何も書いていません）")
             return
         if self._wizard:                     # 「送る」を押したことが承認（確認の窓は出さない）
             self._write(chk)

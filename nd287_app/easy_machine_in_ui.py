@@ -1750,6 +1750,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 row = QtWidgets.QHBoxLayout()
                 lb = self._lab(f"使う製品データ（{r['kind']}）: {p.get('name') or os.path.basename(p['path'])}",
                                f"font-size:{self._fs(13)}px;", lay=row)
+                lb.setWordWrap(False)                          # 名前は1行で（折り返して読みにくくしない）
                 lb.setToolTip(p["path"])
                 b = QtWidgets.QPushButton("開く")
                 b.setObjectName("back")
@@ -1765,6 +1766,7 @@ class MachineInPanel(QtWidgets.QWidget):
         cmb.setCurrentIndex(max(0, cmb.findData(self.soft)))
         cmb.currentIndexChanged.connect(lambda _i, c=cmb: self._set_soft(c.currentData()))
         cmb.setEnabled(not self._busy)
+        cmb.setStyleSheet(f"font-size:{self._fs(14)}px; padding:4px;")
         self.cmb_soft = cmb
         row.addWidget(cmb, 1)
         self.extra.addLayout(row)
@@ -1832,7 +1834,18 @@ class MachineInPanel(QtWidgets.QWidget):
         self.excluded = ex
         self.job = M.exclude_items(self.job_full, ex)
         self.trial_ok = False
+        sb = self.right_scroll.verticalScrollBar()
+        pos = sb.value()                                       # 描き直しても、見ていた所のまま（上に戻さない）
         self._render()
+        QtCore.QTimer.singleShot(0, lambda: self._keep_scroll(pos))
+
+    def _keep_scroll(self, pos):
+        try:
+            self.right_w.layout().activate()
+            sb = self.right_scroll.verticalScrollBar()
+            sb.setValue(min(sb.maximum(), pos))
+        except RuntimeError:
+            pass
 
     def _list_box(self):
         rows = M.item_rows(self.job["items"])

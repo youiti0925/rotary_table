@@ -80,6 +80,8 @@ class SemiBase(PanelBase):
         if choose:
             self.combos(p)[0].setCurrentIndex(1)
         p._main()
+        if p.page == "how":
+            p._how_choose("unit")
         TestPanel.pick(self, p, unit)
         p._main()
         p._read()
@@ -255,6 +257,8 @@ class TestSemiPlan(SemiBase):
         p.semi = [True]                                           # 画面は選ばせないが、選びが残っていても変換しない
         p.job = None
         p._main()
+        if p.page == "how":
+            p._how_choose("unit")
         TestPanel.pick(self, p, "23")
         p._main()
         p._read()

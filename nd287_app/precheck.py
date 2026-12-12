@@ -36,6 +36,8 @@ def checks(*, nd_ok, nd_dummy, missing, model, has_conditions, same_saved=None, 
         elif has_conditions == "list":
             out.append(dict(level="note", text="選んだ種類の測り方は、まだ登録がありません。今は会社の一覧（今まで）の値で測ります"
                                                "（右の札の『登録する』で、次から自動で入ります）。"))
+        elif has_conditions == "changed":
+            out.append(dict(level="note", text="測定条件は、登録から手で変えてあります（右の札で、登録の値に戻す・この条件で登録し直す、が選べます）。"))
         elif has_conditions:
             out.append(dict(level="ok", text="測定条件は、この型式の登録から入りました。"))
         else:

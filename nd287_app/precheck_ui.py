@@ -107,6 +107,11 @@ class PreWatch(QtCore.QObject):
                 return "list"                                    # 選んだ種類の登録は無い→今までの値（会社の一覧）で入っている
         except Exception:
             pass
+        try:
+            if getattr(w, "_reg_snap", None) is not None and w._reg_diffs():
+                return "changed"                                 # 登録から手で変えてある（「登録から入りました」と言わない）
+        except Exception:
+            pass
         if getattr(w, "_reg_snap", None) is not None:          # 登録（種類別・今までの登録・会社の一覧）の値が入った
             return True
         if getattr(w, "master_cond", None) is not None:

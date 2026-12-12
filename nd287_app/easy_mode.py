@@ -1109,8 +1109,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addWidget(lb)
             self._extra_widgets["reg_done"] = lb
             return
-        text = (f"この測定条件で登録を書き換える: {head}" if r.get("had") else f"この測定条件で登録する: {head}")
-        b = self._act_button(text + "（次から型式と種類を選ぶだけで入ります）", self._finish_register_go)
+        text = "この測定条件で登録を書き換える" if r.get("had") else "この測定条件で登録する"
+        b = self._act_button(f"{text}（{head}。次から型式と種類を選ぶだけで入ります）", self._finish_register_go)
         self._extra_widgets["reg"] = b
         if tail:
             self._small_note(tail.strip())
@@ -2261,11 +2261,23 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._refresh()
 
     def _act_button(self, text, slot):
-        b = QtWidgets.QPushButton(text)
+        # 長い文は、ボタンには前半だけ、カッコの中は下に折り返す小さい字で出す
+        # （ボタンは折り返せず、右の欄が横にはみ出して文が切れていた。会社PC 1280×672 の写真 12-12）
+        main, sep, rest = text.partition("（")
+        note = (sep + rest) if sep and rest.endswith("）") else ""
+        b = QtWidgets.QPushButton(main if note else text)
         b.setObjectName("act")
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(slot)
+        if note:
+            b.setToolTip(text)
         self.extra.addWidget(b)
+        if note:
+            lb = QtWidgets.QLabel(note[1:-1])
+            lb.setWordWrap(True)
+            lb.setStyleSheet("color:#5A6876; font-size:12px;")
+            self.extra.addWidget(lb)
+            b._note_label = lb
         return b
 
     def _build_fields(self):

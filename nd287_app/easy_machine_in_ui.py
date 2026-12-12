@@ -837,6 +837,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_text.setStyleSheet("")
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
+        self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
         self.b_prev.setVisible(self.page in BACK
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         getattr(self, "_page_" + self.page)()
@@ -1137,7 +1138,20 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.products and not (self.two_axis() and self.measure_tilt is None):
             self._cond_box()
         self.b_main.setEnabled(bool(self.products) and not self._semi_busy
-                               and not (self.two_axis() and self.measure_tilt is None))
+                               and not (self.two_axis() and self.measure_tilt is None)
+                               and not self._kind_missing())
+
+    def _kind_missing(self):
+        """測定の種類（モーター／駆動装置／フルクロ）をまだ選んでいない。選ぶまで「次へ」は押せない（種類で保存の名前・条件が変わる。洗い出し B12）。"""
+        if not (self.env.get("set_kind") and self.env.get("chosen_kind_fn")):
+            return False                                # 種類を選べない（覚える所が無い）ところでは止めない
+        try:
+            cs = self._cond_state()
+        except Exception:
+            return False
+        if not cs or cs.get("detector") == "full":
+            return False
+        return bool(cs.get("choices")) and not (cs.get("chosen") or cs.get("kind"))
 
     def _cond_state(self):
         """製品が決まった時点の、測り方の登録の様子。{"tilt","kinds":[種類…],"kind":選んだ種類,"div":division_conditions の結果}。
@@ -1870,8 +1884,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_title.setText("駆動装置で測ります（号機は使いません）")
         self.lbl_text.setText("駆動装置は、モーターと制御装置がセットになっています。社内の号機の制御装置にはつなぎません。"
                               "号機を選ぶ・つなぐ・パラメータを書く・プログラムを送るは、飛ばします。")
-        self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置側の操作の手順は、まだ画面にありません"
-                  "（教えてもらえれば入れます）。", AMBER)
+        self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置の操作は、駆動装置の取扱説明書のとおりに行ってください。", AMBER)
         self._lab("号機で測るときは、もどって「何を測る？」をモーターかフルクロに選び直してください。",
                   f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.b_main.setText("測る準備へ進む ▶")

@@ -346,6 +346,9 @@ class TestKataSearch(PanelBase):
         cards[0].click()
         self.assertTrue(p.products)
         self.assertEqual(p.seiban, "50014984")
+        if p._kind_missing():                                       # 種類を選ぶまで進めない（洗い出し B12）
+            self.assertFalse(p.b_main.isEnabled())
+            p._cond_pick_kind("セミ・モーター")
         self.assertTrue(p.b_main.isEnabled())
         p._main()
         self.assertEqual(p.page, "unit")                            # 合う号機の一覧（選ぶのは人）
@@ -797,6 +800,8 @@ class TestPanelNewOrder(PanelBase):
         p.measure_btns[True].click()                                   # 傾斜を測る
         self.assertTrue(p.measure_tilt)
         p.connect_btns[True].click()                                   # 今回つなぐのは両方（2軸）
+        if p._kind_missing():                                          # 種類を選ぶまで進めない（洗い出し B12）
+            p._cond_pick_kind("セミ・モーター")
         self.assertTrue(p.b_main.isEnabled())
         p._main()
         TestPanel.pick(self, p, "23")

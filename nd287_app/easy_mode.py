@@ -1343,7 +1343,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if c.get("drive_unit") and sid in ("start1", "start2"):
             # 駆動装置: 起動するのは駆動装置の制御装置。手順は、まだ聞いていない（2026-12-12。知ったら入れる）
             lines = ["駆動装置の制御装置で、テーブルを回し始めます（社内の号機の緑のボタンではありません）。",
-                     "駆動装置側の操作の手順は、まだ画面にありません。"]
+                     "駆動装置の操作は、駆動装置の取扱説明書のとおりに行ってください。"]
         if sid == "jog_origin":
             title, lines = easy_flow.origin_lines(self.ctx.get("axes") or (), self.ctx.get("ref_axes"))
         if sid == "axis_on":
@@ -2851,7 +2851,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 if b:
                     label = b
         elif sid == "cond_done" and self.ctx.get("cond_return") is not None:
-            label, go, enabled = "もどる ▶", True, True
+            label, go, enabled = "◀ もどる", True, True
         elif sid == "alarm_look" and getattr(self, "_alarm_return", None):
             label, go, enabled = "もとの手順にもどる", True, True
         elif sid in ("output", "alarm_look", "prog_done", "cond_done"):

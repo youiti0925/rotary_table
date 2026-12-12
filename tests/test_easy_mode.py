@@ -822,7 +822,7 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.sid(dlg), "cond_reg")
         dlg._cond_register()
         self.assertEqual(self.sid(dlg), "cond_done")
-        self.assertEqual(dlg.b_next.text(), "もどる ▶")
+        self.assertEqual(dlg.b_next.text(), "◀ もどる")
         dlg._next()
         self.assertEqual(self.sid(dlg), "cond_check")           # 測るの流れにもどる
         self.assertEqual(dlg.flow, "measure")

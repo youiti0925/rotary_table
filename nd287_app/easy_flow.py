@@ -61,13 +61,13 @@ STEPS = [
          lines=["操作モードのつまみを回します。"], part="dial", zoom="dial", to="MDI", detect="aut_mdi"),
     dict(id="estop_press", ch=1, fl={"program": 0}, kind="machine", title="非常停止を押す",
          lines=["設定を書くあいだは、押したままにします。"], part="estop", zoom="estop_press", detect="estop_on"),
-    dict(id="cond_check", ch=1, kind="pc", title="測り方を確かめる",
-         lines=["型式を入れると、登録してある測り方が自動で入ります。"], art="cond_kind", button="このまま進む ▶"),
     dict(id="rz_plan", ch=1, kind="pc", title="つづけて測ります",
          lines=["この型式は、フルクロとセミクロを続けて測る予定です。"], art="renzoku", button="次へ ▶"),
     dict(id="machine_in", ch=2, fl={"program": 1}, kind="pc", title="製品の設定と測定プログラムを機械に入れる",
          lines=["受注伝票番号を入れると、PC が、その製品を動かせる号機の一覧を出します。", "選んだ号機の機械につないで、軸は自動で決めます。書く前に、いまの中身を PC に控えます。"],
          art="product", button="受注伝票番号から入れる…", skip_button="もう機械に入っている（飛ばす）"),
+    dict(id="cond_check", ch=2, kind="pc", title="測り方を確かめる",
+         lines=["型式を入れると、登録してある測り方が自動で入ります。"], art="cond_kind", button="このまま進む ▶"),
     dict(id="params_manual", ch=2, kind="machine", title="機械で、パラメータを打つ",
          lines=["操作盤で、番号と値を1つずつ打ちます。", "打つ一覧は、下のボタンで見られます。"], art="params_manual",
          button="打つ一覧を見る…"),
@@ -359,9 +359,11 @@ def needed(step_id, st, ctx):
     if step_id == "cond_check" and (ctx.get("rz_pos") or (ctx.get("rz_unit") or 1) >= 2 or ctx.get("rz_return_mode")):
         return False
     params0, prog0 = ctx.get("params") or "auto", ctx.get("prog") or "auto"
-    if (step_id == "cond_check" and ctx.get("cond_missing") and not (params0 == "manual" and prog0 == "manual")
+    if (step_id == "cond_check" and not (params0 == "manual" and prog0 == "manual")
             and not ctx.get("handoff") and not ctx.get("skip_machine")):
-        return False                                  # 型式は、このあと受注伝票番号から入る（先に型式を聞かない。2026-12-05 写真で見つかった）                                  # 型式・種類は最初の1台の最初に決めた。2つ目の工程・載せ替えでは聞き直さない
+        return False                                  # 製品が決まる前は出さない（前の型式の測り方を確かめさせていた。見直し 3）
+    if step_id == "cond_check" and ctx.get("handoff") and prog0 != "manual":
+        return False                                  # プログラムを送った: 測り方は送ったプログラム（種類もプログラムの頁で選んだ）
     if ctx.get("rz_return_mode") and step_id in ("fields", "dial_mem", "prog_select", "override", "start1", "counter0",
                                                   "start2", "measuring", "summary", "result", "prog_manual", "axis_on", "axis_off"):
         return False                                  # フルへもどすだけ（測らない）

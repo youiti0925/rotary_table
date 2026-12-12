@@ -201,3 +201,16 @@ class TestWriteEstop(PanelBase):
             self.assertTrue(any("押されています" in t for t in self.labels(p)))
             p._estop_read({"__error__": "x"})                              # 読めないときは止めない
             self.assertTrue(trial().isEnabled())
+
+
+class TestCondCheckAfterProduct(unittest.TestCase):
+    """測り方の確かめは製品が決まってから。プログラムを送らなかったときだけ出す（見直し 3・11）。"""
+
+    def test_order_and_when(self):
+        from nd287_app import easy_flow as F
+        self.assertLess(F.INDEX["machine_in"], F.INDEX["cond_check"])
+        st = {"online": True, "emergency": 0, "pw": False}
+        self.assertFalse(F.needed("cond_check", st, {}))                                   # 製品の前は出さない
+        self.assertFalse(F.needed("cond_check", st, {"handoff": True}))                    # 送った: 測り方はプログラム
+        self.assertTrue(F.needed("cond_check", st, {"handoff": True, "prog": "manual"}))   # 送らなかった: ここで種類を選ぶ
+        self.assertTrue(F.needed("cond_check", st, {"skip_machine": True}))

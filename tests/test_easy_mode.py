@@ -569,9 +569,7 @@ class TestDialog(unittest.TestCase):
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         self.pass_choose(dlg)
         self.assertEqual(self.sid(dlg), "machine_in")
-        dlg._back()
-        self.assertEqual(self.sid(dlg), "cond_check")
-        dlg._back()
+        dlg._back()                                             # 測り方の確かめは、製品が決まってから（見直し 3）
         self.assertEqual(self.sid(dlg), "choose")
         dlg._back()
         self.assertEqual(self.sid(dlg), "intro")
@@ -810,6 +808,9 @@ class TestDialog(unittest.TestCase):
         dlg.ctx["params"], dlg.ctx["prog"] = "auto", "auto"
         dlg._refresh()
         dlg._next()
+        self.assertEqual(self.sid(dlg), "machine_in")           # 製品より前に、前の型式の測り方を確かめさせない（見直し 3）
+        dlg._skip_machine()                                     # 機械はもう用意してある: 測り方はここで確かめる
+        dlg._next()
         self.assertEqual(self.sid(dlg), "cond_check")           # 測る前に、測り方を確かめる
         self.assertTrue(dlg.b_next.isEnabled())
         dlg._cond_from_check()                                  # その場で決めて登録する
@@ -827,7 +828,7 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.sid(dlg), "cond_check")           # 測るの流れにもどる
         self.assertEqual(dlg.flow, "measure")
         dlg._next()
-        self.assertEqual(self.sid(dlg), "machine_in")
+        self.assertNotIn(self.sid(dlg), ("cond_check", "machine_in"))
         dlg.close()
 
     def test_words_cards_and_dialog(self):

@@ -1237,6 +1237,9 @@ class MachineInPanel(QtWidgets.QWidget):
             # 製品データ（伝票番号の .prm）がセミクロ: フルクロのパラメータ（スケール）は入っていない。測り方は型式から引けるが、機械に書く値は無い
             self._lab("この製品データはセミクロ（スケールの設定なし）です。フルクロの測り方は型式の登録から入りますが、"
                       "機械に書くフルクロのパラメータは、この製品データからは作れません。", AMBER)
+        if (chosen == "フル・スケール付き" or cs.get("detector") == "full") and self.env.get("cond_flow"):
+            # フルクロを測り終えたら続けてセミクロも測る（2026-12-12 利用者）: 測り方の頁で選ぶ（型式から入ったときと同じ所）
+            self._btn("フルクロのあと、続けてセミクロも測る…（測り方の頁で選びます）", self._cond_flow_go, "back")
         div = cs["div"] or {}
         if div.get("params"):
             if self._cond_once():

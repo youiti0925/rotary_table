@@ -87,7 +87,7 @@ class RenzokuMixin:
         head = QtWidgets.QLabel("フルクロのあと、続けてセミクロも測る？")
         head.setObjectName("rz_once_head")
         head.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
-        row.addWidget(head)
+        lay.addWidget(head)                                 # 見出しは上の行に（横にはみ出していた。2026-12-12 本物の画面）
         for label, k in (("測らない", ""), ("モーターで測る", "セミ・モーター"), ("駆動装置で測る", "セミ・駆動装置")):
             b = QtWidgets.QPushButton(("✓ " if k == cur_k else "") + label)
             b.setObjectName("rz_once_" + (k or "none"))

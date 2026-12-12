@@ -14,7 +14,7 @@ import threading
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
-from . import easy_art, easy_flow, easy_live, easy_photo, easy_sound, easy_words, flow_guide, op_log
+from . import easy_art, easy_flow, easy_live, easy_photo, easy_sound, easy_words, flow_guide, op_log, recent_work
 from . import kind_runtime as KR
 from . import renzoku as RZ
 from .easy_renzoku import RenzokuMixin, RZ_CTX_RESET
@@ -639,6 +639,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             t.clicked.connect(lambda _c=False, f=fid: self._start_flow(f))
             hg.addWidget(t, n // 2, n % 2)
             self.tiles[fid] = t
+        self.recent_box = QtWidgets.QVBoxLayout()     # 最近の作業（案10）: 押すと、同じ設定で次の1台を始める
+        self.recent_box.setSpacing(6)
+        hg.addLayout(self.recent_box, (len(easy_flow.FLOWS) + 1) // 2, 0, 1, 2)
+        self._recent_key = None
         self.home.setVisible(False)
         mid.addWidget(self.home, 1)
         root.addLayout(mid, 1)
@@ -847,6 +851,55 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._shown_key = None
         op_log.log("頁", f"{s['id']}（{s['title']}）　{op_log.machine_line(self.st)}")
         self._render()
+
+    def _fill_recent(self):
+        rows = recent_work.load() if hasattr(self.host, "easy_apply_recent") else []
+        key = repr(rows)
+        if key == self._recent_key:
+            return
+        self._recent_key = key
+        while self.recent_box.count():
+            it = self.recent_box.takeAt(0)
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        if not rows:
+            return
+        head = QtWidgets.QLabel("最近の作業（押すと、同じ設定で次の1台を始めます）")
+        head.setStyleSheet("color:#5A6876; font-size:13px; font-weight:700;")
+        self.recent_box.addWidget(head)
+        for r in rows[:3]:
+            b = QtWidgets.QPushButton(f"{recent_work.label(r)}　（{r.get('date', '')}）")
+            b.setObjectName("sub")
+            b.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;text-align:left;}QPushButton:hover{border-color:#1560D4;}")
+            b.clicked.connect(lambda _c=False, rec=dict(r): self._start_recent(rec))
+            self.recent_box.addWidget(b)
+
+    def _start_recent(self, rec):
+        """最近の作業から始める: 型式・測るもの・種類を入れ、機械がそのままかを1回だけ聞く。"""
+        try:
+            self.host.easy_apply_recent(rec)
+        except Exception as e:
+            self._notice = f"最近の作業を入れられませんでした: {e}"
+        self._start_flow("measure")
+        self.ctx["model_seen"] = True
+        if rec.get("unit"):
+            self.ctx["unit"] = str(rec["unit"])
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("最近の作業")
+        box.setText(f"{recent_work.label(rec)} の設定を入れました。\n\n機械は、前に測ったときのまま（製品の設定・測定プログラムが入ったまま）ですか？")
+        yes = box.addButton("そのまま（書く・送るを飛ばす）", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("入れ直す", QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is yes:
+            self._skip_machine()
+
+    def _record_recent(self):
+        try:
+            st = self.host.easy_recent_state()
+            st["unit"] = str(self.ctx.get("unit") or "")
+            recent_work.add(st)
+        except Exception:
+            pass
 
     def _install_click_log(self):
         """押したボタンを記録する（この窓の中のボタンだけ。機械・測定には触らない）。"""
@@ -2815,6 +2868,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             for w in (self.right_scroll, self.art_wrap, self.embed, self.wide, self.status, self.b_next, self.b_back, self.b_pause, self.b_words, self.b_alarm, self.b_skip, self.lbl_count, self.bar):
                 w.setVisible(False)
             self.home.setVisible(True)
+            self._fill_recent()
             self.b_back.setEnabled(False)
             return
         if sid == "alarm_look":
@@ -3547,6 +3601,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _save(self):
         try:
             self.host.easy_save()
+            if getattr(self.host, "saved", False):
+                self._record_recent()
         except Exception as e:
             self._notice = f"保存できませんでした: {e}"
         self._refresh()

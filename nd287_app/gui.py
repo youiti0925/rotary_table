@@ -18000,6 +18000,22 @@ class MainWindow(QtWidgets.QMainWindow):
             raise RuntimeError(getattr(self, "_start_refused", "") or
                                "理由が分かりません。主画面の下の帯に出ている文を見てください")
 
+    def easy_recent_state(self):
+        """最近の作業に残す、いまの設定（型式・測り方・種類・軸）。"""
+        tilt = self.is_tilt()
+        return {"model": self.e_model.text().strip(), "mode": self.current_mode(), "kind": self.chosen_kind(tilt), "tilt": tilt}
+
+    def easy_apply_recent(self, rec):
+        """最近の作業の設定を入れる（型式・測り方・種類。機械・測定には触らない）。"""
+        self.e_model.setText(str(rec.get("model") or ""))
+        self.easy_reset_conditions()
+        self.on_model_entered()
+        if rec.get("mode"):
+            self.mode_combo.setCurrentText(str(rec["mode"]))
+            self.on_model_entered()
+        if rec.get("kind"):
+            self.set_measure_kind(rec["kind"], bool(rec.get("tilt")))
+
     def easy_save(self):
         """セーブ（測定の画面の「セーブ」と同じ。上書きの確認などは、今までどおり出る）。"""
         self.save()

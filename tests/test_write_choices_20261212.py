@@ -328,3 +328,17 @@ class TestNoProductData(PanelBase):
         p._main()
         self.assertEqual(p.page, "prog")
         self.assertTrue(p.params_skipped)
+
+
+class TestCondKindForMeasuredAxis(PanelBase):
+    """製品の頁で選んだ種類は、測る軸（2軸なら選んだ方）の種類として入る（2026-12-12 本物の画面で回転の方に入っていた）。"""
+
+    def test_pick_kind_goes_to_the_measured_axis(self):
+        got = []
+        p = self.panel(set_kind=lambda k, tilt=None: got.append((k, tilt)))
+        p.start()
+        p.products = [{"kind": k, "model": "X", "cap": "", "voltage": "", "motor_id": "", "motor": "", "name": "", "values": {}, "gear": None, "path": ""} for k in ("傾斜", "回転")]
+        p.measure_tilt = True
+        p._cond_state = lambda: {"tilt": True, "kinds": ["セミ・モーター", "セミ・駆動装置"], "kind": "", "div": {}}
+        p._cond_pick_kind("セミ・モーター")
+        self.assertEqual(got[-1], ("セミ・モーター", True))

@@ -1099,6 +1099,13 @@ class MachineInPanel(QtWidgets.QWidget):
         tilt = bool(self.measure_tilt) if self.two_axis() else bool(WP.decide_kind([p["kind"] for p in self.products])[0])
         kind, scale, table = self._kind_args(tilt)
         kinds = KC.kinds_of(table, self._model(), tilt) if table else []
+        if len(kinds) == 1 and not kind and self.env.get("set_kind"):
+            # その軸に登録した種類が 1 つだけなら、それを使う（プログラムの頁と同じ。聞いても答えは 1 つ）
+            try:
+                self._prog_set_kind(kinds[0], tilt)
+                kind, scale, table = self._kind_args(tilt)
+            except Exception:
+                pass
         try:
             div = WP.division_conditions(self._masters(), self._model(), tilt, kind=kind, scale=scale, kind_table=table)
         except Exception as e:
@@ -1146,7 +1153,8 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _cond_pick_kind(self, kind):
         try:
-            self._prog_set_kind(kind)
+            # 製品の頁で測る軸（2軸なら選んだ方）の種類として入れる（2026-12-12 本物の画面: 回転の方に入って、傾斜は選んでいないままだった）
+            self._prog_set_kind(kind, self._cond_state()["tilt"])
         except Exception as e:
             self._msg(f"種類を変えられませんでした: {e}", RED)
         self._render_keep()
@@ -2308,7 +2316,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 only = KC.kinds_of(table, self._model(), bool(tilt_now))
                 if len(only) == 1:
                     try:
-                        self._prog_set_kind(only[0])
+                        self._prog_set_kind(only[0], bool(tilt_now))
                         kind, scale, table = self._kind_args(tilt_now)
                     except Exception:
                         pass
@@ -2347,10 +2355,10 @@ class MachineInPanel(QtWidgets.QWidget):
         except Exception:
             return [], ""
 
-    def _prog_set_kind(self, kind):
+    def _prog_set_kind(self, kind, tilt=None):
         fn = self.env["set_kind"]
         try:
-            fn(kind, self._prog_tilt_now())
+            fn(kind, self._prog_tilt_now() if tilt is None else bool(tilt))
         except TypeError:
             fn(kind)
 

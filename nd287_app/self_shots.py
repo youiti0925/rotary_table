@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False):
+def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -156,6 +156,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         return tilt_art_shots(settings, out, say, pump, inside, Poller)
     if fix:
         return fix_shots(settings, out, say, pump, inside, Poller)
+    if scenes:
+        return scene_shots(settings, out, say, pump, inside, Poller)
     if normal:
         return normal_shots(settings, out, say, pump, inside)
     code = 0
@@ -814,5 +816,328 @@ def fix_shots(settings, out, say, pump, inside, Poller, seiban="50015213"):
             except Exception:
                 pass
         pump()
+        shutil.rmtree(str(tmp), ignore_errors=True)
+    return code
+
+
+def scene_shots(settings, out, say, pump, inside, Poller):
+    """はじめてモードの場面 0〜7・登録なし・データなし・駆動装置・フル→セミ・カスタマイズを写す（2026-12-13）。
+    伝票番号・型式は共有の製品データを読むだけ。種類別の表は一時フォルダの写し。機械にはつながない（にせ物の様子）。"""
+    import shutil
+    import tempfile
+    import time
+    from PySide6 import QtWidgets
+    from . import easy_flow, easy_mode, nd287
+    from . import gui as G
+    from . import kind_runtime as KR
+    tmp = Path(tempfile.mkdtemp())
+    st = dict(settings)
+    src = KR.resolve_path(settings)
+    if src.exists():
+        shutil.copy2(str(src), str(tmp / src.name))
+        st["kind_conditions_xlsx"] = str(tmp / src.name)
+    code = 0
+    I = easy_flow.INDEX
+
+    seen = {}
+
+    def snap(wd, name, note=""):
+        pump(6)
+        f = out / f"{name}.png"
+        wd.grab().save(str(f))
+        say(f"{f.name}: 窓 {wd.width()}x{wd.height()}　画面の中に{inside(wd)}" + (f"　{note}" if note else ""))
+        import hashlib
+        h = hashlib.sha1(f.read_bytes()).hexdigest()
+        if h in seen:                       # 前の写真と1文字も違わない: 見せたい所が写っていない（写真の見直し D1）
+            say(f"　★ {seen[h]} と同じ写真です")
+            nonlocal code
+            code = 1
+        seen[h] = f.name
+
+    def fresh(model="", mode="回転分割"):
+        w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(st))
+        try:
+            w.fit_before_show()
+        except Exception:
+            pass
+        w.showMaximized()
+        pump(12)
+        w.mode_combo.setCurrentText(mode)
+        if model:
+            w.e_model.setText(model)
+            w.on_model_entered()
+        pump()
+        d = easy_mode.EasyModeDialog(w, Poller())
+        d.show()
+        pump()
+        return w, d
+
+    def close(w, d):
+        for x in (d, w):
+            try:
+                if x is d:
+                    x._timer.stop()
+                else:
+                    x.saved = True
+                x.hide()
+                x.deleteLater()
+            except Exception:
+                pass
+        pump()
+
+    def enter(d, sid):
+        d.history = [I["home"]]
+        d._enter(I[sid])
+        pump(10)
+        d._refresh()
+        pump()
+
+    def panel(d):
+        enter(d, "machine_in")
+        p = getattr(d, "_wiz", None)
+        if p is None or type(p).__name__ != "MachineInPanel":
+            raise RuntimeError("機械に入れる画面が開きません")
+        return p
+
+    def seiban(p, no):
+        p.e_seiban.setText(no)
+        p._search()
+        pump(20)
+
+    def kata(p, q, wait=900):
+        p._render()
+        pump()
+        p.e_kata.setText(q)
+        p._kata_search()
+        t0 = time.time()
+        while getattr(p, "_kata_busy", False) and time.time() - t0 < wait:
+            pump(4)
+        pump(10)
+        return not getattr(p, "_kata_busy", False)
+
+    def scroll_to(d, bottom):
+        pump(20)                            # 押したあとの「見える所へ動かす」タイマー（〜400ms）が終わってから
+        for _ in range(4):
+            for sc in [d.right_scroll] + d.findChildren(QtWidgets.QScrollArea):
+                try:
+                    if sc.isVisible():
+                        sb = sc.verticalScrollBar()
+                        sb.setValue(sb.maximum() if bottom else 0)
+                except Exception:
+                    pass
+            pump(6)
+
+    def scroll_top(d):
+        """右の札を一番上へ（製品の頁は、伝票を入れると下の札まで自動で動くので、上の写真は上へ戻してから）。"""
+        scroll_to(d, False)
+
+    def scroll_bottom(d):
+        """右の札を一番下まで動かす。機械に入れる画面は、自分の中の札（入れ子の QScrollArea）も動かす。"""
+        pump(20)                            # 押したあとの「見える所へ動かす」タイマー（〜400ms）が終わってから
+        moved = []
+        for _ in range(4):
+            for sc in [d.right_scroll] + d.findChildren(QtWidgets.QScrollArea):
+                try:
+                    if sc.isVisible():
+                        sb = sc.verticalScrollBar()
+                        sb.setValue(sb.maximum())
+                except Exception:
+                    pass
+            pump(6)
+        for sc in [d.right_scroll] + d.findChildren(QtWidgets.QScrollArea):
+            try:
+                if sc.isVisible() and sc.verticalScrollBar().maximum() > 0:
+                    moved.append(f"{sc.verticalScrollBar().value()}/{sc.verticalScrollBar().maximum()}")
+            except Exception:
+                pass
+        say("　下まで動かした: " + ("、".join(moved) if moved else "動かす所がありません"))
+
+    def scene(name, fn):
+        w = d = None
+        try:
+            w, d = fn()
+        except Exception:
+            say(f"★ {name} が途中で止まりました:\n" + traceback.format_exc())
+            return False
+        finally:
+            if w is not None:
+                close(w, d)
+        return True
+
+    def s0():
+        w, d = fresh()
+        snap(d, "0-01_ホーム")
+        d._start_flow("measure")
+        pump()
+        snap(d, "0-02_用意するもの")
+        enter(d, "choose")
+        snap(d, "0-03_どうやって準備するか")
+        return w, d
+
+    def s1():
+        w, d = fresh("TWA-200", "傾斜分割")
+        d._start_flow("measure")
+        enter(d, "cond_check")
+        snap(d, "1-01_型式が先_TWA-200傾斜_測り方を確かめる")
+        p = panel(d)
+        seiban(p, "50015213")
+        scroll_top(d)
+        snap(d, "1-02_製品の頁_傾斜は聞き直さない", f"測る方 {p.measure_tilt}")
+        p._cond_pick_kind("セミ・モーター")
+        pump(10)
+        scroll_bottom(d)
+        snap(d, "1-03_製品の頁_下の方_測る中身は傾斜")
+        if p.b_main.isEnabled():
+            p._main()
+            pump(20)
+        snap(d, "1-04_号機の一覧")
+        scroll_bottom(d)
+        snap(d, "1-04b_号機の一覧_下の方")
+        return w, d
+
+    def s1b():
+        w, d = fresh("TWA-200", "回転分割")
+        d._start_flow("measure")
+        enter(d, "cond_check")
+        p = panel(d)
+        seiban(p, "50015213")
+        p._cond_pick_kind("セミ・駆動装置")
+        pump(10)
+        snap(d, "1-05_回転_駆動装置を選ぶ")
+        if p.b_main.isEnabled():
+            p._main()
+            pump(20)
+        snap(d, "1-06_駆動装置_号機を使わない頁")
+        return w, d
+
+    def s2():
+        w, d = fresh()
+        d._start_flow("measure")
+        p = panel(d)
+        snap(d, "2-01_型式なしで始める_伝票番号の頁")
+        seiban(p, "50014623")
+        snap(d, "2-02_伝票が先_RTT-450WA")
+        if p.two_axis():
+            p._measure_pick(True)
+            pump(10)
+        snap(d, "2-03_傾斜を測る")
+        kinds = [b for b in p.findChildren(QtWidgets.QPushButton) if b.isVisible() and "モーター" in b.text()]
+        if kinds:
+            kinds[0].click()
+            pump(10)
+        if p.b_main.isEnabled():
+            p._main()
+            pump(20)
+        snap(d, "2-04_号機の一覧")
+        scroll_bottom(d)
+        snap(d, "2-04b_号機の一覧_下の方")
+        return w, d
+
+    def s3():
+        w, d = fresh()
+        d._start_flow("measure")
+        p = panel(d)
+        seiban(p, "50014984")
+        scroll_top(d)
+        snap(d, "3-01_フルクロ製品_RTV-510WA")
+        scroll_bottom(d)
+        snap(d, "3-02_フルクロ製品_下の方")
+        return w, d
+
+    def s4():
+        w, d = fresh()
+        d._start_flow("measure")
+        p = panel(d)
+        seiban(p, "50015140")
+        scroll_top(d)
+        snap(d, "4-01_登録なし_RTV-324AA_製品の頁")
+        scroll_bottom(d)
+        snap(d, "4-02_登録なし_下の方")
+        w.e_model.setText("RTV-324,AA")
+        w.on_model_entered()
+        enter(d, "cond_check")
+        snap(d, "4-03_登録なし_測り方を確かめる")
+        return w, d
+
+    def s5():
+        w, d = fresh()
+        d._start_flow("measure")
+        p = panel(d)
+        ok = kata(p, "TWA-200")
+        snap(d, "5-01_型式でさがす_TWA-200", "" if ok else "★ さがし終わりませんでした")
+        return w, d
+
+    def s6():
+        w, d = fresh()
+        d._start_flow("measure")
+        p = panel(d)
+        ok = kata(p, "ZZZ-99")
+        snap(d, "6-01_データなし_ZZZ-99", "" if ok else "★ さがし終わりませんでした")
+        p._no_data_go(True)
+        pump(10)
+        snap(d, "6-02_データなしで傾斜_製品の頁")
+        if p.b_main.isEnabled():
+            p._main()
+            pump(20)
+            snap(d, "6-03_データなし_号機")
+        return w, d
+
+    def s7():
+        w, d = fresh("RTT-112,CA", "回転分割")
+        d._start_flow("measure")
+        enter(d, "cond_check")
+        snap(d, "7-01_型式から_RTT-112CA_測り方を確かめる_種類")
+        try:
+            btn = (getattr(d, "_kind_btns", {}) or {}).get("フル・スケール付き")
+            if btn is not None:
+                btn.click()
+                pump(10)
+                d._refresh()
+                pump()
+        except Exception:
+            pass
+        snap(d, "7-02_フルクロを選んだ_条件の名前")
+        scroll_bottom(d)
+        snap(d, "7-03_フル→セミ_下の方")
+        return w, d
+
+    def s8():
+        w, d = fresh("TWA-200", "回転分割")
+        d._start_flow("measure")
+        enter(d, "cond_check")
+        p = panel(d)
+        seiban(p, "50015213")
+        p._cond_pick_kind("セミ・モーター")
+        pump(10)
+        p.unit = "29"
+        p._prog_axis = "Z"
+        p._prog_make_plan()
+        try:
+            p._prog_pick_axis("Z")
+        except Exception:
+            pass
+        p._go("prog")
+        pump(20)
+        snap(d, "8-01_プログラムを送る頁_カスタマイズのボタン")
+        from .easy_machine_in_ui import ProgCustomizeDialog
+        cur = w.easy_cond_get()
+        cd = ProgCustomizeDialog(d, False, cur, p._prog_reg_params(),
+                                 {"fanuc_preswing": 10.0, "fanuc_swing_dwell_sec": 1.0, "fanuc_dwell_sec": 1.0, "fanuc_reset_swing": 10.0},
+                                 True, True, count_fn=p._prog_count_fn(w.easy_cond_get, w.easy_cond_set))
+        cd.show()
+        pump()
+        snap(cd, "8-02_カスタマイズの窓_登録どおり")
+        cd._cond_sp["wheel"].setValue(6.0)
+        snap(cd, "8-03_カスタマイズの窓_刻みを変えた")
+        cd.hide()
+        return w, d
+
+    try:
+        for name, fn in (("場面0", s0), ("場面1", s1), ("場面1b", s1b), ("場面2", s2), ("場面3", s3), ("場面4", s4), ("場面5", s5), ("場面6", s6),
+                         ("場面7", s7), ("カスタマイズ", s8)):
+            if not scene(name, fn):
+                code = 1
+        say("おわり（最後まで写せました）" if not code else "おわり（止まった場面があります ★）")
+    finally:
         shutil.rmtree(str(tmp), ignore_errors=True)
     return code

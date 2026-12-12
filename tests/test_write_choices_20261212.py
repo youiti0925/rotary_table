@@ -829,3 +829,96 @@ class TestProgCustomize(PanelBase):
         self.assertEqual(p._prog_custom["fanuc_dwell_sec"], 3.0)
         self.assertFalse(p._prog_custom["fanuc_counter_reset"])
         self.assertTrue(any("登録と違います" in l for l in p._prog_custom_lines()))
+
+
+class TestPanelSyncsHostTilt(PanelBase):
+    """製品の頁で傾斜を選んだら、主画面の測り方も傾斜にする（測る中身が回転のまま出ていた。2026-12-13 写真）。"""
+
+    def test_measure_pick_calls_set_mode_tilt(self):
+        got = []
+        p = self.panel()
+        p.env["set_mode_tilt"] = got.append
+        p._measure_pick(True)
+        self.assertEqual(got[-1], True)
+        p._measure_pick(False)
+        self.assertEqual(got[-1], False)
+
+
+class TestPhotoReview11(unittest.TestCase):
+    """写真の見直し 11章（2026-12-13）: 帯・極小ウォーム・カスタマイズの点数。"""
+
+    def test_band_mode_wait_and_machine_note(self):
+        from nd287_app import easy_live
+        ch = easy_live.status_chips({"mode": "回転分割", "mode_wait": True}, {"online": True}, {"machine_note": "練習用（つなぎません）"})
+        d = {h: v for h, v, _t in ch}
+        self.assertEqual(d["測り方"], "まだ決まっていません")
+        self.assertEqual(d["機械"], "練習用（つなぎません）")
+        ch = easy_live.status_chips({"mode": "回転分割"}, {"online": True}, {})
+        self.assertEqual({h: v for h, v, _t in ch}["測り方"], "回転分割")
+
+    def test_tiny_worm_in_seconds(self):
+        from nd287_app import masters
+        s = masters.worm_text(0, 0.0194, 0.0019, 11)
+        for part in ("70″", "6.8″", "11点", "過去の測定どおり"):
+            self.assertIn(part, s)
+        self.assertEqual(masters.worm_text(0, 0.7, 0.07), "ウォーム: 0° から 0.7° の範囲を、0.07° ごと")
+
+    def test_customize_dialog_shows_total(self):
+        from PySide6 import QtWidgets
+        _a = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+        from nd287_app.easy_machine_in_ui import ProgCustomizeDialog
+        d = ProgCustomizeDialog(None, False, {"wheel": 12.0, "worm": 0.6, "range": 12.0, "start": 0.0}, {},
+                                {"fanuc_preswing": 10.0, "fanuc_swing_dwell_sec": 1.0, "fanuc_dwell_sec": 1.0, "fanuc_reset_swing": 10.0},
+                                True, False, count_fn=lambda v: int(360 / v["wheel"]) + 1)
+        self.assertIn("31", d.lbl_count.text())
+        d._cond_sp["wheel"].setValue(6.0)
+        self.assertIn("61", d.lbl_count.text())
+
+
+class TestPrepAfterUnit(PanelBase):
+    """準備の仕方（パラメータ・プログラムを自動か手か）は、号機を選んだあとに号機の頁で聞く（11章 E5）。"""
+
+    def make(self, params="auto", prog="auto"):
+        self.prep = {"params": params, "prog": prog}
+        self.manual_calls = []
+        return self.panel(prep=lambda: (self.prep["params"], self.prep["prog"]),
+                          set_prep=lambda k, v: self.prep.__setitem__(k, v),
+                          params_manual=lambda: self.manual_calls.append(1))
+
+    def test_unit_page_asks_prep_after_the_unit(self):
+        p = self.make()
+        self.to_unit(p)
+        self.pick(p, "23")
+        from PySide6 import QtWidgets
+        for _ in range(5):
+            QtWidgets.QApplication.processEvents()
+        self.assertIn(("params", "auto"), p.prep_btns)
+        self.assertTrue(p.prep_btns[("params", "auto")].isChecked())
+        p.prep_btns[("params", "manual")].click()
+        self.assertEqual(self.prep["params"], "manual")
+
+    def test_both_manual_leaves_without_connecting(self):
+        p = self.make("manual", "manual")
+        self.to_unit(p)
+        self.pick(p, "23")
+        p._main()
+        self.assertEqual(self.manual_calls, [1])
+        self.assertEqual(p.page, "unit")
+
+    def test_params_manual_skips_writing(self):
+        p = self.make("manual", "auto")
+        self.connected(p)
+        p._main()
+        if p.page == "decide":
+            self.choose_undecided(p)
+            p._main()
+        self.assertTrue(p.params_skipped)
+        self.assertEqual(p.page, "prog")
+
+    def test_prog_manual_finishes_instead_of_sending(self):
+        p = self.make("auto", "manual")
+        done = []
+        p.finished.connect(lambda *_a: done.append(1))
+        p._enter_prog()
+        self.assertEqual(done, [1])
+        self.assertFalse(p.prog_sent)

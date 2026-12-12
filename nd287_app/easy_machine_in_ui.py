@@ -566,6 +566,15 @@ class MachineInPanel(QtWidgets.QWidget):
             except Exception:
                 pass
         self._spawn(lambda: M.read_machine(self.settings, self.factory, port_open=self.port_open), self._on_probe)
+        pre = self.env.get("preset") or {}
+        if pre.get("query"):                              # 2軸のもう片方を測る: 同じ伝票番号（型式）と、測る方を初めから入れる
+            try:
+                self.e_seiban.setText(str(pre["query"]))
+                self._search()
+                if pre.get("measure_tilt") is not None and self.two_axis():
+                    self._measure_pick(bool(pre["measure_tilt"]))
+            except Exception:
+                pass
 
     def result(self):
         out = {"handoff": True, "cycled": bool(self.cycled), "model": self.env.get("model", ""),
@@ -573,6 +582,10 @@ class MachineInPanel(QtWidgets.QWidget):
                "semi_written": any(self.semi_on(i) for i in range(len(self.products))),       # 連続測定: 実際にセミクロの値で書いたか
                "has_full_product": any(o.get("full") for o in self.semi_opts)}
         out["kinds"] = [str(p.get("kind") or "") for p in (self.products or [])]
+        try:
+            out["query"] = self.e_seiban.text().strip()       # 2軸のもう片方を測るとき、同じものを入れ直す
+        except (AttributeError, RuntimeError):
+            out["query"] = self.seiban or ""
         if self.two_axis() and self.measure_tilt is not None:   # 2軸: 今回測る方（測り方の回転／傾斜を、これに合わせる）
             out["measure_kind"] = "傾斜" if self.measure_tilt else "回転"
         try:                                                  # 機番の末尾（I=仮モーター）を、通常画面と同じに決めるため

@@ -965,6 +965,25 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.history.append(self.i)
         self._enter(INDEX["prog_select"])
 
+    def _other_axis_kind(self):
+        """2軸の製品で、まだ測っていない方（"回転"/"傾斜"）。無ければ ""。"""
+        done = list(self.ctx.get("two_axis_done") or [])
+        if not done or not self.ctx.get("two_axis_query"):
+            return ""
+        left = [k for k in ("傾斜", "回転") if k not in done]
+        return left[0] if len(left) == 1 else ""
+
+    def _measure_other(self, kind):
+        """2軸のもう片方を測る: 機械に入れる画面へ、同じ製品と測る方を入れて戻る（パラメータはもう入っているので、
+        書くものは 0 件。プログラムだけ送り直す）。測らない軸の取り外しは、プログラムを送る前に機械を読んで確かめる。"""
+        if not self._unsaved_ok():
+            return
+        self.ctx["other_preset"] = {"query": self.ctx.get("two_axis_query"), "measure_tilt": kind == "傾斜"}
+        for k in ("handoff", "finish_seen", "cycled", "cycled_in_wizard"):
+            self.ctx.pop(k, None)
+        self.history.append(self.i)
+        self._enter(INDEX["machine_in"])
+
     def _remeasure(self):
         self.history.append(self.i)
         self._enter(INDEX["prog_select"])
@@ -1278,6 +1297,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 el.setStyleSheet("color:#5A6876; font-size:12px;")
                 self.extra.addWidget(el)
                 self._extra_widgets["path"] = el
+            other = self._other_axis_kind()
+            if other:                                     # 2軸のもう片方（元に戻すより上。戻すと書き直しになる。設計 F12）
+                self._act_button(f"次に{other}を測る（パラメータはそのまま・プログラムを送り直す）",
+                                 lambda o=other: self._measure_other(o))
             if hasattr(self.host, "show_restore_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
                 rb = QtWidgets.QPushButton("機械を元に戻す（書く前の値に）…")
                 rb.setObjectName("sub")
@@ -2865,6 +2888,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             from .easy_machine_in_ui import MachineInPanel
             if self.rz is not None:                        # 連続測定: 今の工程に合わせて、初めの選びを決めておく（人が直せる）
                 env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"))
+            if self.ctx.get("other_preset"):               # 2軸のもう片方: 同じ製品・測る方を入れて始める
+                env = dict(env, preset=self.ctx.pop("other_preset"))
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)
@@ -2910,6 +2935,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._rz_after_wizard(res)
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
+        if res.get("measure_kind"):                        # 2軸: 測った方を覚える（おつかれさまで「次にもう片方を測る」を出す）
+            done = list(self.ctx.get("two_axis_done") or [])
+            if res["measure_kind"] not in done:
+                done.append(res["measure_kind"])
+            self.ctx["two_axis_done"] = done
+            self.ctx["two_axis_query"] = res.get("query") or ""
         try:                                               # 製品が傾斜と回転の2つなら、2軸テーブルの型式として覚える（登録が無くても赤い帯・確かめを出す）
             kinds = list(res.get("kinds") or []) + [k for k, _a in (res.get("axes") or [])]
             if hasattr(self.host, "note_two_axis"):

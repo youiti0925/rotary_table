@@ -107,3 +107,57 @@ class TestPanelChoices(PanelBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOtherAxis(PanelBase):
+    """2軸の製品: 1つ目を保存したあと、もう片方を測る道（設計 F12。2026-12-12 見直しの 2）。"""
+
+    def test_preset_fills_the_slip_and_the_axis_to_measure(self):
+        p = self.panel(preset={"query": "50014984", "measure_tilt": False})
+        real = p.planner.search
+
+        def two(sb):
+            prods = real(sb)
+            one = prods[0]
+            return [dict(one, kind="傾斜", cap="80A", voltage="200V"), dict(one, kind="回転", cap="160A", voltage="200V")]
+        p.planner.search = two
+        p.start()
+        self.assertEqual(p.e_seiban.text(), "50014984")
+        self.assertTrue(p.two_axis())
+        self.assertIs(p.measure_tilt, False)                                  # 前に測らなかった方（回転）が選んである
+        self.assertEqual(p.result()["query"], "50014984")
+
+    def test_finish_offers_the_other_axis_above_restore(self):
+        from PySide6 import QtWidgets
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+
+        class MachineInPanel(QtWidgets.QWidget):
+            def result(self):
+                return {"handoff": True, "cycled": False, "unit": "29", "program_manual": False, "panel": True,
+                        "measure_kind": "傾斜", "query": "50015213", "kinds": ["傾斜", "回転"]}
+
+            def reject(self):
+                pass
+
+        host = FakeHost()
+        host.show_restore_machine = lambda: None
+        dlg = easy_mode.EasyModeDialog(host, FakePoller(S(aut=0, emergency=0)))
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        dlg._wiz = MachineInPanel(dlg.embed)
+        dlg._wizard_finished(1)
+        self.assertEqual(dlg._other_axis_kind(), "回転")
+        dlg._enter(INDEX["finish"])
+        btns = [b for b in dlg.findChildren(QtWidgets.QPushButton) if b.text().startswith("次に回転を測る")]
+        self.assertEqual(len(btns), 1)
+        lay = dlg.extra
+        idx = lambda w: next(i for i in range(lay.count()) if lay.itemAt(i).widget() is w)
+        self.assertLess(idx(btns[0]), idx(dlg._extra_widgets["restore"]))       # 元に戻すより上（戻すと書き直しになる）
+        entered = []
+        dlg._enter = lambda i: entered.append(i)
+        btns[0].click()
+        self.assertEqual(entered, [INDEX["machine_in"]])
+        self.assertEqual(dlg.ctx["other_preset"], {"query": "50015213", "measure_tilt": False})
+        self.assertNotIn("handoff", dlg.ctx)

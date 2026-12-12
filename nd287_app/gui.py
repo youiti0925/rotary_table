@@ -17228,7 +17228,20 @@ class MainWindow(QtWidgets.QMainWindow):
                     param_estop=focas_ops.estop_mode(True),
                     has_data=self.has_view_data(), ng_items=self._safe_ng_items(g["ng"]),
                     model=self.e_model.text().strip(), serial=self.e_machine.text().strip(), kind=self._easy_kind_name(),
-                    nd_ok=g["nd_ok"], nd_dummy=g["nd_dummy"], now=self.now.snapshot(), **self._easy_view())
+                    nd_ok=g["nd_ok"], nd_dummy=g["nd_dummy"], now=self._now_snapshot(), **self._easy_view())
+
+    def _now_snapshot(self):
+        """「今回の作業」の札に出す、決まったことと出どころ。条件の出どころは、いまの登録を見て決める（読むだけ）。"""
+        try:
+            tilt = self.is_tilt()
+            st = self.easy_cond_state()
+            src = st["div"] if st["div"] in ("登録", "会社の一覧") else None
+            if src is None and self.now.cond_once and self.now.cond_once == self.e_model.text().strip():
+                src = "手(今回だけ)"
+            self.now.set(cond_source=(tilt, src))
+        except Exception:
+            pass
+        return self.now.snapshot()
 
     def easy_plan(self):
         """これから測る中身（はじめてモードが、測る前に見せる。読むだけ。取込は始めない）。

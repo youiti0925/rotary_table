@@ -342,3 +342,51 @@ class TestCondKindForMeasuredAxis(PanelBase):
         p._cond_state = lambda: {"tilt": True, "kinds": ["セミ・モーター", "セミ・駆動装置"], "kind": "", "div": {}}
         p._cond_pick_kind("セミ・モーター")
         self.assertEqual(got[-1], ("セミ・モーター", True))
+
+
+class TestAutoNextAfterStart(PanelBase):
+    """緑の起動を押したのが分かったら、［次へ］を押さなくても次の画面へ（2026-12-12 利用者）。"""
+
+    def test_start1_and_start2_go_on_by_themselves(self):
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+        host = FakeHost()
+        poller = FakePoller(S(aut=1, emergency=0))
+        dlg = easy_mode.EasyModeDialog(host, poller)
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        dlg._hctx = lambda: {"capturing": True}
+        gone = []
+        sid = lambda: easy_mode.STEPS[dlg.i]["id"]
+        dlg._next = lambda: gone.append(1)
+        dlg._enter(INDEX["start1"])
+        dlg.track["run0"] = 0
+        poller.st = dict(S(aut=1, emergency=0), run=3); dlg._tick()          # 振りが動いている: まだ
+        self.assertEqual(gone, [])
+        poller.st = dict(S(aut=1, emergency=0), run=1); dlg._tick()          # M00 で止まった → 次へ
+        self.app.processEvents()
+        self.assertEqual(gone, [1])
+        dlg._enter(INDEX["start2"])
+        dlg._tick()
+        self.app.processEvents()
+        self.assertEqual(gone, [1])                                            # 止まったまま: まだ
+        poller.st = dict(S(aut=1, emergency=0), run=3); dlg._tick()
+        self.app.processEvents()
+        self.assertEqual(gone, [1, 1])
+
+    def test_no_auto_when_capture_did_not_start(self):
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+        poller = FakePoller(S(aut=1, emergency=0))
+        dlg = easy_mode.EasyModeDialog(FakeHost(), poller)
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        dlg._hctx = lambda: {"capturing": False}
+        gone = []
+        dlg._next = lambda: gone.append(1)
+        dlg._enter(INDEX["start2"])
+        poller.st = dict(S(aut=1, emergency=0), run=3); dlg._tick()
+        self.app.processEvents()
+        self.assertEqual(gone, [])

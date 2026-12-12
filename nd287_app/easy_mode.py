@@ -2931,8 +2931,34 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if getattr(w, "_params_ok", False) or getattr(w, "_params_same", False):
                 self._params_only_done()
                 return
+        if self._auto_start_next(s):
+            return
         # 機械の様子が変わって、いまの手順がもう要らなくなったときは、そのまま見せる（勝手に飛ばさない）
         self._refresh()
+
+    def _auto_start_next(self, s):
+        """緑の起動ボタン: 押したのが機械の様子で分かったら、［次へ］を押さなくても次の画面へ（2026-12-12 利用者）。
+        1回目（start1）: 振り動作が始まって、M00 で止まったら → 表示器を 0 にする画面へ。
+        2回目（start2）: 運転が始まったら → 測定の画面へ。取込が始まっていない（赤い帯）ときは進めない。"""
+        if s["id"] not in ("start1", "start2") or self.track.get("auto_sent") or self.manual:
+            return False
+        st = self.st or {}
+        if not st.get("online") or self._notice:
+            return False
+        try:
+            if not self._hctx().get("capturing"):
+                return False
+        except Exception:
+            return False
+        if s["id"] == "start1":
+            go = bool(self.track.get("ran")) and st.get("run") != 3      # 振りが終わって止まった（M00）
+        else:
+            go = easy_flow.is_done("running", st, self.track)
+        if not go:
+            return False
+        self.track["auto_sent"] = True
+        QtCore.QTimer.singleShot(0, self._next)
+        return True
 
     def _params_only_done(self):
         """パラメータが機械に入った（または同じだった）。プログラムは送らず、次へ進む。"""

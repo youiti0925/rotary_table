@@ -3203,9 +3203,16 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             mode = self._mode_for_kinds(self.host.current_mode(),
                                         [res["measure_kind"]] if res.get("measure_kind") else res.get("kinds"))
             if mode and mode != self.host.current_mode():
-                self.host.mode_combo.setCurrentText(mode)
+                self._set_mode_reload(mode)
         except Exception:
             pass
+
+    def _set_mode_reload(self, mode):
+        """測り方（回転/傾斜）を変えたら、その測り方の登録を読み直す（変えただけだと前の測り方の値が残り、
+        「登録と違います」と出ていた。2026-12-12 本物の画面）。"""
+        self.host.mode_combo.setCurrentText(mode)
+        if hasattr(self.host, "on_model_entered"):
+            self.host.on_model_entered()
 
     def _open_wizard_inside(self):
         """かんたん作成を、この画面の中に入れる（別の窓を開かない）。開いている間は、機械を読む係を止める。"""
@@ -3300,7 +3307,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 mode = self._mode_for_kinds(self.host.current_mode(),
                                             [res["measure_kind"]] if res.get("measure_kind") else res.get("kinds"))
                 if mode and mode != self.host.current_mode():
-                    self.host.mode_combo.setCurrentText(mode)
+                    self._set_mode_reload(mode)
             except Exception:
                 pass
         if res.get("program_handoff"):                     # 送ったとき: 型式・測り方を、送ったプログラムに合わせる

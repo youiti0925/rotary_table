@@ -641,8 +641,13 @@ class TestSkipKeepsChoice(unittest.TestCase):
             mode_combo = Combo()
             e_model = Edit("")
 
+            reloaded = 0
+
             def current_mode(s):
                 return s.mode_combo.t
+
+            def on_model_entered(s):
+                Host.reloaded += 1
 
         d = EasyModeDialog.__new__(EasyModeDialog)
         d.host = Host()
@@ -651,3 +656,4 @@ class TestSkipKeepsChoice(unittest.TestCase):
         self.assertEqual(d.host.mode_combo.t, "傾斜分割")
         self.assertEqual(d.host.e_model.t, "TWA-200")
         self.assertEqual(d.ctx["two_axis_done"], ["傾斜"])
+        self.assertEqual(Host.reloaded, 1)          # 傾斜に変えたら、傾斜の登録を読み直す

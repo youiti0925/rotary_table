@@ -104,7 +104,7 @@ class Planner:
             out.append({"kind": f["kind"], "cap": m.get("capacity") or "", "voltage": m.get("voltage") or "",
                         "motor_id": wizard_probe.file_motor_id(f), "model": m.get("model") or "",
                         "motor": m.get("motor") or "", "name": f.get("name") or "", "values": f.get("values") or {},
-                        "gear": M.file_gear(f)})                             # 2084/2085（軸の見当に使う。読むだけ）
+                        "gear": M.file_gear(f), "path": f.get("path") or ""})                             # 2084/2085（軸の見当に使う。読むだけ）
         return out
 
     # ----- フルクロ → セミクロ（semi_convert。かんたん作成と同じ関数を呼ぶ。計算式も規則も、ここでは作り直さない）-----
@@ -262,7 +262,7 @@ class Planner:
             return re.sub(r"\^\\s\*\(([\d|]+)\)i", lambda m: "・".join(x + "i" for x in m.group(1).split("|")) + " のみ", n)
         return {"units": units, "assign": assign, "notes": [plain(n) for n in getattr(w, "_used_rule_notes", []) or []]}
 
-    def build(self, seiban, unit, rows, semi=()):
+    def build(self, seiban, unit, rows, semi=(), soft=None):
         """決めた軸・モーターで、書く中身 plan_fn を作る。作れなければ PlanError（やさしい一文）。
         semi は製品ごと（products と同じ順）の「セミクロにする」。変換の順番は、かんたん作成の _gather のまま
         （セミクロ変換 → 作成時オプション → 仮モーターなら 2020 を外す → DGPR → prepare）。変換できない製品は、製品の値のまま。"""
@@ -281,6 +281,11 @@ class Planner:
         if miss:
             raise PlanError(f"マスタの {unit}号機に {'・'.join(miss)}軸の容量がありません（上の赤い帯の「マスタを直す」を押してください）")
         temp = [r for r in rows if r["motor"] == "temp"]
+        cmb_soft = getattr(w, "cmb_soft", None)              # 範囲（1320/1321）の選び。画面で選んだもの（初めは範囲なし）
+        if cmb_soft is not None:
+            j = cmb_soft.findData(soft or M.SOFT_DEFAULT)
+            if j >= 0:
+                cmb_soft.setCurrentIndex(j)
         w.cmb_motor.setCurrentIndex(w.cmb_motor.findData("temp" if temp else "product"))
         if len(rows) == 1 and temp:
             w.e_motor_id.setText(str(temp[0]["motor_id"]))
@@ -364,6 +369,14 @@ class MachineInPanel(QtWidgets.QWidget):
         self._semi_forced = set()    # 連続測定で「セミクロにする」を初めから選んだ製品（人が選び直したあとは、もう押し付けない）
         self.trial_ok = False
         self._job_error = ""
+        self.soft = M.SOFT_DEFAULT    # 範囲（1320/1321）の選び。初めは「範囲なし」（2026-12-12 29号機で客先の範囲を書いて測れなくなった）
+        self.job_full = None          # 作った書く一覧（全部）。self.job は、外した項目を抜いたもの
+        self.excluded = None          # 外した項目 {(番号, ラベル)}。None は「まだ初めの選びを当てていない」
+        self.varying = {}             # {ラベル: 同じ型式で値が 2 通り以上ある番号の集まり}
+        self.vary_count = {}          # {ラベル: 数えた製品データの本数}
+        self.meas = {}                # {種別: (測る範囲の始め, 終わり)}（登録から。無ければ入れない）
+        self.names = {}               # {ラベル: {番号: 名前}}（製品データの名前の欄）
+        self._bk, self._bk_key = None, None    # 機械の控え（範囲の選びを替えたとき、取り直さない）
         self._writing = False
         self._busy = False
         self._workers = []
@@ -624,6 +637,13 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._read()
         elif self.page == "decide":
+            if (self.job is not None and not self.job["items"]) or (
+                    self.job is None and str(self._job_error).startswith("書くものがありません")):
+                self._skip_params()                          # 書くものが無い: パラメータは書かずにプログラムへ
+                return
+            if self.range_message():                         # 測る範囲が入らない範囲を書かない
+                self._render()
+                return
             self._go("write")
         elif self.page == "write":
             self._do_write()
@@ -1187,6 +1207,7 @@ class MachineInPanel(QtWidgets.QWidget):
     def _kata_use(self, g, from_std=False):
         """選んだ1行を使う。伝票番号で探したときと同じところから先へ（合う号機の一覧 → 人が選ぶ → つなぐ → 軸は自動）。"""
         self.kata_pick = g
+        self._from_model = True                            # 型式から選んだ: 同じ型式で値が分かれる番号は、初めは書かない（設計 I3）
         self._kata_all, self._kata_scroll = False, True
         if not from_std:
             self.kata_std_rec = None
@@ -1320,6 +1341,7 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         self.seiban = sb
         self.kata_pick = None
+        self._from_model = False                           # 伝票番号から: 初めは伝票どおり全部書く（設計 I4）
         self._set_products(self.planner.search(sb))
 
     def _set_products(self, products):
@@ -1327,6 +1349,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.products = products
         self.measure_tilt = None                           # 製品が変わったら、測る方は選び直す
         self.job, self.rows, self._job_error = None, [], ""
+        self.excluded, self.job_full, self.soft = None, None, M.SOFT_DEFAULT
         self.semi, self.semi_report, self._semi_searched, self._semi_busy = [False] * len(self.products), [], set(), False
         self._semi_forced = set()
         self.cand = self.planner.candidates() if self.products else {"units": [], "assign": {}, "notes": []}
@@ -1498,13 +1521,18 @@ class MachineInPanel(QtWidgets.QWidget):
         elif self.job is None and not bad and not self._busy and not self._job_error:
             self._make_job()
             return
-        if self._job_error:
+        if self._job_error and self._job_error.startswith("書くものがありません"):
+            # 2 回目に来たとき（もう書いてある）: 行き止まりにしない。プログラムを送る頁へ（設計の見直し 1）
+            self._lab("機械はもう製品データと同じ値です。書くものはありません。パラメータは書かずに、プログラムを送る頁へ進めます。", GREENB)
+            self.b_main.setText("プログラムを送る頁へ ▶")
+            self.b_main.setEnabled(not self._busy)
+        elif self._job_error:
             self._lab(self._job_error, RED)
             self._btn("もう一度作る", self._retry_job, "back")
         if self._busy:
             self._lab("機械の今の中身を控えています（読むだけ。1分ほど）…", AMBER)
         if self.job is not None:
-            self._list_box()
+            self._choices_box()
 
     def _retry_job(self):
         self._job_error = ""
@@ -1567,6 +1595,7 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         self.unit = unit
         self.job, self._job_error = None, ""
+        self.excluded, self.job_full = None, None
         self.rows = []
         self._refresh_semi()
         if not keep_rd and self._rd_unit != unit:
@@ -1577,7 +1606,7 @@ class MachineInPanel(QtWidgets.QWidget):
     def _make_job(self):
         """書く内容を作る（かんたん作成と同じ中身）。控えを取る所は裏で、一覧は表で作る。"""
         try:
-            plan_fn = self.planner.build(self.seiban, self.unit, self.rows, semi=list(self.semi))
+            plan_fn = self.planner.build(self.seiban, self.unit, self.rows, semi=list(self.semi), soft=self.soft)
         except PlanError as e:
             self._job_error = str(e)
             self._render()
@@ -1598,13 +1627,29 @@ class MachineInPanel(QtWidgets.QWidget):
         self._job_error = ""
         self._render()
 
+        key = (self.unit, id(self.rd))
+        cached = self._bk if self._bk_key == key else None
+        rows_now = [dict(r) for r in self.rows]
+        prods = [dict(p, model=p.get("model") or self._model()) for p in self.products]
+        ktable = self._kind_args()[2]                              # 種類別の表（測る範囲を引く。プログラムの頁と同じ表）
+        if ktable is None:
+            try:
+                from . import kind_runtime
+                ktable = kind_runtime.load_table(self.settings, create=False)
+            except Exception:
+                ktable = None
+
         def work():
+            info = self._side_info(rows_now, prods, ktable)               # 同じ型式で値が分かれる番号・測る範囲・名前（読むだけ）
+            if cached is not None:
+                return dict(cached, _info=info)
             client = self.factory(self.settings)
             try:
-                return M.backup_step(client, self.settings, unit=self.unit, host=probe["host"], port=probe["port"],
-                                     controllers_list=self.planner.controllers(),
-                                     progress=lambda d, t, n: self.progress_sig.emit(f"控え {d}/{t} {n}"),
-                                     root=self.env.get("backup_root"))
+                bk = M.backup_step(client, self.settings, unit=self.unit, host=probe["host"], port=probe["port"],
+                                   controllers_list=self.planner.controllers(),
+                                   progress=lambda d, t, n: self.progress_sig.emit(f"控え {d}/{t} {n}"),
+                                   root=self.env.get("backup_root"))
+                return dict(bk, _info=info) if isinstance(bk, dict) else bk
             finally:
                 try:
                     client.close()
@@ -1617,14 +1662,177 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._job_error = "控えを取れませんでした: " + str((bk or {}).get("__error__") or "")
                 self._render()
                 return
+            info = bk.pop("_info", None) or {}
+            self._bk, self._bk_key = bk, key
+            self.varying, self.vary_count = info.get("varying", {}), info.get("count", {})
+            self.meas, self.names = info.get("meas", {}), info.get("names", {})
             try:
-                self.job = M.plan_step(bk, plan_fn, self.settings, seiban=self.seiban, unit=self.unit,
-                                       axes=[r["axis"] for r in self.rows], keep_motor=keep, host=probe["host"],
-                                       port=probe["port"], semi_name=semi_name)
+                self.job_full = M.plan_step(bk, plan_fn, self.settings, seiban=self.seiban, unit=self.unit,
+                                            axes=[r["axis"] for r in self.rows], keep_motor=keep, host=probe["host"],
+                                            port=probe["port"], semi_name=semi_name)
+                if self.excluded is None and not getattr(self, "_from_model", False):
+                    self.excluded = set()                   # 伝票番号から: 初めは伝票どおり（外したいものは人が外す）
+                if self.excluded is None:                   # 型式から: 同じ型式で値が分かれる番号は書かない（範囲は上の選びで決める）
+                    self.excluded = {M.item_key(it) for it in self.job_full["items"]
+                                     if it["no"] not in (1320, 1321)
+                                     and it["no"] in self.varying.get(it.get("label") or "", set())}
+                else:
+                    self.excluded = {k for k in self.excluded if k in {M.item_key(it) for it in self.job_full["items"]}}
+                self.job = M.exclude_items(self.job_full, self.excluded)
             except Exception as e:
                 self._job_error = str(e)
             self._render()
         self._spawn(work, done)
+
+    def _side_info(self, rows, prods, ktable=None):
+        """書く一覧の横に出す手がかり（読むだけ）。失敗しても空で返す（書く中身は変えない）。"""
+        import json
+        out = {"varying": {}, "count": {}, "meas": {}, "names": {}}
+        try:
+            folder = self.planner.w._abs_dir("param_product_dir") or ""
+        except Exception:
+            folder = ""
+        try:
+            from .settings import app_dir
+            ip = self.settings.get("product_list_index") or str(app_dir() / "製品の一覧索引.json")
+            with open(ip, encoding="utf-8") as fh:
+                index = (json.load(fh) or {}).get("f") or {}
+        except Exception:
+            index = {}
+        for r, p in zip(rows, prods):
+            if not r.get("axis"):
+                continue
+            label = f"A{M.AXES.index(r['axis']) + 1}"
+            rows_p = M.prm_rows(p.get("path") or "") if p.get("path") else {}
+            out["names"][label] = {n: v[1] for n, v in rows_p.items()}
+            try:
+                kind_ch = "T" if r["kind"] == "傾斜" else "R"
+                out["varying"][label], out["count"][label] = M.varying_numbers(
+                    index, folder, p.get("model") or "", kind_ch, rows_p.keys())
+            except Exception:
+                pass
+        try:
+            from . import kind_conditions as KC
+            table = ktable or {}
+            model = next((p.get("model") for p in prods if p.get("model")), "")
+            hit, _via = KC.hit_rows(table, model, True)
+            st = [KC._num(h.get("開始角度")) for h in hit]
+            en = [KC._num(h.get("終了角度")) for h in hit]
+            st, en = [x for x in st if x is not None], [x for x in en if x is not None]
+            if st and en:
+                out["meas"]["傾斜"] = (min(st), max(en))
+        except Exception:
+            pass
+        out["meas"].setdefault("回転", (0.0, 360.0))
+        return out
+
+    def _measured_row(self):
+        """今回測る軸の行（2軸なら製品の頁で選んだ方。1軸ならその行）。"""
+        if len(self.rows) == 1:
+            return self.rows[0]
+        want = {True: "傾斜", False: "回転"}.get(getattr(self, "measure_tilt", None))
+        return next((r for r in self.rows if r["kind"] == want), None)
+
+    def range_message(self):
+        """書いたあとの範囲（1320/1321）に、測る範囲が入らなければ理由の一文。入れば ""。"""
+        r = self._measured_row()
+        if self.job is None or r is None or not r.get("axis"):
+            return ""
+        label = f"A{M.AXES.index(r['axis']) + 1}"
+        return M.range_problem(self.job["newtext"], label, self.meas.get(r["kind"]),
+                               name=f"{r['kind']}（{r['axis']}軸）")
+
+    def _choices_box(self):
+        """書く前に見せて選ぶもの: 使う製品データ（開く）・範囲（1320/1321）・書く項目 1 件ずつ（2026-12-12 利用者）。"""
+        import os
+        for p, r in zip(self.products, self.rows):
+            if p.get("path"):
+                row = QtWidgets.QHBoxLayout()
+                lb = self._lab(f"使う製品データ（{r['kind']}）: {p.get('name') or os.path.basename(p['path'])}",
+                               f"font-size:{self._fs(13)}px;", lay=row)
+                lb.setToolTip(p["path"])
+                b = QtWidgets.QPushButton("開く")
+                b.setObjectName("back")
+                b.clicked.connect(lambda _c=False, path=p["path"]: self._open_file(path))
+                row.addWidget(b)
+                row.addStretch(1)
+                self.extra.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        self._lab("範囲（1320・1321）:", f"font-size:{self._fs(14)}px; font-weight:bold;", lay=row)
+        cmb = QtWidgets.QComboBox()
+        for data, text in M.SOFT_CHOICES:
+            cmb.addItem(text, data)
+        cmb.setCurrentIndex(max(0, cmb.findData(self.soft)))
+        cmb.currentIndexChanged.connect(lambda _i, c=cmb: self._set_soft(c.currentData()))
+        cmb.setEnabled(not self._busy)
+        self.cmb_soft = cmb
+        row.addWidget(cmb, 1)
+        self.extra.addLayout(row)
+        items = (self.job_full or {}).get("items") or []
+        excl = self.excluded or set()
+        self._lab(f"書く項目 {len(items) - len([1 for it in items if M.item_key(it) in excl])}／{len(items)} 件"
+                  "（チェックを外すと書きません。外した項目は機械の今の値のまま。"
+                  "同じ型式で値が分かれる番号は、初めは外してあります）",
+                  f"font-size:{self._fs(13)}px;")
+        box = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(box)
+        lay.setContentsMargins(4, 2, 4, 2)
+        lay.setSpacing(2)
+        self.item_checks = {}
+        for it in items:
+            k = M.item_key(it)
+            label = it.get("label") or ""
+            name = (self.names.get(label) or {}).get(int(it["no"]), "")
+            vary = int(it["no"]) in self.varying.get(label, set())
+            ax = next((r for r in self.rows if r.get("axis") and f"A{M.AXES.index(r['axis']) + 1}" == label), None)
+            where = f"{ax['kind']}・{ax['axis']}軸" if ax else (label or "-")
+            text = (f"N{it['no']:05d}  {where}  {name}　{it['old']} → {it['new']}"
+                    + (f"　（同じ型式で値が分かれる: {self.vary_count.get(label, 0)} 本中）" if vary else ""))
+            ch = QtWidgets.QCheckBox(text)
+            ch.setChecked(k not in excl)
+            ch.setStyleSheet(f"font-size:{self._fs(13)}px;")
+            ch.toggled.connect(lambda on, k=k: self._toggle_item(k, on))
+            lay.addWidget(ch)
+            self.item_checks[k] = ch
+        if not items:
+            lay.addWidget(QtWidgets.QLabel("書く項目はありません（機械は製品データと同じ値です）"))
+        sc = QtWidgets.QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setMaximumHeight(int(190 * self._k))
+        sc.setWidget(box)
+        self.extra.addWidget(sc)
+        msg = self.range_message()
+        if msg:
+            self._lab(msg + "。範囲を「範囲なしにする」にしてください。", RED)
+            self.b_main.setEnabled(False)
+        if self.job is not None and not self.job["items"] and not msg:
+            self._lab("書く項目はありません（全部外したか、機械がもう同じ値です）。パラメータは書かずに、プログラムを送る頁へ進めます。", GREENB)
+            self.b_main.setText("プログラムを送る頁へ ▶")
+
+    def _open_file(self, path):
+        import os
+        try:
+            os.startfile(path)                                   # 読むだけ（メモ帳など、いつものアプリで開く）
+        except Exception as e:
+            self._msg(f"開けませんでした: {e}", RED)
+
+    def _set_soft(self, mode):
+        if not mode or mode == self.soft:
+            return
+        self.soft = mode
+        self.job, self.job_full, self._job_error = None, None, ""     # 書く中身を作り直す（控えは取り直さない）
+        self.page = "decide"
+        self._render()
+
+    def _toggle_item(self, key, on):
+        if self.job_full is None:
+            return
+        ex = set(self.excluded or ())
+        (ex.discard if on else ex.add)(key)
+        self.excluded = ex
+        self.job = M.exclude_items(self.job_full, ex)
+        self.trial_ok = False
+        self._render()
 
     def _list_box(self):
         rows = M.item_rows(self.job["items"])
@@ -2041,6 +2249,28 @@ class MachineInPanel(QtWidgets.QWidget):
                                        go_text="送る", verb="送る", which=self._prog_which())
         return dlg.exec() == QtWidgets.QDialog.Accepted
 
+    def _prog_range_message(self):
+        """送る前の控え（機械の今の全部の値）で、動かす軸の範囲（1320/1321）に、測る範囲が入るか。入らなければ理由の一文。"""
+        rd, plan = self.prog_rd or {}, self.prog_plan or {}
+        folder = rd.get("backup_folder")
+        if not folder:
+            return ""
+        try:
+            from pathlib import Path
+            raw = (Path(folder) / "パラメータ.DAT").read_bytes().decode("cp932", errors="replace")
+        except OSError:
+            return ""
+        tilt = bool(plan.get("tilt"))
+        kind = "傾斜" if tilt else "回転"
+        r = next((x for x in (self.rows or []) if x.get("kind") == kind and x.get("axis")), None)
+        letter = (r or {}).get("axis") or (self._prog_axis or "")
+        if not letter and len(self.rows or []) == 1:
+            letter = self.rows[0].get("axis") or ""
+        if not letter or letter not in M.AXES:
+            return ""
+        meas = plan.get("div_range") or (self.meas or {}).get(kind)
+        return M.range_problem(raw, f"A{M.AXES.index(letter) + 1}", meas, name=f"{kind}（{letter}軸）")
+
     def _prog_do_send(self):
         """［送る］。1回だけ。機械に書くのは、ここだけ。"""
         plan, rd = self.prog_plan, self.prog_rd
@@ -2049,6 +2279,10 @@ class MachineInPanel(QtWidgets.QWidget):
         if rd is None or rd["chk"]["reasons"] or not plan or plan["problems"]:       # 黙って何も起きないのをやめる（理由を出す）
             why = (list(rd["chk"]["reasons"]) if rd is not None else ["機械の中身を、まだ読めていません"]) + (list(plan["problems"]) if plan else [])
             self._msg("いまは送れません: " + "／".join(why or ["もう一度確かめてください"]), RED)
+            return
+        msg = self._prog_range_message()
+        if msg:                                        # 機械の今の範囲（1320/1321）に、測る範囲が入らない（書いた・書かないに関係なく見る）
+            self._msg(msg + "。前の頁（決まったこと）で範囲を「範囲なしにする」にして書き直してください。送っていません。", RED)
             return
         ow = sorted(n for n, ck in self._prog_checks.items() if ck.isChecked())
         if ow and not self._confirm_overwrite(ow):
@@ -2121,6 +2355,10 @@ class MachineInPanel(QtWidgets.QWidget):
         self.art.set_svg(easy_art.auto(False, "プログラムを送ります"))
         self.b_main.setText("送る")
         self.b_main.setEnabled(False)
+        if rd is not None:
+            rmsg = self._prog_range_message()
+            if rmsg:
+                self._lab(rmsg + "。このままでは送れません。前の頁で範囲を「範囲なしにする」にして書き直してください。", RED)
         nums = M.prog_numbers(plan)
         if plan["problems"]:
             self.lbl_text.setText("送るプログラムを作れません。")

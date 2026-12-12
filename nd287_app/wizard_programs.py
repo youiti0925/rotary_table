@@ -440,6 +440,15 @@ def program_axis(axes, tilt):
     return ""
 
 
+def _div_range(div):
+    """分割で動かす範囲 (始め, 終わり)。分からなければ None（送る前に機械の範囲と比べるのに使う。2026-12-12）。"""
+    p = (div or {}).get("params") or {}
+    try:
+        return (float(p["wheel_start"]), float(p["wheel_end"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
               kind="", scale="", kind_table=None, axes=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
@@ -480,7 +489,8 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     plan = dict(tilt=tilt, kind_note=kind_note, ambiguous=ambiguous, has_division=div is not None,
                 has_repeat=rep is not None, allowed=allowed, choice=choice, why=why, slots=[],
                 programs=[], problems=[], notes=[], div_source=(div or {}).get("source", ""),
-                rep_source=(rep or {}).get("source", ""), axis=str(settings.get("fanuc_axis", "Z")))
+                rep_source=(rep or {}).get("source", ""), axis=str(settings.get("fanuc_axis", "Z")),
+                div_range=_div_range(div))
     if axis_problem:
         plan["problems"].append(axis_problem)
         return plan

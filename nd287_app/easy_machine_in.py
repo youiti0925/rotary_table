@@ -856,3 +856,108 @@ def prog_all_in(plan, states, results):
         elif (states or {}).get(n) != "same":
             return False
     return not WP.mismatched_numbers(list((results or {}).values()))
+
+
+# ------------------------------------------------------------------ 範囲（1320/1321）と、書く項目の選び（2026-12-12 利用者）
+# 29号機で TWA-200 の客先の範囲（+111／-31）を、選びも無く書いてしまい、測る範囲（-180〜+180）が入らなくなった。
+# 範囲は画面で選ぶ（初めは「範囲なし」）。書く項目は 1 件ずつ外せる。外した項目は機械の今の値のまま。
+SOFT_CHOICES = (("disable", "範囲なしにする（1320＝-1／1321＝+1。測るときはこれ）"),
+                ("skip", "範囲は書かない（機械の今の値のまま）"),
+                ("apply", "製品データどおり（客先の範囲を入れる）"))
+SOFT_DEFAULT = "disable"
+
+
+def item_key(it):
+    return (int(it["no"]), str(it.get("label") or ""))
+
+
+def exclude_items(job, excluded):
+    """job から、外す項目（(番号, ラベル) の集まり）を抜いた job を作る。元の job は変えない。
+    抜いた項目は、書いたあとの姿（newtext）でも機械の今の値に戻す（書いたあとの全行比べで食い違わないように）。"""
+    from . import fanuc_param
+    excluded = set(excluded or ())
+    if not excluded:
+        return job
+    out = dict(job)
+    keep = [it for it in job["items"] if item_key(it) not in excluded]
+    gone = [it for it in job["items"] if item_key(it) in excluded]
+    text = job["newtext"]
+    for it in gone:
+        text, _ok = fanuc_param.set_value(text, str(it["no"]), str(it["old"]), it.get("label") or None)
+    out["items"] = keep
+    out["newtext"] = text
+    out["expected"] = max(0, int(job.get("expected") or 0) - len(gone))
+    keys = {it.get("key") for it in keep}
+    out["verify_keys"] = [k for k in (job.get("verify_keys") or []) if k in keys]
+    out["excluded"] = sorted(excluded)
+    return out
+
+
+def _num_or_text(v):
+    s = str(v or "").strip().lstrip("'").strip()
+    try:
+        return float(s.replace("+", ""))
+    except ValueError:
+        return s
+
+
+def prm_rows(path):
+    """製品データ（.prm）の {番号: (値, 名前)}。読めなければ {}。"""
+    out = {}
+    try:
+        with open(path, "rb") as fh:
+            text = fh.read().decode("cp932", errors="replace")
+    except OSError:
+        return out
+    for m in re.finditer(r'^"(\d+)","[^"]*","[^"]*","[^"]*","([^"]*)","?([^"\r\n]*)', text, re.M):
+        out.setdefault(int(m.group(1)), (m.group(2), m.group(3).strip()))
+    return out
+
+
+def varying_numbers(index, folder, model, axis_kind, numbers):
+    """同じ型式・同じ種別（T/R）の製品データで、値が 2 通り以上ある番号の集まり（読むだけ）。
+    index は製品の一覧索引（{ファイル名: {"model","axis",...}}）。数えられなければ空。"""
+    import os
+    want = re.sub(r"\s", "", str(model or "")).upper()
+    numbers = {int(n) for n in numbers}
+    if not want or not numbers or not folder:
+        return set(), 0
+    seen = {n: set() for n in numbers}
+    count = 0
+    for name, meta in (index or {}).items():
+        if re.sub(r"\s", "", str(meta.get("model") or "")).upper() != want or str(meta.get("axis") or "") != axis_kind:
+            continue
+        rows = prm_rows(os.path.join(folder, name))
+        if not rows:
+            continue
+        count += 1
+        for n in numbers:
+            if n in rows:
+                seen[n].add(_num_or_text(rows[n][0]))
+    return {n for n, vals in seen.items() if len(vals) >= 2}, count
+
+
+def axis_limits(newtext, label):
+    """書いたあとの姿での、その軸の範囲（1320 ＋側, 1321 −側, 限られているか）。読めなければ (None, None, False)。
+    ＋側が −側より小さい（-1／+1 など）ときは範囲なし（BASIC の出荷時の値）。"""
+    from . import fanuc_param
+    p, n = fanuc_param.get_value(newtext, "1320", label), fanuc_param.get_value(newtext, "1321", label)
+    try:
+        pf, nf = float(str(p).replace("+", "")), float(str(n).replace("+", ""))
+    except (TypeError, ValueError):
+        return None, None, False
+    return pf, nf, pf > nf
+
+
+def range_problem(newtext, label, measure, name=""):
+    """測る範囲 measure=(始め, 終わり)（分からなければ None）が、書いたあとの範囲に入るか。入らなければ理由の一文。"""
+    plus, minus, limited = axis_limits(newtext, label)
+    if not limited:
+        return ""
+    lim = f"{name or label} の範囲が {minus:+g}°〜{plus:+g}° に限られます"
+    if not measure:
+        return lim + "。測る範囲が登録に無いので、入るか確かめられません"
+    lo, hi = min(measure), max(measure)
+    if lo < minus or hi > plus:
+        return lim + f"。測る範囲 {lo:+g}°〜{hi:+g}° が入りません（このまま測ると範囲の端で機械が止まります）"
+    return ""

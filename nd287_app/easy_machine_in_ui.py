@@ -1411,7 +1411,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._msg(f"この番号の製品は {'・'.join(other)} 用です。ここ（FANUC の製品だけ）では機械に入れられません。"
                           "もどって「パラメータ: 自分で打つ」を選び、パラメータ表（紙）を見ながら機械で打ってください。", AMBER)
             else:
-                self._msg("この番号の製品データが見つかりません（FANUC の製品だけ、ここでは使えます）", RED)
+                self._msg("この番号の製品データが見つかりません（FANUC の製品だけ、ここでは使えます）。"
+                          "番号を確かめるか、下の「型式でさがす」で型式から選んでください", RED)        # 行き止まりにしない（見直し 12）
             return
         models = [p["model"] for p in self.products if p["model"]]
         if models and self.env.get("set_model"):

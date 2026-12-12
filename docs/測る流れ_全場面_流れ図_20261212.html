@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>測る流れ 全場面の流れ図（2026-12-12）</title>
+<style>
+body{font-family:"Yu Gothic UI","Meiryo",sans-serif;background:#F4F6F8;color:#17212B;margin:0;padding:20px;}
+h1{font-size:22px;margin:0 0 4px;} p.sub{margin:0 0 16px;color:#5A6876;font-size:14px;}
+.legend span{display:inline-block;padding:3px 10px;border-radius:6px;font-size:13px;margin-right:8px;}
+.pc{background:#DCEBFF;} .mc{background:#FFF3CF;} .stop{background:#FBE9E7;border:1px solid #D43A2F;} .ok{background:#E3F4EA;}
+.row{display:grid;grid-template-columns:150px 330px 1fr;gap:12px;margin-top:10px;align-items:stretch;}
+.chap{background:#16324F;color:#fff;border-radius:10px;padding:10px;font-weight:bold;font-size:15px;display:flex;align-items:center;justify-content:center;text-align:center;}
+.step{border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5;border:1px solid #CBD5E1;}
+.step b{font-size:16px;} .step .why{color:#5A6876;font-size:12.5px;display:block;margin-top:4px;}
+.branches{display:flex;flex-wrap:wrap;gap:8px;}
+.br{background:#fff;border:1px solid #D43A2F;border-left:6px solid #D43A2F;border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.45;flex:1 1 300px;}
+.br i{font-style:normal;color:#B02A20;font-weight:bold;} .br u{text-decoration:none;background:#E3F4EA;border-radius:4px;padding:0 4px;}
+.arrow{text-align:center;color:#5A6876;font-size:18px;margin:2px 0 -6px 150px;width:330px;}
+.wall{margin:14px 0 4px;padding:8px 12px;background:#16864C;color:#fff;border-radius:8px;font-weight:bold;font-size:15px;}
+</style></head><body>
+<h1>測る流れ 全場面の流れ図</h1>
+<p class="sub">はじめてモード「測る」。左から 章・画面・そこで詰まる場面と進み先。番号（A2 など）は設計書の表の番号です。</p>
+<div class="legend"><span class="pc">PC でやる</span><span class="mc">機械でやる</span><span class="stop">詰まる場面 → <u>進み先のボタン</u></span></div>
+
+<div class="wall">ここから下は机の上（PC だけ）。まだ機械にはさわりません。LAN も差しません。</div>
+
+<div class="row"><div class="chap">0 用意</div>
+<div class="step pc"><b>用意するもの／どうやって準備しますか</b><span class="why">なぜ: どの制御装置を使うかは、製品が決まってから分かるため、LAN はまだ差しません。</span></div>
+<div class="branches"><div class="br"><i>自分で打つ・自分で作る を選んだ</i><br>製品を決める画面は出す。号機・つなぐは出さない。</div></div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">1 製品を決める</div>
+<div class="step pc"><b>伝票番号（または型式）を入れて「さがす」</b><br>製品の札: 種別・型式・モーター・容量（無ければ「不明」）<span class="why">なぜ: モーターと書く値は製品ごとに違うため。</span></div>
+<div class="branches">
+<div class="br"><i>A2 データが無い</i><br><u>型式でさがす</u> <u>番号を打ち直す</u> <u>製品データなしで進む</u></div>
+<div class="br"><i>A3 共有サーバーにつながらない</i><br><u>もう一度さがす</u> <u>製品データなしで進む</u></div>
+<div class="br"><i>A5 型式で候補がいくつも出た</i><br>札から人が選ぶ。先頭に印を付けない。</div>
+<div class="br"><i>A6 伝票も製品データも無い</i><br>型式を手で入れる → 号機は全部から選ぶ → パラメータは書かず、測る軸を人が選ぶ → プログラムだけ送る</div>
+<div class="br"><i>A7 ファナック以外</i><br><u>自分で打つ流れに切り替える</u></div>
+<div class="br"><i>A8 2軸なのに片方のデータしか無い</i><br><u>片方だけ書いて進む</u> <u>型式でさがす</u>（2軸として扱う）</div>
+<div class="br"><i>B9 容量が資料に無い</i><br>「不明」と出す。<u>このモーターの容量を登録する</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">1 製品を決める</div>
+<div class="step pc"><b>今回測るもの</b><br>2軸: 「傾斜／回転」を押す（初めはどちらも選ばれていない）<br>フルクロ製品: 「製品どおり／セミクロにする」<span class="why">なぜ: 2軸は、測る軸・取り外す軸・プログラム・保存の名前がここで決まる。取り違えるとケガになる。</span></div>
+<div class="branches">
+<div class="br"><i>B4 セミクロに変換できない</i><br>理由を1行。<u>製品どおりで進む</u></div>
+<div class="br"><i>B5 測定の種類の登録が無い</i><br><u>登録する</u> <u>今回だけ手で入れる</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">2 制御装置を選ぶ</div>
+<div class="step pc"><b>動かせる制御装置の一覧から、人が選ぶ</b><br>上: この製品のモーターを動かせる号機<br>下: ほかの号機（仮モーターで測るとき）<br>★＝いまつながっている機械<span class="why">なぜ: そのモーターを動かせる制御装置は限られるため。アプリは号機を決めません。</span></div>
+<div class="branches">
+<div class="br"><i>C2 目の前に無い</i><br>一覧（号機・機種・各軸の容量・置き場所）を見て探しに行く。</div>
+<div class="br"><i>C3 動かせる号機が0台</i><br>どの条件で外れたかを出す。<u>全部の号機から選ぶ</u> <u>一覧に無い制御装置を使う</u> <u>容量を直す</u></div>
+<div class="br"><i>C4 目の前の機械が一覧に無い</i><br><u>一覧に無い制御装置を使う</u> → つないで読む → <u>BASICを取って登録する</u></div>
+<div class="br"><i>B8 仮モーターが付いている</i><br>下の段「ほかの号機」から選べる。</div>
+</div></div>
+
+<div class="wall">ここから機械にさわります（選んだ号機の名前つきで案内）。</div>
+
+<div class="row"><div class="chap">3 つなぐ</div>
+<div class="step mc"><b>◯号機の電源を入れて、LAN を差す</b><br>①PC側 ②制御装置側。PC で「つなぐ」<span class="why">なぜ: PC が機械を読むため。読むだけで、何も書きません。</span></div>
+<div class="branches">
+<div class="br"><i>C8 PC の LAN の口に住所が無い</i><br><u>この口に住所を入れる</u></div>
+<div class="br"><i>C9 ケーブル抜け・電源が入っていない</i><br>どれかを分けて出す（ケーブル／住所／機械が答えない）。</div>
+<div class="br"><i>C10 どうしてもつながらない</i><br><u>自分で打つ流れに切り替える</u> <u>号機を選び直す</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">3 つなぐ</div>
+<div class="step pc"><b>機械を確かめました</b><br>選んだ号機か・アラーム・マスタとの食い違い<span class="why">なぜ: 違う機械に書かないため。</span></div>
+<div class="branches">
+<div class="br"><i>C5 選んだのと違う機械</i><br><u>◯号機として続ける</u> <u>この機械で続ける</u> <u>つなぎ直す</u></div>
+<div class="br"><i>C4 登録の無い機械</i><br><u>BASICを取って登録する</u>（号機の数字を入れる）</div>
+<div class="br"><i>C6 同じ並びの号機が複数</i><br>「この機械を◯号機として覚えますか」を1回。</div>
+<div class="br"><i>C7 マスタと機械の容量が違う</i><br><u>マスタの行を直す</u></div>
+<div class="br"><i>C11 アラームが出ている</i><br><u>アラームを調べる</u> <u>この機械では無視する</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">4 決まったこと</div>
+<div class="step pc"><b>これでいく？</b><br>傾斜 → A軸（機械 40A・モーター番号 273）<br>回転 → Z軸（機械 40A・モーター番号 273）<br>モーター: 製品と同じ／仮モーター<br>「これでいく」「選び直す」<span class="why">なぜ: 書く先の軸を間違えると、別の軸の設定が変わるため。</span></div>
+<div class="branches">
+<div class="br"><i>D2 モーター番号が製品と違う</i><br>両方を並べて出す。初めは「仮モーターのまま測る」。<u>製品のモーターが付いている（番号も書く）</u></div>
+<div class="br"><i>D3 同じ容量の軸が複数</i><br>モーター番号とギヤ比で仮に決める。どの軸にも選び直せる。</div>
+<div class="br"><i>D4・D5 合う軸が無い</i><br>機械の軸の表（軸・容量・モーター番号）から人が選ぶ。</div>
+<div class="br"><i>D8 もう同じ値が入っている</i><br><u>プログラムを送るへ進む</u></div>
+<div class="br"><i>C14 号機の BASIC が無い</i><br><u>BASICを取って登録する</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">5 書く</div>
+<div class="step mc"><b>つまみを MDI に・非常停止を押す</b><br>→ PC で「書けるか確かめる」→「書く」<br>→ 電源を入れ直す → 読み戻して確かめる → 非常停止をもどす<span class="why">なぜ: 設定は非常停止中に書く決まり。入れ直すまで効かない設定がある。書く前の中身は控えてあります。</span></div>
+<div class="branches">
+<div class="br"><i>C12 書込みが許可されていない</i><br>絵つきの手順。<u>もう一度確かめる</u></div>
+<div class="br"><i>D9 書いている途中で止まった</i><br><u>つなぎ直して、残りを書く</u> <u>元に戻す</u></div>
+<div class="br"><i>D10 読み戻すと違う</i><br><u>違う所だけ、もう一度書く</u> <u>元に戻す</u> <u>このまま進む</u></div>
+<div class="br"><i>D11 入れ直したあと、つながらない</i><br>つなぐ画面と同じ切り分け。</div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">5 書く</div>
+<div class="step pc"><b>測定プログラムを送る</b><span class="why">なぜ: 測るための動きを機械に入れる。</span></div>
+<div class="branches">
+<div class="br"><i>E2 同じ番号で違う中身</i><br>初めは飛ばす。チェックした行だけ入れ替え。</div>
+<div class="br"><i>E3 測定条件の登録が無い</i><br><u>登録する</u> <u>プログラムは機械で用意する</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">6 測る準備</div>
+<div class="step mc"><b>軸取り外し（測る軸を有効・測らない軸を取り外し）</b><br>機番・名前・温度／メモリ運転／プログラム呼び出し</div>
+<div class="branches">
+<div class="br"><i>F2 測らない軸が有効のまま（2軸）</i><br>大きい窓で止める。取り外すか「両軸有効のまま測る」にチェック。</div>
+<div class="br"><i>F1 表示器がつながっていない</i><br><u>表示器につなぎ直す</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">7 測る</div>
+<div class="step mc"><b>起動 → 表示器を0 → 起動 → 測っています</b><br>グラフと状況が出る</div>
+<div class="branches">
+<div class="br"><i>F4 人が途中で止めた</i><br><u>つづける</u> <u>1か所もどす</u> <u>測り直す</u></div>
+<div class="br"><i>F5 機械がアラームで止まった</i><br><u>アラームを調べる</u> <u>直したので、つづける</u> <u>測り直す</u></div>
+<div class="br"><i>F7 機械の電源が切れた</i><br>つづきからは測れない。<u>測り直す</u> <u>ここまでを見る</u></div>
+<div class="br"><i>F8 PC が落ちた</i><br>次に開くと「前回の測りかけがあります」。<u>見る</u> <u>捨てる</u></div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">8 結果と保存</div>
+<div class="step pc"><b>こういう結果でした → 保存</b><br>名前は 機番＋末尾の記号</div>
+<div class="branches">
+<div class="br"><i>F9 隣接が外れた</i><br><u>もう一度測る</u>（単一だけの外れは止めない）</div>
+<div class="br"><i>G1 同じ名前がある</i><br><u>上書き</u> <u>-X の名前</u> <u>名前を変える</u></div>
+<div class="br"><i>G3・G4 共有・検査表に送れない</i><br>この PC に保存。つながったら送る。</div>
+</div></div>
+<div class="arrow">▼</div>
+
+<div class="row"><div class="chap">9 あとしまつ</div>
+<div class="step ok"><b>次の測定へ／機械を元に戻す／おわり</b></div>
+<div class="branches">
+<div class="br"><i>F11 分割のあと再現性</i><br><u>次の測定へ</u></div>
+<div class="br"><i>F12 2軸のもう片方</i><br><u>次の測定へ: 回転を測る</u> → 軸取り外しを入れ替える手順を必ず通る</div>
+<div class="br"><i>H1 機械を元の設定に戻す</i><br><u>機械を元に戻す</u>（一覧を見て、押したときだけ書く）</div>
+</div></div>
+</body></html>

@@ -201,3 +201,21 @@ class TestWriteEstop(PanelBase):
             self.assertTrue(any("押されています" in t for t in self.labels(p)))
             p._estop_read({"__error__": "x"})                              # 読めないときは止めない
             self.assertTrue(trial().isEnabled())
+
+
+class TestStartLatch(unittest.TestCase):
+    """緑の起動: 振りは一瞬で M00 で止まるので、一度動いたら「済み」のままにする（2026-12-12 29号機）。"""
+
+    def test_running_is_latched(self):
+        from nd287_app import easy_flow as F
+        tr = {"offline": False, "run0": 0}
+        on = lambda run: {"online": True, "run": run}
+        self.assertFalse(F.is_done("running", on(0), tr))
+        F.note_run("running", on(3), tr)                       # 一瞬動いた
+        self.assertTrue(F.is_done("running", on(1), tr))       # M00 で止まっても済み
+        tr2 = {"offline": False, "run0": 0}
+        F.note_run("running", on(1), tr2)                      # 動いた所は見えなかったが、リセット→止まりに変わった
+        self.assertTrue(F.is_done("running", on(1), tr2))
+        tr3 = {"offline": False, "run0": 1}
+        F.note_run("running", on(1), tr3)                      # 入ったときから止まり: まだ押していない
+        self.assertFalse(F.is_done("running", on(1), tr3))

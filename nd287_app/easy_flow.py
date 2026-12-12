@@ -311,14 +311,24 @@ def is_done(detect, st, track=None):
         return st["aut"] == AUT_MEM
     if detect == "aut_ref":
         return st["aut"] == AUT_REF
-    if detect == "running":
-        return st["run"] == RUN_RUNNING
+    if detect == "running":                          # 一度でも動いたら済み（振りは一瞬で、M00 で止まる。2026-12-12 29号機）
+        return st["run"] == RUN_RUNNING or bool(track.get("ran"))
     if detect == "cycled":
         return bool(track.get("offline")) and not st["pw"]
     if detect == "other_off":                        # 測らない軸（track["other"]）が、ぜんぶ取り外し中
         det, other = st.get("detached"), track.get("other") or []
         return det is not None and bool(other) and all(str(a).upper() in det for a in other)
     return False
+
+
+def note_run(detect, st, track):
+    """起動の手順で、機械が動いたのを覚える（0.5 秒ごと）。動いている（STRT）のが見えたとき、
+    または入ったときリセットだった運転の状態が、止まり（STOP・HOLD。M00 で止まった）に変わったとき。"""
+    if detect != "running" or not st.get("online") or track is None:
+        return
+    run = st.get("run")
+    if run == RUN_RUNNING or (track.get("run0") == 0 and run in (1, 2)):
+        track["ran"] = True
 
 
 def can_detect(detect, st):

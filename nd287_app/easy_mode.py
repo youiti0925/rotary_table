@@ -748,6 +748,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.manual = False
         self._entered_at = time.time()
         self.track = {"offline": not self.st["online"]} if s["id"] == "cycle_power" else {"offline": False}
+        if s.get("detect") == "running":                 # 起動: 入ったときの運転の状態（振りの後 M00 で止まると、戻らない）
+            self.track["run0"] = self.st.get("run") if self.st.get("online") else None
         if s["id"] == "power":
             self.ctx["powered_on"] = True
         if s["id"] == "rz_plan":
@@ -2840,6 +2842,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if not st["online"]:
                 self.track["offline"] = True
             self.st = st
+            easy_flow.note_run(STEPS[self.i].get("detect"), st, self.track)
         s = STEPS[self.i]
         # 電源を入れ直す手順が済んだら記録（次から出さない）
         if s["id"] == "cycle_power" and easy_flow.is_done("cycled", self.st, self.track):

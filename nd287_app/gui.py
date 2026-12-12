@@ -17227,7 +17227,9 @@ class MainWindow(QtWidgets.QMainWindow):
         {"model","mode","kind","rows":[(向き, 点数)],"total","cond":[文],"spec":[文],"usual":文,"programs":[番号]}。
         点数は取込開始と同じ組み立て（build_sequence）、規格は右の表と同じ（_spec_text）、時間は「測定にかかった時間.csv」。"""
         seq = self.build_sequence()
-        rows = [(str(label), int(req)) for label, _cur, req in seq.counts()]
+        tilt_names = self.is_tilt() and not self.is_repeat()
+        # 傾斜の分割は、行の名前も「傾斜」にする（見出しは傾斜なのに「ホイール CW」と出ていた。2026-12-12 利用者）
+        rows = [(str(label).replace("ホイール", "傾斜") if tilt_names else str(label), int(req)) for label, _cur, req in seq.counts()]
         total = len(seq)
         cond, spec = [], []
         rep = self.is_repeat()
@@ -17237,7 +17239,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 cond.append(f"ホイール: 1周を {self.e_wheel.value():g}° ごと")
             cond.append(f"ウォーム: {self.e_start.value():g}° から {self.e_range.value():g}° の範囲を、{self.e_worm.value():g}° ごと")
-            for grp, name in (("wheel", "ホイール"), ("worm", "ウォーム")):
+            for grp, name in (("wheel", "傾斜" if tilt_names else "ホイール"), ("worm", "ウォーム")):
                 parts = [f"{label} {self._spec_text(grp, kind)}" for kind, label in
                          (("single", "単一誤差"), ("adjacent", "隣接誤差"), ("slope", "傾き")) if self._spec_limit(grp, kind)]
                 if parts:
@@ -17534,6 +17536,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "model_fn": lambda: self.e_model.text().strip(),
                 "kind_fn": lambda tilt=None: (self.active_kind(tilt), self.measure_scale),
                 "chosen_kind_fn": self.chosen_kind,
+                "plan_fn": self.easy_plan,                  # 製品の頁で、測る中身（点数・条件・規格）を見せる
                 "kind_table_fn": lambda: self.kind_table,
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,

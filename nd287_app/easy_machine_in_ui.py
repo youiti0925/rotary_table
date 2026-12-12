@@ -1189,6 +1189,21 @@ class MachineInPanel(QtWidgets.QWidget):
         return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div, "detector": detector,
                 "choices": choices, "chosen": chosen}
 
+    def _plan_lines(self):
+        """測る中身（条件・点数・規格）を、製品の頁にも出す。測る軸を替えたら、ここも替わる（黙って変わっていた。2026-12-12 利用者）。"""
+        fn = self.env.get("plan_fn")
+        if fn is None:
+            return
+        try:
+            pl = fn() or {}
+        except Exception:
+            return
+        lines = [f"{pl.get('mode') or ''}　全部で {pl.get('total', 0)} 点"]
+        lines += list(pl.get("cond") or [])
+        lines += ["規格 " + s for s in (pl.get("spec") or [])]
+        lb = self._lab("\n".join(x for x in lines if x), f"color:#17212B; background:#F4F7FA; border-radius:8px; padding:6px 10px; font-size:{self._fs(13)}px;")
+        lb.setObjectName("plan_lines")
+
     def _detector_kind(self, tilt):
         """測る軸の製品がフルクロなら、位置を読む検出器の選び（"full"＝製品どおり／"semi"＝セミクロにする）。違えば ""。"""
         axis = "傾斜" if tilt else "回転"
@@ -1248,6 +1263,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._lab("測り方: 今回だけ手で入れた値で測ります（登録していません）", AMBER)
             else:
                 self._lab("測り方: " + (div.get("source") or "登録あり"), GREY)
+            self._plan_lines()
             return
         if cs["kinds"] and not chosen:
             return                                       # 種類を選べば決まる
@@ -1771,6 +1787,14 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.unit not in self.cand["units"]:             # 製品を替えて、選んでいた号機が合わなくなった
             self.unit = ""
             self.rd, self._rd_unit = None, ""
+        mt = self.env.get("mode_tilt") if isinstance(self.env, dict) else None
+        if mt is not None and self.products and self.two_axis():
+            # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
+            self.measure_tilt = bool(mt)
+            try:
+                self._apply_connect()
+            except Exception:
+                pass
         self._refresh_semi()
         if not self.products:
             self._render()
@@ -1812,6 +1836,14 @@ class MachineInPanel(QtWidgets.QWidget):
         except (RuntimeError, AttributeError):
             pass
 
+    def _show_current_unit(self, lst):
+        try:
+            it = lst.currentItem()
+            if it is not None:
+                lst.scrollToItem(it, QtWidgets.QAbstractItemView.PositionAtCenter)
+        except RuntimeError:
+            pass
+
     def _after_order(self):
         """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。"""
         self._go("drive" if self._drive_kind() else "unit")
@@ -1847,7 +1879,9 @@ class MachineInPanel(QtWidgets.QWidget):
         一覧に無い制御装置は「一覧に無い制御装置を使う」→ つないで読んで、登録の箱（BASIC を取って登録）。行き止まりにしない。"""
         cand = self.cand
         self._set_bands([])
-        self.art.set_svg(easy_art.kinds([(p["kind"], f"{self.unit}号機" if self.unit else "") for p in self.products],
+        # 絵の下は、製品の容量・電圧のまま（号機名に入れ替わっていた。2026-12-12 利用者）。号機は横に足す
+        self.art.set_svg(easy_art.kinds([(p["kind"], (f"{p.get('cap') or '容量不明'} {p.get('voltage') or ''}".strip()
+                                                      + (f"　{self.unit}号機" if self.unit else ""))) for p in self.products],
                                         ok=bool(self.unit)))
         self.b_main.setText("つなぐ画面へ ▶")
         self.b_main.setEnabled(bool(self.unit) and not self._busy)
@@ -1925,6 +1959,9 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"前回選んだ {last}号機を選んであります。目の前の機械と違えば、選び直してください。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.extra.addWidget(lst)
         self.lst_unit = lst
+        if lst.currentItem() is not None:               # 選んである号機（前回など）の行が見えるように（2026-12-12 利用者: 29号機が隠れていた）
+            for ms in (0, 60, 250):
+                QtCore.QTimer.singleShot(ms, lambda l_=lst: self._show_current_unit(l_))
         if others and not show_others:
             self._btn(f"ほかの号機も出す（仮モーターで測るとき。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")

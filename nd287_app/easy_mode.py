@@ -1836,7 +1836,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         lay.setSpacing(4)                                   # 登録が無いときは下にボタンが2つ出る。札が縦にはみ出さないよう詰める（会社PCで2px）
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        head = QtWidgets.QLabel("何を測る？")
+        head = QtWidgets.QLabel("どの種類で測る？")
         head.setObjectName("kind_head_free")
         head.setToolTip("モーター・駆動装置はセミクロ、フルクロはスケール付き。機械につながっていれば、"
                         "パラメータ 1815 の読みで先に選んであります。違えば押し直してください。選ばなくても測れます。")
@@ -1882,7 +1882,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         """種類の登録がある軸のうち、選んだ種類にも登録があるもの。選んだ種類に登録が無い軸（例: フルクロの製品を「製品どおり」で
         フルクロに決めたが、登録はモーター・駆動装置だけ）は、登録の無い型式と同じに扱う（登録する／今回だけ手で入れる）。2026-12-12"""
         out = []
-        for a in self._kind_axes():
+        axes = self._kind_axes()
+        if len(axes) > 1:
+            # 2軸の型式でも、今回測る軸（測り方の回転／傾斜）だけを聞く（見出しが「回転分割」なのに傾斜も選ばせていた。2026-12-12 利用者）
+            try:
+                want = "tilt" if self.host.is_tilt() else "rotary"
+                axes = [a for a in axes if a.get("axis") == want] or axes
+            except Exception:
+                pass
+        for a in axes:
             s = a.get("state") or {}
             ch = s.get("chosen") or ""
             names = [k.get("kind") if isinstance(k, dict) else k for k in (s.get("kinds") or [])]
@@ -1905,7 +1913,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         # 3つの種類を必ず並べる（登録が無い種類も選べる。選ぶと「登録する／今回だけ」へ）。2026-12-12 利用者「フルクロが選択肢として一切出てこない」
         kinds = st.get("all") or st.get("kinds") or []
         chosen = st.get("chosen") or st.get("kind")
-        head = QtWidgets.QLabel((f"【{axis_label}】" if axis_label else "") + "何を測りますか？")
+        head = QtWidgets.QLabel((f"【{axis_label}】" if axis_label else "") + "どの種類で測りますか？")
         head.setObjectName("kind_head_" + axis)
         head.setWordWrap(True)
         head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
@@ -3268,6 +3276,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"))
             if self.ctx.get("other_preset"):               # 2軸のもう片方: 同じ製品・測る方を入れて始める
                 env = dict(env, preset=self.ctx.pop("other_preset"))
+            else:
+                try:                                       # 型式を先に入れて測り方（回転／傾斜）を決めてきた: 製品の頁で聞き直さない
+                    if self.host.e_model.text().strip():
+                        env = dict(env, mode_tilt=bool(self.host.is_tilt()))
+                except Exception:
+                    pass
             if self.ctx.get("choice_pref"):                  # 再現性を続けて測る: 再現性のプログラムを作る
                 env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ

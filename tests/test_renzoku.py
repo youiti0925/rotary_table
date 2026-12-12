@@ -557,24 +557,19 @@ class TestDialogFlow(HostBase):
         self.assertIsNotNone(d.findChild(type(d.lbl_title), "kind_problem"))
 
     def test_two_axis_model_chooses_kind_per_axis_in_the_measure_step(self):
-        """2軸の製品: 測り方の段に、回転と傾斜の選びが別々に出る。両方選ぶまで進めない。選びは軸ごとに残る。"""
+        """2軸の製品: 測り方の段では、今回測る軸（回転分割なら回転）の種類だけを聞く（2026-12-12 利用者: 見出しと合わせる）。"""
         d = self.dlg
         d._start_flow("measure")
         self.w.e_model.setText("TW-2")
         self.w.on_model_entered()
-        self.w.easy_rz_plan = lambda: None                                # 予定ではなく、ふつうの選びを見る
+        self.w.easy_rz_plan = lambda: None
         d._enter(F.INDEX["cond_check"])
         self.assertIsNotNone(d.findChild(type(d.lbl_title), "kind_head_rotary"))
-        self.assertIsNotNone(d.findChild(type(d.lbl_title), "kind_head_tilt"))
-        self.assertIn("回転", d.findChild(type(d.lbl_title), "kind_head_rotary").text())
-        self.assertIn("傾斜", d.findChild(type(d.lbl_title), "kind_head_tilt").text())
+        self.assertIsNone(d.findChild(type(d.lbl_title), "kind_head_tilt"))
         self.assertFalse(d.b_next.isEnabled())
         d._choose_kind("セミ・駆動装置", False)
-        self.assertFalse(d.b_next.isEnabled())                            # 傾斜がまだ
-        d._choose_kind("セミ・モーター", True)
         self.assertTrue(d.b_next.isEnabled())
-        self.assertEqual((self.w.active_kind(False), self.w.active_kind(True)), ("セミ・駆動装置", "セミ・モーター"))
-        self.assertEqual(sorted(d._kind_btns_axis), ["rotary", "tilt"])
+        self.assertEqual(self.w.active_kind(False), "セミ・駆動装置")
 
     def test_one_axis_model_keeps_the_old_single_chooser(self):
         d = self.dlg

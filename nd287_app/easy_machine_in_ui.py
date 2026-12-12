@@ -1406,6 +1406,9 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _measure_pick(self, v):
         self.measure_tilt = bool(v)
+        now = self.env.get("now") if isinstance(self.env, dict) else None
+        if now is not None:                            # 1か所の入れ物にも書く（帯・測り方の頁はここを読む）
+            now.set(tilt=bool(v))
         self._apply_connect()
         self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
         for ms in (260, 400):                          # 下に出た「今回、制御装置につなぐのは」が見えるように
@@ -1787,7 +1790,8 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.unit not in self.cand["units"]:             # 製品を替えて、選んでいた号機が合わなくなった
             self.unit = ""
             self.rd, self._rd_unit = None, ""
-        mt = self.env.get("mode_tilt") if isinstance(self.env, dict) else None
+        now = self.env.get("now") if isinstance(self.env, dict) else None
+        mt = now.tilt if (now is not None and now.model) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
         if mt is not None and self.products and self.two_axis():
             # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
             self.measure_tilt = bool(mt)

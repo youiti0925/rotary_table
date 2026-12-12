@@ -4,7 +4,8 @@
 測定条件.csv（1行目=回転/傾斜の見出し、2行目=列名、3行目以降データ）:
     型式, クローズ, 間隔H, 間隔W, 1/N_H, 1/N_W, 分割数1, 分割数2,
     測定順HR, 測定順WR, 測定順WL, 測定順HL
-    - 間隔は0.0001°単位（例 300000=30°）。実測ピッチ = 間隔/N
+    - 間隔は「度.分秒」を1万倍した数（例 300000=30°00′00″=30°、3600=0°36′00″=0.6°、111500=11°15′=11.25°）。
+      実測ピッチ = 度に直した間隔/N（2026-12-12 まで小数の度で読んでいた。635行中583行でウォーム刻みが違っていた）
     - 測定順は1〜4で取込の順番。0や空欄はその系列を測らない
 
 合否判定.csv（1行目=列名、2行目以降データ）:
@@ -190,6 +191,15 @@ def find_entry(entries: dict, model_text: str):
     return None
 
 
+def dms_to_deg(v) -> float:
+    """会社の一覧の角度（度.分秒×10000。例 111500 → 11°15′00″ → 11.25°）を度に直す。"""
+    n = int(round(abs(float(v))))
+    d, rest = divmod(n, 10000)
+    m, s = divmod(rest, 100)
+    deg = d + m / 60.0 + s / 3600.0
+    return -deg if float(v) < 0 else deg
+
+
 def condition_params(cond: dict, judge: dict = None) -> dict:
     """測定条件エントリ → アプリの設定値（ホイール刻み・ウォーム刻み等）
 
@@ -198,9 +208,9 @@ def condition_params(cond: dict, judge: dict = None) -> dict:
     """
     params = {}
     if cond.get("interval_h") and cond.get("div1"):
-        params["wheel_pitch"] = cond["interval_h"] * 1e-4 / cond["n_h"]
+        params["wheel_pitch"] = dms_to_deg(cond["interval_h"]) / cond["n_h"]
     if cond.get("interval_w") and cond.get("div2"):
-        pitch = cond["interval_w"] * 1e-4 / cond["n_w"]
+        pitch = dms_to_deg(cond["interval_w"]) / cond["n_w"]
         params["worm_pitch"] = pitch
         params["worm_range"] = pitch * cond["div2"] * cond["n_w"]
     params["order"] = cond.get("order") or list(CONDITION_ORDER_SECTIONS)

@@ -14097,7 +14097,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._suffix_panels = []
         self.suffix_semi = False                  # かんたん作成で「セミクロにする」を選んだ
         self.suffix_motor = ""                    # モーターの種類: ""=自動（正規）／driver／temp／normal
-        self.kind_by_axis = {False: "", True: ""}    # 回転／傾斜ごとに選んだ測定の種類（2軸の製品は、別々に選べる）
+        from .measure_now import MeasureNow
+        self.now = MeasureNow()                       # 今回なにを測るか（1か所だけ。2026-12-12 洗い出しの原因1）
+        self.kind_by_axis = self.now.kind             # 回転／傾斜ごとに選んだ測定の種類（2軸の製品は、別々に選べる）。now と同じ dict
         self.measure_kind = ""        # 今の軸（回転/傾斜）の、選んだ測定の種類（kind_conditions の種類名。""=選ばない）
         self.measure_scale = ""
         self.kind_table = {"rotary": [], "tilt": [], "plan": [], "problems": []}
@@ -15503,9 +15505,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if model != getattr(self, "_kind_model", None):
             if getattr(self, "_kind_model", None) is not None:
                 # 別の型式に替えた: 前の型式の選びを持ち越さない。回転・傾斜の両方（今の軸だけ消していて、
-                # もう片方の軸の「駆動装置」が次の型式に残っていた。2026-12-12 本物の画面）
+                # もう片方の軸の「駆動装置」が次の型式に残っていた。2026-12-12 本物の画面）。now が全部「まだ」に戻す
+                self.now.set_model(model)
                 for _t in (False, True):
                     self.kind_by_axis[_t] = ""
+            else:
+                self.now.model = model
             self._kind_model = model
             self._kind_user_none = False
         if not model:
@@ -16249,6 +16254,9 @@ class MainWindow(QtWidgets.QMainWindow):
             rg.addWidget(iso, 5 if stacked else 3, 0, 1, 4)
 
     def on_mode_changed(self, mode):
+        if hasattr(self, "now"):                    # 今回測る軸・測るものを、1か所の入れ物にも入れる
+            self.now.set(tilt=self.is_tilt(),
+                         what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
         if hasattr(self, "cmb_kind"):
             self.refresh_kind_choices()             # 回転と傾斜で選んだ種類が違うことがある: 軸が変わったら、その軸の種類を出す
         if hasattr(self, "suffix_sel"):
@@ -17536,6 +17544,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "model_fn": lambda: self.e_model.text().strip(),
                 "kind_fn": lambda tilt=None: (self.active_kind(tilt), self.measure_scale),
                 "chosen_kind_fn": self.chosen_kind,
+                "now": self.now,                            # 今回なにを測るか（1か所）
                 "plan_fn": self.easy_plan,                  # 製品の頁で、測る中身（点数・条件・規格）を見せる
                 "kind_table_fn": lambda: self.kind_table,
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む

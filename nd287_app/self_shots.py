@@ -569,6 +569,17 @@ def normal_shots(settings, out, say, pump, inside):
                 n += 1
             w.save()
 
+    # 写している間に出る確かめの窓（型式マスタが見つかりません 等）で止まらない。出た窓は 結果.txt に書く（窓を作る前に差し替える）
+    mb = QtWidgets.QMessageBox
+    orig_mb = {n: getattr(mb, n) for n in ("warning", "information", "critical", "question")}
+
+    def _mb(name):
+        def f(*a, **k):
+            say(f"　（出た窓: {name}「{a[1] if len(a) > 1 else ''}」）")
+            return mb.Yes if name == "question" else mb.Ok
+        return f
+    for n in orig_mb:
+        setattr(mb, n, staticmethod(_mb(n)))
     try:
         w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
         try:
@@ -638,6 +649,8 @@ def normal_shots(settings, out, say, pump, inside):
         code = 1
     finally:
         QtWidgets.QDialog.exec = orig_exec
+        for n, f in orig_mb.items():
+            setattr(mb, n, f)
         try:
             if w is not None:
                 w.saved = True

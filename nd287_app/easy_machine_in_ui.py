@@ -1903,7 +1903,9 @@ class MachineInPanel(QtWidgets.QWidget):
                       "目の前の制御装置が一覧に無いときは「一覧に無い制御装置を使う」。", AMBER)
         else:
             self.lbl_title.setText("使う号機を選んでください")
-            self.lbl_text.setText(f"この製品を動かせる号機は {len(units)} 台です。目の前の機械の号機を選んでください。"
+            head = (f"製品の容量が分からないので、容量では絞っていません（{len(units)} 台）。" if unknown_cap   # 動かせるかは分からない（洗い出し A10）
+                    else f"この製品を動かせる号機は {len(units)} 台です。")
+            self.lbl_text.setText(head + "目の前の機械の号機を選んでください。"
                                   "無ければ、一覧を見て探しに行きます" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line():                                # 前提（何軸つなぐか）を一覧の上に出す。違えば製品の頁で変える
@@ -1911,7 +1913,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._btn("つなぐ軸を変える（製品の頁へ）", lambda: (self._go("order"), self._reveal_later()), "back")
         self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap and not nodata:
-            self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",
+            self._lab("つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
             if self.env.get("open_motor_capacity"):
                 self._btn("このモーターの容量を登録する", self._open_motor_capacity, "fallback")

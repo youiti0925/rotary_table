@@ -257,10 +257,10 @@ def params(rec, tilt):
             worm_pitch_def = tooth / 10.0
             if kind == "セミ・駆動装置":                      # 駆動装置は歯1枚とばし（2026-12-12 利用者・確定）
                 pitch = tooth * 2
-                note = f"歯数 {teeth:g} → ホイール {pitch:g}° ごと（歯1枚とばし）・ウォーム 歯1枚 {tooth:g}° を10等分（{worm_pitch_def:g}°）"
+                note = f"式から作った仮の値: 歯数 {teeth:g} → ホイール {pitch:g}° ごと（歯1枚とばし）・ウォーム 歯1枚 {tooth:g}° を10等分（{worm_pitch_def:g}°）"
             else:
                 pitch = tooth
-                note = f"歯数 {teeth:g} → ホイール {pitch:g}° ごと（{teeth:g} 等分）・ウォーム 歯1枚 {tooth:g}° を10等分（{worm_pitch_def:g}°）"
+                note = f"式から作った仮の値: 歯数 {teeth:g} → ホイール {pitch:g}° ごと（{teeth:g} 等分）・ウォーム 歯1枚 {tooth:g}° を10等分（{worm_pitch_def:g}°）"
     worm_range = _num(rec.get("ウォーム範囲"), worm_range_def)
     from_teeth = bool(note)
     out = {"wheel_pitch": pitch if pitch is not None else 10.0,

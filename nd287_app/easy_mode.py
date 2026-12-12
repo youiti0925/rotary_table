@@ -2971,6 +2971,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#7A5200;">● {name}: 今回だけ、手で入れた値です（登録していません）</span><br>'
             else:
                 src_html += f'<span style="color:#C8362B;">✕ {name}: この型式は、まだ登録がありません</span><br>'
+        if src_html and "✕" in src_html and "✓" not in src_html and "●" not in src_html:
+            # 登録が無い型式に、画面に残っている（前の製品の）値を出さない。登録か手で入れるまで「まだ決まっていません」（洗い出し A3）
+            k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink
+            return (f'<div style="font-size:{max(10, int(14 * k0))}px; color:#5A6876; font-weight:700;">これから測る中身</div>'
+                    f'<div style="font-size:{int(23 * k0)}px; font-weight:900;">{p["model"]}　{mode}</div>'
+                    f'<div style="font-size:{max(10, int(14 * k0))}px; margin-top:4px;">{src_html}</div>'
+                    f'<div style="font-size:{int(17 * k0)}px; margin-top:8px; color:#7A5200;"><b>測り方は、まだ決まっていません。</b><br>'
+                    '登録するか、今回だけ手で入れると、点数と測り方がここに出ます。</div>')
         # 向きごとの点数は2つずつ横に並べる（縦に並べると、会社PC 150% で下の「規格」の行が箱から切れた。2026-11-26）
         cell = lambda label, n: f'<td style="padding:1px 14px 1px 0;">{label}</td><td align="right" style="padding-right:34px;"><b>{n}</b> 点</td>'
         rr = list(p["rows"])

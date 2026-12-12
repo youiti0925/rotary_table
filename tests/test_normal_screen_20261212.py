@@ -291,7 +291,7 @@ class TestKindVsList(MainBase):
         """種類別の登録が会社の一覧と違うときは、主画面で知らせる（TWA-200 の会社の一覧は 0〜12°を0.6°ごと。度分秒の直し後）。"""
         w = self._twa(0.5, 10)
         n = self.note(w)
-        self.assertIn("会社の一覧（今まで）で測り方が違います", n)
+        self.assertIn("会社の一覧で測り方が違います", n)
         self.assertIn("0〜10°を0.5°ごと（21点）／0〜12°を0.6°ごと（21点）", n)
         w._note_btns[2].click()                                     # このまま測る
         self.assertEqual(self.note(w), "")
@@ -333,3 +333,49 @@ class TestKindVsList(MainBase):
         w.e_model.setText("NOREG-9")
         w._on_model_typed()
         self.assertEqual(w.e_evald.value(), 0)
+
+    def test_precheck_ok_only_when_everything_came_from_registration(self):
+        """2026-12-12 写真の見直し E9: ✓「登録から入りました」は、全部が登録どおりのときだけ。
+        空欄の所は初めの値・手で変えたら✓を出さない。"""
+        from nd287_app import precheck
+        w = self.make()
+        x = Path(w.settings["kind_conditions_xlsx"])
+        x.unlink()
+        K.build_template(x, [{"型式": "REG-9", "測定の種類": "セミ・モーター", "ホイール刻み": 10},
+                             {"型式": "REG-8", "測定の種類": "セミ・モーター", "ホイール刻み": 10,
+                              "ウォーム刻み": 0.5, "ウォーム範囲": 5, "ウォーム開始": 0}])
+        w.reload_kind_table()
+        w.e_model.setText("REG-9")
+        w._on_model_typed()
+        w.set_measure_kind("セミ・モーター")
+        v = w.better.pre._has_conditions("REG-9")
+        self.assertTrue(isinstance(v, str) and v.startswith("partial:"), v)        # ウォームは登録が空欄
+        self.assertIn("ウォーム刻み", v)
+        txt = " ".join(r["text"] for r in precheck.checks(nd_ok=True, nd_dummy=False, missing=[], model="REG-9", has_conditions=v))
+        self.assertIn("空欄の所", txt)
+        self.assertNotIn("この型式の登録から入りました", txt)
+        w.e_model.setText("REG-8")
+        w._on_model_typed()
+        w.set_measure_kind("セミ・モーター")
+        self.assertIs(w.better.pre._has_conditions("REG-8"), True)                  # 全部登録どおり
+        w.e_wheel.setValue(2.5)                                                     # 手で変えた
+        self.assertEqual(w.better.pre._has_conditions("REG-8"), "changed")
+
+    def test_kinds_registered_but_none_chosen_asks_even_with_old_row(self):
+        """2026-12-12 写真5b: 種類なしの行（今までの登録）が入っていても、種類ごとの登録があるなら、どの種類で測るか聞く。"""
+        w = self.make()
+        x = Path(w.settings["kind_conditions_xlsx"])
+        x.unlink()
+        K.build_template(x, [{"型式": "REG-7", "測定の種類": "", "ホイール刻み": 12, "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0},
+                             {"型式": "REG-7", "測定の種類": "セミ・モーター", "ホイール刻み": 12, "ウォーム刻み": 0.6,
+                              "ウォーム範囲": 12, "ウォーム開始": 0}])
+        w.reload_kind_table()
+        w.e_model.setText("REG-7")
+        w._on_model_typed()
+        if w.chosen_kind():
+            w.set_measure_kind("")
+        self.assertTrue(w._pick_pending())
+        self.assertIn("測定の種類ごとに測り方の登録があります", self.note(w))
+        self.assertEqual(w.better.pre._has_conditions("REG-7"), "choose")
+        w._note_pick_ok()                                          # 「今の値で測る」と言えば、聞き直さない
+        self.assertFalse(w._pick_pending())

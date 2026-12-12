@@ -15472,11 +15472,11 @@ class MainWindow(QtWidgets.QMainWindow):
             src = jr['source'].get(g, '未登録')
             srcs.append(src)
             parts.append(f"{name}: {src}")
-        full = "／".join(parts)
+        full = "／".join(parts).replace("前の表（合否判定.csv）", "会社の一覧（合否判定）")
         same = len(set(srcs)) == 1                       # 規格の出どころが同じなら1つにまとめる（狭い枠で切れない短さに）
         short = f"測り方:{KR.label(kind)}／規格:{srcs[0]}" if same else (
             f"測り方:{KR.label(kind)}／" + "／".join(f"{n}:{x}" for n, x in zip(("バックラッシ", "傾き"), srcs)))
-        short = short.replace("前の表（合否判定.csv）", "前の表")
+        short = short.replace("前の表（合否判定.csv）", "会社の一覧")
         lb.setText(short)
         lb.setToolTip(full)
         lb.setVisible(True)
@@ -15847,7 +15847,8 @@ class MainWindow(QtWidgets.QMainWindow):
         head.setToolTip("機械につながっていれば、パラメータ 1815 でフルクロ／セミクロを先に選びます。違えば押し直してください。"
                         "● はこの型式・種類の測り方が登録されているもの。")
         lay.addWidget(head, 0, 0, 1, 2)
-        for key, text in [("", "今まで")] + [(k, ("●" if k in registered else "") + KR.label(k)) for k in kinds]:
+        # 「今まで」では何のことか分からない→「今の値のまま」（種類を選ばず、画面の今の値・会社の一覧などで測る）
+        for key, text in [("", "今の値のまま")] + [(k, ("●" if k in registered else "") + KR.label(k)) for k in kinds]:
             b = QtWidgets.QPushButton(text)
             b.setCheckable(True)
             b.setStyleSheet("QPushButton{padding:2px 4px;}"
@@ -15948,12 +15949,14 @@ class MainWindow(QtWidgets.QMainWindow):
         刻みが決まらないときは、何も入れず理由を出す（黙って 10° などにしない）。"""
         kind = self.active_kind()
         self._kind_vs_list = None
+        self._reg_blank = []
         if not kind:
             if getattr(self, "lbl_kind_source", None) is not None:
                 self.lbl_kind_source.setVisible(False)
             return False
         tilt = self.is_tilt()
         self._kind_vs_list = None
+        self._reg_blank = []
         rec, p, err = KR.resolve(self.kind_table, text, tilt, kind, self.measure_scale)
         if rec is None or err:
             self.statusBar().showMessage(f"{text} {KR.label(kind)}: {err or '測り方が登録されていません'}", 20000)
@@ -15961,6 +15964,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return True
         self._show_register_button(False)
         self._reg_applied = True
+        self._reg_blank = []                              # 登録に空欄の所（初めの値で測る）→ 測る前の点検に出す
+        if not self.is_repeat() and not p.get("_note"):
+            self._reg_blank = [n for c, n in (("ウォーム刻み", "ウォーム刻み"), ("ウォーム範囲", "ウォーム範囲"))
+                               if not KR.K._s(rec.get(c))]
         self.master_cond = None
         base_j = find_entry(self.masters["judgement"], text) if (self.masters and not tilt) else None
         # 精度の合否は、まとまりごとに決める（種類の行 → 種類なしの行 → 回転だけ合否判定.csv）。傾斜は回転の値を引き継がない
@@ -16032,8 +16039,8 @@ class MainWindow(QtWidgets.QMainWindow):
                          f"／0〜{q.get('worm_range', 0):g}°を{q.get('worm_pitch', 0):g}°ごと{pts(q.get('worm_range'), q.get('worm_pitch'))}")
         if not parts:
             return None
-        return (f"{KR.label(kind)}の登録と{src}（今まで）で測り方が違います: " + "・".join(parts) +
-                f"（前が{KR.label(kind)}の登録・後が{src}）。今は{KR.label(kind)}の登録で入れています。どちらが正しいか確かめてください。")
+        return (f"{KR.label(kind)}の登録と{src}で測り方が違います: " + "・".join(parts) +
+                f"（前が{KR.label(kind)}の登録・後が{src}）。今は{KR.label(kind)}の登録で入れています。過去の測定ファイルで、どちらが合っているか確かめてください。")
 
     def warn_missing_masters(self):
         """型式マスタ（測定条件/合否判定）が指定の場所に無ければ、はっきり警告する。"""
@@ -16475,9 +16482,17 @@ class MainWindow(QtWidgets.QMainWindow):
                             "warn", [("登録する", self._note_register_new), ("今回だけ手で入れる", self._note_manual)])
             return
         ck = self.chosen_kind()
+        if self._pick_pending():
+            # 種類ごとの登録があるのに、種類を選ばないまま「今までの登録」の値が入っている。どの種類で測るかを聞く
+            regs = [k for k in getattr(self, "_kind_registered", []) if k in getattr(self, "_kind_btns", {})]
+            self._note_show(f"{model} は、測定の種類ごとに測り方の登録があります。今は、種類を選ばない値が入っています。"
+                            "どの種類で測るか選んでください。",
+                            "warn", [(f"{KR.label(k)}で測る", (lambda kk=k: self._on_kind_button(kk))) for k in regs[:2]]
+                            + [("今の値で測る", self._note_pick_ok)])
+            return
         if ck and not self.active_kind() and self._reg_ack != ("legacy",) + tuple(self._note_key or ()):
             # 選んだ種類の登録は無く、今までの登録（会社の一覧）の値が入っている。黙って別の種類の値で測らせない（12-06）
-            self._note_show(f"{model} の{KR.label(ck)}の測り方は、まだ登録がありません。今は今までの登録（会社の一覧）の値が入っています。",
+            self._note_show(f"{model} の{KR.label(ck)}の測り方は、まだ登録がありません。今は会社の一覧の値が入っています。",
                             "warn", [("登録する", self._note_register_new),
                                      ("今の値で測る", self._note_legacy_ok)])
             return
@@ -16496,6 +16511,19 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.statusBar().currentMessage() != text:
             self.statusBar().showMessage(text, 15000)                    # 下の帯も今の値に（「…10°刻みを適用」のままにしない）
         self._note_show(text, "warn", [("登録の値に戻す", self._note_revert), ("この条件で登録し直す", self._note_register_here)])
+
+    def _pick_pending(self):
+        """種類ごとの登録があり、種類をまだ選んでいない（人が「今の値で測る」と言ってもいない）か。"""
+        regs = [k for k in getattr(self, "_kind_registered", []) if k in getattr(self, "_kind_btns", {})]
+        return bool(regs) and not self.chosen_kind() and self._reg_ack != ("pick",) + tuple(self._note_key or ())
+
+    def _note_pick_ok(self):
+        self._reg_ack = ("pick",) + tuple(self._note_key or ())
+        self._refresh_note()
+        try:
+            self.better.tick()
+        except Exception:
+            pass
 
     def _note_legacy_ok(self):
         """選んだ種類の登録は無いが、今入っている（今までの登録の）値で測る。"""
@@ -16718,7 +16746,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if cond and int(cond.get("div1") or 0) > 0:
             self.e_evald.setValue(int(cond["div1"]))
             message.append(f"主点 1/N={int(cond['div1'])}等分")
-        self.statusBar().showMessage(f"{text} マスタ適用: " + "　".join(message))
+        self.statusBar().showMessage(f"{text} 会社の一覧を適用: " + "　".join(message))
 
     # ----- モード -----
 

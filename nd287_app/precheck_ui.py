@@ -98,7 +98,7 @@ class PreWatch(QtCore.QObject):
         w = self.win
         regs = [k for k in (getattr(w, "_kind_registered", None) or []) if k]
         try:
-            if regs and not w.chosen_kind() and getattr(w, "_reg_snap", None) is None:
+            if regs and not w.chosen_kind() and (getattr(w, "_reg_snap", None) is None or w._pick_pending()):
                 return "choose"                                  # 種類ごとの登録はあるが、まだ種類を選んでいない
         except Exception:
             pass
@@ -108,6 +108,14 @@ class PreWatch(QtCore.QObject):
         except Exception:
             pass
         if getattr(w, "_reg_snap", None) is not None:          # 登録（種類別・今までの登録・会社の一覧）の値が入った
+            try:
+                if w._reg_diffs():
+                    return "changed"                             # 手で変えた→「登録から入りました」とは言わない
+                blank = list(getattr(w, "_reg_blank", None) or [])
+                if blank:
+                    return "partial:" + "・".join(blank)         # 登録に空欄の所は、初めの値で入っている
+            except Exception:
+                pass
             return True
         if getattr(w, "master_cond", None) is not None:
             return True

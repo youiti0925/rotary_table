@@ -180,7 +180,7 @@ class TestHost(unittest.TestCase):
         w.e_model.setText("NO-KINDS")
         w.on_model_entered()
         self.assertFalse(w.kind_btn_box.isHidden())           # 登録が無くても3つの種類を出す（2026-12-05）。● は付かない
-        self.assertEqual([b.text() for b in w._kind_btns.values()], ["今まで", "モーター", "駆動装置", "フルクロ"])
+        self.assertEqual([b.text() for b in w._kind_btns.values()], ["今の値のまま", "モーター", "駆動装置", "フルクロ"])
         self.assertEqual(w.active_kind(), "")
         w.e_model.setText("TK-1")
         w.on_model_entered()

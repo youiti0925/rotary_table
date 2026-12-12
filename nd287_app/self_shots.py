@@ -520,6 +520,7 @@ def normal_shots(settings, out, say, pump, inside):
     """通常画面（はじめてモードでない方）の場面を写す（2026-12-12「通常画面も全パターンで整える」）。
     起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --normal`。種類別の表・保存先は一時フォルダ（本番を書かない・機械につながない）。"""
     import copy
+    import os
     import shutil
     import tempfile
     from unittest import mock
@@ -529,13 +530,31 @@ def normal_shots(settings, out, say, pump, inside):
     from . import gui as G
     tmp = Path(tempfile.mkdtemp())
     x = tmp / K.FILE_NAME
-    K.build_template(x, [{"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 10},
-                         {"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 5, K.VARIANT: "客先指定"},
-                         {"型式": "REG-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5},
-                         {"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
-                          "ウォーム刻み": 0.5, "ウォーム範囲": 10, "ウォーム開始": 0}])   # 会社の一覧は 0.6/12。わざと違う値で「違います」の知らせを写す
+    # 登録の表: 本物（この PC の測定条件_種類別.xlsx。クラウドでは環境変数 ND287_SHOT_TABLE）の写しに、写真用の型式の行だけ足す。
+    # 写真の TWA-200 は本物の登録のまま（試験用の登録で「違います」の札を作らない。2026-12-12 写真の見直し D2）。
+    from . import kind_runtime as KR
+    demo = [{"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 10},                  # ウォームは空欄（✓の点検の確かめ）
+            {"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 5, K.VARIANT: "客先指定"},
+            {"型式": "REG-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5}]
+    base = Path(os.environ.get("ND287_SHOT_TABLE") or str(KR.resolve_path(settings)))
+    if base.is_file():
+        import openpyxl
+        shutil.copy2(str(base), str(x))
+        wb = openpyxl.load_workbook(str(x))
+        ws = wb[K.SHEET_ROTARY]
+        cols = [c.value for c in ws[1]]
+        for r in demo:
+            ws.append([r.get(c, "") for c in cols])
+        wb.save(str(x))
+    else:
+        K.build_template(x, demo + [{"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
+                                     "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0},
+                                    {"型式": "TWA-200", "測定の種類": "セミ・駆動装置", "ホイール刻み": 12,
+                                     "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0}])
+    # 保存先: 試験の一時フォルダ（長い乱数の名前）を帯に写さない。短い名前の専用フォルダ（終わったら消す）
+    save_dir = Path.home() / "ND287_写真用の保存先"
     st = copy.deepcopy(dict(settings))
-    st.update(focas_auto_find=False, save_root=str(tmp / "save"), bs_save_root="", webapp_sync_enabled=False,
+    st.update(focas_auto_find=False, save_root=str(save_dir), bs_save_root="", webapp_sync_enabled=False,
               kind_conditions_xlsx=str(x), last_kinds={},
               user_rotary_csv=str(tmp / "r.csv"), user_tilt_csv=str(tmp / "t.csv"),
               user_rotary_repeat_csv=str(tmp / "rr.csv"), user_tilt_repeat_csv=str(tmp / "tr.csv"))
@@ -626,9 +645,11 @@ def normal_shots(settings, out, say, pump, inside):
         except Exception:
             say("★ 条件の名前を選べません:\n" + traceback.format_exc())
         w.e_model.setText("TWA-200"); w._on_model_typed()
-        snap("5b登録と会社の一覧が違う")
+        snap("5bTWA-200種類を選ぶ前")
+        w._on_kind_button("セミ・モーター")
+        snap("5b2TWA-200モーター")
         w._on_kind_button("セミ・駆動装置")
-        snap("5c駆動装置")
+        snap("5cTWA-200駆動装置")
         w.e_model.setText("NOREG-2"); w._on_model_typed()
         w._on_kind_button("フル・スケール付き")
         w.e_wheel.setValue(30)
@@ -815,4 +836,5 @@ def fix_shots(settings, out, say, pump, inside, Poller, seiban="50015213"):
                 pass
         pump()
         shutil.rmtree(str(tmp), ignore_errors=True)
+        shutil.rmtree(str(save_dir), ignore_errors=True)
     return code

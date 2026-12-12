@@ -3261,6 +3261,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         else:
             self._render()
 
+    def _params_manual_from_panel(self):
+        """機械に入れる画面から「パラメータは手で打つ」へ切り替える（ファナック以外の製品・どうしてもつながらない。洗い出し A7・C10）。"""
+        self.ctx["params"] = "manual"
+        self._skip_machine()
+
     def _keep_wiz_choice(self, res):
         """機械に入れずに進むとき: 伝票番号で決まった型式・測る方（傾斜/回転）を、測定の画面に入れる。"""
         if not res:
@@ -3314,7 +3319,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
-                       skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine))   # つながらないときの別の道
+                       skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine),   # つながらないときの別の道
+                       params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel))   # ファナック以外・つながらない: 手で打つへ
             if hasattr(self.host, "easy_once_masters"):
                 env = dict(env, once_masters=self.host.easy_once_masters)
             panel = MachineInPanel(env, self.embed)

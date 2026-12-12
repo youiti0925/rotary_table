@@ -745,3 +745,18 @@ class TestNextNeedsKind(PanelBase):
         p._cond_pick_kind("セミ・駆動装置")
         self.assertFalse(p._kind_missing())
         self.assertTrue(p.b_main.isEnabled())
+
+
+class TestDataFolderNotSeen(PanelBase):
+    """製品データの置き場所が見えないとき、「見つかりません」と言わない（洗い出し A3）。"""
+
+    def test_folder_not_seen(self):
+        p = self.panel()
+        p.start()
+        p.planner.other_systems = []
+        p.planner.data_folder_seen = lambda: False
+        p._set_products([])
+        self.assertIn("見えません", p.lbl_msg.text())
+        p.planner.data_folder_seen = lambda: True
+        p._set_products([])
+        self.assertIn("見つかりません", p.lbl_msg.text())

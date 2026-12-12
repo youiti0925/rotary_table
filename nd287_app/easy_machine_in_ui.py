@@ -55,6 +55,15 @@ class Planner:
         bd = self.w._abs_dir("param_basic_dir")
         return controllers.basic_file_for_unit(bd, unit) if bd else None
 
+    def data_folder_seen(self):
+        """製品データの置き場所（共有サーバーなど）が見えているか。見えないときは「無い」のではなく「見えない」（洗い出し A3）。"""
+        try:
+            from pathlib import Path
+            pd = self.w._abs_dir("param_product_dir")
+            return bool(pd) and Path(pd).is_dir()
+        except Exception:
+            return True
+
     def search(self, seiban):
         """見つかった FANUC の製品（種別ごとに1つ）。戻り値 [{"kind","cap","voltage","motor_id","model","motor","name","values"}]。"""
         w = self.w
@@ -956,6 +965,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._btn("号機を選び直す", lambda: self._go("unit"), "back")
             if self.env.get("skip_machine"):
                 self._btn("機械に入れずに進む（もう入っている）", self.env["skip_machine"], "back")
+            if self.env.get("params_manual"):            # どうしてもつながらない: 手で打つ流れへ（洗い出し C10）
+                self._btn("つながらないので、パラメータは手で打つ", self.env["params_manual"], "back")
             self.b_main.setEnabled(False)
             return
         probe, alarms = rd["probe"], rd["alarms"]
@@ -1826,7 +1837,13 @@ class MachineInPanel(QtWidgets.QWidget):
             other = list(getattr(self.planner, "other_systems", []) or [])
             if other:
                 self._msg(f"この番号の製品は {'・'.join(other)} 用です。ここ（FANUC の製品だけ）では機械に入れられません。"
-                          "もどって「パラメータ: 自分で打つ」を選び、パラメータ表（紙）を見ながら機械で打ってください。", AMBER)
+                          "下の「パラメータは手で打つ」で、パラメータ表（紙）を見ながら機械で打つ流れに切り替えます。", AMBER)
+                if self.env.get("params_manual"):        # 言うだけでなく、切り替えるボタンを出す（洗い出し A7）
+                    self._btn("パラメータは手で打つ（この画面を閉じて進む）", self.env["params_manual"], "back")
+            elif not getattr(self.planner, "data_folder_seen", lambda: True)():
+                # 置き場所が見えない: 「無い」と言わない（無いのか見えないのか分からなくなる）
+                self._msg("製品データの置き場所（共有サーバー）が見えません。LAN ケーブル・K: ドライブがつながっているか確かめて、"
+                          "もう一度「さがす」を押してください。つながらないときは、下の「型式でさがす」→「製品データなしで進む」で進めます", RED)
             else:
                 self._msg("この番号の製品データが見つかりません（FANUC の製品だけ、ここでは使えます）。"
                           "番号を確かめるか、下の「型式でさがす」で型式から選んでください", RED)        # 行き止まりにしない（見直し 12）

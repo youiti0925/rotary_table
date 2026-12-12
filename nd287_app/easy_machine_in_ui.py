@@ -1663,6 +1663,8 @@ class MachineInPanel(QtWidgets.QWidget):
             cmb.addItem("製品どおり", False)
             cmb.addItem("セミクロにする（社内用）", True)
             cmb.setCurrentIndex(1 if self.semi[i] else 0)
+            cmb.setStyleSheet(f"font-size:{self._fs(15)}px; padding:2px 8px;")    # 小さい字で読めなかった（2026-12-12 本物の画面）
+            cmb.setMinimumHeight(34)
             if o["stop"]:
                 cmb.model().item(1).setEnabled(False)            # 変換できない製品は、セミクロを選べない
             cmb.currentIndexChanged.connect(lambda _i, k=i, c=cmb: self._set_semi(k, bool(c.currentData())))

@@ -697,3 +697,14 @@ class TestDetectorDecidesKind(PanelBase):
         cs = p._cond_state()
         self.assertEqual(cs["detector"], "semi")
         self.assertNotIn("フル・スケール付き", cs["kinds"])
+
+
+class TestChosenKindUnregistered(unittest.TestCase):
+    def test_axis_with_unregistered_choice_is_treated_as_no_registration(self):
+        from nd287_app.easy_mode import EasyModeDialog
+        d = EasyModeDialog.__new__(EasyModeDialog)
+        d._kind_axes = lambda: [{"axis": "rotary", "label": "回転",
+                                 "state": {"kinds": ["セミ・モーター", "セミ・駆動装置"], "chosen": "フル・スケール付き"}},
+                                {"axis": "tilt", "label": "傾斜",
+                                 "state": {"kinds": ["セミ・モーター"], "chosen": "セミ・モーター"}}]
+        self.assertEqual([a["axis"] for a in d._kind_axes_eff()], ["tilt"])

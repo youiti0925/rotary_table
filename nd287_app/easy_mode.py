@@ -721,7 +721,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         except Exception:
             c["cond_missing"] = False
         try:                                                    # 型式に種類の登録があるのに、まだ選んでいない・決まらない
-            axes = self._kind_axes()
+            axes = self._kind_axes_eff()
             c["kind_missing"] = any((not a["state"].get("kind")) or bool(a["state"].get("error")) for a in axes)
         except Exception:
             c["kind_missing"] = False
@@ -787,7 +787,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if not st.get("model"):
             return []
         try:
-            if self._kind_axes():
+            if self._kind_axes_eff():
                 return []
         except Exception:
             pass
@@ -1677,7 +1677,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             st = {}
         lack = self._cond_lacking()
         once = self.ctx.get("cond_once") == st.get("model")
-        if st.get("model") and not self._kind_axes():
+        if st.get("model") and not self._kind_axes_eff():
             have = [n for n, k in (("分割", st.get("div")), ("再現性", st.get("rep"))) if k in ("登録", "会社の一覧")]
             if lack and once:
                 text, color = "今回だけ、手で入れた値で測ります（登録していません）。", "#7A5200"
@@ -1709,7 +1709,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             r.clicked.connect(self._cond_from_check)
         k = None
         # 登録が無いとき（下に大きいボタンが2つ）は出さない: 「登録する」が、選んだ種類の登録も一緒にする。札が縦にはみ出す（会社PCで2px）
-        if hasattr(self.host, "easy_open_kind_conditions") and not (lack and not once and self._kind_btns and not self._kind_axes()):
+        if hasattr(self.host, "easy_open_kind_conditions") and not (lack and not once and self._kind_btns and not self._kind_axes_eff()):
             # モーター・駆動装置・フルクロの3種類をまとめて登録する画面（専用 Excel にも保存）。型式を渡して開く
             k = QtWidgets.QPushButton("種類別にまとめて登録…")
             k.setToolTip("モーター・駆動装置・フルクロの3種類の測り方を、1つの画面でまとめて登録します（測定条件_種類別.xlsx）")
@@ -1799,7 +1799,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             band.setStyleSheet("background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px;"
                                " padding:8px 12px; font-size:14px; font-weight:700;")
             lay.addWidget(band)
-        axes = self._kind_axes()
+        axes = self._kind_axes_eff()
         lay.setSpacing(8)
         if not axes:
             self._fill_kind_free(lay, st)
@@ -1864,6 +1864,18 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if ok:
             self._notice = "この型式・種類の測り方として登録しました。次から種類を選ぶだけで入ります。"
         self._enter(self.i)                  # 登録したあとの状態（種類の選び・帯）で札を作り直す
+
+    def _kind_axes_eff(self):
+        """種類の登録がある軸のうち、選んだ種類にも登録があるもの。選んだ種類に登録が無い軸（例: フルクロの製品を「製品どおり」で
+        フルクロに決めたが、登録はモーター・駆動装置だけ）は、登録の無い型式と同じに扱う（登録する／今回だけ手で入れる）。2026-12-12"""
+        out = []
+        for a in self._kind_axes():
+            s = a.get("state") or {}
+            ch = s.get("chosen") or ""
+            if ch and ch not in (s.get("kinds") or []):
+                continue
+            out.append(a)
+        return out
 
     def _kind_axes(self):
         """種類の登録がある軸ごとの状態。ホストが軸ごとに答えられないとき（古い形）は、今の軸だけ。"""

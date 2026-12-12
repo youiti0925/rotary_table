@@ -1689,6 +1689,7 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         self.seiban = sb
         self.kata_pick = None
+        self.kata_res = None                               # 前の「型式でさがす」の結果（見つからない・札）を残さない（2026-12-12 本物の画面）
         self._from_model = False                           # 伝票番号から: 初めは伝票どおり全部書く（設計 I4）
         self._set_products(self.planner.search(sb))
 

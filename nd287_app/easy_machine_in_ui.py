@@ -379,6 +379,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.products, self.rows, self.job, self.seiban = [], [], None, ""
         self.semi = []               # 製品ごと（products と同じ順）の「セミクロにする」。毎回「製品どおり」から（伝票番号を探すたびに戻す）
         self.semi_opts = []          # 製品ごとの {"kind","full","stop","basis"}（フルクロの製品だけ選べる）
+        self._forced_kind = {}       # 検出器の選びから入れた種類（軸ごと。同じものを何度も入れない）
         self.semi_report = []        # 書く中身を作ったときの、セミクロを選んだ製品ごとの結果
         self._semi_busy = False      # 同じ型式のフル/セミの組を探している最中
         self._semi_searched = set()
@@ -1140,9 +1141,27 @@ class MachineInPanel(QtWidgets.QWidget):
         """製品が決まった時点の、測り方の登録の様子。{"tilt","kinds":[種類…],"kind":選んだ種類,"div":division_conditions の結果}。
         2026-12-12 利用者「登録が無かったらどうなるの？」: 今までは、書いて電源を入れ直したあとのプログラムの頁で初めて分かった。"""
         from . import kind_conditions as KC
+        from . import kind_runtime as KR
         tilt = bool(self.measure_tilt) if self.two_axis() else bool(WP.decide_kind([p["kind"] for p in self.products])[0])
         kind, scale, table = self._kind_args(tilt)
         kinds = KC.kinds_of(table, self._model(), tilt) if table else []
+        detector = self._detector_kind(tilt)
+        if detector:
+            # フルクロの製品: 「位置を読む検出器」で選んだ方を測り方に出す（製品どおり → フルクロ／セミクロにする → セミの種類）
+            # （決めたやり方 2026-11-24 フルクロ → セミクロ変換。2026-12-12 本物の画面で、フルクロの製品に「セミ・モーター」と出ていた）
+            allowed = ("フル・スケール付き",) if detector == "full" else tuple(KR.SEMI_KINDS)
+            kinds = [k for k in kinds if k in allowed]
+            if kind and kind not in allowed:
+                kind = ""
+            want = "フル・スケール付き" if detector == "full" else (kinds[0] if len(kinds) == 1 else "")
+            if self.env.get("set_kind") and self._forced_kind.get(tilt) != (detector, want):
+                self._forced_kind[tilt] = (detector, want)
+                try:
+                    self._prog_set_kind(want, tilt)            # 登録が無い種類でも、選んだ種類として入れる（保存・機番の末尾に効く）
+                    k2, scale, table = self._kind_args(tilt)
+                    kind = k2 if k2 in allowed else ""
+                except Exception:
+                    pass
         if len(kinds) == 1 and not kind and self.env.get("set_kind"):
             # その軸に登録した種類が 1 つだけなら、それを使う（プログラムの頁と同じ。聞いても答えは 1 つ）
             try:
@@ -1154,7 +1173,15 @@ class MachineInPanel(QtWidgets.QWidget):
             div = WP.division_conditions(self._masters(), self._model(), tilt, kind=kind, scale=scale, kind_table=table)
         except Exception as e:
             div = {"params": None, "error": str(e)}
-        return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div}
+        return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div, "detector": detector}
+
+    def _detector_kind(self, tilt):
+        """測る軸の製品がフルクロなら、位置を読む検出器の選び（"full"＝製品どおり／"semi"＝セミクロにする）。違えば ""。"""
+        axis = "傾斜" if tilt else "回転"
+        for i, o in enumerate(self.semi_opts or []):
+            if o.get("full") and o.get("kind") == axis:
+                return "semi" if self.semi_on(i) else "full"
+        return ""
 
     def _cond_box(self):
         """製品の頁: 測り方（登録）を先に見せる。種類を選ぶ・変える。登録が無ければ、いま登録できる（あとでプログラムの所でも）。"""
@@ -1165,7 +1192,13 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"測り方の登録を確かめられませんでした: {e}", GREY)
             return
         axis = "傾斜" if cs["tilt"] else "回転"
-        if cs["kinds"]:
+        if cs.get("detector") == "full":
+            self._lab(f"測定の種類: フルクロ（{axis}）　位置を読む検出器が「製品どおり」なので、フルクロで測ります",
+                      "color:#17212B; font-size:15px; font-weight:bold;")
+        elif cs.get("detector") == "semi" and not cs["kinds"]:
+            self._lab(f"位置を読む検出器が「セミクロにする」なので、セミクロ（モーター・駆動装置）で測ります（{axis}）",
+                      "color:#17212B; font-size:15px; font-weight:bold;")
+        if cs["kinds"] and cs.get("detector") != "full":
             if cs["kind"]:
                 self._lab(f"測定の種類: {KR.label(cs['kind'])}（{axis}）", "color:#17212B; font-size:15px; font-weight:bold;")
             else:
@@ -1695,6 +1728,7 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _set_products(self, products):
         """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
+        self._forced_kind = {}
         self._no_data = False
         self.products = products
         self.products_all = list(products)                 # 2軸の製品の両方（つなぐ軸を絞っても、こちらは残す）

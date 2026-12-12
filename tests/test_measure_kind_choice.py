@@ -345,3 +345,21 @@ class TestPlanDiff(TestEasyMode):
         dlg._enter(easy_mode.INDEX["fields"])
         dlg._extra_widgets["plan_keep"].click()
         self.assertNotIn("登録と違う条件の確かめ", dlg._all_ctx().get("missing") or ())
+
+
+class TestEasyModelChangeClears(_Host):
+    """はじめてモードで型式・製品が替わったら、前の種類（両方の軸）と条件を残さない（2026-12-12）。"""
+
+    def test_kinds_and_conditions_cleared(self):
+        w = self.w
+        env = w.easy_machine_in_env()
+        env["set_model"]("TK-1")
+        w.easy_set_kind("セミ・駆動装置", False)
+        w.easy_set_kind("セミ・駆動装置", True)
+        w.e_wheel.setValue(12.0)
+        w.e_wstart.setValue(-180.0)
+        env["set_model"]("NEW-2")
+        self.assertEqual(w.chosen_kind(False), "")
+        self.assertEqual(w.chosen_kind(True), "")
+        self.assertEqual(w.e_wheel.value(), w._easy_cond_defaults["wheel"])
+        self.assertEqual(w.e_wstart.value(), w._easy_cond_defaults["wstart"])

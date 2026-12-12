@@ -14178,6 +14178,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_rend.setValue(270.0)
         self.e_rend.setSuffix(" °")
         self.box_rend, self.l_rend = field_box("再現終了", self.e_rend)
+        # 測定条件の初めの値（はじめてモードで別の型式に替えたとき、登録の無い欄をここへ戻す）
+        self._easy_cond_defaults = {k: getattr(self, a).value() for k, a in self._EASY_COND.items()}
 
         # 主点評価・バックラッシ手動補正（分割系のみ）
         self.e_evald = QtWidgets.QSpinBox()
@@ -15500,7 +15502,10 @@ class MainWindow(QtWidgets.QMainWindow):
         kinds = KR.kinds_for(self.kind_table, model, self.is_tilt())
         if model != getattr(self, "_kind_model", None):
             if getattr(self, "_kind_model", None) is not None:
-                self.measure_kind = ""            # 別の型式に替えた: 前の型式の選びを持ち越さない
+                # 別の型式に替えた: 前の型式の選びを持ち越さない。回転・傾斜の両方（今の軸だけ消していて、
+                # もう片方の軸の「駆動装置」が次の型式に残っていた。2026-12-12 本物の画面）
+                for _t in (False, True):
+                    self.kind_by_axis[_t] = ""
             self._kind_model = model
             self._kind_user_none = False
         if not model:
@@ -17334,6 +17339,16 @@ class MainWindow(QtWidgets.QMainWindow):
                   "wstart": "e_wstart", "wend": "e_wend", "blocks": "e_blocks", "repeats": "e_repeats",
                   "rstart": "e_rstart", "rend": "e_rend"}
 
+    def easy_reset_conditions(self):
+        """はじめてモードで型式・製品が替わったとき: 測定条件を初めの値にもどす（そのあと新しい型式の登録が入る）。
+        登録の無い型式に、前の製品の条件が残って「これから測る中身」に出ていた（2026-12-12 本物の画面）。"""
+        for k, v in (getattr(self, "_easy_cond_defaults", None) or {}).items():
+            try:
+                self.easy_cond_set(k, v)
+            except Exception:
+                pass
+        self._tilt_range_ok = False
+
     def easy_cond_get(self):
         return {k: getattr(self, a).value() for k, a in self._EASY_COND.items()}
 
@@ -17512,6 +17527,7 @@ class MainWindow(QtWidgets.QMainWindow):
         def set_model(m):
             if self.e_model.text().strip() != m:
                 self.e_model.setText(m)
+                self.easy_reset_conditions()      # 前の製品の条件を残さない（登録があれば、このあと入る）
                 self.on_model_entered()
         return {"settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
                 "client_factory": getattr(self, "_rz_client_factory", None), "port_open": getattr(self, "_rz_port_open", None),

@@ -657,3 +657,43 @@ class TestSkipKeepsChoice(unittest.TestCase):
         self.assertEqual(d.host.e_model.t, "TWA-200")
         self.assertEqual(d.ctx["two_axis_done"], ["傾斜"])
         self.assertEqual(Host.reloaded, 1)          # 傾斜に変えたら、傾斜の登録を読み直す
+
+
+class TestDetectorDecidesKind(PanelBase):
+    """フルクロの製品は、位置を読む検出器で選んだ方（製品どおり＝フルクロ／セミクロにする＝セミ）を測り方に出す（2026-12-12）。"""
+
+    def _panel(self):
+        st = {"kind": {False: "セミ・モーター", True: ""}}
+        sets = []
+
+        def kind_fn(tilt=None):
+            return st["kind"].get(bool(tilt), ""), ""
+
+        def set_kind(k, tilt=None):
+            sets.append((k, tilt))
+            st["kind"][bool(tilt)] = k
+
+        p = self.panel(kind_fn=kind_fn, set_kind=set_kind)
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p.semi_opts = [{"kind": p.products[0]["kind"], "full": True, "stop": "", "basis": ""}]
+        p.semi = [False]
+        return p, sets
+
+    def test_product_as_is_means_full(self):
+        p, sets = self._panel()
+        tilt = p.products[0]["kind"] == "傾斜"
+        p._forced_kind = {}
+        cs = p._cond_state()
+        self.assertEqual(cs["detector"], "full")
+        self.assertIn(("フル・スケール付き", tilt), sets)
+        self.assertNotIn("セミ・モーター", cs["kinds"])
+
+    def test_semi_choice_means_semi(self):
+        p, sets = self._panel()
+        p.semi = [True]
+        p._forced_kind = {}
+        cs = p._cond_state()
+        self.assertEqual(cs["detector"], "semi")
+        self.assertNotIn("フル・スケール付き", cs["kinds"])

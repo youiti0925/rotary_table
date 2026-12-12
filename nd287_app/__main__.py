@@ -14,6 +14,7 @@
     nd287_bunkatsu.exe --self-shots <フォルダ> --kind   # 測定の種類（モーター／駆動装置／フルクロ）の選び方だけ写す
     nd287_bunkatsu.exe --self-shots <フォルダ> --tilt-art      # 傾斜と回転の絵の画面だけ写す
     nd287_bunkatsu.exe --self-shots <フォルダ> --normal        # 通常画面の知らせ・種類・かんたん作成（駆動装置）を写す
+    nd287_bunkatsu.exe --self-shots <フォルダ> --work-standard # 作業標準（傾斜）の手順だけ写す
     nd287_bunkatsu.exe --cli-write plan|write|check|status ...   # 機械へ書く（画面なし。cli_write.py）
 """
 
@@ -45,7 +46,8 @@ def main():
         kata = sys.argv[sys.argv.index("--kata") + 1] if "--kata" in sys.argv[1:-1] else None    # 型式でさがす画面だけ（本物の製品データを読むだけ）
         sys.exit(shots_run(out, load_settings(), kata=kata, kind="--kind" in sys.argv[1:], tilt_art="--tilt-art" in sys.argv[1:],
                            normal="--normal" in sys.argv[1:],
-                           fix="--fix" in sys.argv[1:], scenes="--scenes" in sys.argv[1:], flows="--flows" in sys.argv[1:]))
+                           fix="--fix" in sys.argv[1:], scenes="--scenes" in sys.argv[1:], flows="--flows" in sys.argv[1:],
+                           work_standard="--work-standard" in sys.argv[1:]))
     practice = "--practice" in sys.argv[1:]
     if practice:                    # 練習モード: 本番の設定・マスタ・測定データ・機械を汚さない（practice.py）
         sys.argv = [a for a in sys.argv if a != "--practice"]

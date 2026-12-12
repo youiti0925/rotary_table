@@ -781,6 +781,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         diff = self._plan_diff()
         if diff and self.ctx.get("plan_diff_ok") != tuple(diff):   # 登録と違う値: どちらで測るかを選ぶまで先へ進めない
             c["missing"] = tuple(c.get("missing") or ()) + ("登録と違う条件の確認",)
+        c.update(self._ws_ctx(c))
         return self._rz_ctx(c)
 
     def _plan_diff(self):
@@ -822,6 +823,35 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _plan_diff_keep(self, diff):
         self.ctx["plan_diff_ok"] = diff
         self._enter(self.i)
+
+    # ------------------------------------------------------------ 作業標準（傾斜）
+    def _ws_ctx(self, c):
+        """作業標準の手順を出すかの材料: 傾斜を測るか・設定・測る軸・続けて測るものが残っているか。"""
+        out = {}
+        try:
+            out["tilt"] = bool(self.host.is_tilt())
+        except Exception:
+            out["tilt"] = False
+        try:
+            out["ws_on"] = bool(self.host.settings.get("easy_work_standard", True))
+        except Exception:
+            out["ws_on"] = True
+        try:
+            used = self._axis_gate_used()
+        except Exception:
+            used = []
+        if not used:
+            axes = [str(a).upper()[:1] for _k, a in (self.ctx.get("axes") or []) if a]
+            used = axes if len(axes) == 1 else []
+        out["ws_axes"] = used
+        rz = getattr(self, "rz", None)
+        out["ws_last"] = not c.get("next_mode") and (rz is None or bool(getattr(rz, "is_last", True)))
+        return out
+
+    def _ws_skip(self):
+        """準備（取り付け）はもう済んでいる: 取り付けの手順を飛ばして、機械から読める確かめへ。"""
+        self.ctx["ws_skip"] = True
+        self._next()
 
     def _model_text(self):
         try:
@@ -875,6 +905,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.track["run0"] = self.st.get("run") if self.st.get("online") else None
         if s["id"] == "power":
             self.ctx["powered_on"] = True
+        if s["id"] == "fields":
+            self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
+        if self.poller is not None and hasattr(self.poller, "want_backlash"):
+            self.poller.want_backlash(self._all_ctx().get("ws_axes") or [] if s["id"] == "ws_backlash" else None)
         if s["id"] == "rz_plan":
             self._rz_enter_plan()
         if s["id"] == "start1" or (s["id"] == "start2" and False):
@@ -1091,7 +1125,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False)
+            self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False,
+                            ws_done=False, ws_skip=False)
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
             self.ctx["cond_once_flow"] = False
@@ -1517,6 +1552,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     left = [a for a in other if a not in det]
                     lines.append("機械から読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
                                                           else "取り外しになりました。"))
+        if sid == "ws_record" and "フル" in str(c.get("kind") or ""):
+            lines = list(lines) + ["クローズ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
@@ -1569,6 +1606,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             else:
                 lines = list(self.ctx.get("cond_msgs") or []) + ["次から、この型式を入れると自動で入ります。"]
             self.lbl_lines.setText("\n".join(lines))
+        elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
+            self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。")
+            hb = QtWidgets.QPushButton("取り付けはもう済んでいる（ここから先の準備を飛ばす）")
+            hb.setObjectName("sub")
+            hb.setCursor(QtCore.Qt.PointingHandCursor)
+            hb.clicked.connect(lambda _c=False: self._ws_skip())
+            self.extra.addWidget(hb)
+            self._extra_widgets["ws_skip"] = hb
         elif sid == "params_manual":
             self._extra_widgets["act"] = self._act_button("打つ値の一覧を見る…", self._param_list)
             self._small_note("機械の操作は、まだ実機で確かめていません。")
@@ -3248,8 +3293,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.b_manual.setText(OFFLINE_TEXT)
             self._lan_show(show_manual)
         else:
+            bl_unknown = (d == "backlash_zero" and st["online"]            # 測る軸が分からない・読んだのに値が取れない → 人が操作盤で見て押す
+                          and (not c.get("ws_axes") or (st.get("backlash") is not None
+                                                        and easy_flow.backlash_state(c.get("ws_axes"), st.get("backlash"))[0] == "unknown")))
             show_manual = bool(s["kind"] == "machine" and d and not done
-                               and (not easy_flow.can_detect(d, st) and st["online"] or waited > FALLBACK_SEC or offline_go
+                               and (not easy_flow.can_detect(d, st) and st["online"] or bl_unknown or waited > FALLBACK_SEC or offline_go
                                     or (str(d).startswith("aut_") and st["online"] and waited > FALLBACK_MISMATCH_SEC)))
             self.b_manual.setText(MANUAL_TEXT)
         self.b_manual.setVisible(show_manual)
@@ -3544,7 +3592,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if sid == "finish" and self.rz is not None:                  # 連続測定: 済んだ工程の印つきの絵
             self.v_main.set_svg(A.renzoku(self._rz_art_items(), self.rz.pos + 1, back=False))
             return
-        if sid == "counter0":
+        if sid == "counter0" or art == "counter":
             svg = A.counter(self.manual, ph)
         elif art == "scene":
             svg = A.scene()
@@ -3572,6 +3620,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                                 off="".join(self._axis_gate_other()), kinds=self._axis_kinds(), which=self._axis_which())
         elif art == "params_manual":
             svg = A.params_manual()
+        elif art == "backlash":
+            svg = A.backlash(easy_flow.backlash_rows(c.get("ws_axes"), st.get("backlash")))
         elif art == "prog_manual":
             svg = A.prog_manual()
         elif art == "product":

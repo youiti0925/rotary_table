@@ -725,6 +725,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             c["kind_missing"] = any((not a["state"].get("kind")) or bool(a["state"].get("error")) for a in axes)
         except Exception:
             c["kind_missing"] = False
+        try:                                                    # 駆動装置で測る（号機を使わない）
+            c["drive_unit"] = bool(self.ctx.get("skip_machine")) and self.host.chosen_kind() == "セミ・駆動装置"
+        except Exception:
+            c["drive_unit"] = False
         c["cond_unreg"] = bool(self._cond_lacking()) and self.ctx.get("cond_once") != self._model_text()
         c["axis_other"] = self._axis_gate_other()               # 2軸テーブル: 取り外しにする、測らない軸（分からなければ空）
         diff = self._plan_diff()
@@ -1336,6 +1340,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             lines = ([f"外れた所が {ng} か所あります（前の画面で見られます）。このまま保存することも、もどって測り直すこともできます。"] if ng else
                      ["ぜんぶ規格の中です。"] if spec else
                      ["規格は画面に出ていません。値を見て、保存します。"])
+        if c.get("drive_unit") and sid in ("start1", "start2"):
+            # 駆動装置: 起動するのは駆動装置の制御装置。手順は、まだ聞いていない（2026-12-12。知ったら入れる）
+            lines = ["駆動装置の制御装置で、テーブルを回し始めます（社内の号機の緑のボタンではありません）。",
+                     "駆動装置側の操作の手順は、まだ画面にありません。"]
         if sid == "jog_origin":
             title, lines = easy_flow.origin_lines(self.ctx.get("axes") or (), self.ctx.get("ref_axes"))
         if sid == "axis_on":
@@ -1671,6 +1679,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         for e in getattr(self, "_edits", []):
             e.editingFinished.connect(self._fill_kind_box)
         self._fill_kind_box()
+        self._rz_once_box = QtWidgets.QWidget()             # フルクロのあと、続けてセミクロも（今回だけ）
+        self._rz_once_lay = QtWidgets.QVBoxLayout(self._rz_once_box)
+        self._rz_once_lay.setContentsMargins(0, 0, 0, 0)
+        self.extra.addWidget(self._rz_once_box)
+        self._rz_once_fill()
         try:
             st = self.host.easy_cond_state()
         except Exception:
@@ -1942,6 +1955,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         except Exception as e:
             self._notice = f"種類を入れられませんでした: {e}"
         self._fill_kind_box()
+        self._rz_once_fill()
         self._refresh()
 
     def _cond_from_panel(self, query, tilt=None):

@@ -598,3 +598,27 @@ class TestDialogFlow(HostBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _test_full_then_semi_once(self):
+        """予定の登録が無くても、フルクロを選べば「続けてセミクロも測る（今回だけ）」を選べる（2026-12-12 利用者）。"""
+        d = self.dlg
+        self.w.kind_table = dict(self.w.kind_table)
+        self.w.kind_table["plan"] = [r for r in self.w.kind_table.get("plan") or [] if K.norm_model(r["型式"]) != "TK-1"]
+        d._start_flow("measure")
+        d.st = self.poller.state()
+        self.w.e_model.setText("TK-1")
+        self.w.on_model_entered()
+        self.assertIsNone(self.w.easy_rz_plan())
+        d._enter(F.INDEX["cond_check"])
+        d._choose_kind("フル・スケール付き")
+        b = d.findChild(type(d.b_next), "rz_once_セミ・モーター")
+        self.assertIsNotNone(b)
+        b.click()
+        self.assertTrue(d._rz_plan()["continuous"])
+        self.assertIsNone(self.w.easy_rz_plan())                          # 表には書いていない
+        d._next()
+        self.assertEqual(self.sid(), "rz_plan")
+
+
+TestDialogFlow.test_full_then_semi_once = _test_full_then_semi_once

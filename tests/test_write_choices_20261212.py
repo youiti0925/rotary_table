@@ -708,3 +708,10 @@ class TestChosenKindUnregistered(unittest.TestCase):
                                 {"axis": "tilt", "label": "傾斜",
                                  "state": {"kinds": ["セミ・モーター"], "chosen": "セミ・モーター"}}]
         self.assertEqual([a["axis"] for a in d._kind_axes_eff()], ["tilt"])
+
+
+class TestDriveUnitSkipsMachineSteps(unittest.TestCase):
+    def test_drive_skips_panel_steps(self):
+        from nd287_app import easy_flow as F
+        for sid in ("axis_on", "prog_select", "override", "dial_mem", "jog_origin"):
+            self.assertFalse(F.needed(sid, F.OFFLINE, {"drive_unit": True, "skip_machine": True}), sid)

@@ -349,6 +349,11 @@ def can_detect(detect, st):
 PRE_MACHINE = ("power", "estop", "dial_mdi", "estop_press")
 
 
+# 駆動装置で測るとき、出さない手順（社内の号機の操作盤・NC のプログラム）。起動・表示器を 0・測るは残す
+DRIVE_SKIP = ("params_manual", "axis_on", "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin",
+              "dial_mem", "prog_select", "override", "axis_off")
+
+
 def needed(step_id, st, ctx):
     """この手順を出すか。もう済んでいるもの・今回は要らないものは出さない（無駄な画面を出さない）。
     ctx: {"powered_on"（電源の手順を出した）,"cycled"（入れ直した）,"cycled_in_wizard","handoff","skip_machine","counter_reset","finished","saved","missing"}。"""
@@ -360,6 +365,8 @@ def needed(step_id, st, ctx):
         return True
     if step_id == "cond_reg":                        # 「今回だけ手で入れる」（登録しない）ときは、登録の画面を出さない
         return not ctx.get("cond_once_flow")
+    if ctx.get("drive_unit") and step_id in DRIVE_SKIP:
+        return False                                 # 駆動装置（モーターと制御装置がセット）: 社内の号機の操作盤の手順は出さない（2026-12-12 利用者）
     ck = ctx.get("cond_kind") or ""
     if step_id == "cond_div":                        # 分割だけ・両方のとき
         return ck in ("division", "one")

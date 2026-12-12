@@ -679,6 +679,40 @@ class MachineInPanel(QtWidgets.QWidget):
         self._phase += 1
         if self.page == "power" and (self._checked is None or not self._checked["ok"]):
             self.art.set_svg(easy_art.power(False, True, (self._phase % 2) * 0.9))
+        if (self.page == "write" and not self.trial_ok and not self._busy and not self.sync
+                and not getattr(self, "_estop_reading", False) and self._phase % 4 == 0):
+            self._estop_poll()
+
+    def _estop_poll(self):
+        """書く画面: 機械の非常停止を読む（読むだけ）。押された／もどされたら、画面をすぐ変える（見直し 10:
+        押していないと「書けるか確かめる」で止まって初めて分かった）。"""
+        job = self.job or {}
+        if not job.get("host"):
+            return
+        self._estop_reading = True
+
+        def work():
+            client = self.factory(self.settings)
+            try:
+                client.call("connect", {"host": job["host"], "port": job["port"],
+                                        "timeout": focas_client.connect_timeout(self.settings),
+                                        "families": dict(self.settings.get("focas_families") or {})})
+                return {"emergency": ((client.call("status") or {}).get("values") or {}).get("emergency")}
+            finally:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+
+        self._spawn(work, self._estop_read)
+
+    def _estop_read(self, res):
+        self._estop_reading = False
+        v = res.get("emergency") if isinstance(res, dict) and "__error__" not in res else None
+        if v != getattr(self, "_estop_now", None):
+            self._estop_now = v
+            if self.page == "write" and not self._busy:
+                self._render()
 
     def _set_bands(self, items):
         """items: [(文, 色, [(ボタン文, 押したとき)])]。"""
@@ -1607,6 +1641,7 @@ class MachineInPanel(QtWidgets.QWidget):
         if not unit:
             return
         self.unit = unit
+        self._estop_now = None                         # 機械が替われば、非常停止は読み直す
         self.job, self._job_error = None, ""
         self.excluded, self.job_full = None, None
         self.rows = []
@@ -1897,8 +1932,19 @@ class MachineInPanel(QtWidgets.QWidget):
             self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], 5, False))
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせてください。", AMBER)
         n = M.trial_count(job)
+        want = {"estop_only": 1, "released_only": 0}.get(emode)
+        now = getattr(self, "_estop_now", None)
+        ready = want is None or now is None or now == want          # 読めないときは止めない（確かめるで分かる）
+        if not self.trial_ok and want is not None and now is not None:
+            if ready:
+                self._lab("非常停止: " + ("押されています。" if want == 1 else "もどしてあります。") + "書けるか確かめられます。", GREENB)
+            else:
+                self._lab("非常停止が" + ("まだ押されていません。押すと、ここが緑になります。" if want == 1
+                                        else "押されたままです。もどすと、ここが緑になります。"), RED)
         if not self.trial_ok:
-            self._btn(f"書けるか確かめる（今と同じ値を{n}件書きます）", self._do_trial)
+            tb = self._btn(f"書けるか確かめる（今と同じ値を{n}件書きます）", self._do_trial)
+            if tb is not None:
+                tb.setEnabled(ready)
             self.b_main.setText(f"書く（{len(job['items'])} 件）")
             self.b_main.setEnabled(False)
         else:

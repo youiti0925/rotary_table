@@ -177,3 +177,27 @@ class TestRestoreMore(unittest.TestCase):
         with mock.patch.object(gui.focas_ops, "find_pending_job", return_value=older) as f:
             self.assertIs(gui.MainWindow._restore_more(d), older)
             f.assert_called_once_with("R", "X")
+
+
+class TestWriteEstop(PanelBase):
+    """書く画面: 非常停止を読んで、押されるまで「書けるか確かめる」を押せなくし、押されたら緑にする（見直し 10）。"""
+
+    def test_trial_waits_for_the_estop(self):
+        from unittest import mock
+        from tests.test_easy_machine_in import TestPanel
+        from nd287_app import focas_ops
+        p = self.panel()
+        with mock.patch.object(focas_ops, "estop_mode", return_value="estop_only"):
+            TestPanel.walk_to_write(self, p)
+            from PySide6 import QtWidgets
+            ws = lambda: [p.extra.itemAt(i).widget() for i in range(p.extra.count()) if p.extra.itemAt(i).widget()]
+            trial = lambda: next(w for w in ws() if isinstance(w, QtWidgets.QPushButton) and w.text().startswith("書けるか確かめる"))
+            self.labels = lambda p_: [w.text() for w in ws() if isinstance(w, QtWidgets.QLabel)]
+            p._estop_read({"emergency": 0})
+            self.assertFalse(trial().isEnabled())
+            self.assertTrue(any("まだ押されていません" in t for t in self.labels(p)))
+            p._estop_read({"emergency": 1})
+            self.assertTrue(trial().isEnabled())
+            self.assertTrue(any("押されています" in t for t in self.labels(p)))
+            p._estop_read({"__error__": "x"})                              # 読めないときは止めない
+            self.assertTrue(trial().isEnabled())

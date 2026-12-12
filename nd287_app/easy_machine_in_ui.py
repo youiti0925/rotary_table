@@ -1823,7 +1823,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self.unit = ""
             self.rd, self._rd_unit = None, ""
         now = self.env.get("now") if isinstance(self.env, dict) else None
-        mt = now.tilt if (now is not None and now.model) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
+        mt = now.tilt if (now is not None and now.model and now.tilt is not None) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
         if mt is not None and self.products and self.two_axis():
             # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
             self.measure_tilt = bool(mt)
@@ -1883,6 +1883,11 @@ class MachineInPanel(QtWidgets.QWidget):
             it = lst.currentItem()
             if it is not None:
                 lst.scrollToItem(it, QtWidgets.QAbstractItemView.PositionAtCenter)
+                par = lst.parentWidget()                   # 一覧が外の枠の下に隠れているときは、外の枠も一覧が見える所まで動かす（小さい画面）
+                while par is not None and not isinstance(par, QtWidgets.QScrollArea):
+                    par = par.parentWidget()
+                if par is not None:
+                    par.ensureWidgetVisible(lst, 0, 0)
         except RuntimeError:
             pass
 

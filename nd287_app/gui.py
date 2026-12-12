@@ -15507,6 +15507,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 # 別の型式に替えた: 前の型式の選びを持ち越さない。回転・傾斜の両方（今の軸だけ消していて、
                 # もう片方の軸の「駆動装置」が次の型式に残っていた。2026-12-12 本物の画面）。now が全部「まだ」に戻す
                 self.now.set_model(model)
+                try:                                # 測り方（回転／傾斜）は主画面の選びのまま。消すと製品の頁で聞き直していた（2026-12-12 写し直し）
+                    self.now.set(tilt=self.is_tilt(),
+                                 what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
+                except Exception:
+                    pass
                 for _t in (False, True):
                     self.kind_by_axis[_t] = ""
             else:

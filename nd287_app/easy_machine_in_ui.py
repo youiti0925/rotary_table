@@ -570,7 +570,11 @@ class MachineInPanel(QtWidgets.QWidget):
     def _worker_done(self, wk, cb, res):
         if wk in self._workers:
             self._workers.remove(wk)
-        cb(res)
+        try:
+            cb(res)
+        except RuntimeError as e:                          # 読み終わる前に画面を閉じた（落ちた記録 17:43〜17:45）: 片づけ済みの部品には触らない
+            if "already deleted" not in str(e):
+                raise
 
     def _on_progress(self, text):
         if text.startswith("kata:"):                   # 型式でさがす途中: 札の上の帯と棒に出す（下の小さい字だけだと固まったように見える）
@@ -1170,7 +1174,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.extra.addLayout(row)
         div = cs["div"] or {}
         if div.get("params"):
-            self._lab("測り方: " + (div.get("source") or "登録あり"), GREY)
+            if self._cond_once():
+                self._lab("測り方: 今回だけ手で入れた値で測ります（登録していません）", AMBER)
+            else:
+                self._lab("測り方: " + (div.get("source") or "登録あり"), GREY)
             return
         if cs["kinds"] and not cs["kind"]:
             return                                       # 種類を選べば決まる
@@ -1490,6 +1497,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self.kata_res = res
             self._kata_all, self._kata_scroll = False, True
             self._render()
+            if not (res.get("groups") or []):             # 見つからない: 下の「データなしで進む」が見えるように
+                self._reveal_later()
         self._spawn(work, done)
 
     def _model_entry(self, model):

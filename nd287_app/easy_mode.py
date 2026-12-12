@@ -2002,11 +2002,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addWidget(lb)
             integer = name in ("blocks", "repeats")
             sp = QtWidgets.QSpinBox() if integer else QtWidgets.QDoubleSpinBox()
-            sp.setRange(0, 999 if integer else 3600)
+            # 角度は負もある（傾斜 -30° から など。0〜 にしていて -30 が 0 に見えた。2026-12-12 本物の画面）
+            sp.setRange(0 if integer or name in ("wheel", "worm", "range") else -3600, 999 if integer else 3600)
             if not integer:
                 sp.setDecimals(3)
             sp.setValue(int(vals.get(name, 0)) if integer else float(vals.get(name, 0)))
-            sp.setMaximumWidth(200)
+            sp.setMaximumWidth(220)
+            sp.setMinimumSize(180, 38)                     # 数字が小さくて読みにくかった（2026-12-12 本物の画面）
+            sp.setStyleSheet("font-size:17px; font-weight:600; padding:2px 6px;")
             sp.valueChanged.connect(lambda v, n=name: self._cond_changed(n, v))
             self.extra.addWidget(sp)
             self._cond_spins[name] = sp
@@ -2025,7 +2028,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     def _cond_summary(self, sid):
         g = self._cond_get()
-        if sid == "cond_div":
+        if sid == "cond_div" and self.ctx.get("cond_tilt"):     # 傾斜: どこから〜どこまでを刻みで（360 で割らない）
+            w = g.get("wheel") or 0
+            a, b = g.get("wstart") or 0, g.get("wend") or 0
+            if w and b > a:
+                n = int(round((b - a) / w)) + 1
+                txt = f"{a:g}° から {b:g}° まで {w:g}° ごと ＝ {n} か所"
+            else:
+                txt = "どこから・どこまで・刻みを入れてください"
+        elif sid == "cond_div":
             w = g.get("wheel") or 0
             txt = f"360 ÷ {w:g} ＝ {360 / w:g} か所" if w else "刻みを入れてください"
         else:
@@ -3008,13 +3019,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             svg = A.renzoku(self._rz_art_items(), 0 if sid == "rz_plan" else 2, back=(sid == "rz_return"))
         elif art == "cond_kind":
             svg = A.tile_cond()
+        elif art == "cond_div" and self.ctx.get("cond_tilt"):
+            svg = A.choice_tilt(True)                      # 傾斜は 360 の目盛りにしない（36 か所と出ていた）
         elif art == "cond_div":
             g = self._cond_get()
             svg = A.cond_dial(g.get("wheel") or 0)
         elif art == "cond_rep":
             svg = A.cond_dial(marks=self._cond_marks())
         elif art == "cond_reg":
-            svg = A.cond_drawer()
+            svg = A.cond_drawer(self._model_text())
         elif art == "axis_detach":
             ax = [a for _k, a in self._axis_on_axes()]
             svg = A.axis_detach("".join(str(a)[:1] for a in ax), self.manual, ph, on_side=easy_flow.DETACH_ON_SIDE,
@@ -3055,7 +3068,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             else:
                 svg = A.alarm_screen(bool(st.get("alarms")), online=bool(st.get("online", True)))
         elif art == "auto_done" and s["id"] == "cond_done":
-            svg = A.cond_drawer()                          # 測り方は PC の中だけ（機械へ入れる絵にしない。2026-12-12 本物の画面）
+            if self.ctx.get("cond_once_flow"):             # 今回だけ: 登録しない（引き出しの絵にしない）。入れた分割の数を出す
+                g = self._cond_get()
+                svg = A.choice_tilt(True) if self.ctx.get("cond_tilt") else A.cond_dial(g.get("wheel") or 0)
+            else:
+                svg = A.cond_drawer(self._model_text())    # 測り方は PC の中だけ（機械へ入れる絵にしない。2026-12-12 本物の画面）
         elif art == "auto_done":
             svg = A.auto(True, "入りました")
 

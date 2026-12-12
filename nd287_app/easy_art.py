@@ -652,12 +652,13 @@ def cond_dial(pitch=10.0, marks=None, hot=None):
     return _wide(body.replace('font-size="14"', 'font-size="13"'), "測る所")
 
 
-def cond_drawer():
+def cond_drawer(model="RWE-200"):
     """型式の札が、引き出しに入る。"""
+    model = str(model or "RWE-200")[:12]
     body = (f'<rect x="150" y="150" width="240" height="110" rx="10" fill="#E9C46A" stroke="#B88A1B" stroke-width="3"/>'
             f'<rect x="230" y="190" width="80" height="16" rx="6" fill="#B88A1B"/>'
             f'<rect x="190" y="40" width="160" height="90" rx="8" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="3"/>'
-            + _t(270, 92, 22, "RWE-200") + f'<path d="M270 136 L270 150" stroke="{HERE}" stroke-width="6" stroke-linecap="round"/>'
+            + _t(270, 92, 22, model) + f'<path d="M270 136 L270 150" stroke="{HERE}" stroke-width="6" stroke-linecap="round"/>'
             f'<path d="M258 142 L270 156 L282 142 Z" fill="{HERE}"/>')
     return _wide(body, "この型式で登録する")
 

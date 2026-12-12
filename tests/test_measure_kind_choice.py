@@ -6,6 +6,7 @@
 ・はじめてモードでも、登録が無い型式で3つの種類を出し、登録すると次から選ぶだけで入る
 表・保存先はすべて一時フォルダ。"""
 import copy
+from PySide6 import QtWidgets
 import os
 import shutil
 import sys
@@ -278,3 +279,28 @@ class TestEasyMode(_Host):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFieldsSuffix(TestEasyMode):
+    """はじめてモードの機番を入れる所に、末尾の表（通常画面と同じ選び）・日付・コメント（2026-12-12 利用者「末尾ないよ」）。"""
+
+    def test_fields_step_has_suffix_table_date_comment(self):
+        from nd287_app import easy_mode
+        w = self.w
+        w._on_loop_read("セミ")
+        dlg = self.open_step("TK-1")
+        dlg._enter(easy_mode.INDEX["fields"])
+        self.app.processEvents()
+        panel = getattr(dlg, "_fields_suffix_panel", None)
+        self.assertIsNotNone(panel)
+        self.assertTrue(panel.picker.isVisibleTo(dlg))
+        self.assertIs(panel.picker.sel, w.suffix_sel)                     # 通常画面と同じ選び
+        self.assertFalse(w._suffix_confirmed)
+        dlg._extra_widgets["suffix_ok"].click()
+        self.assertTrue(w._suffix_confirmed)
+        dates = dlg.findChildren(QtWidgets.QDateEdit)
+        self.assertTrue(dates)
+        w.e_machine.setText("12345")
+        w.refresh_save_name()
+        texts = [x.text() for x in dlg.findChildren(QtWidgets.QLabel) if x.objectName() == "save_name"]
+        self.assertTrue(any("12345" in s for s in texts), texts)

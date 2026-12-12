@@ -1996,6 +1996,83 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 e.editingFinished.connect(lambda: self._model_entered())
             self.extra.addWidget(e)
             self._edits.append(e)
+            if src is h.e_machine:
+                self._build_fields_suffix()                 # 機番のすぐ下に末尾（通常画面と同じ並び。2026-12-12 利用者「末尾ないよ」）
+        self._build_fields_more()
+
+    def _build_fields_suffix(self):
+        """機番の末尾: 社内の表をこの画面に広げて出す。測る状態（種類・仮モーター・クランプ）から決まる記号は先に選んである。
+        人は確かめて、違えば表を押して直す。通常画面と同じ表・同じ選び（suffix_sel）を使う。"""
+        h = self.host
+        if not hasattr(h, "make_suffix_panel"):
+            return
+        try:
+            if not getattr(h, "_suffix_confirmed", False) and hasattr(h, "apply_auto_suffix"):
+                h.apply_auto_suffix()                       # 人がまだ確かめていなければ、いまの状態から選び直す
+            lb = QtWidgets.QLabel("")
+            lb.setWordWrap(True)
+            lb.setObjectName("save_name")
+            lb.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+            self.extra.addWidget(lb)
+            panel = h.make_suffix_panel(self)
+            panel.setTitle("機番の末尾（社内の表）: 自動で選んであります。違うときは表を押して直してください")
+            panel.blockSignals(True)
+            panel.setChecked(True)
+            panel.blockSignals(False)
+            panel.picker.setVisible(True)
+            self.extra.addWidget(panel)
+
+            def _touched(*_a):
+                h._suffix_confirmed = True                  # この画面の表で押した（はじめてモードは窓の中なので、ここで印を付ける）
+                h.refresh_save_name()
+                self._refresh_suffix_ok()
+            panel.picker.changed.connect(_touched)
+            ok = QtWidgets.QPushButton("この末尾でよい（確かめた）")
+            ok.setObjectName("fallback")
+            ok.setCursor(QtCore.Qt.PointingHandCursor)
+            ok.clicked.connect(_touched)
+            self.extra.addWidget(ok)
+            self._extra_widgets["suffix_ok"] = ok
+            self._fields_suffix_panel = panel
+            h.register_save_name_label(lb)
+            self._refresh_suffix_ok()
+        except Exception as e:
+            self._notice = f"機番の末尾の表を出せませんでした: {e}"
+
+    def _refresh_suffix_ok(self):
+        b = self._extra_widgets.get("suffix_ok")
+        if b is None:
+            return
+        try:
+            done = bool(getattr(self.host, "_suffix_confirmed", False))
+            b.setText("末尾は確かめました ✓（直すときは表を押します）" if done else "この末尾でよい（確かめた）")
+        except RuntimeError:
+            pass
+
+    def _build_fields_more(self):
+        """通常画面の測定情報にあって、ここに無かったもの: 日付・コメント（2026-12-12 突き合わせ）。"""
+        h = self.host
+        de = getattr(h, "e_date", None)
+        if de is not None:
+            lb = QtWidgets.QLabel("日付")
+            lb.setStyleSheet("color:#5A6876; font-size:13px;")
+            self.extra.addWidget(lb)
+            d = QtWidgets.QDateEdit(de.date())
+            d.setDisplayFormat("yyyy-MM-dd")
+            d.setCalendarPopup(True)
+            d.setMaximumWidth(200)
+            d.dateChanged.connect(lambda v, src=de: src.setDate(v))
+            self.extra.addWidget(d)
+        ce = getattr(h, "e_comment", None)
+        if ce is not None:
+            lb = QtWidgets.QLabel("コメント（任意。保存に残ります）")
+            lb.setStyleSheet("color:#5A6876; font-size:13px;")
+            self.extra.addWidget(lb)
+            e = QtWidgets.QLineEdit(ce.text())
+            e.setObjectName("fld")
+            e.setMaximumWidth(340)
+            e.textChanged.connect(lambda v, src=ce: src.setText(v))
+            self.extra.addWidget(e)
 
     def _open_past(self):
         try:

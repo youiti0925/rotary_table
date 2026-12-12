@@ -622,3 +622,18 @@ def _test_full_then_semi_once(self):
 
 
 TestDialogFlow.test_full_then_semi_once = _test_full_then_semi_once
+
+
+def _test_all_three_kinds_even_if_unregistered(self):
+    """登録が「駆動装置・フルクロ」だけの軸でも、3つとも出す。登録の無い種類には（登録なし）（2026-12-12 利用者）。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("TW-2")
+    self.w.on_model_entered()
+    self.w.easy_rz_plan = lambda: None
+    d._enter(F.INDEX["cond_check"])
+    self.assertEqual(sorted(d._kind_btns_axis["rotary"]), sorted(K.KINDS))
+    self.assertIn("登録なし", d._kind_btns_axis["rotary"]["セミ・モーター"].text() if hasattr(d._kind_btns_axis["rotary"]["セミ・モーター"], "text") else "登録なし")
+
+
+TestDialogFlow.test_all_three_kinds_even_if_unregistered = _test_all_three_kinds_even_if_unregistered

@@ -1902,7 +1902,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return []
 
     def _fill_kind_axis(self, lay, st, axis_label, axis, first=True):
-        kinds = st.get("kinds") or []
+        # 3つの種類を必ず並べる（登録が無い種類も選べる。選ぶと「登録する／今回だけ」へ）。2026-12-12 利用者「フルクロが選択肢として一切出てこない」
+        kinds = st.get("all") or st.get("kinds") or []
+        chosen = st.get("chosen") or st.get("kind")
         head = QtWidgets.QLabel((f"【{axis_label}】" if axis_label else "") + "何を測りますか？")
         head.setObjectName("kind_head_" + axis)
         head.setWordWrap(True)
@@ -1912,8 +1914,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         row.setSpacing(10)
         btns = {}
         for k in kinds:
-            b = ChoiceButton(k["label"], easy_art.choice_measure_kind(k["kind"]), compact=True)               # 低い窓でも、下の説明が絵に重ならない高さ
-            b.setChecked(st.get("kind") == k["kind"])
+            unreg = k.get("registered") is False
+            b = ChoiceButton(k["label"] + ("（登録なし）" if unreg else ""), easy_art.choice_measure_kind(k["kind"]), compact=True)   # 低い窓でも、下の説明が絵に重ならない高さ
+            b.setChecked(chosen == k["kind"])
             b.setToolTip(k.get("hint", ""))
             b.clicked.connect(lambda _c=False, kk=k["kind"], tt=bool(st.get("tilt")): self._choose_kind(kk, tt))
             row.addWidget(b)
@@ -1922,7 +1925,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._kind_btns_axis[axis] = btns
         if first:
             self._kind_btns = btns
-        cur = next((k for k in kinds if k["kind"] == st.get("kind")), None)
+        cur = next((k for k in kinds if k["kind"] == chosen), None)
+        if cur is not None and cur.get("registered") is False:
+            msg, col = "この種類の測り方は、まだ登録されていません。下で登録するか、今回だけ手で入れます。", "#B02A20"
+            cur = None
+            lb = QtWidgets.QLabel(msg)
+            lb.setWordWrap(True)
+            lb.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
+            lay.addWidget(lb)
+            return
         if cur is None:
             msg, col = "どれで測るか、選んでください。選ぶと「次へ」が押せます。", "#8A6A00"
         elif st.get("error"):

@@ -112,6 +112,15 @@ class TestTopRows(unittest.TestCase):
             self.assertLessEqual(self._right_edge(w, w.b_tools), self._right_edge(w, w.b_easy), (width, pt))
             self._close(w)
 
+    def test_left_buttons_fit_inside_the_scroll_area(self):
+        """2026-12-12: 数えた幅が足りず、「その他」が窓の中の入れ物からはみ出していた（1366・11pt で 40 はみ出し。
+        会社PCの試験では 幅1024・14pt で その他▾ とはじめてモードが重なった）。実際の並びの幅が入れ物に入ること。"""
+        for width, pt in ((1366, None), (1366, 11), (1024, None)):      # 幅1024・14pt は、しまえないボタンだけでも入らない（それでも右上の3つは窓の中）
+            w = self._window(width, pt)
+            w.top_left.layout().activate()
+            self.assertLessEqual(w.top_left.sizeHint().width(), w.top_scroll.width(), (width, pt))
+            self._close(w)
+
     def test_buttons_that_do_not_fit_move_into_the_menu(self):
         w = self._window(1024, 14)
         hidden = [b for b, _a in w._top_overflow if not b.isVisibleTo(w)]

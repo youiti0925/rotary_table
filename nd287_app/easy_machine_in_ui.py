@@ -1823,7 +1823,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self.unit = ""
             self.rd, self._rd_unit = None, ""
         now = self.env.get("now") if isinstance(self.env, dict) else None
-        mt = now.tilt if (now is not None and now.model) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
+        mt = now.tilt if (now is not None and now.model and now.tilt is not None) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
         if mt is not None and self.products and self.two_axis():
             # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
             self.measure_tilt = bool(mt)
@@ -1883,6 +1883,11 @@ class MachineInPanel(QtWidgets.QWidget):
             it = lst.currentItem()
             if it is not None:
                 lst.scrollToItem(it, QtWidgets.QAbstractItemView.PositionAtCenter)
+                par = lst.parentWidget()                   # 一覧が外の枠の下に隠れているときは、外の枠も一覧が見える所まで動かす（小さい画面）
+                while par is not None and not isinstance(par, QtWidgets.QScrollArea):
+                    par = par.parentWidget()
+                if par is not None:
+                    par.ensureWidgetVisible(lst, 0, 0)
         except RuntimeError:
             pass
 
@@ -2719,7 +2724,8 @@ class MachineInPanel(QtWidgets.QWidget):
                                       "programs": [], "slots": [], "allowed": [], "choice": "", "ambiguous": False,
                                       "tilt": bool(tilt_now)}
                     return
-            self.prog_plan = M.prog_plan(self.settings, self._model(), [p["kind"] for p in self.products],
+            self.prog_plan = M.prog_plan(dict(self.settings, **(getattr(self, "_prog_custom", None) or {})),
+                                         self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
                                          kind=kind, scale=scale, kind_table=table,
@@ -2727,6 +2733,70 @@ class MachineInPanel(QtWidgets.QWidget):
         except Exception as e:
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}
+
+    # ---- カスタマイズ（送る前に、作るプログラムの中身を変える）
+    COND_KEYS = (("wheel", "wheel_pitch"), ("worm", "worm_pitch"), ("range", "worm_range"), ("start", "worm_start"),
+                 ("wstart", "wheel_start"), ("wend", "wheel_end"))
+    PROG_KEYS = (("fanuc_preswing", "前振り（°）", 10.0), ("fanuc_swing_dwell_sec", "振ったあとの待ち（秒）", 1.0),
+                 ("fanuc_dwell_sec", "測る所で止まる時間（秒）", 1.0), ("fanuc_reset_swing", "初めのバックラッシ消しの振り（°）", 10.0))
+
+    def _prog_reg_params(self):
+        """登録どおりの測り方（今回だけの手の値を混ぜない）。比べる元。"""
+        try:
+            tilt = self._prog_tilt_now()
+            kind, scale, table = self._kind_args(tilt)
+            if getattr(self, "_masters_cache", None) is None:
+                self._masters()
+            d = WP.division_conditions(self._masters_cache or {}, self._model(), tilt, kind=kind, scale=scale, kind_table=table)
+            return dict(d.get("params") or {})
+        except Exception:
+            return {}
+
+    def _prog_custom_lines(self):
+        """変えた所（登録と違う所）を出す。"""
+        out = []
+        ch = getattr(self, "_prog_custom_diff", None) or []
+        if ch:
+            out.append("カスタマイズした所（登録と違います）: " + "、".join(ch))
+        return out
+
+    def _prog_customize(self):
+        get, put = self.env.get("cond_get"), self.env.get("cond_set")
+        if not get or not put:
+            self._msg("この画面では、中身を変えられません", RED)
+            return
+        tilt = self._prog_tilt_now()
+        reg = self._prog_reg_params()
+        cur = dict(get() or {})
+        s = dict(self.settings, **(getattr(self, "_prog_custom", None) or {}))
+        dlg = ProgCustomizeDialog(self, tilt, cur, reg, {k: float(s.get(k, d) if k != "fanuc_reset_swing" else s.get(k, s.get("fanuc_preswing", d)))
+                                                         for k, _l, d in self.PROG_KEYS},
+                                  bool(s.get("fanuc_counter_reset", True)), bool(self.env.get("cond_register")))
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return
+        vals, prog, m00, register = dlg.values()
+        for k, v in vals.items():
+            try:
+                put(k, v)
+            except Exception:
+                pass
+        if self.env.get("set_cond_once"):
+            self.env["set_cond_once"]()                   # 主画面の値で作る（今回だけ。登録はしない）
+        self._prog_custom = dict(prog, fanuc_counter_reset=m00)
+        self._prog_custom_diff = dlg.diff_names()
+        msg = ""
+        if register:
+            try:
+                msgs = self.env["cond_register"](tilt)
+                msg = "登録しました: " + "　".join(msgs or [])
+                self._masters_cache = None
+                self._prog_custom_diff = [n for n in self._prog_custom_diff if n in dlg.prog_names()]
+            except Exception as e:
+                msg = f"登録できませんでした: {e}"
+        self._prog_make_plan()
+        self._render_keep()
+        if msg:
+            self._msg(msg, GREENB if msg.startswith("登録しました") else RED)
 
     def _prog_tilt_now(self):
         """これから作るプログラムが傾斜か（製品の頁で選んだもの。無ければ製品の種別から）。"""
@@ -3065,6 +3135,10 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         self.lbl_text.setText("送るのは " + "・".join(f"O{n:04d}" for n in nums) + "（型式 " + (self._model() or "-") + "）。"
                               "書く前に、機械の今の中身は控えます。")
+        if not self.prog_sent:                         # 送る前に中身をその場で変える（2026-12-12 利用者）
+            self._btn("カスタマイズ…（範囲・刻み・振り・待ち時間・M00 を変える）", self._prog_customize, "back")
+        for line in self._prog_custom_lines():
+            self._lab(line, AMBER)
         if plan.get("axis"):
             picked = bool(getattr(self, "_prog_axis", "")) and not any(r.get("axis") for r in (self.rows or []))
             self._lab(f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else "（パラメータを書いた軸と同じ）"),
@@ -3175,3 +3249,103 @@ class MachineInPanel(QtWidgets.QWidget):
 def focas_ops_allowed(settings, unit, alarm):
     """異常ではない（許したアラーム）か。SW0100 など。"""
     return str(alarm.get("code") or "").upper() in focas_ops.allowed_codes(settings, unit)
+
+
+class ProgCustomizeDialog(QtWidgets.QDialog):
+    """送る前に、作るプログラムの中身を変える窓（2026-12-12 利用者「プログラム送る時にカスタマイズできるボタン」）。
+    測る中身（範囲・刻み）は主画面の値に入れて「今回だけ」で作る。振り・待ち時間・M00 はこの測定だけに効かせる。
+    登録と違う所は、欄の横に「登録 ◯」と出す。「この条件で登録」を選べば、測る中身を型式の登録にする。"""
+
+    COND_LABELS = (("wheel", "何度ごとに測るか（°）"), ("wstart", "どこから（°）"), ("wend", "どこまで（°）"),
+                   ("worm", "細かく測る刻み（°）"), ("range", "細かく測る範囲（°）"), ("start", "細かく測り始める角度（°）"))
+
+    def __init__(self, parent, tilt, cur, reg, prog, m00, can_register):
+        super().__init__(parent)
+        self.setWindowTitle("プログラムのカスタマイズ")
+        self._reg = reg or {}
+        self._regkey = dict(MachineInPanel.COND_KEYS)
+        self._cond_sp, self._prog_sp, self._marks = {}, {}, {}
+        lay = QtWidgets.QVBoxLayout(self)
+        head = QtWidgets.QLabel("送る前に、作るプログラムの中身を変えます。変えた所は、登録と違うと出ます（この測定だけ。登録は変わりません）。")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        g = QtWidgets.QGridLayout()
+        r = 0
+        g.addWidget(QtWidgets.QLabel("<b>測る中身</b>"), r, 0, 1, 3)
+        r += 1
+        for key, label in self.COND_LABELS:
+            if key in ("wstart", "wend") and not tilt:
+                continue
+            if key not in cur:
+                continue
+            sp = QtWidgets.QDoubleSpinBox()
+            sp.setDecimals(4)
+            sp.setRange(-360.0, 360.0)
+            sp.setValue(float(cur[key]))
+            sp.valueChanged.connect(self._update_marks)
+            mk = QtWidgets.QLabel("")
+            g.addWidget(QtWidgets.QLabel(label), r, 0)
+            g.addWidget(sp, r, 1)
+            g.addWidget(mk, r, 2)
+            self._cond_sp[key], self._marks[key] = sp, mk
+            r += 1
+        g.addWidget(QtWidgets.QLabel("<b>動かし方</b>"), r, 0, 1, 3)
+        r += 1
+        for key, label, _d in MachineInPanel.PROG_KEYS:
+            sp = QtWidgets.QDoubleSpinBox()
+            sp.setDecimals(2)
+            sp.setRange(0.0, 360.0)
+            sp.setValue(float(prog.get(key, _d)))
+            g.addWidget(QtWidgets.QLabel(label), r, 0)
+            g.addWidget(sp, r, 1)
+            self._prog_sp[key] = sp
+            r += 1
+        self.c_m00 = QtWidgets.QCheckBox("初めにバックラッシを消して M00 で止める（カウンターを 0 にする所）")
+        self.c_m00.setChecked(bool(m00))
+        g.addWidget(self.c_m00, r, 0, 1, 3)
+        lay.addLayout(g)
+        self.c_reg = QtWidgets.QCheckBox("この測る中身で、型式の登録にする（次から自動で入ります）")
+        self.c_reg.setVisible(bool(can_register))
+        lay.addWidget(self.c_reg)
+        bb = QtWidgets.QDialogButtonBox()
+        ok = bb.addButton("この中身で作る", QtWidgets.QDialogButtonBox.AcceptRole)
+        ok.setObjectName("custom_ok")
+        bb.addButton("やめる", QtWidgets.QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self._update_marks()
+
+    def _reg_of(self, key):
+        v = self._reg.get(self._regkey.get(key))
+        return None if v is None else float(v)
+
+    def _update_marks(self, *_a):
+        for key, sp in self._cond_sp.items():
+            rv = self._reg_of(key)
+            if rv is None:
+                self._marks[key].setText("（登録なし）")
+                self._marks[key].setStyleSheet("color:#7A5200;")
+            elif abs(sp.value() - rv) > 1e-9:
+                self._marks[key].setText(f"登録 {rv:g} と違う")
+                self._marks[key].setStyleSheet("color:#B02A20; font-weight:bold;")
+            else:
+                self._marks[key].setText("登録どおり")
+                self._marks[key].setStyleSheet("color:#16864C;")
+
+    def diff_names(self):
+        names = dict(self.COND_LABELS)
+        out = []
+        for key, sp in self._cond_sp.items():
+            rv = self._reg_of(key)
+            if rv is not None and abs(sp.value() - rv) > 1e-9:
+                out.append(f"{names[key]} {rv:g}→{sp.value():g}")
+        return out
+
+    def prog_names(self):
+        return []
+
+    def values(self):
+        return ({k: sp.value() for k, sp in self._cond_sp.items()},
+                {k: sp.value() for k, sp in self._prog_sp.items()},
+                self.c_m00.isChecked(), self.c_reg.isChecked())

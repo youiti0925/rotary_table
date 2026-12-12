@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False):
+def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -154,6 +154,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False):
         return kind_shots(settings, out, say, pump, inside, Poller)
     if tilt_art:
         return tilt_art_shots(settings, out, say, pump, inside, Poller)
+    if fix:
+        return fix_shots(settings, out, say, pump, inside, Poller)
     if normal:
         return normal_shots(settings, out, say, pump, inside)
     code = 0
@@ -680,6 +682,137 @@ def normal_shots(settings, out, say, pump, inside):
                 w.deleteLater()
         except Exception:
             pass
+        pump()
+        shutil.rmtree(str(tmp), ignore_errors=True)
+    return code
+
+
+def fix_shots(settings, out, say, pump, inside, Poller, seiban="50015213"):
+    """画面写真の矛盾の直しを写す（2026-12-12）。種類別の表は一時フォルダの写し（本当の表に書かない）。機械にはつながない。
+    伝票番号は共有の製品データを読むだけ。"""
+    import shutil
+    import tempfile
+    from PySide6 import QtCore, QtWidgets
+    from . import easy_flow, easy_mode, nd287
+    from . import gui as G
+    from . import kind_runtime as KR
+    tmp = Path(tempfile.mkdtemp())
+    st = dict(settings)
+    src = KR.resolve_path(settings)
+    if src.exists():
+        shutil.copy2(str(src), str(tmp / src.name))
+        st["kind_conditions_xlsx"] = str(tmp / src.name)
+    code = 0
+    w = d = None
+    n = [0]
+
+    def snap(wd, name, note=""):
+        pump()
+        n[0] += 1
+        f = out / f"直_{n[0]:02d}_{name}.png"
+        wd.grab().save(str(f))
+        say(f"{f.name}: 窓 {wd.width()}x{wd.height()}　画面の中に{inside(wd)}" + (f"　{note}" if note else ""))
+
+    try:
+        w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+        try:
+            w.fit_before_show()
+        except Exception:
+            pass
+        w.showMaximized()
+        pump(12)
+        w.e_model.setText("TWA-200")                     # 前回の製品が残っている状態
+        w.on_model_entered()
+        w.mode_combo.setCurrentText("回転分割")
+        pump()
+        d = easy_mode.EasyModeDialog(w, Poller())
+        d.show()
+        pump()
+        d._start_flow("measure")
+        pump()
+        d._refresh()
+        snap(d, "測り始め_帯は前回の製品を今回と言わない")
+        d.history = [easy_flow.INDEX["home"]]
+        d._enter(easy_flow.INDEX["cond_check"])
+        pump()
+        d._refresh()
+        snap(d, "TWA-200回転_測り方_種類は回転だけ", f"種類のボタン {len(getattr(d, '_kind_btns', {}) or {})}")
+        w.e_model.setText("RTV-324,AA")                  # 登録の無い型式
+        w.on_model_entered()
+        d._enter(easy_flow.INDEX["cond_check"])
+        pump()
+        d._refresh()
+        snap(d, "登録なし_前の製品の値を出さない")
+        d._go_home(force=True)
+        pump()
+        # 伝票番号から（共有の製品データを読むだけ）
+        w.e_model.setText("TWA-200")
+        w.on_model_entered()
+        d._start_flow("measure")
+        d.history = [easy_flow.INDEX["home"]]
+        d._enter(easy_flow.INDEX["cond_check"])
+        pump()
+        d._enter(easy_flow.INDEX["machine_in"])
+        pump(20)
+        p = getattr(d, "_wiz", None)
+        if p is not None and type(p).__name__ == "MachineInPanel":
+            p.e_seiban.setText(seiban)
+            p._search()
+            pump(20)
+            snap(d, "製品の頁_回転は聞き直さない_測る中身", f"次へ {'押せる' if p.b_main.isEnabled() else '押せない（種類を選ぶまで）'}")
+            try:
+                p._cond_pick_kind("セミ・モーター")
+            except Exception:
+                pass
+            pump(10)
+            snap(d, "製品の頁_モーターを選んだ", f"次へ {'押せる' if p.b_main.isEnabled() else '押せない'}")
+            try:
+                p.unit = "29"
+                p._go("unit")
+            except Exception as e:
+                say(f"　号機の頁へ進めませんでした: {e}")
+            pump(20)
+            lw = p.findChildren(QtWidgets.QListWidget)
+            cur = [x.currentItem().text() for x in lw if x.isVisible() and x.currentItem() is not None]
+            snap(d, "号機の一覧_前回の号機の行が見える", f"選んでいる行 {cur or 'なし'}")
+            try:
+                p._cond_pick_kind("セミ・駆動装置")
+                p._go("order")
+                pump(10)
+                p._main()
+            except Exception as e:
+                say(f"　駆動装置の頁へ進めませんでした: {e}")
+            pump(20)
+            snap(d, "駆動装置_号機を使わない")
+        else:
+            say("★ 機械に入れる画面が開きませんでした")
+        # カスタマイズの窓（中身は TWA-200 回転の登録で）
+        from .easy_machine_in_ui import ProgCustomizeDialog
+        cd = ProgCustomizeDialog(None, False, {"wheel": 12.0, "worm": 0.6, "range": 12.0, "start": 0.0},
+                                 {"wheel_pitch": 12.0, "worm_pitch": 0.6, "worm_range": 12.0, "worm_start": 0.0},
+                                 {"fanuc_preswing": 10.0, "fanuc_swing_dwell_sec": 1.0, "fanuc_dwell_sec": 1.0, "fanuc_reset_swing": 10.0},
+                                 True, True)
+        cd.show()
+        pump()
+        cd._cond_sp["wheel"].setValue(6.0)
+        snap(cd, "プログラムを送る頁のカスタマイズ_登録と違う所が出る")
+        cd.hide()
+        say("おわり（最後まで写せました）")
+    except Exception:
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    finally:
+        for x in (d, w):
+            try:
+                if x is not None:
+                    if x is d:
+                        x._timer.stop()
+                    else:
+                        x.saved = True
+                    x.hide()
+                    x.deleteLater()
+            except Exception:
+                pass
         pump()
         shutil.rmtree(str(tmp), ignore_errors=True)
     return code

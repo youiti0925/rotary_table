@@ -14857,7 +14857,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # 画面の幅が足りないとき、右のはしのボタンから順に「その他」の中へ移す（_fit_top。無くなるボタンは無い）
         self._top_overflow = []
         for b in (self.b_analysis, self.b_raw, self.b_alarm, self.b_pdf, self.b_past, self.b_partial, b_load,
-                  self.b_read):
+                  self.b_read, self.b_restore, self.b_print, self.b_auto):          # 後ろの3つは、字が大きい画面で最後にしまう
             act = tools_menu.addAction(b.text() + "…")
             act.triggered.connect(b.click)
             act.setVisible(False)
@@ -15798,6 +15798,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 # 別の型式に替えた: 前の型式の選びを持ち越さない。回転・傾斜の両方（今の軸だけ消していて、
                 # もう片方の軸の「駆動装置」が次の型式に残っていた。2026-12-12 本物の画面）。now が全部「まだ」に戻す
                 self.now.set_model(model)
+                try:                                # 測り方（回転／傾斜）は主画面の選びのまま。消すと製品の頁で聞き直していた（2026-12-12 写し直し）
+                    self.now.set(tilt=self.is_tilt(),
+                                 what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
+                except Exception:
+                    pass
                 for _t in (False, True):
                     self.kind_by_axis[_t] = ""
             else:
@@ -17615,9 +17620,21 @@ class MainWindow(QtWidgets.QMainWindow):
         avail = self.top_scroll.width() if self.isVisible() else 10 ** 6     # 窓が出る前は幅が決まっていない
         # 全部出したときの幅から、しまうボタンの幅を引いて数える（隠した直後は、入れ物の幅がまだ古いため）
         need = sum(b.sizeHint().width() + 4 for b, _a in self._top_overflow)
-        need += sum(w.sizeHint().width() + 4 for w in (self.b_start, self.b_auto, self.b_save, self.b_print,
-                                                       self.b_to_machine, self.b_tools))
+        need += sum(w.sizeHint().width() + 4 for w in (self.b_start, self.b_save, self.b_to_machine, self.b_tools))
         need += 5 * 13 + 8                  # かたまりの左右のあき・区切りの線
+        if self.isVisible():
+            # 上の数え方は目安で、字や環境でボタンの間のあきが違うと足りなくなる（「その他」が右へはみ出す。
+            # 2026-12-12 会社PCの試験: 幅1024・字14pt）。全部出したときの実際の幅で、足りない分を足す。
+            for b, act in self._top_overflow:
+                b.setVisible(True)
+            lay = self.top_left.layout()
+            if lay is not None:
+                lay.invalidate()
+                lay.activate()
+                real = self.top_left.sizeHint().width()
+                gap = real - need
+                if gap > 0:
+                    need += gap
         moved = False
         for b, act in self._top_overflow:
             hide = need > avail

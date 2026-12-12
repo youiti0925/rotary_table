@@ -44,7 +44,8 @@ def main():
         from .self_shots import run as shots_run
         kata = sys.argv[sys.argv.index("--kata") + 1] if "--kata" in sys.argv[1:-1] else None    # 型式でさがす画面だけ（本物の製品データを読むだけ）
         sys.exit(shots_run(out, load_settings(), kata=kata, kind="--kind" in sys.argv[1:], tilt_art="--tilt-art" in sys.argv[1:],
-                           normal="--normal" in sys.argv[1:]))
+                           normal="--normal" in sys.argv[1:],
+                           fix="--fix" in sys.argv[1:]))
     practice = "--practice" in sys.argv[1:]
     if practice:                    # 練習モード: 本番の設定・マスタ・測定データ・機械を汚さない（practice.py）
         sys.argv = [a for a in sys.argv if a != "--practice"]

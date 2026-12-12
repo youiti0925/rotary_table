@@ -488,3 +488,48 @@ class TestConnectOneAxis(PanelBase):
         self.assertEqual([x["kind"] for x in p.products], ["傾斜", "回転"])
         self.assertIn("両方", p.connect_line())
         self.assertEqual(p.result()["kinds"], ["傾斜", "回転"])
+
+
+class TestCondFlowFromProductPage(PanelBase):
+    """型式が空で始めた流れでも、登録が無ければ「測り方を確かめる」頁（登録する／今回だけ）へ（2026-12-12 決まり）。"""
+
+    def _labs(self, p):
+        return [p.extra.itemAt(i).widget() for i in range(p.extra.count()) if p.extra.itemAt(i).widget() is not None]
+
+    def test_product_page_sends_to_the_same_page(self):
+        went = []
+        p = self.panel(cond_flow=lambda q, t: went.append((q, t)), cond_once_fn=lambda: False)
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._masters = lambda: {}
+        p._render()
+        btn = next(w for w in self._labs(p) if type(w).__name__ == "QPushButton" and w.text().startswith("測り方を決める"))
+        btn.click()
+        self.assertEqual(went, [("50014984", None)])
+
+    def test_once_chosen_is_not_asked_again(self):
+        p = self.panel(cond_flow=lambda q, t: None, cond_once_fn=lambda: True)
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._masters = lambda: {}
+        p._render()
+        texts = [w.text() for w in self._labs(p) if hasattr(w, "text")]
+        self.assertTrue(any("今回だけ、手で入れた値で測ります" in t for t in texts), texts)
+        self.assertFalse(any(t.startswith("測り方を決める") for t in texts))
+
+    def test_dialog_goes_to_cond_check_and_back_with_preset(self):
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+        from PySide6 import QtCore
+        dlg = easy_mode.EasyModeDialog(FakeHost(), FakePoller(S(aut=0, emergency=0)))
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        entered = []
+        dlg._enter = lambda i: entered.append(i)
+        dlg._cond_from_panel("50015213", True)
+        QtCore.QCoreApplication.processEvents()
+        self.assertEqual(entered[-1], INDEX["cond_check"])
+        self.assertEqual(dlg.ctx["other_preset"], {"query": "50015213", "measure_tilt": True})

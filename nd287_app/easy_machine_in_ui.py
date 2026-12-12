@@ -1155,13 +1155,33 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         if cs["kinds"] and not cs["kind"]:
             return                                       # 種類を選べば決まる
+        once = False
+        try:
+            once = bool(self.env.get("cond_once_fn") and self.env["cond_once_fn"]())
+        except Exception:
+            pass
+        if once:
+            self._lab("今回だけ、手で入れた値で測ります（登録していません）。", AMBER)
+            return
         self._lab(f"この型式（{self._model() or '型式なし'}）の{axis}の測り方が登録されていません。"
                   + (f"（{div.get('error')}）" if div.get("error") else ""), RED)
+        if self.env.get("cond_flow"):                    # 型式を先に入れたときと同じ頁（登録する／今回だけ手で入れる）へ（2026-12-12）
+            self._lab("登録するか、今回だけ手で入れるかを選びます。選んだら、この製品の頁にもどります。", GREY)
+            self._btn("測り方を決める（登録する／今回だけ手で入れる）", self._cond_flow_go)
+            return
         self._lab("いま登録すると、このまま先へ進めます。あとで、プログラムを送る頁でも登録できます。", GREY)
         if self.env.get("register_kind"):
             self._btn("いま登録する（種類別）…", lambda: self._cond_register("register_kind"), "back")
         if self.env.get("register_cond"):
             self._btn("いま登録する（今までの登録画面）…", lambda: self._cond_register("register_cond"), "back")
+
+    def _cond_flow_go(self):
+        """はじめてモードの「測り方を確かめる」頁へ。もどったら、同じ伝票番号・測る軸で、この頁から続ける。"""
+        try:
+            q = self.e_seiban.text().strip()
+        except Exception:
+            q = ""
+        self.env["cond_flow"](q, self.measure_tilt if self.two_axis() else None)
 
     def _cond_pick_kind(self, kind):
         try:

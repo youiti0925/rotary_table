@@ -1905,6 +1905,19 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._fill_kind_box()
         self._refresh()
 
+    def _cond_from_panel(self, query, tilt=None):
+        """製品の頁（型式が空で始めた流れ）で登録が無かった: 型式を先に入れたときと同じ「測り方を確かめる」頁へ。
+        選び終わって次へ進むと、同じ伝票番号・測る軸で製品の頁から続ける（2026-12-12 利用者・決まり）。"""
+        if query:
+            self.ctx["other_preset"] = {"query": query, "measure_tilt": tilt}
+
+        def go():
+            if self._wiz is not None and not self._close_wizard():
+                return
+            self.history.append(self.i)
+            self._enter(INDEX["cond_check"])
+        QtCore.QTimer.singleShot(0, go)
+
     def _cond_once_from_check(self):
         """今回だけ手で入れる（登録しない）。値を入れる画面だけ通って、ここにもどる。"""
         self._cond_from_check(once=True)
@@ -3115,6 +3128,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 env = dict(env, preset=self.ctx.pop("other_preset"))
             if self.ctx.get("choice_pref"):                  # 再現性を続けて測る: 再現性のプログラムを作る
                 env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
+            env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
+                       cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text())
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)

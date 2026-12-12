@@ -3393,6 +3393,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
                        skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine),   # つながらないときの別の道
                        params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel),
+                       prep=lambda: (self.ctx.get("params") or "auto", self.ctx.get("prog") or "auto"),   # 準備の仕方（号機の頁で聞く）
+                       set_prep=lambda k, v: self.ctx.__setitem__(k, v),
                        # プログラムを送る頁の「カスタマイズ」: 主画面の測る中身を読む・変える・今回だけにする・登録する
                        cond_get=self.host.easy_cond_get, cond_set=self.host.easy_cond_set,
                        set_cond_once=lambda: self.ctx.__setitem__("cond_once", self._model_text()),

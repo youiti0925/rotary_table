@@ -869,3 +869,52 @@ class TestPhotoReview11(unittest.TestCase):
         self.assertIn("31", d.lbl_count.text())
         d._cond_sp["wheel"].setValue(6.0)
         self.assertIn("61", d.lbl_count.text())
+
+
+class TestPrepAfterUnit(PanelBase):
+    """準備の仕方（パラメータ・プログラムを自動か手か）は、号機を選んだあとに号機の頁で聞く（11章 E5）。"""
+
+    def make(self, params="auto", prog="auto"):
+        self.prep = {"params": params, "prog": prog}
+        self.manual_calls = []
+        return self.panel(prep=lambda: (self.prep["params"], self.prep["prog"]),
+                          set_prep=lambda k, v: self.prep.__setitem__(k, v),
+                          params_manual=lambda: self.manual_calls.append(1))
+
+    def test_unit_page_asks_prep_after_the_unit(self):
+        p = self.make()
+        self.to_unit(p)
+        self.pick(p, "23")
+        from PySide6 import QtWidgets
+        for _ in range(5):
+            QtWidgets.QApplication.processEvents()
+        self.assertIn(("params", "auto"), p.prep_btns)
+        self.assertTrue(p.prep_btns[("params", "auto")].isChecked())
+        p.prep_btns[("params", "manual")].click()
+        self.assertEqual(self.prep["params"], "manual")
+
+    def test_both_manual_leaves_without_connecting(self):
+        p = self.make("manual", "manual")
+        self.to_unit(p)
+        self.pick(p, "23")
+        p._main()
+        self.assertEqual(self.manual_calls, [1])
+        self.assertEqual(p.page, "unit")
+
+    def test_params_manual_skips_writing(self):
+        p = self.make("manual", "auto")
+        self.connected(p)
+        p._main()
+        if p.page == "decide":
+            self.choose_undecided(p)
+            p._main()
+        self.assertTrue(p.params_skipped)
+        self.assertEqual(p.page, "prog")
+
+    def test_prog_manual_finishes_instead_of_sending(self):
+        p = self.make("auto", "manual")
+        done = []
+        p.finished.connect(lambda *_a: done.append(1))
+        p._enter_prog()
+        self.assertEqual(done, [1])
+        self.assertFalse(p.prog_sent)

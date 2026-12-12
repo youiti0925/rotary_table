@@ -717,6 +717,10 @@ class MachineInPanel(QtWidgets.QWidget):
         elif self.page == "drive":
             self.env["skip_machine"]()
         elif self.page == "unit":
+            pa, pr = self._prep()
+            if pa == "manual" and pr == "manual" and self.env.get("params_manual"):
+                self.env["params_manual"]()                  # 両方手で: 機械には書かない。号機・製品は残して次の手順へ
+                return
             self._go("connect")
         elif self.page == "connect":
             if self.rd and self.rd.get("ok") and self._rd_unit == self.unit:
@@ -724,6 +728,9 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._read()
         elif self.page == "decide":
+            if self._prep()[0] == "manual":                 # パラメータは手で打つ: 書かずにプログラムへ
+                self._skip_params()
+                return
             if getattr(self, "_no_data", False):            # 製品データが無い: パラメータは書かない
                 self._skip_params()
                 return
@@ -2056,6 +2063,62 @@ class MachineInPanel(QtWidgets.QWidget):
         if others and not show_others:
             self._btn(f"ほかの号機も出す（仮モーターで測るとき。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
+        if self.unit:
+            self._prep_choice()
+
+    def _prep_shown(self):
+        try:
+            return bool(self.prep_btns) and all(b.isVisible() or not b.isHidden() for b in self.prep_btns.values())
+        except (AttributeError, RuntimeError):
+            return False
+
+    def _prep(self):
+        fn = self.env.get("prep") if isinstance(self.env, dict) else None
+        try:
+            a, b = fn() if fn else ("auto", "auto")
+        except Exception:
+            a, b = "auto", "auto"
+        return (a or "auto"), (b or "auto")
+
+    def _prep_choice(self):
+        """準備の仕方（11-25 の分かれ道）。製品・種類・号機が決まったあとに聞く（11章 E5）。初めは両方「自動」。"""
+        if not (isinstance(self.env, dict) and self.env.get("set_prep")):
+            return
+        cur = dict(zip(("params", "prog"), self._prep()))
+        self._lab("この号機への準備の仕方（ふつうは両方「自動」）", "color:#17212B; font-size:15px; font-weight:bold;")
+        self.prep_btns = {}
+        for key, head, opts in (("params", "パラメータ", (("auto", "自動で入れる"), ("manual", "手で打つ"))),
+                                ("prog", "測定プログラム", (("auto", "自動で作って入れる"), ("manual", "自分で作る")))):
+            row = QtWidgets.QHBoxLayout()
+            lb = QtWidgets.QLabel(head)
+            lb.setMinimumWidth(int(self._fs(120)))
+            row.addWidget(lb)
+            for val, text in opts:
+                on = cur[key] == val
+                b = QtWidgets.QPushButton(("✓ " if on else "") + text)
+                b.setObjectName("back")
+                b.setCheckable(True)
+                b.setChecked(on)
+                if on:
+                    b.setStyleSheet(SELECTED_QSS)
+                b.clicked.connect(lambda _c=False, k=key, v=val: self._prep_pick(k, v))
+                row.addWidget(b)
+                self.prep_btns[(key, val)] = b
+            row.addStretch(1)
+            self.extra.addLayout(row)
+        if cur["params"] == "manual" and cur["prog"] == "manual":
+            self._lab("両方手で: この画面を閉じて、機械で打つ・作る手順へ進みます（PC は機械に書きません）。", AMBER)
+        elif cur["params"] == "manual":
+            self._lab("パラメータは書きません。つないで、測定プログラムだけ送ります。打つ一覧は、このあとの手順で出ます。", AMBER)
+        elif cur["prog"] == "manual":
+            self._lab("パラメータを書いたあと、測定プログラムは送らずに進みます（機械で用意します）。", AMBER)
+
+    def _prep_pick(self, key, val):
+        try:
+            self.env["set_prep"](key, val)
+        except Exception:
+            pass
+        self._render_keep()
 
     def _show_others(self):
         self._show_other_units = True
@@ -2189,7 +2252,10 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _pick_unit(self, unit):
         """人が号機を選んだ。覚えておく（次に開いたとき、初めから選ばれている）。"""
+        first = not self._prep_shown()
         self._apply_unit(unit, render=True)
+        if first and unit and self.page == "unit" and isinstance(self.env, dict) and self.env.get("set_prep"):
+            QtCore.QTimer.singleShot(0, self._render_keep)    # 号機が決まったので、準備の仕方を下に出す（11章 E5）
         try:
             if unit and (self.settings.get("last_ctrl") or {}).get("unit") != str(unit):
                 self.settings["last_ctrl"] = {"unit": str(unit), "axes": []}
@@ -2717,6 +2783,10 @@ class MachineInPanel(QtWidgets.QWidget):
         self._enter_prog()
 
     def _enter_prog(self):
+        if self._prep()[1] == "manual":                     # 測定プログラムは自分で作る: 送らずに終える（機械で用意する手順へ）
+            self.prog_sent = False
+            self._finish()
+            return
         self.prog_rd, self.prog_results, self.prog_sent = None, {}, False
         self._prog_error, self._prog_checks = "", {}
         self._prog_tilt, self._prog_choice = self.measure_tilt if self.two_axis() else None, None   # 製品の頁で選んだもの（聞き直さない）

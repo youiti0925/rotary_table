@@ -32,6 +32,8 @@ class SuffixPicker(QtWidgets.QWidget):
         self.tbl.setVerticalHeaderLabels([r[2] for r in ROWS])
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
+        # 今のマス（キーボードの位置）の色を出さない。選んだマスだけ黄色（左上の K が選ばれたように見えた。写真の矛盾 C9）
+        self.tbl.setFocusPolicy(QtCore.Qt.NoFocus)
         self.tbl.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.tbl.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.tbl.cellClicked.connect(self._clicked)

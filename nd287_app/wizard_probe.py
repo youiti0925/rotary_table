@@ -132,14 +132,17 @@ def read_machine(settings, client_factory, *, port_open=None, on_client=None):
         for k in range(1, n + 1):
             items.append({"no": MOTOR_ID_PARAM, "label": f"A{k}"})
             items.append({"no": AMR_PARAM, "label": f"A{k}"})
+            items += [{"no": 2084, "label": f"A{k}"}, {"no": 2085, "label": f"A{k}"}]    # ギヤ比（軸の見当。はじめてモードと同じ。読むだけ）
         res = client.call("param_read_many", {"items": items})
         axes = {k: {"motor_id": "", "amr": ""} for k in range(1, n + 1)}
+        names_of = {MOTOR_ID_PARAM: "motor_id", AMR_PARAM: "amr", 2084: "g2084", 2085: "g2085"}
         for it in res.get("items", []):
             if not it.get("ok"):
                 continue
             k = int(str(it.get("label", "A0"))[1:] or 0)
-            if k in axes:
-                axes[k]["motor_id" if it.get("no") == MOTOR_ID_PARAM else "amr"] = _clean(it.get("value"))
+            key = names_of.get(it.get("no"))
+            if k in axes and key:
+                axes[k][key] = _clean(it.get("value"))
         cnc_id = ident.get("cnc_id") or ""
         unit, unit_from = "", ""
         if cnc_id:

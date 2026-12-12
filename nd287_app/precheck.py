@@ -31,7 +31,12 @@ def checks(*, nd_ok, nd_dummy, missing, model, has_conditions, same_saved=None, 
     else:
         out.append(dict(level="ok", text="型式・機番・名前・温度が入っています。"))
     if str(model or "").strip():
-        if has_conditions:
+        if has_conditions == "choose":
+            out.append(dict(level="todo", text="この型式は、測定の種類ごとに測り方の登録があります。どの種類で測るか選んでください。"))
+        elif has_conditions == "list":
+            out.append(dict(level="note", text="選んだ種類の測り方は、まだ登録がありません。今は会社の一覧（今まで）の値で測ります"
+                                               "（右の札の『登録する』で、次から自動で入ります）。"))
+        elif has_conditions:
             out.append(dict(level="ok", text="測定条件は、この型式の登録から入りました。"))
         else:
             out.append(dict(level="note", text="この型式は、測定条件の登録がありません。画面に出ている刻みで測ります"

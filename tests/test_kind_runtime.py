@@ -260,6 +260,8 @@ class TestHost(unittest.TestCase):
         w.easy_set_kind("フル・スケール付き")                 # フル → クローズだけ
         self.assertEqual(w.suffix_sel.suffix(), "C")
         w.mode_combo.setCurrentText("傾斜分割")               # モードが変わっても、単品（TT/RR）は自動では選ばない
+        self.assertEqual(w.suffix_sel.suffix(), "")           # 傾斜の種類はまだ決めていない（回転の種類を持ち越さない。C と決めつけない）
+        w.easy_set_kind("フル・スケール付き")
         self.assertEqual(w.suffix_sel.suffix(), "C")
         w.mode_combo.setCurrentText("回転分割")
         w.settings["fanuc_clamp_enabled"] = True              # クランプ分割 → G
@@ -280,11 +282,14 @@ class TestHost(unittest.TestCase):
         w = self.w
         w.e_model.setText("NO-KINDS")                       # 種類が未登録の型式
         w.on_model_entered()
-        self.assertEqual(w.suffix_sel.kinds, ["close"])
-        self.assertEqual(w.suffix_sel.suffix(), "C")
+        # 種類がまだ決まっていない（今まで）ときは C と決めつけない（2026-12-12 写真の矛盾 C3）
+        self.assertEqual(w.suffix_sel.kinds, [])
+        self.assertIn("種類を選ぶと決まります", w.lbl_save_name.text())
         for mode in ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性"):
             w.mode_combo.setCurrentText(mode)
+            w.easy_set_kind("フル・スケール付き")
             self.assertEqual(w.suffix_sel.suffix(), "C", mode)
+        w.easy_set_kind("")
 
         class Dlg:                                           # かんたん作成で「セミクロにする」を選んだ
             class cmb_motor:
@@ -371,6 +376,7 @@ class TestHost(unittest.TestCase):
         w.e_model.setText("TK-1")
         w.on_model_entered()
         self.fill_data()
+        w.easy_set_kind("フル・スケール付き")                        # 種類を決めないと末尾 C は付かない（2026-12-12 C3）
         w.save()
         w._ask_overwrite = lambda existing, x_name: "cancel"
         w.save()

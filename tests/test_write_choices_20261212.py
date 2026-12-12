@@ -390,3 +390,12 @@ class TestAutoNextAfterStart(PanelBase):
         poller.st = dict(S(aut=1, emergency=0), run=3); dlg._tick()
         self.app.processEvents()
         self.assertEqual(gone, [])
+
+
+class TestKataPrefilled(PanelBase):
+    """測り方の頁で決めた型式を、伝票番号の頁の「型式でさがす」に初めから入れておく（2026-12-12 利用者）。"""
+
+    def test_model_is_prefilled(self):
+        p = self.panel(model_fn=lambda: "TWA-200")
+        p.start()
+        self.assertEqual(p.e_kata.text(), "TWA-200")

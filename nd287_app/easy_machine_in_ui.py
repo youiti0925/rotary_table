@@ -1204,7 +1204,8 @@ class MachineInPanel(QtWidgets.QWidget):
         self._lab("伝票番号が無いとき（修理品など）は、型式でさがせます。"
                   "共有の製品データから、使える可能性のあるものを並べます（読むだけです）。", GREY)
         row = QtWidgets.QHBoxLayout()
-        e = QtWidgets.QLineEdit(getattr(self, "kata_query", "") or "")
+        # 測り方の頁で決めた型式を、初めから入れておく（2026-12-12 利用者「型式ぐらい入力されててもいいかな」。伝票番号が分かればそちらが先）
+        e = QtWidgets.QLineEdit(getattr(self, "kata_query", "") or self._env_model())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
         e.setPlaceholderText("型式 例 RTV-231")
@@ -1375,6 +1376,14 @@ class MachineInPanel(QtWidgets.QWidget):
         if rec is not None:
             self._msg(f"{model_standard.label(rec)} のデータが見つかりません。一覧から選び直してください", AMBER)
         self._kata_search()
+
+    def _env_model(self):
+        """測り方の頁で決めた型式（主画面の型式）。無ければ ""。"""
+        try:
+            m = self.env.get("model") or (self.env["model_fn"]() if self.env.get("model_fn") else "")
+        except Exception:
+            m = ""
+        return str(m or "").strip()
 
     def _no_data_go(self, tilt):
         """製品データなしで進む: 型式は入れたもの、種別は人が選んだもの。号機は一覧のほかの号機から選ぶ。"""

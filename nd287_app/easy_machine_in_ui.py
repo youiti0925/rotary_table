@@ -17,9 +17,9 @@ from . import wizard_programs as WP
 
 PAGES = ("order", "drive", "unit", "connect", "decide", "write", "power", "prog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
-STAGE_OF = {"order": "伝票番号", "drive": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
+STAGE_OF = {"order": "伝票番号", "how": "号機", "drive": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
             "write": "書く", "power": "書く", "prog": "プログラム"}
-BACK = {"drive": "order", "unit": "order", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
+BACK = {"how": "order", "drive": "how", "unit": "how", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -1893,7 +1893,51 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _after_order(self):
         """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。"""
-        self._go("drive" if self._drive_kind() else "unit")
+        self._go("how")
+
+    # ---------------------------------------------------------------- ② 何で回しますか（社内の号機／駆動装置／そのほか。案5）
+    def _page_how(self):
+        """製品が決まったあと、1回だけ聞く。号機を使わない道（駆動装置・もう入っている・客先・ファナック以外）を1か所にまとめる。
+        駆動装置を選んでいたら、初めから「駆動装置」が選ばれている（選び直せる）。"""
+        self._set_bands([])
+        pre = "drive" if self._drive_kind() else "unit"
+        self.art.set_svg(easy_art.kinds([(p["kind"], "") for p in self.products], ok=True))
+        self.b_main.setText("上の3つから選びます")
+        self.b_main.setEnabled(False)
+        self.lbl_title.setText("今回は、何で回しますか？")
+        self.lbl_text.setText("製品が決まりました。テーブルを回す制御装置を選びます。")
+        opts = (("unit", "社内の号機", "号機の一覧から選び、つないで、パラメータとプログラムを入れます"),
+                ("drive", "駆動装置（モーターと制御装置のセット）", "社内の号機は使いません。つなぐ・書く・送るを飛ばします"),
+                ("other", "そのほか（機械にもう入っている・客先の制御装置・ファナック以外）", "つなぐ・書く・送るを飛ばし、手で打つ一覧を見ます"))
+        self._how_btns = {}
+        for key, head, sub in opts:
+            b = QtWidgets.QPushButton(head + ("　← 選ばれています" if key == pre else ""))
+            b.setObjectName("act" if key == pre else "fallback")
+            b.setToolTip(sub)
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, k=key: self._how_choose(k))
+            self.extra.addWidget(b)
+            self._lab(sub, f"color:#5A6876; font-size:{self._fs(13)}px;")
+            self._how_btns[key] = b
+
+    def _how_choose(self, key):
+        if self._busy or self._writing:
+            return
+        if key == "other":
+            self.env["skip_machine"]()
+            return
+        want = "セミ・駆動装置" if key == "drive" else None
+        if key == "drive" and not self._drive_kind():
+            try:
+                self._prog_set_kind(want, self._prog_tilt_now())
+            except Exception:
+                pass
+        elif key == "unit" and self._drive_kind():             # 駆動装置を選んでいたが、社内の号機で測る: モーターに選び直す
+            try:
+                self._prog_set_kind("セミ・モーター", self._prog_tilt_now())
+            except Exception:
+                pass
+        self._go("drive" if key == "drive" else "unit")
 
     def _drive_kind(self):
         """測る軸の種類が「駆動装置」か。駆動装置はモーターと制御装置がセットなので、社内の号機は使わない（2026-12-12 利用者）。"""

@@ -2954,7 +2954,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.art_wrap.setVisible(not inside and not wide and sid != "result")      # 保存の段は、機番の末尾の表を広く見せるため、左の絵を外す
         self.embed.setVisible(inside)
         self.wide.setVisible(wide)
-        self.b_skip.setVisible(sid == "machine_in" and not c.get("handoff") and self.flow == "measure")
+        # 専用の画面（MachineInPanel）の中は、「何で回しますか」の「そのほか」が飛ばす入口（案5）。下の小さい入口は、専用の画面が無いときだけ
+        self.b_skip.setVisible(sid == "machine_in" and not c.get("handoff") and self.flow == "measure"
+                               and type(self._wiz).__name__ != "MachineInPanel")
         self.b_next.setVisible(not inside)
         self.lbl_count.setVisible(not inside)
         if inside:                                   # 中のかんたん作成の操作（入れる・押す）はそのまま。案内は絵と短い言葉

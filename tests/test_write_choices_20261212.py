@@ -317,6 +317,8 @@ class TestNoProductData(PanelBase):
         self.assertEqual([x["kind"] for x in p.products], ["傾斜"])
         self.assertEqual(self.models[-1:], ["ZZZ-999"])
         p._main()
+        self.assertEqual(p.page, "how")            # 案5: 何で回しますか（1回だけ聞く）
+        p._how_choose("unit")
         self.assertEqual(p.page, "unit")
         p._apply_unit("23")
         p._main()

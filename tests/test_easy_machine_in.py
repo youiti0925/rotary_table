@@ -302,6 +302,8 @@ class PanelBase(WizardBase):
         p._search()
         self.assertTrue(p.products)
         p._main()
+        self.assertEqual(p.page, "how")            # 案5: 何で回しますか（1回だけ聞く）
+        p._how_choose("unit")
         self.assertEqual(p.page, "unit")
 
     def pick(self, p, unit):
@@ -351,6 +353,8 @@ class TestKataSearch(PanelBase):
             p._cond_pick_kind("セミ・モーター")
         self.assertTrue(p.b_main.isEnabled())
         p._main()
+        self.assertEqual(p.page, "how")            # 案5: 何で回しますか（1回だけ聞く）
+        p._how_choose("unit")
         self.assertEqual(p.page, "unit")                            # 合う号機の一覧（選ぶのは人）
         self.pick(p, "23")
         p._main()
@@ -395,6 +399,8 @@ class TestModelStandard(PanelBase):
         btns = [b.objectName() for b in p2.findChildren(type(p2.b_main))]
         self.assertIn("kata_std", btns)
         p2._main()
+        self.assertEqual(p2.page, "how")            # 案5: 何で回しますか（1回だけ聞く）
+        p2._how_choose("unit")
         self.assertEqual(p2.page, "unit")
 
     def test_unchecked_does_not_register(self):
@@ -674,6 +680,7 @@ class TestPanelNewOrder(PanelBase):
         p.e_seiban.setText("50014984")
         p._search()
         p._main()
+        p._how_choose("unit")            # 案5: 何で回しますか → 社内の号機
         rows = self.rows(p)
         self.assertTrue(rows[0].startswith("★ 23号機"), rows)
         self.assertEqual(sum(1 for r in rows if r.startswith("★")), 1)
@@ -688,6 +695,7 @@ class TestPanelNewOrder(PanelBase):
         p.e_seiban.setText("50014984")
         p._search()
         p._main()
+        p._how_choose("unit")            # 案5: 何で回しますか → 社内の号機
         self.assertFalse(any("★" in r for r in self.rows(p)))
 
     def test_no_capable_unit_is_a_red_stop(self):
@@ -697,6 +705,8 @@ class TestPanelNewOrder(PanelBase):
         p.e_seiban.setText("50014984")
         p._search()
         p._main()
+        self.assertEqual(p.page, "how")            # 案5: 何で回しますか（1回だけ聞く）
+        p._how_choose("unit")
         self.assertEqual(p.page, "unit")
         self.assertIn("合う号機が、マスタにありません", p.lbl_title.text())
         self.assertFalse(p.b_main.isEnabled())
@@ -804,6 +814,7 @@ class TestPanelNewOrder(PanelBase):
             p._cond_pick_kind("セミ・モーター")
         self.assertTrue(p.b_main.isEnabled())
         p._main()
+        p._how_choose("unit")            # 案5: 何で回しますか → 社内の号機
         TestPanel.pick(self, p, "23")
         p._main()
         self.up[0] = True
@@ -874,7 +885,7 @@ class TestPanelNewOrder(PanelBase):
         p._main()
         self.assertEqual(p.page, "decide")
         self.choose_undecided(p)                                       # 製品の容量が分からない（推定しない）: 人が軸を選ぶ
-        for want in ("connect", "unit", "order"):
+        for want in ("connect", "unit", "how", "order"):
             p._prev()
             self.assertEqual(p.page, want)
         self.assertTrue(p.b_prev.isHidden())
@@ -1351,6 +1362,8 @@ class TestDriveKindSkipsUnit(PanelBase):
         p.e_seiban.setText("50014984")
         p._search()
         p._main()
+        self.assertEqual(p.page, "how")            # 案5: 何で回しますか（1回だけ聞く）
+        p._how_choose("drive")
         self.assertEqual(p.page, "drive")
         self.assertIn("号機は使いません", p.lbl_title.text())
         p._main()
@@ -1360,3 +1373,23 @@ class TestDriveKindSkipsUnit(PanelBase):
     def test_motor_still_goes_to_unit(self):
         p = self.panel(chosen_kind_fn=lambda tilt=None: "セミ・モーター")
         self.to_unit(p)
+
+    def test_how_page_preselects_drive_and_other_skips(self):
+        """案5: 何で回しますか。駆動装置を選んでいたら初めから「駆動装置」。「そのほか」は書く・送るを飛ばす。"""
+        skipped, kinds = [], []
+        p = self.panel(chosen_kind_fn=lambda tilt=None: "セミ・駆動装置", skip_machine=lambda: skipped.append(1),
+                       set_kind=lambda k, t=None: kinds.append(k))
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._main()
+        self.assertEqual(p.page, "how")
+        self.assertIn("選ばれています", p._how_btns["drive"].text())
+        self.assertNotIn("選ばれています", p._how_btns["unit"].text())
+        self.assertFalse(p.b_main.isEnabled())
+        p._how_choose("other")
+        self.assertEqual(skipped, [1])
+        self.assertEqual(p.page, "how")                      # ここでは先へ進めない（飛ばすのは画面の側）
+        p._how_choose("unit")                               # 駆動装置を選んでいたが社内の号機で測る: モーターに選び直す
+        self.assertEqual(p.page, "unit")
+        self.assertEqual(kinds, ["セミ・モーター"])

@@ -54,6 +54,7 @@ class Walk:
         self.dlg = d = easy_mode.EasyModeDialog(Host(kind), FakePoller(st))
         d._lan_run = lambda script, timeout=20: "[]"
         d.photo_base = __import__("tempfile").mkdtemp()
+        d.resize(1260, 632)                  # 会社PC（1920×1080・150%）で使える所
         d.show()
         app.processEvents()
         d._start_flow("measure")
@@ -122,6 +123,17 @@ def rule_choice_buttons_visible(w, d, sid):
         return "選ぶボタンが見える枠の外: " + ",".join(bad)
 
 
+def rule_all_buttons_visible(w, d, sid):
+    """押すボタン・選ぶ欄は、右の札を送らなくても見える所にある（案7）。"""
+    from PySide6 import QtWidgets
+    bad = []
+    for b in d.right_w.findChildren(QtWidgets.QAbstractButton) + d.right_w.findChildren(QtWidgets.QComboBox):
+        if b.isVisible() and b.isEnabled() and not visible_in_view(d, b):
+            bad.append((b.text() if hasattr(b, "text") else "")[:12] or b.objectName())
+    if bad:
+        return "送らないと見えないボタン: " + ",".join(bad[:4])
+
+
 def rule_page_has_a_way_forward(w, d, sid):
     """止まる頁には「今できること」のボタンが1つ以上ある（行き止まりを作らない）。"""
     if sid in ("save", "end", "done", "measuring", "finish", "home"):
@@ -153,7 +165,7 @@ def rule_model_not_empty(w, d, sid):
         return "型式が空になっている"
 
 
-RULES = [rule_no_machine_pages_for_drive_unit, rule_choice_buttons_visible, rule_page_has_a_way_forward,
+RULES = [rule_no_machine_pages_for_drive_unit, rule_choice_buttons_visible, rule_all_buttons_visible, rule_page_has_a_way_forward,
          rule_font_floor, rule_model_not_empty]
 
 

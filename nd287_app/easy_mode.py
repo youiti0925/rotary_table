@@ -2237,7 +2237,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             row = QtWidgets.QHBoxLayout()
             row.setSpacing(10)
             for val, text, svg in opts:
-                b = ChoiceButton(text, svg)
+                b = ChoiceButton(text, svg, compact=True)     # 低くして、2つの選びが送らなくても見える（案7）
                 b.setChecked(self.ctx.get(key) == val)
                 b.clicked.connect(lambda _c=False, k=key, v=val: self._choose(k, v))
                 row.addWidget(b)

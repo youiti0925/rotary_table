@@ -15731,7 +15731,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if not self.e_machine.text().strip():
                 text = f"保存する名前: （機番を入れてください。末尾は {tail}）"
                 raise _NoSerial(text)
-            text = f"保存する名前: {name}（機番 {self.e_machine.text().strip() or '未入力'} ＋ 末尾 {self.suffix_sel.suffix() or 'なし'}）"
+            if undecided and not self.suffix_sel.suffix():
+                text = f"保存する名前: {name}（機番 {self.e_machine.text().strip() or '未入力'} ＋ 末尾は 種類を選ぶと決まります）"
+            else:
+                text = f"保存する名前: {name}（機番 {self.e_machine.text().strip() or '未入力'} ＋ 末尾 {self.suffix_sel.suffix() or 'なし'}）"
         except _NoSerial as e:
             text = str(e)
         except ValueError as e:

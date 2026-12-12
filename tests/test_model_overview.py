@@ -28,7 +28,7 @@ class TestOverview(unittest.TestCase):
         self.assertIn(("傾斜", "セミ・駆動装置"), ov["empty"])
         self.assertEqual(MO.summary_line(ov), "回転 2／3　傾斜 1／3 登録済み")
         self.assertIn("フル: 両方", ov["plan"][0])
-        self.assertIn("登録なし", ov["plan"][1])             # 傾斜の予定が無い（回転と同じ扱いは測る側）
+        self.assertIn("回転と同じ", ov["plan"][1])           # 傾斜の予定が空のときは、回転と同じ（測る側と同じ決まり）。登録されたと誤解させない
 
     def test_variants_are_listed(self):
         t = table_with({"セミ・モーター": {"歯数": 72}}, None)

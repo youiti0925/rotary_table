@@ -32,7 +32,9 @@ def overview(table, model, standard=None):
             full, semi = pl.get("フルで測る") or "", pl.get("セミで測る") or ""
             sk = pl.get("セミの種類") or ""
             txt = "　".join(x for x in (f"フル: {full}" if full else "", f"セミ: {semi}" + (f"（{KR.label(sk)}）" if sk else "") if semi else "") if x)
-            out["plan"].append(f"{axis}: {txt}")
+            own = any(str(r.get("型式") or "").strip().upper() == model.upper() and str(r.get("回転/傾斜") or "").strip() == axis
+                      and (r.get("フルで測る") or r.get("セミで測る")) for r in (table.get("plan") or []))
+            out["plan"].append(f"{axis}: {txt}" + ("" if own or not tilt else "（傾斜の予定は空なので、回転と同じ）"))
         else:
             out["plan"].append(f"{axis}: 登録なし（今までどおり1回測ります）")
     if standard:

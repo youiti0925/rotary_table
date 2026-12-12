@@ -273,24 +273,35 @@ class TestModelChangeResets(MainBase):
 
 
 class TestKindVsList(MainBase):
-    def test_kind_registration_differs_from_company_list(self):
-        """2026-12-12 TWA-200: 種類別の登録（0〜12°を0.6°ごと）と会社の一覧（0〜7.2°を0.36°ごと）が違うのを主画面で知らせる。"""
+    def _twa(self, worm, rng):
         w = self.make()
         if not (w.masters or {}).get("conditions"):
             self.skipTest("会社の一覧（測定条件.csv）が無い")
         x = Path(w.settings["kind_conditions_xlsx"])
         x.unlink()
         K.build_template(x, [{"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
-                              "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0}])
+                              "ウォーム刻み": worm, "ウォーム範囲": rng, "ウォーム開始": 0}])
         w.reload_kind_table()
         w.e_model.setText("TWA-200")
         w._on_model_typed()
         self.assertEqual(w.chosen_kind(), "セミ・モーター")
+        return w
+
+    def test_kind_registration_differs_from_company_list(self):
+        """種類別の登録が会社の一覧と違うときは、主画面で知らせる（TWA-200 の会社の一覧は 0〜12°を0.6°ごと。度分秒の直し後）。"""
+        w = self._twa(0.5, 10)
         n = self.note(w)
         self.assertIn("会社の一覧（今まで）で測り方が違います", n)
-        self.assertIn("0〜12°を0.6°ごと（21点）／0〜7.2°を0.36°ごと（21点）", n)
+        self.assertIn("0〜10°を0.5°ごと（21点）／0〜12°を0.6°ごと（21点）", n)
         w._note_btns[2].click()                                     # このまま測る
         self.assertEqual(self.note(w), "")
+        self.assertEqual(w.e_worm.value(), 0.5)
+
+    def test_twa200_registration_matches_company_list(self):
+        """2026-12-12 度分秒の直し: 会社の一覧の TWA-200 は 0〜12°/0.6°（以前は 0〜7.2°/0.36° と読み違えていた）。
+        登録（0〜12°/0.6°）と同じなので、違いの知らせは出ない。"""
+        w = self._twa(0.6, 12)
+        self.assertNotIn("測り方が違います", self.note(w))
         self.assertEqual(w.e_worm.value(), 0.6)
 
     def test_driver_without_registration_says_company_list(self):

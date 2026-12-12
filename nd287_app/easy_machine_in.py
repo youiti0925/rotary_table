@@ -101,7 +101,16 @@ def other_alarm_lines(alarms):
 # ------------------------------------------------------------------ 製品から号機を決める（機械につなぐ前）
 def needs_line(products):
     """「回転 160A・傾斜 80A（200V）」。必要な容量を1行で。"""
-    parts = [f"{p.get('kind') or ''} {p.get('cap') or '容量不明'}".strip() for p in products]
+    import re as _re
+    parts = []
+    for p in products:
+        cap = str(p.get("cap") or "")
+        s = f"{p.get('kind') or ''} {cap or '容量不明'}".strip()
+        m = _re.match(r"\s*(\d+(?:\.\d+)?)\s*A", cap)
+        if m and "400" in str(p.get("voltage") or ""):
+            # 400V品を200Vの号機に付けるときは×2（軸の決め方 11-24）。表示と絞り込みを同じ数字に（2026-12-12 洗い出し A9）
+            s += f"（400V → 200V の号機では {float(m.group(1)) * 2:g}A の軸）"
+        parts.append(s)
     volts = sorted({str(p.get("voltage") or "") for p in products if p.get("voltage")})
     return "・".join(parts) + (f"（{'・'.join(volts)}）" if volts else "")
 

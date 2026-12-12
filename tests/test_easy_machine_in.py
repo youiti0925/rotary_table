@@ -230,6 +230,7 @@ class TestLogic(unittest.TestCase):
     def test_needs_line_and_fit_and_lan_guide(self):
         prods = [{"kind": "傾斜", "cap": "80A", "voltage": "200V"}, {"kind": "回転", "cap": "40A", "voltage": "200V"}]
         self.assertEqual(M.needs_line(prods), "傾斜 80A・回転 40A（200V）")
+        self.assertIn("200V の号機では 80A の軸", M.needs_line([{"kind": "回転", "cap": "40A", "voltage": "400V"}]))
         self.assertEqual(M.fits_unit({"units": ["20", "21"], "unknown": False}, "21"), "ok")
         self.assertEqual(M.fits_unit({"units": ["23"], "unknown": False}, "21"), "other")
         self.assertEqual(M.fits_unit({"units": [], "unknown": True}, "21"), "unknown")
@@ -345,6 +346,9 @@ class TestKataSearch(PanelBase):
         cards[0].click()
         self.assertTrue(p.products)
         self.assertEqual(p.seiban, "50014984")
+        if p._kind_missing():                                       # 種類を選ぶまで進めない（洗い出し B12）
+            self.assertFalse(p.b_main.isEnabled())
+            p._cond_pick_kind("セミ・モーター")
         self.assertTrue(p.b_main.isEnabled())
         p._main()
         self.assertEqual(p.page, "unit")                            # 合う号機の一覧（選ぶのは人）
@@ -796,6 +800,8 @@ class TestPanelNewOrder(PanelBase):
         p.measure_btns[True].click()                                   # 傾斜を測る
         self.assertTrue(p.measure_tilt)
         p.connect_btns[True].click()                                   # 今回つなぐのは両方（2軸）
+        if p._kind_missing():                                          # 種類を選ぶまで進めない（洗い出し B12）
+            p._cond_pick_kind("セミ・モーター")
         self.assertTrue(p.b_main.isEnabled())
         p._main()
         TestPanel.pick(self, p, "23")

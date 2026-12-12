@@ -531,7 +531,7 @@ def normal_shots(settings, out, say, pump, inside):
                          {"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 5, K.VARIANT: "客先指定"},
                          {"型式": "REG-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5},
                          {"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
-                          "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0}])
+                          "ウォーム刻み": 0.5, "ウォーム範囲": 10, "ウォーム開始": 0}])   # 会社の一覧は 0.6/12。わざと違う値で「違います」の知らせを写す
     st = copy.deepcopy(dict(settings))
     st.update(focas_auto_find=False, save_root=str(tmp / "save"), bs_save_root="", webapp_sync_enabled=False,
               kind_conditions_xlsx=str(x), last_kinds={},

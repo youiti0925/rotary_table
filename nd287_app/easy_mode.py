@@ -867,7 +867,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         head = QtWidgets.QLabel("最近の作業（押すと、同じ設定で次の1台を始めます）")
         head.setStyleSheet("color:#5A6876; font-size:13px; font-weight:700;")
         self.recent_box.addWidget(head)
-        for r in rows[:3]:
+        for r in rows[:2]:
             b = QtWidgets.QPushButton(f"{recent_work.label(r)}　（{r.get('date', '')}）")
             b.setObjectName("sub")
             b.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;text-align:left;}QPushButton:hover{border-color:#1560D4;}")
@@ -892,6 +892,20 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         box.exec()
         if box.clickedButton() is yes:
             self._skip_machine()
+
+    def _plan_done_add(self):
+        """保存まで済んだ測定を、測るものの表に残す（同じ保存名は1回）。"""
+        try:
+            import ntpath
+            c = self.host.easy_ctx()
+            name = ntpath.basename(c.get("saved_path") or "")
+            kind = self.host.chosen_kind() if hasattr(self.host, "chosen_kind") else ""
+            label = str(c.get("mode") or "") + (f"（{KR.label(kind)}）" if kind else "")
+            done = self.ctx.setdefault("plan_done", [])
+            if name and not any(d["name"] == name for d in done):
+                done.append({"label": label, "name": name})
+        except Exception:
+            pass
 
     def _record_recent(self):
         try:
@@ -1044,6 +1058,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.ctx["offline_go"] = False
         if flow == "measure":
             self.rz, self.rz_last_machine = None, None
+            self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
             self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False)
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
@@ -1537,25 +1552,29 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.extra.addWidget(el)
                 self._extra_widgets["path"] = el
             self._finish_register()
-            self._act_button("同じ条件でもう一度測る（書く・送るは飛ばす）", self._remeasure_asked)   # 2026-12-12 利用者「再測定するときは？」
             rep = self._repeat_mode()
-            if rep:                                       # 分割のあとに再現性（2026-12-12 利用者）
-                self._act_button(f"次に{rep}を測る（パラメータはそのまま・プログラムを送り直す）",
-                                 lambda _c=False, r=rep: self._measure_repeat(r))
             other = self._other_axis_kind()
-            if other:                                     # 2軸のもう片方（元に戻すより上。戻すと書き直しになる。設計 F12）
-                self._act_button(f"次に{other}を測る（パラメータはそのまま・プログラムを送り直す）",
-                                 lambda _c=False, o=other: self._measure_other(o))
+            self._plan_table(c, rep, other)                  # 測るものの表（済み・次はこれ・まだ）。案6
+            small = QtWidgets.QHBoxLayout()                  # 印刷・PDF・もう一度・元に戻す: 表の下に小さく並べる
+            small.setSpacing(6)
+            for text, slot, tip in (("同じ条件でもう一度測る", self._remeasure_asked, "書く・送るは飛ばします"),
+                                    ("印刷", self._print, ""), ("PDF", self._pdf, "")):
+                b = QtWidgets.QPushButton(text)
+                b.setObjectName("sub")
+                b.setToolTip(tip)
+                b.setCursor(QtCore.Qt.PointingHandCursor)
+                b.clicked.connect(lambda _c=False, f=slot: f())
+                small.addWidget(b)
             if hasattr(self.host, "show_restore_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
-                rb = QtWidgets.QPushButton("機械を元に戻す（書く前の値に）…")
+                rb = QtWidgets.QPushButton("機械を元に戻す…")
                 rb.setObjectName("sub")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
                 rb.setToolTip("機械に書いたパラメータを、書く前の控えの値に戻します。一覧を見て確かめてから戻します")
                 rb.clicked.connect(lambda _c=False: self.host.show_restore_machine())
-                self.extra.addWidget(rb)
+                small.addWidget(rb)
                 self._extra_widgets["restore"] = rb
-            self._act_button("印刷する", self._print)
-            self._act_button("PDFにする", self._pdf)
+            small.addStretch(1)
+            self.extra.addLayout(small)
             if c.get("saved_path"):
                 self._act_button("保存した場所を開く", self._open_folder)
             if self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
@@ -2310,6 +2329,53 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         except Exception as e:
             self._notice = f"一覧を開けませんでした: {e}"
         self._refresh()
+
+    def _plan_table(self, c, rep, other):
+        """保存後の「測るものの表」（案6）: 済んだもの（✓と保存した名前）・次はこれ・まだ。
+        次の行を押すと、今までのボタンと同じ流れに入る（パラメータはそのまま・プログラムを送り直す）。"""
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(4)
+        for col, head in enumerate(("測るもの", "状態", "保存した名前")):
+            h = QtWidgets.QLabel(head)
+            h.setStyleSheet("color:#5A6876; font-size:13px; font-weight:700;")
+            grid.addWidget(h, 0, col)
+        r = 1
+        for d in self.ctx.get("plan_done") or []:
+            for col, (txt, st) in enumerate(((d["label"], "font-size:16px; font-weight:700;"), ("✓ 済み", "color:#16864C; font-size:16px; font-weight:900;"), (d["name"], "color:#5A6876; font-size:14px;"))):
+                lb = QtWidgets.QLabel(txt)
+                lb.setStyleSheet(st)
+                grid.addWidget(lb, r, col)
+            r += 1
+        todo = []
+        if rep:
+            todo.append((f"{rep}", lambda _c=False, m=rep: self._measure_repeat(m)))
+        if other:
+            todo.append((f"{other}", lambda _c=False, o=other: self._measure_other(o)))
+        first = True
+        for label, slot in todo:
+            lb = QtWidgets.QLabel(label)
+            lb.setStyleSheet("font-size:16px; font-weight:700;")
+            grid.addWidget(lb, r, 0)
+            b = QtWidgets.QPushButton("▶ 次はこれ" if first else "まだ")
+            b.setObjectName("act" if first else "sub")
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setToolTip("パラメータはそのまま・プログラムを送り直します")
+            b.clicked.connect(slot)
+            grid.addWidget(b, r, 1)
+            dash = QtWidgets.QLabel("—")
+            dash.setStyleSheet("font-size:14px; color:#5A6876;")
+            grid.addWidget(dash, r, 2)
+            first = False
+            r += 1
+        if not todo:
+            done_all = QtWidgets.QLabel("予定の測定は、これで全部です。")
+            done_all.setStyleSheet("color:#16864C; font-size:16px; font-weight:700;")
+            grid.addWidget(done_all, r, 0, 1, 3)
+        box = QtWidgets.QWidget()
+        box.setLayout(grid)
+        self.extra.addWidget(box)
+        self._extra_widgets["plan_table"] = box
 
     def _act_button(self, text, slot):
         b = QtWidgets.QPushButton(text)
@@ -3603,6 +3669,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.host.easy_save()
             if getattr(self.host, "saved", False):
                 self._record_recent()
+                self._plan_done_add()
         except Exception as e:
             self._notice = f"保存できませんでした: {e}"
         self._refresh()

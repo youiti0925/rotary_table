@@ -67,3 +67,42 @@ class TestDialog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlanTable(unittest.TestCase):
+    def test_finish_shows_done_and_next_rows(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6 import QtWidgets
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        from tests.test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode, easy_flow as F
+
+        class H(FakeHost):
+            def easy_repeat_mode(self):
+                return "回転再現性"
+        h = H()
+        d = easy_mode.EasyModeDialog(h, FakePoller(S()))
+        d.show()
+        app.processEvents()
+        d._start_flow("measure")
+        try:
+            h.saved = True
+            h.finished = True
+            h.easy_ctx = lambda orig=h.easy_ctx: dict(orig(), saved_path=r"C:\x\50014861C.BS", mode="回転分割")
+            d._plan_done_add()
+            d._plan_done_add()                 # 同じ保存名は1回だけ
+            self.assertEqual(len(d.ctx["plan_done"]), 1)
+            d.ctx["saved"] = True
+            d._enter(F.INDEX["finish"])
+            from PySide6 import QtTest
+            QtTest.QTest.qWait(150)
+            box = d._extra_widgets.get("plan_table")
+            self.assertIsNotNone(box)
+            texts = [w.text() for w in box.findChildren(QtWidgets.QLabel)] + [b.text() for b in box.findChildren(QtWidgets.QPushButton)]
+            self.assertIn("✓ 済み", texts)
+            self.assertIn("50014861C.BS", texts)
+            self.assertTrue(any("次はこれ" in t for t in texts))
+            self.assertIn("回転再現性", texts)
+        finally:
+            d.host.capturing, d.host.saved = False, True
+            d.done(0)

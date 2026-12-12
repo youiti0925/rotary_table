@@ -160,17 +160,17 @@ def knob(done, phase=0.0):
         a = -100 + i * 200 / 3
         x, y = _pol(150, 160, 104, a)
         tx, ty = _pol(150, 160, 78, a)
-        on = v == 100
+        on = v == 25                                   # ふだんは 25%（2026-12-12 利用者: 100% は基本ではない）
         t += f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="5" fill="{HERE if on else INK}"/>'
         if on:
             t += f'<rect x="{x - 30:.1f}" y="{y - 16:.1f}" width="60" height="24" rx="12" fill="{HERE}"/>'
         t += _t(x, y + 2, 14 if on else 12, f"{v}%", fill="#2A1E00" if on else "#59636E")
-    px, py = _pol(150, 160, 48, 100 if done else -100 + 200 / 3)
+    px, py = _pol(150, 160, 48, (-100 + 200 / 3) if done else -100)
     body = (t + f'<circle cx="150" cy="160" r="60" fill="{DARK}" stroke="#111" stroke-width="3"/>'
             f'<line x1="150" y1="160" x2="{px:.1f}" y2="{py:.1f}" stroke="#fff" stroke-width="10" stroke-linecap="round"/>'
             + ("" if done else _ring(150, 160, 64, phase)) + _t(150, 36, 15, "早送りのつまみ")
-            + _t(150, 282, 14, "100% になりました" if done else "右いっぱい（100%）まで上げる"))
-    return _zoom_frame(body, "早送りのつまみを 100% に上げる")
+            + _t(150, 282, 14, "25% になりました" if done else "25% に合わせる（100% にしない）"))
+    return _zoom_frame(body, "早送りのつまみを 25% に合わせる")
 
 
 def start(done, again=False, phase=0.0):

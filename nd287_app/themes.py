@@ -33,6 +33,24 @@ def _mix(a, b, t):
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(pa, pb))
 
 
+def _check_image(fill="#ffffff"):
+    """チェックの印（白いレ点）の SVG を一時フォルダに置き、QSS の url() に使える道（/ 区切り）を返す。
+    2026-12-12 会社PC 150%: 入っている四角が紺に塗られるだけで印が無く、色でしか分からなかった。"""
+    import os
+    import tempfile
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+           f'<path d="M3.2 8.4 L6.6 11.6 L12.8 4.4" fill="none" stroke="{fill}" stroke-width="2.4" '
+           'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    path = os.path.join(tempfile.gettempdir(), "nd287_check_white.svg")
+    try:
+        if not os.path.isfile(path) or open(path, encoding="utf-8").read() != svg:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(svg)
+    except OSError:
+        return ""
+    return path.replace("\\", "/")
+
+
 def _light(accent, accent_hover, accent_press, bg, panel, border,
            header_bg, header_fg, text, muted, primary_fg="#ffffff",
            pad="2px 8px", btn_pad="4px 11px"):
@@ -46,6 +64,7 @@ def _light(accent, accent_hover, accent_press, bg, panel, border,
     tb_line = _mix(header_bg, header_fg, 0.32)     # 上の段のボタンの枠・区切り
     tb_cap = _mix(header_bg, header_fg, 0.68)      # かたまりの見出し（小さい字）
     tb_off = _mix(header_bg, header_fg, 0.38)      # 押せないボタンの字
+    check = _check_image()                         # 入っているチェックの四角に、白いレ点を描く
     return f"""
 QMainWindow, QDialog, QWidget {{ background: {bg}; color: {text}; }}
 QLabel, QCheckBox, QRadioButton {{ background: transparent; color: {text}; }}
@@ -83,7 +102,8 @@ QPushButton#primary:disabled {{ background: {border}; color: {muted}; }}
 /* チェックの四角・丸ボタンの丸は、選んでいないときも枠が見えるようにする（会社PC 150% で、枠が無く文字だけに見えた） */
 QCheckBox::indicator, QGroupBox::indicator {{ width: 13px; height: 13px; border: 1px solid {muted};
     border-radius: 3px; background: #ffffff; }}
-QCheckBox::indicator:checked, QGroupBox::indicator:checked {{ background: {accent}; border-color: {accent}; }}
+QCheckBox::indicator:checked, QGroupBox::indicator:checked {{ background: {accent}; border-color: {accent};
+    image: url("{check}"); }}
 QCheckBox::indicator:disabled, QGroupBox::indicator:disabled {{ background: {bg}; border-color: {border}; }}
 QRadioButton::indicator {{ width: 13px; height: 13px; border: 1px solid {muted}; border-radius: 7px; background: #ffffff; }}
 QRadioButton::indicator:checked {{ border-color: {accent};

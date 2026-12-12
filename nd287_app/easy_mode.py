@@ -987,6 +987,68 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.history.append(self.i)
         self._enter(INDEX["machine_in"])
 
+    def _repeat_mode(self):
+        try:
+            return str(self.host.easy_repeat_mode() or "")
+        except Exception:
+            return ""
+
+    def _measure_repeat(self, mode):
+        """同じ軸の再現性を測る: 測り方を再現性にして、機械に入れる画面へ（パラメータは入っているので 0 件。
+        再現性のプログラムを送り直す）。測り終えたら、保存後の画面で分割に足して登録できる。"""
+        if not self._unsaved_ok():
+            return
+        try:
+            self.host.easy_next_mode(mode)
+        except Exception as e:
+            self._notice = f"再現性に切り替えられませんでした: {e}"
+            self._render()
+            return
+        preset = {"query": self.ctx.get("two_axis_query") or self.ctx.get("last_query"), "measure_tilt": mode.startswith("傾斜")}
+        self.ctx["other_preset"] = preset
+        self.ctx["choice_pref"] = "repeat"
+        for k in ("handoff", "finish_seen", "cycled", "cycled_in_wizard"):
+            self.ctx.pop(k, None)
+        self.history.append(self.i)
+        self._enter(INDEX["machine_in"])
+
+    def _finish_register(self):
+        """保存後: この測定条件を、型式・種類で登録する（同じ物はもう登録済みと出す）。2026-12-12 利用者。"""
+        try:
+            r = self.host.easy_register_state()
+        except Exception:
+            return
+        if not r.get("ok"):
+            if r.get("why"):
+                self._small_note(r["why"])
+            return
+        axis = "傾斜" if r["tilt"] else "回転"
+        head = f"{r['model']}・{r['label']}・{axis}（{r['what']}）"
+        others = [a for a, on in (r.get("axes") or {}).items() if on and a != axis]
+        tail = f"　{'・'.join(others)}はもう登録があります（セットになります）" if others else ""
+        if r.get("same"):
+            lb = QtWidgets.QLabel(f"✓ この測定条件は登録済みです: {head}{tail}")
+            lb.setWordWrap(True)
+            lb.setStyleSheet("color:#16864C; font-size:14px; font-weight:700;")
+            self.extra.addWidget(lb)
+            self._extra_widgets["reg_done"] = lb
+            return
+        text = (f"この測定条件で登録を書き換える: {head}" if r.get("had") else f"この測定条件で登録する: {head}")
+        b = self._act_button(text + "（次から型式と種類を選ぶだけで入ります）", self._finish_register_go)
+        self._extra_widgets["reg"] = b
+        if tail:
+            self._small_note(tail.strip())
+
+    def _finish_register_go(self):
+        try:
+            ok = self.host.register_kind_here(ask=False)
+        except Exception as e:
+            self._notice = f"登録できませんでした: {e}"
+            ok = False
+        if ok:
+            self._notice = "登録しました。次から、この型式と種類を選ぶだけで、この測定条件が入ります。"
+        self._enter(self.i)
+
     def _remeasure(self):
         self.history.append(self.i)
         self._enter(INDEX["prog_select"])
@@ -1300,11 +1362,16 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 el.setStyleSheet("color:#5A6876; font-size:12px;")
                 self.extra.addWidget(el)
                 self._extra_widgets["path"] = el
+            self._finish_register()
             self._act_button("同じ条件でもう一度測る（書く・送るは飛ばす）", self._remeasure_asked)   # 2026-12-12 利用者「再測定するときは？」
+            rep = self._repeat_mode()
+            if rep:                                       # 分割のあとに再現性（2026-12-12 利用者）
+                self._act_button(f"次に{rep}を測る（パラメータはそのまま・プログラムを送り直す）",
+                                 lambda _c=False, r=rep: self._measure_repeat(r))
             other = self._other_axis_kind()
             if other:                                     # 2軸のもう片方（元に戻すより上。戻すと書き直しになる。設計 F12）
                 self._act_button(f"次に{other}を測る（パラメータはそのまま・プログラムを送り直す）",
-                                 lambda o=other: self._measure_other(o))
+                                 lambda _c=False, o=other: self._measure_other(o))
             if hasattr(self.host, "show_restore_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
                 rb = QtWidgets.QPushButton("機械を元に戻す（書く前の値に）…")
                 rb.setObjectName("sub")
@@ -2998,6 +3065,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"))
             if self.ctx.get("other_preset"):               # 2軸のもう片方: 同じ製品・測る方を入れて始める
                 env = dict(env, preset=self.ctx.pop("other_preset"))
+            if self.ctx.get("choice_pref"):                  # 再現性を続けて測る: 再現性のプログラムを作る
+                env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)

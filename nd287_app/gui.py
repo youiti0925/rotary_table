@@ -17419,6 +17419,37 @@ class MainWindow(QtWidgets.QMainWindow):
                 out.append(f"{KR.label(mk)}の測り方としては登録できませんでした: {e}")
         return out
 
+    def easy_register_state(self):
+        """保存後の画面の「この測定条件で登録する」用。いまの型式・種類・軸の登録が、画面の条件と同じか。
+        {"ok","why","model","kind","label","tilt","had","same","axes":{"傾斜":bool,"回転":bool}}"""
+        model = self.e_model.text().strip()
+        kind = self.chosen_kind()
+        tilt = self.is_tilt()
+        if not model:
+            return {"ok": False, "why": "型式が入っていないので登録できません"}
+        if not kind:
+            return {"ok": False, "why": "測定の種類（モーター／駆動装置／フルクロ）を選ぶと登録できます"}
+        rec = self.kind_screen_values()
+        cur, _p, _e = KR.resolve(self.kind_table, model, tilt, kind, self.measure_scale)
+
+        def same(a, b):
+            try:
+                return abs(float(a) - float(b)) < 1e-9
+            except (TypeError, ValueError):
+                return str(a or "").strip() == str(b or "").strip()
+        is_same = cur is not None and all(same(cur.get(k), v) for k, v in rec.items())
+        axes = {name: kind in KR.kinds_for(self.kind_table, model, t) for name, t in (("傾斜", True), ("回転", False))}
+        return {"ok": True, "why": "", "model": model, "kind": kind, "label": KR.label(kind), "tilt": tilt,
+                "had": cur is not None, "same": is_same, "axes": axes,
+                "what": "再現性" if self.is_repeat() else ("分割＋再現性" if self.is_combined() else "分割")}
+
+    def easy_repeat_mode(self):
+        """いまが分割なら、同じ軸の再現性のモード名（"傾斜再現性" など）。再現性・まとめて測るときは ""。"""
+        if self.is_repeat() or self.is_combined():
+            return ""
+        name = "傾斜再現性" if self.is_tilt() else "回転再現性"
+        return name if name in MODES else ""
+
     def easy_next_mode(self, mode):
         self.mode_combo.setCurrentText(mode)
         self.on_model_entered()

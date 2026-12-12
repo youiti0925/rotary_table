@@ -399,3 +399,70 @@ class TestKataPrefilled(PanelBase):
         p = self.panel(model_fn=lambda: "TWA-200")
         p.start()
         self.assertEqual(p.e_kata.text(), "TWA-200")
+
+
+class TestFinishRegister(PanelBase):
+    """保存後の画面: この測定条件で登録する（同じ物は登録済みと出す）・次に再現性を測る（2026-12-12 利用者）。"""
+
+    def _dlg(self, state, repeat="傾斜再現性"):
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+        host = FakeHost()
+        host.easy_register_state = lambda: state
+        host.easy_repeat_mode = lambda: repeat
+        host.registered = []
+        host.register_kind_here = lambda ask=True: host.registered.append(ask) or True
+        dlg = easy_mode.EasyModeDialog(host, FakePoller(S(aut=0, emergency=0)))
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        dlg._enter(INDEX["finish"])
+        return dlg, host
+
+    def test_register_button_and_already_registered(self):
+        st = {"ok": True, "model": "TWA-200", "kind": "セミ・モーター", "label": "モーター", "tilt": True,
+              "had": False, "same": False, "axes": {"傾斜": False, "回転": True}, "what": "分割"}
+        dlg, host = self._dlg(st)
+        b = dlg._extra_widgets["reg"]
+        self.assertIn("この測定条件で登録する", b.text())
+        b.click()
+        self.assertEqual(host.registered, [False])
+        dlg2, _h = self._dlg(dict(st, had=True, same=True))
+        self.assertIn("登録済み", dlg2._extra_widgets["reg_done"].text())
+        self.assertNotIn("reg", dlg2._extra_widgets)
+
+    def test_next_repeat_goes_to_machine_in_with_repeat_program(self):
+        from PySide6 import QtWidgets
+        from nd287_app.easy_flow import INDEX
+        st = {"ok": False, "why": ""}
+        dlg, host = self._dlg(st)
+        modes = []
+        host.easy_next_mode = lambda m: modes.append(m)
+        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.text().startswith("次に傾斜再現性を測る")]
+        self.assertEqual(len(b), 1)
+        entered = []
+        dlg._enter = lambda i: entered.append(i)
+        dlg._unsaved = lambda: False
+        b[0].click()
+        self.assertEqual(modes, ["傾斜再現性"])
+        self.assertEqual(entered, [INDEX["machine_in"]])
+        self.assertEqual(dlg.ctx["choice_pref"], "repeat")
+        self.assertTrue(dlg.ctx["other_preset"]["measure_tilt"])
+
+    def test_next_other_axis_button_passes_the_axis(self):
+        """「次に傾斜を測る」を押すと、傾斜を測る（押したときの checked=False が軸に入っていた）。"""
+        from PySide6 import QtWidgets
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+        host = FakeHost()
+        dlg = easy_mode.EasyModeDialog(host, FakePoller(S(aut=0, emergency=0)))
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        dlg._other_axis_kind = lambda: "傾斜"
+        dlg._enter(INDEX["finish"])
+        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.text().startswith("次に傾斜を測る")]
+        dlg._enter = lambda i: None
+        dlg._unsaved = lambda: False
+        b[0].click()
+        self.assertTrue(dlg.ctx["other_preset"]["measure_tilt"])

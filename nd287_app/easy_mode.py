@@ -2400,6 +2400,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             e = QtWidgets.QLineEdit(src.text())
             e.setObjectName("fld")
             e.setMaximumWidth(340)
+            e.setMaximumHeight(38)
             e.textChanged.connect(lambda t, src=src: src.setText(t))
             if src is h.e_model:
                 e.editingFinished.connect(lambda: self._model_entered())
@@ -2411,7 +2412,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addWidget(e)
             if src is h.e_machine:
                 self._build_fields_suffix()                 # 機番のすぐ下に末尾（通常画面と同じ並び。2026-12-12 利用者「末尾ないよ」）
-        self._add_pair_grid(pend)
+        self._pair_pend = pend
         self._build_fields_more()
 
     def _add_pair_grid(self, items):
@@ -2423,13 +2424,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         g.setVerticalSpacing(2)
         for i, (lb, e) in enumerate(items):
             e.setMaximumWidth(230)
+            if isinstance(e, QtWidgets.QDateEdit):
+                e.setMaximumHeight(34)
             if isinstance(e, QtWidgets.QLineEdit):
                 e.setMaximumHeight(34)
             e.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
-            g.addWidget(lb, (i // 2) * 2, i % 2, QtCore.Qt.AlignBottom)
-            g.addWidget(e, (i // 2) * 2 + 1, i % 2, QtCore.Qt.AlignTop)
-        g.setColumnStretch(0, 1)
-        g.setColumnStretch(1, 1)
+            g.addWidget(lb, 0, i, QtCore.Qt.AlignBottom)
+            g.addWidget(e, 1, i, QtCore.Qt.AlignTop)
+        for _i in range(len(items)):
+            g.setColumnStretch(_i, 1)
         box = QtWidgets.QWidget()
         box.setStyleSheet("background:transparent;")
         box.setLayout(g)
@@ -2518,14 +2521,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             pend.append((lb, d))
         ce = getattr(h, "e_comment", None)
         if ce is not None:
-            lb = QtWidgets.QLabel("コメント（任意。保存に残ります）")
+            lb = QtWidgets.QLabel("コメント（任意）")
             lb.setStyleSheet("color:#5A6876; font-size:13px;")
             e = QtWidgets.QLineEdit(ce.text())
             e.setObjectName("fld")
             e.setMaximumWidth(340)
             e.textChanged.connect(lambda v, src=ce: src.setText(v))
             pend.append((lb, e))
-        self._add_pair_grid(pend)
+        self._add_pair_grid(list(getattr(self, "_pair_pend", [])) + pend)
+        self._pair_pend = []
 
     def _open_past(self):
         try:

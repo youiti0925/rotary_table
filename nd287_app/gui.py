@@ -17944,7 +17944,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 cond.append(f"傾斜: {self.e_wstart.value():g}° から {self.e_wend.value():g}° まで、{self.e_wheel.value():g}° ごと")
             else:
                 cond.append(f"ホイール: 1周を {self.e_wheel.value():g}° ごと")
-            cond.append(f"ウォーム: {self.e_start.value():g}° から {self.e_range.value():g}° の範囲を、{self.e_worm.value():g}° ごと")
+            wn = next((n for label, n in rows if "ウォーム" in label), None)
+            from . import masters as _MS
+            cond.append(_MS.worm_text(self.e_start.value(), self.e_range.value(), self.e_worm.value(), wn))
             for grp, name in (("wheel", "傾斜" if tilt_names else "ホイール"), ("worm", "ウォーム")):
                 parts = [f"{label} {self._spec_text(grp, kind)}" for kind, label in
                          (("single", "単一誤差"), ("adjacent", "隣接誤差"), ("slope", "傾き")) if self._spec_limit(grp, kind)]
@@ -18225,6 +18227,16 @@ class MainWindow(QtWidgets.QMainWindow):
         name = "傾斜再現性" if self.is_tilt() else "回転再現性"
         return name if name in MODES else ""
 
+    def easy_set_mode_tilt(self, tilt):
+        """測る軸だけを替える（分割／再現性の別はそのまま）。同じなら何もしない。"""
+        if self.is_tilt() == bool(tilt):
+            return
+        cur = self.current_mode()
+        new = cur.replace("回転", "傾斜") if tilt else cur.replace("傾斜", "回転")
+        if new in MODES and new != cur:
+            self.mode_combo.setCurrentText(new)
+            self.on_model_entered()
+
     def easy_next_mode(self, mode):
         self.mode_combo.setCurrentText(mode)
         self.on_model_entered()
@@ -18249,11 +18261,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 "chosen_kind_fn": self.chosen_kind,
                 "now": self.now,                            # 今回なにを測るか（1か所）
                 "plan_fn": self.easy_plan,                  # 製品の頁で、測る中身（点数・条件・規格）を見せる
+                "set_mode_tilt": self.easy_set_mode_tilt,   # 製品の頁で測る軸を選んだ: 主画面の測り方も同じ軸に
                 "kind_table_fn": lambda: self.kind_table,
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,
                 "kinds_fn": lambda tilt=None: (self.easy_kind_state(tilt).get("kinds") or [], self.active_kind(tilt)),     # 登録した種類が複数で、決まらないとき、選んでもらう
                 "set_kind": self.easy_set_kind,
+                # 型式でさがす の候補に、その型式の登録してある測り方（モーター／駆動装置…）を出す（写真の見直し E8）
+                "kinds_of_model": lambda model, tilt: [KR.label(k) for k in KR.kinds_for(self.kind_table, model, bool(tilt))],
                 # 製品の容量が不明のとき、その場で容量の表を開く（motor_capacity_ui。別スレッドの窓を開くだけ）
                 "open_motor_capacity": lambda parent, model="", motor_id="": __import__(
                     "nd287_app.motor_capacity_ui", fromlist=["x"]).open_editor(

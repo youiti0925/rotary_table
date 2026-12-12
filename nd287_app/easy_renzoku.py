@@ -304,7 +304,7 @@ class RenzokuMixin:
 
     def _rz_first_needed(self):
         c = self._all_ctx()
-        for j in range(INDEX["power"], len(STEPS)):
+        for j in range(INDEX["machine_in"], len(STEPS)):        # 号機を選ぶ頁から（機械の操作は号機のあと。11章 E5）
             if self.flow in STEPS[j]["fl"] and easy_flow.needed(STEPS[j]["id"], self.st, c):
                 return j
         return INDEX["machine_in"]

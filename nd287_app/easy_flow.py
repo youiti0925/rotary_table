@@ -51,16 +51,10 @@ STEPS = [
     dict(id="prog_intro", ch=None, fl={"program": 0}, kind="info", title="プログラムを機械に入れる",
          lines=["測るための動きを作って、機械に入れます。",
                 "製品を決めて、使う号機を選んでから、その号機に LAN をつなぎます。"], art="scene", button="はじめる ▶"),
-    dict(id="choose", ch=0, kind="choose", title="どうやって準備しますか？",
+    # 準備の仕方（パラメータ・プログラムを自動か手か）は、製品・種類・号機を決めたあと、機械に入れる画面の号機の頁で聞く。
+    # ここの頁は、どの流れにも出さない（11-25 の訂正「製品が先」・12-12 決まりA・11章 E5）
+    dict(id="choose", ch=None, kind="choose", title="どうやって準備しますか？",
          lines=["パラメータとプログラムを、それぞれ選びます。", "選んだ流れだけを、順に案内します。"], art="choose"),
-    dict(id="power", ch=0, fl={"program": 0}, kind="machine", title="機械の電源を入れる",
-         lines=["操作盤の緑の「入」を押します。"], part="power", zoom="power", detect="online"),
-    dict(id="estop", ch=0, fl={"program": 0}, kind="machine", title="非常停止をもどす",
-         lines=["赤い大きなボタンを右に回すと、手前に出ます。"], part="estop", zoom="estop", detect="estop_off"),
-    dict(id="dial_mdi", ch=1, fl={"program": 0}, kind="machine", title="つまみを MDI に合わせる",
-         lines=["操作モードのつまみを回します。"], part="dial", zoom="dial", to="MDI", detect="aut_mdi"),
-    dict(id="estop_press", ch=1, fl={"program": 0}, kind="machine", title="非常停止を押す",
-         lines=["設定を書くあいだは、押したままにします。"], part="estop", zoom="estop_press", detect="estop_on"),
     dict(id="cond_check", ch=1, kind="pc", title="測り方を確かめる",
          lines=["型式を入れると、登録してある測り方が自動で入ります。"], art="cond_kind", button="このまま進む ▶"),
     dict(id="rz_plan", ch=1, kind="pc", title="つづけて測ります",
@@ -68,6 +62,15 @@ STEPS = [
     dict(id="machine_in", ch=2, fl={"program": 1}, kind="pc", title="製品の設定と測定プログラムを機械に入れる",
          lines=["受注伝票番号を入れると、PC が、その製品を動かせる号機の一覧を出します。", "選んだ号機の機械につないで、軸は自動で決めます。書く前に、いまの中身を PC に控えます。"],
          art="product", button="受注伝票番号から入れる…", skip_button="もう機械に入っている（飛ばす）"),
+    # 機械の操作（電源・非常停止・MDI）は、号機を選んだあと。パラメータを手で打つときだけ出す（12-12 設計の決まりA・11章 E5）
+    dict(id="power", ch=2, fl={"program": 1}, kind="machine", title="機械の電源を入れる",
+         lines=["操作盤の緑の「入」を押します。"], part="power", zoom="power", detect="online"),
+    dict(id="estop", ch=2, fl={"program": 1}, kind="machine", title="非常停止をもどす",
+         lines=["赤い大きなボタンを右に回すと、手前に出ます。"], part="estop", zoom="estop", detect="estop_off"),
+    dict(id="dial_mdi", ch=2, fl={"program": 1}, kind="machine", title="つまみを MDI に合わせる",
+         lines=["操作モードのつまみを回します。"], part="dial", zoom="dial", to="MDI", detect="aut_mdi"),
+    dict(id="estop_press", ch=2, fl={"program": 1}, kind="machine", title="非常停止を押す",
+         lines=["設定を書くあいだは、押したままにします。"], part="estop", zoom="estop_press", detect="estop_on"),
     dict(id="params_manual", ch=2, kind="machine", title="機械で、パラメータを打つ",
          lines=["操作盤で、番号と値を1つずつ打ちます。", "打つ一覧は、下のボタンで見られます。"], art="params_manual",
          button="打つ一覧を見る…"),
@@ -390,9 +393,8 @@ def needed(step_id, st, ctx):
                                                 "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin", "axis_on"):
         return False
     params, prog = ctx.get("params") or "auto", ctx.get("prog") or "auto"
-    if (step_id in PRE_MACHINE and not (params == "manual" and prog == "manual")
-            and not ctx.get("handoff") and not ctx.get("skip_machine")):
-        return False                                  # 号機を選ぶ前に、機械の操作を求めない（「機械に入れる」の中で、その号機について出す）
+    if step_id in PRE_MACHINE and params != "manual":
+        return False                                  # 自動で書くときは、機械に入れる画面の中でその号機について出す。手で打つときだけ、ここで出す
     if step_id == "params_manual":                   # パラメータは手で打つ（アプリは番号と値の一覧を見せるだけ）
         return params == "manual"
     if step_id == "prog_manual":                     # プログラムは機械の側で用意する（アプリは送らず、測るだけ）
@@ -408,8 +410,8 @@ def needed(step_id, st, ctx):
         return bool(st["online"] and st["emergency"] == 1) and mode != "released_only"
     if step_id in ("dial_mdi", "dial_mem"):
         return not (st["online"] and is_done(d, st))
-    if step_id == "machine_in":                      # 両方とも手のときは、アプリが機械に入れるものが無い
-        return not (params == "manual" and prog == "manual")
+    if step_id == "machine_in":                      # 製品・号機を決める頁。準備の仕方（両方手でも）はこの中で聞く
+        return True
     origin = bool(ctx.get("powered_on") or ctx.get("cycled") or ctx.get("cycled_in_wizard"))
     if step_id == "cycle_power":
         return bool(st["pw"] or ctx.get("cycled_in_wizard")) and not ctx.get("cycled")

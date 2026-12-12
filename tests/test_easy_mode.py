@@ -31,7 +31,7 @@ class TestFlow(unittest.TestCase):
         ids = self.ids(F.OFFLINE)
         for sid in ("power", "estop", "dial_mdi", "estop_press"):
             self.assertNotIn(sid, ids)
-        self.assertEqual(ids[:2], ["intro", "choose"])
+        self.assertEqual(ids[:2], ["intro", "cond_check"])
         self.assertIn("machine_in", ids)
         self.assertNotIn("両方に差す", " ".join(F.step("intro")["lines"]))
 
@@ -73,9 +73,10 @@ class TestFlow(unittest.TestCase):
         self.assertIn("prog_manual", g_hand)
         self.assertIn("machine_in", g_hand)               # パラメータは自動で入れる
         both_hand = self.ids(S(emergency=1), dict(base, params="manual", prog="manual"))
-        self.assertNotIn("machine_in", both_hand)         # アプリが機械に入れるものが無い
+        self.assertIn("machine_in", both_hand)            # 製品・号機は決める（準備の仕方はその中で聞く。11章 E5）
+        self.assertNotIn("choose", both_hand)
+        self.assertLess(both_hand.index("machine_in"), both_hand.index("params_manual"))
         self.assertLess(both_hand.index("params_manual"), both_hand.index("prog_manual"))
-        self.assertLess(both_hand.index("choose"), both_hand.index("params_manual"))
         # 2つ選ぶまで「次へ」は押せない
         self.assertFalse(F.done_now("choose", S(), {}))
         self.assertFalse(F.done_now("choose", S(), {"params": "auto"}))
@@ -90,9 +91,11 @@ class TestFlow(unittest.TestCase):
     def test_offline_machine_starts_with_power_then_origin_return(self):
         man = {"params": "manual", "prog": "manual"}
         ids = self.ids(F.OFFLINE, dict(man, powered_on=True, param_estop="released_only"))
-        self.assertEqual(ids[:4], ["intro", "choose", "power", "estop"])
+        ids0 = ids
+        self.assertEqual(ids[ids.index("machine_in"):][:3], ["machine_in", "power", "estop"])   # 機械の操作は号機を選んだあと
         ids = self.ids(F.OFFLINE, dict(man, powered_on=True))
-        self.assertEqual(ids[:4], ["intro", "choose", "power", "dial_mdi"])
+        self.assertEqual(ids[ids.index("machine_in"):][:3], ["machine_in", "power", "dial_mdi"])
+        self.assertEqual(ids0[:2], ["intro", "cond_check"])
         self.assertNotIn("jog_origin", ids)                  # 利用者 2026-11-26: 軸選択＋送り（原点へもどす）は、ふだんは要らない
         self.assertIn("jog_origin", self.ids(F.OFFLINE, {"powered_on": True, "ref_needed": True}))
         self.assertIn("axis_on", ids)                        # 軸取り外しを有効にする手順は、必ず出す
@@ -166,7 +169,8 @@ class TestFlow(unittest.TestCase):
     def test_every_step_has_text_and_a_chapter(self):
         for s in F.STEPS:
             self.assertTrue(s["title"])
-            self.assertTrue(s["fl"], s["id"])                 # どれかの流れに入っている
+            if s["id"] != "choose":                           # 準備の仕方は、機械に入れる画面の中で聞く（頁は残すが、流れには出さない）
+                self.assertTrue(s["fl"], s["id"])             # どれかの流れに入っている
             for fl, ch in s["fl"].items():
                 self.assertTrue(0 <= ch < len(F.FLOWS.get(fl, F.FLOWS["measure"])["chapters"]), s["id"])
         chs = [s["ch"] for s in F.STEPS if s["ch"] is not None]
@@ -421,13 +425,17 @@ class TestDialog(unittest.TestCase):
         return F.STEPS[dlg.i]["id"]
 
     def pass_choose(self, dlg, params="auto", prog="auto"):
-        """用意するもの → 分かれ道（選ぶ）→ 次の手順。"""
-        dlg._next()
-        self.assertEqual(self.sid(dlg), "choose")
+        """用意するもの → 測り方 → 機械に入れる（準備の仕方は、号機を選んだあと、機械に入れる画面の中で選ぶ。11章 E5）。
+        両方「手」なら、画面の中の「手で打つ」で閉じて次の手順へ。"""
         dlg.ctx["params"], dlg.ctx["prog"] = params, prog
-        dlg._refresh()
         dlg._next()
+        self.assertNotEqual(self.sid(dlg), "choose")
         self.skip_cond_check(dlg)
+        if params == "manual" and prog == "manual" and self.sid(dlg) == "machine_in":
+            dlg._params_manual_from_panel()
+            self.app.processEvents()
+            if self.sid(dlg) == "machine_in":
+                dlg._next()
 
     def skip_cond_check(self, dlg):
         """「測り方を確かめる」は、機械の手順（電源・つまみ・非常停止）のあと。そこまで来ていたら、そのまま進む。"""
@@ -572,8 +580,6 @@ class TestDialog(unittest.TestCase):
         dlg._back()
         self.assertEqual(self.sid(dlg), "cond_check")
         dlg._back()
-        self.assertEqual(self.sid(dlg), "choose")
-        dlg._back()
         self.assertEqual(self.sid(dlg), "intro")
         dlg._back()
         self.assertEqual(self.sid(dlg), "home")
@@ -621,27 +627,22 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(dlg.b_next.isHidden())
         dlg.close()
 
-    def test_choose_buttons_set_the_branch(self):
+    def test_choose_is_not_asked_before_the_product(self):
+        """準備の仕方は、製品・種類・号機を決めたあとに聞く（11-25 の訂正「製品が先」・12-12 決まりA）。前には出さない。"""
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         dlg._next()
-        self.assertEqual(self.sid(dlg), "choose")
-        self.assertTrue(dlg.b_next.isEnabled())             # 初めから「自動・自動」が選ばれている（人に決めさせない）
-        self.assertTrue(dlg._choice_btns[("params", "auto")].isChecked())
-        self.assertTrue(dlg._choice_btns[("prog", "auto")].isChecked())
-        dlg._choice_btns[("params", "manual")].click()
-        self.assertTrue(dlg.b_next.isEnabled())
-        dlg._choice_btns[("prog", "auto")].click()
-        self.assertTrue(dlg.b_next.isEnabled())
-        self.assertTrue(dlg._choice_btns[("params", "manual")].isChecked())
-        self.assertFalse(dlg._choice_btns[("params", "auto")].isChecked())
-        dlg._next()
+        self.assertNotEqual(self.sid(dlg), "choose")
         self.skip_cond_check(dlg)
-        self.assertEqual(self.sid(dlg), "machine_in")       # プログラムは自動で入れる（パラメータは手の分を、このあと打つ）
+        self.assertEqual(self.sid(dlg), "machine_in")
+        self.assertEqual(dlg.ctx.get("params") or "auto", "auto")   # 初めは両方「自動」
         dlg.close()
 
     def test_both_manual_flow_has_no_machine_in(self):
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         self.pass_choose(dlg, "manual", "manual")
+        while self.sid(dlg) in ("power", "estop", "dial_mdi", "estop_press"):   # 手で打つ: 号機を選んだあとに、機械の操作
+            dlg._manual_done() if not dlg.b_next.isEnabled() else None
+            dlg._next()
         self.assertEqual(self.sid(dlg), "params_manual")
         self.assertIsNone(dlg._wiz)
         self.assertEqual(dlg.b_next.text(), "やりました ▶")
@@ -806,10 +807,7 @@ class TestDialog(unittest.TestCase):
 
     def test_measure_flow_checks_conditions_and_returns(self):
         dlg, host, poller = self.make(S(aut=0, emergency=1))
-        dlg._next()
-        dlg.ctx["params"], dlg.ctx["prog"] = "auto", "auto"
-        dlg._refresh()
-        dlg._next()
+        dlg._next()                                             # 用意するもの → 測り方（準備の仕方は号機のあと）
         self.assertEqual(self.sid(dlg), "cond_check")           # 測る前に、測り方を確かめる
         self.assertTrue(dlg.b_next.isEnabled())
         dlg._cond_from_check()                                  # その場で決めて登録する

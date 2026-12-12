@@ -1550,9 +1550,47 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _wiz_page_changed(self):
         """機械に入れる画面の頁が変わった: 見張りは止まっているので、ここで上の帯だけ合わせる。"""
         try:
+            w = self._wiz
+            if getattr(w, "page", "") == "drive":            # 号機を使わない頁: 「飛ばす」は出さない（写真の見直し E4）
+                self.b_skip.setVisible(False)
+        except Exception:
+            pass
+        try:
             self._update_status(self._all_ctx(), self.st)
         except Exception:
             pass
+
+    def _mode_undecided(self, c, wiz_model):
+        """測り方がまだ決まっていないか: 製品が決まっていない／2軸の製品で、どちらを測るかまだ選んでいない。"""
+        if not (wiz_model or str((c or {}).get("model") or "").strip()):
+            return True
+        w = self._wiz
+        if w is not None and type(w).__name__ == "MachineInPanel":
+            try:
+                if not w.products and not getattr(w, "_no_data", False) and not w._model():
+                    return True
+                if w.products and w.two_axis() and getattr(w, "measure_tilt", None) is None:
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def _machine_note(self):
+        """機械の札に、つながり具合の代わりに出す文。無ければ ""。"""
+        w = self._wiz
+        if w is not None and type(w).__name__ == "MachineInPanel":
+            try:
+                if w.page == "drive" or (w.products and w._drive_kind()):
+                    return "使いません（駆動装置で測ります）"
+            except Exception:
+                pass
+        try:
+            from . import practice
+            if practice.active():
+                return "練習用（つなぎません）"
+        except Exception:
+            pass
+        return ""
 
     def _update_status(self, c, st):
         """上の「いまの様子」の帯。変わったときだけ作り直す。"""
@@ -1564,9 +1602,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif self.flow == "measure" and self.ctx.get("model_seen") is False and not model:
             # 測り始めたばかり: 主画面に残っている前回の製品・測り方を「今回」と出さない（洗い出し B1）
             c = dict(c or {}, prev_model=(c or {}).get("model") or "", model="", serial="", mode="", kind="")
+        if self.flow == "measure" and self._mode_undecided(c, model):
+            c = dict(c or {}, mode_wait=True)
         ctx = self.ctx
         if self._wiz is not None and self.poller is not None and getattr(getattr(self.poller, "_paused", None), "is_set", lambda: False)():
             ctx = dict(ctx, machine_paused=True)             # 機械に入れる画面が自分でつなぐ間
+        note = self._machine_note()
+        if note:
+            ctx = dict(ctx, machine_note=note)
         try:
             chips = easy_live.status_chips(c, st, ctx)
         except Exception:
@@ -2792,7 +2835,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.art_wrap.setVisible(not inside and not wide and sid != "result")      # 保存の段は、機番の末尾の表を広く見せるため、左の絵を外す
         self.embed.setVisible(inside)
         self.wide.setVisible(wide)
-        self.b_skip.setVisible(sid == "machine_in" and not c.get("handoff") and self.flow == "measure")
+        self.b_skip.setVisible(sid == "machine_in" and not c.get("handoff") and self.flow == "measure"
+                             and getattr(self._wiz, "page", "") != "drive")
         self.b_next.setVisible(not inside)
         self.lbl_count.setVisible(not inside)
         if inside:                                   # 中のかんたん作成の操作（入れる・押す）はそのまま。案内は絵と短い言葉
@@ -2909,7 +2953,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if sid == "result":
                 act.setEnabled(not done)
         self.b_back.setEnabled(bool(self.history))
-        shown = [x for x in range(len(STEPS)) if x == self.i or (self.flow in STEPS[x]["fl"] and easy_flow.needed(STEPS[x]["id"], st, c))]
+        # 総頁数は、この流れの頁の数で決める（いらない頁を飛ばしても、数は変えない。途中で「1/14」→「3/15」と変わっていた。B18）
+        shown = [x for x in range(len(STEPS)) if x == self.i or self.flow in STEPS[x]["fl"]]
         self.lbl_count.setText(f"{shown.index(self.i) + 1} ／ {len(shown)}" if self.i in shown else "")
         self._set_bar()
 
@@ -2972,6 +3017,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.show_photo = self.b_photo.isChecked()
         self._refresh()
 
+    def _kinds_registered(self):
+        """今の軸に、種類別の登録があるか（まだ選んでいなくても）。"""
+        try:
+            return bool(self.host.easy_kind_state(self.host.is_tilt()).get("kinds"))
+        except Exception:
+            return False
+
     def _plan_html(self, shrink=1.0):
         """これから測る中身（host.easy_plan。読むだけ）。出せなければ ""（絵のまま）。shrink＝箱に入らないとき字を小さくする倍率。"""
         try:
@@ -2999,8 +3051,18 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'
             elif self.ctx.get("cond_once") == p.get("model"):
                 src_html += f'<span style="color:#7A5200;">● {name}: 今回だけ、手で入れた値です（登録していません）</span><br>'
+            elif not p.get("kind") and self._kinds_registered():
+                # 種類別の登録はあるのに、まだ種類を選んでいない: 「登録がありません」と言わない（2026-12-13 写真 RTT-112,CA）
+                src_html += f'<span style="color:#7A5200;">● {name}: 測定の種類を選ぶと、種類別の登録から入ります</span><br>'
             else:
                 src_html += f'<span style="color:#C8362B;">✕ {name}: この型式は、まだ登録がありません</span><br>'
+        if src_html and "●" in src_html and "種類を選ぶと" in src_html and "✓" not in src_html:
+            k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink
+            return (f'<div style="font-size:{max(10, int(14 * k0))}px; color:#5A6876; font-weight:700;">これから測る中身</div>'
+                    f'<div style="font-size:{int(23 * k0)}px; font-weight:900;">{p["model"]}　{mode}</div>'
+                    f'<div style="font-size:{max(10, int(14 * k0))}px; margin-top:4px;">{src_html}</div>'
+                    f'<div style="font-size:{int(17 * k0)}px; margin-top:8px; color:#7A5200;"><b>測定の種類を選んでください。</b><br>'
+                    '選ぶと、点数と測り方がここに出ます。</div>')
         if src_html and "✕" in src_html and "✓" not in src_html and "●" not in src_html:
             # 登録が無い型式に、画面に残っている（前の製品の）値を出さない。登録か手で入れるまで「まだ決まっていません」（洗い出し A3）
             k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink
@@ -3331,6 +3393,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
                        skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine),   # つながらないときの別の道
                        params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel),
+                       prep=lambda: (self.ctx.get("params") or "auto", self.ctx.get("prog") or "auto"),   # 準備の仕方（号機の頁で聞く）
+                       set_prep=lambda k, v: self.ctx.__setitem__(k, v),
                        # プログラムを送る頁の「カスタマイズ」: 主画面の測る中身を読む・変える・今回だけにする・登録する
                        cond_get=self.host.easy_cond_get, cond_set=self.host.easy_cond_set,
                        set_cond_once=lambda: self.ctx.__setitem__("cond_once", self._model_text()),

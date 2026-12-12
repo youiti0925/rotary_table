@@ -717,6 +717,10 @@ class MachineInPanel(QtWidgets.QWidget):
         elif self.page == "drive":
             self.env["skip_machine"]()
         elif self.page == "unit":
+            pa, pr = self._prep()
+            if pa == "manual" and pr == "manual" and self.env.get("params_manual"):
+                self.env["params_manual"]()                  # 両方手で: 機械には書かない。号機・製品は残して次の手順へ
+                return
             self._go("connect")
         elif self.page == "connect":
             if self.rd and self.rd.get("ok") and self._rd_unit == self.unit:
@@ -724,6 +728,9 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._read()
         elif self.page == "decide":
+            if self._prep()[0] == "manual":                 # パラメータは手で打つ: 書かずにプログラムへ
+                self._skip_params()
+                return
             if getattr(self, "_no_data", False):            # 製品データが無い: パラメータは書かない
                 self._skip_params()
                 return
@@ -1415,6 +1422,8 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.measure_tilt is None:
             self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER)
             return
+        if self._drive_kind():                         # 駆動装置は制御装置につながない（写真の見直し E3）
+            return
         k = "傾斜" if self.measure_tilt else "回転"
         self._lab("今回、制御装置につなぐのは（号機の一覧は、これで絞ります）", "color:#17212B; font-size:15px; font-weight:bold;")
         row = QtWidgets.QHBoxLayout()
@@ -1439,6 +1448,7 @@ class MachineInPanel(QtWidgets.QWidget):
         now = self.env.get("now") if isinstance(self.env, dict) else None
         if now is not None:                            # 1か所の入れ物にも書く（帯・測り方の頁はここを読む）
             now.set(tilt=bool(v))
+        self._sync_host_tilt(bool(v))
         self._apply_connect()
         self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
         for ms in (260, 400):                          # 下に出た「今回、制御装置につなぐのは」が見えるように
@@ -1446,6 +1456,17 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _keep_bands(self):
         return []
+
+    def _sync_host_tilt(self, tilt):
+        """測る軸（回転／傾斜）を、主画面の測り方にも合わせる。製品の頁の「測る中身」は主画面の条件から出すので、
+        傾斜を選んでも「回転分割・1周を10°ごと」と出ていた（2026-12-13 写真）。"""
+        fn = self.env.get("set_mode_tilt") if isinstance(self.env, dict) else None
+        if fn is None:
+            return
+        try:
+            fn(bool(tilt))
+        except Exception:
+            pass
 
     # ---------------------------------------------------------------- 伝票番号が無いとき（修理品など）: 型式でさがす
     KATA_MAX = 30                                  # 札を並べる上限（多いときは型式を詳しく入れてもらう）
@@ -1534,6 +1555,9 @@ class MachineInPanel(QtWidgets.QWidget):
         first = None
         for i, g in shown:
             lines = PS.card_lines(g)
+            kl = self._kinds_line(g)
+            if kl:
+                lines.insert(len(lines) - 1, kl)
             if not g.get("fanuc", True):
                 lines.append("ファナック以外なので、ここでは機械に入れられません")
             on = picked is g
@@ -1683,8 +1707,30 @@ class MachineInPanel(QtWidgets.QWidget):
             from . import product_search as PS
             self._msg(f"{PS.source_text(g)} の値を使います", GREENB)
 
+    def _kinds_line(self, g):
+        """候補の札の1行: この型式に登録してある測り方（種類）。モーターか駆動装置かは製品データに無いので、登録から出す。"""
+        fn = self.env.get("kinds_of_model") if isinstance(self.env, dict) else None
+        model = str(g.get("model") or "").strip()
+        if fn is None or not model:
+            return ""
+        parts = []
+        kinds = {str(a.get("kind") or "") for a in (g.get("axes") or [])} or {"回転"}
+        for k in ("傾斜", "回転"):
+            if k not in kinds:
+                continue
+            try:
+                ks = fn(model, k == "傾斜")
+            except Exception:
+                ks = []
+            parts.append(f"{k} " + ("・".join(ks) if ks else "登録なし"))
+        return "測り方の登録: " + "／".join(parts) if parts else ""
+
     def _show_products(self):
+        nod = bool(getattr(self, "_no_data", False))
         for p in self.products:
+            if nod:                                    # 製品データなし: 「入りました」の緑にしない（写真の見直し E7）
+                self._lab(f"{p['kind']}　製品データなし", "background:#EEF1F4; color:#5A6876; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;")
+                continue
             self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB)
         models = sorted({p["model"] for p in self.products if p["model"]})
         if models:
@@ -1824,6 +1870,11 @@ class MachineInPanel(QtWidgets.QWidget):
             self.rd, self._rd_unit = None, ""
         now = self.env.get("now") if isinstance(self.env, dict) else None
         mt = now.tilt if (now is not None and now.model and now.tilt is not None) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
+        if self.products and not self.two_axis():          # 1軸の製品: 製品の軸で測る。主画面の測り方も合わせる
+            try:
+                self._sync_host_tilt(bool(WP.decide_kind([p["kind"] for p in self.products])[0]))
+            except Exception:
+                pass
         if mt is not None and self.products and self.two_axis():
             # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
             self.measure_tilt = bool(mt)
@@ -1914,7 +1965,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_text.setText("駆動装置は、モーターと制御装置がセットになっています。社内の号機の制御装置にはつなぎません。"
                               "号機を選ぶ・つなぐ・パラメータを書く・プログラムを送るは、飛ばします。")
         self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置の操作は、駆動装置の取扱説明書のとおりに行ってください。", AMBER)
-        self._lab("号機で測るときは、もどって「何を測る？」をモーターかフルクロに選び直してください。",
+        self._lab("号機で測るときは、もどって「どの種類で測りますか」をモーターかフルクロに選び直してください。",
                   f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.b_main.setText("測る準備へ進む ▶")
         self.b_main.setEnabled(True)
@@ -1954,9 +2005,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self.lbl_text.setText(head + "目の前の機械の号機を選んでください。"
                                   "無ければ、一覧を見て探しに行きます" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
-        if self.connect_line():                                # 前提（何軸つなぐか）を一覧の上に出す。違えば製品の頁で変える
-            self._lab(self.connect_line(), AMBER)
-            self._btn("つなぐ軸を変える（製品の頁へ）", lambda: (self._go("order"), self._reveal_later()), "back")
+        if self.connect_line() and not unknown_cap:            # 前提（何軸つなぐか）を一覧の上に出す。違えば「ひとつ前」で製品の頁へ
+            self._lab(self.connect_line(), AMBER)              # 容量が不明なら絞っていないので出さない（写真の見直し E6・E15）
         self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap and not nodata:
             self._lab("つないだあと、機械のモーター番号で軸を確かめます。",
@@ -2013,6 +2063,62 @@ class MachineInPanel(QtWidgets.QWidget):
         if others and not show_others:
             self._btn(f"ほかの号機も出す（仮モーターで測るとき。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
+        if self.unit:
+            self._prep_choice()
+
+    def _prep_shown(self):
+        try:
+            return bool(self.prep_btns) and all(b.isVisible() or not b.isHidden() for b in self.prep_btns.values())
+        except (AttributeError, RuntimeError):
+            return False
+
+    def _prep(self):
+        fn = self.env.get("prep") if isinstance(self.env, dict) else None
+        try:
+            a, b = fn() if fn else ("auto", "auto")
+        except Exception:
+            a, b = "auto", "auto"
+        return (a or "auto"), (b or "auto")
+
+    def _prep_choice(self):
+        """準備の仕方（11-25 の分かれ道）。製品・種類・号機が決まったあとに聞く（11章 E5）。初めは両方「自動」。"""
+        if not (isinstance(self.env, dict) and self.env.get("set_prep")):
+            return
+        cur = dict(zip(("params", "prog"), self._prep()))
+        self._lab("この号機への準備の仕方（ふつうは両方「自動」）", "color:#17212B; font-size:15px; font-weight:bold;")
+        self.prep_btns = {}
+        for key, head, opts in (("params", "パラメータ", (("auto", "自動で入れる"), ("manual", "手で打つ"))),
+                                ("prog", "測定プログラム", (("auto", "自動で作って入れる"), ("manual", "自分で作る")))):
+            row = QtWidgets.QHBoxLayout()
+            lb = QtWidgets.QLabel(head)
+            lb.setMinimumWidth(int(self._fs(120)))
+            row.addWidget(lb)
+            for val, text in opts:
+                on = cur[key] == val
+                b = QtWidgets.QPushButton(("✓ " if on else "") + text)
+                b.setObjectName("back")
+                b.setCheckable(True)
+                b.setChecked(on)
+                if on:
+                    b.setStyleSheet(SELECTED_QSS)
+                b.clicked.connect(lambda _c=False, k=key, v=val: self._prep_pick(k, v))
+                row.addWidget(b)
+                self.prep_btns[(key, val)] = b
+            row.addStretch(1)
+            self.extra.addLayout(row)
+        if cur["params"] == "manual" and cur["prog"] == "manual":
+            self._lab("両方手で: この画面を閉じて、機械で打つ・作る手順へ進みます（PC は機械に書きません）。", AMBER)
+        elif cur["params"] == "manual":
+            self._lab("パラメータは書きません。つないで、測定プログラムだけ送ります。打つ一覧は、このあとの手順で出ます。", AMBER)
+        elif cur["prog"] == "manual":
+            self._lab("パラメータを書いたあと、測定プログラムは送らずに進みます（機械で用意します）。", AMBER)
+
+    def _prep_pick(self, key, val):
+        try:
+            self.env["set_prep"](key, val)
+        except Exception:
+            pass
+        self._render_keep()
 
     def _show_others(self):
         self._show_other_units = True
@@ -2146,7 +2252,10 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _pick_unit(self, unit):
         """人が号機を選んだ。覚えておく（次に開いたとき、初めから選ばれている）。"""
+        first = not self._prep_shown()
         self._apply_unit(unit, render=True)
+        if first and unit and self.page == "unit" and isinstance(self.env, dict) and self.env.get("set_prep"):
+            QtCore.QTimer.singleShot(0, self._render_keep)    # 号機が決まったので、準備の仕方を下に出す（11章 E5）
         try:
             if unit and (self.settings.get("last_ctrl") or {}).get("unit") != str(unit):
                 self.settings["last_ctrl"] = {"unit": str(unit), "axes": []}
@@ -2674,6 +2783,10 @@ class MachineInPanel(QtWidgets.QWidget):
         self._enter_prog()
 
     def _enter_prog(self):
+        if self._prep()[1] == "manual":                     # 測定プログラムは自分で作る: 送らずに終える（機械で用意する手順へ）
+            self.prog_sent = False
+            self._finish()
+            return
         self.prog_rd, self.prog_results, self.prog_sent = None, {}, False
         self._prog_error, self._prog_checks = "", {}
         self._prog_tilt, self._prog_choice = self.measure_tilt if self.two_axis() else None, None   # 製品の頁で選んだもの（聞き直さない）
@@ -2771,7 +2884,8 @@ class MachineInPanel(QtWidgets.QWidget):
         s = dict(self.settings, **(getattr(self, "_prog_custom", None) or {}))
         dlg = ProgCustomizeDialog(self, tilt, cur, reg, {k: float(s.get(k, d) if k != "fanuc_reset_swing" else s.get(k, s.get("fanuc_preswing", d)))
                                                          for k, _l, d in self.PROG_KEYS},
-                                  bool(s.get("fanuc_counter_reset", True)), bool(self.env.get("cond_register")))
+                                  bool(s.get("fanuc_counter_reset", True)), bool(self.env.get("cond_register")),
+                                  count_fn=self._prog_count_fn(get, put))
         if dlg.exec() != QtWidgets.QDialog.Accepted:
             return
         vals, prog, m00, register = dlg.values()
@@ -2797,6 +2911,29 @@ class MachineInPanel(QtWidgets.QWidget):
         self._render_keep()
         if msg:
             self._msg(msg, GREENB if msg.startswith("登録しました") else RED)
+
+    def _prog_count_fn(self, get, put):
+        """窓の中で「全部で◯点」を出す関数。点数は主画面と同じ数え方（plan_fn）で、値を入れて数えたら元に戻す。"""
+        plan = self.env.get("plan_fn")
+        if plan is None:
+            return None
+
+        def count(vals):
+            before = dict(get() or {})
+            try:
+                for k, v in vals.items():
+                    put(k, v)
+                p = plan() or {}
+                return int(p.get("total") or 0) or None
+            except Exception:
+                return None
+            finally:
+                for k, v in before.items():
+                    try:
+                        put(k, v)
+                    except Exception:
+                        pass
+        return count
 
     def _prog_tilt_now(self):
         """これから作るプログラムが傾斜か（製品の頁で選んだもの。無ければ製品の種別から）。"""
@@ -3259,8 +3396,9 @@ class ProgCustomizeDialog(QtWidgets.QDialog):
     COND_LABELS = (("wheel", "何度ごとに測るか（°）"), ("wstart", "どこから（°）"), ("wend", "どこまで（°）"),
                    ("worm", "細かく測る刻み（°）"), ("range", "細かく測る範囲（°）"), ("start", "細かく測り始める角度（°）"))
 
-    def __init__(self, parent, tilt, cur, reg, prog, m00, can_register):
+    def __init__(self, parent, tilt, cur, reg, prog, m00, can_register, count_fn=None):
         super().__init__(parent)
+        self._count_fn = count_fn
         self.setWindowTitle("プログラムのカスタマイズ")
         self._reg = reg or {}
         self._regkey = dict(MachineInPanel.COND_KEYS)
@@ -3300,6 +3438,10 @@ class ProgCustomizeDialog(QtWidgets.QDialog):
             g.addWidget(sp, r, 1)
             self._prog_sp[key] = sp
             r += 1
+        self.lbl_count = QtWidgets.QLabel("")              # 全部で◯点（変えるとその場で変わる。写真の見直し E13）
+        self.lbl_count.setObjectName("custom_count")
+        g.addWidget(self.lbl_count, r, 0, 1, 3)
+        r += 1
         self.c_m00 = QtWidgets.QCheckBox("初めにバックラッシを消して M00 で止める（カウンターを 0 にする所）")
         self.c_m00.setChecked(bool(m00))
         g.addWidget(self.c_m00, r, 0, 1, 3)
@@ -3321,6 +3463,9 @@ class ProgCustomizeDialog(QtWidgets.QDialog):
         return None if v is None else float(v)
 
     def _update_marks(self, *_a):
+        if self._count_fn is not None and hasattr(self, "lbl_count"):
+            n = self._count_fn({k: sp.value() for k, sp in self._cond_sp.items()})
+            self.lbl_count.setText(f"<b>全部で {n} 点</b>" if n else "")
         for key, sp in self._cond_sp.items():
             rv = self._reg_of(key)
             if rv is None:

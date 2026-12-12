@@ -60,13 +60,18 @@ def status_chips(c, st, ctx=None):
         out.append(("製品", "まだ決まっていません" + (f"（前回 {prev}）" if prev else ""), "wait"))
     mode = str(c.get("mode") or "").strip()
     kind = str(c.get("kind") or "").strip()
-    if mode:
+    if c.get("mode_wait"):                    # まだ選んでいない: 主画面に残っている測り方を出さない（写真の見直し E1）
+        out.append(("測り方", "まだ決まっていません", "wait"))
+    elif mode:
         out.append(("測り方", mode + (f"（{kind}）" if kind else ""), "plain"))
     # 機械
     unit = str(ctx.get("unit") or "").strip()
     axes = [(k, a) for k, a in (ctx.get("axes") or []) if a]
     head = (f"{unit}号機 " if unit else "")
-    if not st.get("online") and ctx.get("machine_paused"):
+    if ctx.get("machine_note"):
+        # 練習モード（機械につながない）・駆動装置（号機を使わない）: 偽物・前の状態の「つながっています」を出さない（写真の見直し E2）
+        out.append(("機械", str(ctx["machine_note"]), "plain"))
+    elif not st.get("online") and ctx.get("machine_paused"):
         # 機械に入れる画面の間は、上の帯の見張りを止めて、その画面が自分でつなぐ（同じ機械へ2本つながない）。
         # 「見えていません」と出すと、つながらないと思わせる（2026-12-12 利用者）
         out.append(("機械", head + "この画面でつなぎます", "plain"))

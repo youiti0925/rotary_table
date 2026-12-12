@@ -219,3 +219,25 @@ class TestStartLatch(unittest.TestCase):
         tr3 = {"offline": False, "run0": 1}
         F.note_run("running", on(1), tr3)                      # 入ったときから止まり: まだ押していない
         self.assertFalse(F.is_done("running", on(1), tr3))
+
+
+class TestRemeasureFromFinish(PanelBase):
+    """保存のあと（おつかれさま）からも、同じ条件でもう一度測れる。書く・送るは飛ばしてプログラムの呼び出しへ。"""
+
+    def test_finish_has_remeasure(self):
+        from PySide6 import QtWidgets
+        from test_easy_mode import FakeHost, FakePoller, S
+        from nd287_app import easy_mode
+        from nd287_app.easy_flow import INDEX
+        host = FakeHost()
+        dlg = easy_mode.EasyModeDialog(host, FakePoller(S(aut=0, emergency=0)))
+        self.addCleanup(dlg.close)
+        dlg._start_flow("measure")
+        dlg._enter(INDEX["finish"])
+        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.text().startswith("同じ条件でもう一度測る")]
+        self.assertEqual(len(b), 1)
+        entered = []
+        dlg._enter = lambda i: entered.append(i)
+        dlg._unsaved = lambda: False
+        b[0].click()
+        self.assertEqual(entered, [INDEX["prog_select"]])

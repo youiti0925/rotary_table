@@ -1299,6 +1299,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 el.setStyleSheet("color:#5A6876; font-size:12px;")
                 self.extra.addWidget(el)
                 self._extra_widgets["path"] = el
+            self._act_button("同じ条件でもう一度測る（書く・送るは飛ばす）", self._remeasure_asked)   # 2026-12-12 利用者「再測定するときは？」
             other = self._other_axis_kind()
             if other:                                     # 2軸のもう片方（元に戻すより上。戻すと書き直しになる。設計 F12）
                 self._act_button(f"次に{other}を測る（パラメータはそのまま・プログラムを送り直す）",

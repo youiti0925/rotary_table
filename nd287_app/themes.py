@@ -43,7 +43,11 @@ def _check_image(fill="#ffffff"):
            'stroke-linecap="round" stroke-linejoin="round"/></svg>')
     path = os.path.join(tempfile.gettempdir(), "nd287_check_white.svg")
     try:
-        if not os.path.isfile(path) or open(path, encoding="utf-8").read() != svg:
+        old = ""
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+        if old != svg:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(svg)
     except OSError:

@@ -17443,6 +17443,34 @@ class MainWindow(QtWidgets.QMainWindow):
                 "had": cur is not None, "same": is_same, "axes": axes,
                 "what": "再現性" if self.is_repeat() else ("分割＋再現性" if self.is_combined() else "分割")}
 
+    def easy_plan_diff(self):
+        """主画面の条件が、型式・種類の登録と違う欄 [(欄, 登録の値, 画面の値)]。種類の登録を使っていないときは []。
+        2026-12-12 利用者: 主画面で手で変えた値で、黙って測らない。"""
+        model = self.e_model.text().strip()
+        kind = self.active_kind()
+        if not model or not kind:
+            return []
+        tilt = self.is_tilt()
+        cur, _p, _e = KR.resolve(self.kind_table, model, tilt, kind, self.measure_scale)
+        if cur is None:
+            return []
+        out = []
+        for k, v in self.kind_screen_values().items():
+            r = cur.get(k)
+            if r is None or str(r).strip() == "":
+                continue                                   # 登録が空の欄（歯数から決める等）は比べない
+            try:
+                same = abs(float(r) - float(v)) < 1e-9
+            except (TypeError, ValueError):
+                same = str(r).strip() == str(v).strip()
+            if not same:
+                out.append((k, f"{r}", f"{v}"))
+        return out
+
+    def easy_reset_to_registered(self):
+        """「登録どおりにもどす」: 型式・種類の登録をもう一度入れる（型式を入れたときと同じ読み込み）。"""
+        self.on_model_entered()
+
     def easy_repeat_mode(self):
         """いまが分割なら、同じ軸の再現性のモード名（"傾斜再現性" など）。再現性・まとめて測るときは ""。"""
         if self.is_repeat() or self.is_combined():

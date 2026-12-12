@@ -701,7 +701,50 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             c["kind_missing"] = False
         c["cond_unreg"] = bool(self._cond_lacking()) and self.ctx.get("cond_once") != self._model_text()
         c["axis_other"] = self._axis_gate_other()               # 2軸テーブル: 取り外しにする、測らない軸（分からなければ空）
+        diff = self._plan_diff()
+        if diff and self.ctx.get("plan_diff_ok") != tuple(diff):   # 登録と違う値: どちらで測るかを選ぶまで先へ進めない
+            c["missing"] = tuple(c.get("missing") or ()) + ("登録と違う条件の確かめ",)
         return self._rz_ctx(c)
+
+    def _plan_diff(self):
+        try:
+            return [tuple(x) for x in (self.host.easy_plan_diff() or [])]
+        except Exception:
+            return []
+
+    def _build_plan_diff(self):
+        """主画面の条件が登録と違うとき: 違う所を出し、「登録どおりにもどす」か「この値で測る」かを選ばせる（黙って測らない）。"""
+        diff = self._plan_diff()
+        if not diff:
+            return
+        if self.ctx.get("plan_diff_ok") == tuple(diff):
+            self._small_note("登録と違う値で測ります（「この値で測る」を選びました）: " + "、".join(f"{k} {a}→{b}" for k, a, b in diff))
+            return
+        lb = QtWidgets.QLabel("登録と違います: " + "、".join(f"{k} {a}→{b}" for k, a, b in diff)
+                              + "\n主画面で手で変えた値が入っています。どちらで測りますか？")
+        lb.setWordWrap(True)
+        lb.setStyleSheet("color:#7A5200; background:#FFF4D6; border:2px solid #F0A500; border-radius:8px; padding:8px; font-size:14px; font-weight:700;")
+        self.extra.addWidget(lb)
+        self._extra_widgets["plan_diff"] = lb
+        self._extra_widgets["plan_reset"] = self._act_button("登録どおりにもどす", self._plan_diff_reset)
+        b = QtWidgets.QPushButton("この値で測る（登録は変えません）")
+        b.setObjectName("fallback")
+        b.setCursor(QtCore.Qt.PointingHandCursor)
+        b.clicked.connect(lambda _c=False, d=tuple(diff): self._plan_diff_keep(d))
+        self.extra.addWidget(b)
+        self._extra_widgets["plan_keep"] = b
+
+    def _plan_diff_reset(self):
+        try:
+            self.host.easy_reset_to_registered()
+        except Exception as e:
+            self._notice = f"もどせませんでした: {e}"
+        self.ctx.pop("plan_diff_ok", None)
+        self._enter(self.i)
+
+    def _plan_diff_keep(self, diff):
+        self.ctx["plan_diff_ok"] = diff
+        self._enter(self.i)
 
     def _model_text(self):
         try:
@@ -1388,6 +1431,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":
             self.lbl_lines.setVisible(False)            # 型式と測り方は左の箱に出ている。ここで重ねて言うと、温度の欄が札の下にはみ出す（会社PCで20）
+            self._build_plan_diff()
             self._build_fields()
         elif sid == "open_past":
             self._extra_widgets["act"] = self._act_button("結果をさがす…", self._open_past)
@@ -2824,6 +2868,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 f'<div style="font-size:{f3}px; color:#5A6876;">{p.get("usual", "")}</div>')
         if p.get("cond"):
             html += f'<div style="font-size:{f3}px; margin-top:8px;"><b>測り方</b><br>' + "<br>".join(p["cond"]) + "</div>"
+        diff = self._plan_diff()
+        if diff:
+            html += (f'<div style="font-size:{f3}px; margin-top:6px; color:#7A5200;"><b>登録と違います</b>（'
+                     + "、".join(f"{k} {a}→{b}" for k, a, b in diff) + "）</div>")
         if p.get("spec"):
             html += f'<div style="font-size:{f3}px; margin-top:8px;"><b>規格（これを超えると赤い字）</b><br>' + "<br>".join(p["spec"]) + "</div>"
         if p.get("programs"):

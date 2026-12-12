@@ -319,3 +319,29 @@ class TestStartRefusedReason(_Host):
                 w.easy_start_capture()
         self.assertIn("測らない方の軸", str(cm.exception))
         self.assertNotIn("取込を始められませんでした", str(cm.exception))
+
+
+class TestPlanDiff(TestEasyMode):
+    """主画面で手で変えた条件が登録と違うとき、黙って測らない（2026-12-12 利用者）。"""
+
+    def test_diff_blocks_until_chosen(self):
+        from nd287_app import easy_mode
+        w = self.w
+        dlg = self.open_step("TK-1")
+        w._choose_kind_for_test = None
+        w.kind_by_axis[False] = "フル・スケール付き"
+        w.on_model_entered()
+        self.assertEqual(w.easy_plan_diff(), [])
+        w.e_wheel.setValue(10.0)                                   # 登録は 5
+        diff = w.easy_plan_diff()
+        self.assertEqual([d[0] for d in diff], ["ホイール刻み"])
+        self.assertIn("登録と違う条件の確かめ", dlg._all_ctx()["missing"])
+        dlg._enter(easy_mode.INDEX["fields"])
+        self.assertIn("plan_diff", dlg._extra_widgets)
+        dlg._extra_widgets["plan_reset"].click()
+        self.assertEqual(w.e_wheel.value(), 5.0)
+        self.assertEqual(w.easy_plan_diff(), [])
+        w.e_wheel.setValue(10.0)
+        dlg._enter(easy_mode.INDEX["fields"])
+        dlg._extra_widgets["plan_keep"].click()
+        self.assertNotIn("登録と違う条件の確かめ", dlg._all_ctx().get("missing") or ())

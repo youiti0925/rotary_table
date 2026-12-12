@@ -1837,7 +1837,8 @@ class MachineInPanel(QtWidgets.QWidget):
         sb = self.right_scroll.verticalScrollBar()
         pos = sb.value()                                       # 描き直しても、見ていた所のまま（上に戻さない）
         self._render()
-        QtCore.QTimer.singleShot(0, lambda: self._keep_scroll(pos))
+        for ms in (0, 30, 200):                                # 札の大きさが決まってから（型式でさがすの _kata_reveal と同じ間）
+            QtCore.QTimer.singleShot(ms, lambda: self._keep_scroll(pos))
 
     def _keep_scroll(self, pos):
         try:

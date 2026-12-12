@@ -192,7 +192,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
         self.stack.addWidget(self._build_next_page())
 
         foot = QtWidgets.QHBoxLayout()
-        self.lbl_foot = QtWidgets.QLabel("値は、画面の右の表と同じです。合否の決め方は足していません。")
+        self.lbl_foot = QtWidgets.QLabel("値は、測定の画面の右の表と同じです。合否も同じ規格で見ています。")
         self.lbl_foot.setStyleSheet(f"color:{GREY};")
         self.lbl_foot.setWordWrap(True)
         foot.addWidget(self.lbl_foot, 1)

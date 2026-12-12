@@ -30,7 +30,7 @@ def _o(numbers):
 def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_unit="",
               machine_done=False, missing=(), capturing=False, count=(0, 0),
               finished=False, ng=0, has_spec=False, saved=False, saved_path="",
-              programs=(), next_mode="", mode="", model_unknown=False):
+              programs=(), next_mode="", mode="", model_unknown=False, more="", driver=False):
     """測定の画面の帯。戻り値 {"stage": 0〜4, "kind", "text", "button", "action", "skip"}。
 
     action は画面が実行するものの名前（open_wizard / reconnect / focus / start / save / next_mode / new）。
@@ -49,6 +49,9 @@ def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_uni
             return dict(stage=2, kind="do", button=f"次の測定（{next_mode}）に切り替える", action="next_mode",
                         skip=False, text=(f"保存しました。続けて「{next_mode}」を測ります。"
                                           "ボタンを押すと、測り方を切り替えます（今の結果は保存済みです）。"))
+        if more:                     # 保存のあとに続きがある（フルクロのあと続けてセミクロ等）。「終わりです」と言わない（写真の矛盾 C5）
+            return dict(stage=4, kind="do", button="", action="more", skip=False,
+                        text="保存しました" + (f"（{saved_path}）" if saved_path else "") + "。" + more)
         return dict(stage=4, kind="done", button="次の製品を始める", action="new", skip=False,
                     text="保存しました" + (f"（{saved_path}）" if saved_path else "")
                     + "。この製品の測定は終わりです。印刷するときは上の『印刷』か『PDF成績書』を押します。")
@@ -64,7 +67,7 @@ def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_uni
         return dict(stage=4, kind="do", button="セーブ（保存する）", action="save", skip=False, text=(
             "測り終わりました。この測定には、合否の規格が画面に出ていません。右の表の値を確かめてから、"
             "『セーブ』を押して保存してください。"))
-    if not machine_done:
+    if not machine_done and not driver:          # 駆動装置で測るときは、社内の号機（機械）につながない（12-12 19:35）
         if machine_host:
             where = f"機械が見えています（{machine_host}" + (f"・前回 {machine_unit}号機" if machine_unit else "") + "）。"
         else:
@@ -105,6 +108,8 @@ def _short(g, kw):
         return f"測っています（{cur}／{total} 点）。機械の前で{what}起動してください。機械が止まるたびに値が1つ入ります。"
     if act == "next_mode":
         return f"保存しました。続けて「{kw.get('next_mode', '')}」を測ります。"
+    if act == "more":
+        return g["text"]
     if act == "new":
         return "保存しました。この製品の測定は終わりです。"
     if act == "save":

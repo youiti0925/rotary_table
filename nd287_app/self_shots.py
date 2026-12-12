@@ -529,7 +529,9 @@ def normal_shots(settings, out, say, pump, inside):
     x = tmp / K.FILE_NAME
     K.build_template(x, [{"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 10},
                          {"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 5, K.VARIANT: "客先指定"},
-                         {"型式": "REG-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5}])
+                         {"型式": "REG-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5},
+                         {"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
+                          "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0}])
     st = copy.deepcopy(dict(settings))
     st.update(focas_auto_find=False, save_root=str(tmp / "save"), bs_save_root="", webapp_sync_enabled=False,
               kind_conditions_xlsx=str(x), last_kinds={},
@@ -550,10 +552,24 @@ def normal_shots(settings, out, say, pump, inside):
 
     def snap(name):
         pump()
+        try:                                     # 帯と点検は時計で出し直すので、写す前に今の状態で出し直す
+            w._refresh_flow()
+            w.better.tick()
+        except Exception:
+            pass
+        pump()
         w.grab().save(str(out / f"通常_{name}.png"))
         note = w.lbl_note.text() if not w.band_note.isHidden() else "（知らせなし）"
         btns = [b.text() for b in w._note_btns if not b.isHidden()]
         say(f"通常_{name}.png: 窓 {w.width()}x{w.height()}　画面の中に{inside(w)}　知らせ「{note}」 {btns}")
+        # 言っていることが同じかを見るための字（写真の矛盾 原因4）: 上の帯・下の帯・保存する名前・点検の札
+        try:
+            pre = getattr(getattr(w, "better", None), "pre", None)
+            rows = [x.text() for x in pre.panel.findChildren(QtWidgets.QLabel)] if pre is not None and not pre.panel.isHidden() else []
+        except Exception:
+            rows = []
+        say(f"　上の帯「{w.lbl_flow.text()}」　下の帯「{w.statusBar().currentMessage()}」　{w.lbl_save_name.text()}")
+        say(f"　種類 {w.chosen_kind() or '未選択'}　点検 {[r for r in rows if r][:6]}")
 
     def measure_and_save():
         w.e_machine.setText("2612345")
@@ -605,7 +621,11 @@ def normal_shots(settings, out, say, pump, inside):
             w._on_variant("")
         except Exception:
             say("★ 条件の名前を選べません:\n" + traceback.format_exc())
-        w.e_model.setText("NOREG-2"); w.on_model_entered()
+        w.e_model.setText("TWA-200"); w._on_model_typed()
+        snap("5b登録と会社の一覧が違う")
+        w._on_kind_button("セミ・駆動装置")
+        snap("5c駆動装置")
+        w.e_model.setText("NOREG-2"); w._on_model_typed()
         w._on_kind_button("フル・スケール付き")
         w.e_wheel.setValue(30)
         measure_and_save()

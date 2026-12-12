@@ -90,12 +90,18 @@ class PreWatch(QtCore.QObject):
         self._want_saved(model, w.e_machine.text().strip())
         return dict(nd_ok=bool(g.get("nd_ok")), nd_dummy=bool(g.get("nd_dummy")),
                     missing=list(w.missing_required_fields()), model=model,
-                    has_conditions=bool(model) and not g.get("model_unknown") and self._has_conditions(model),
+                    has_conditions=(bool(model) and not g.get("model_unknown") and self._has_conditions(model)),
                     same_saved=self._saved[0], last_saved_date=self._saved[1],
                     fix_rows=GR.rows_for_model(fixes, model), time_rows=times, mode=g.get("mode", ""))
 
     def _has_conditions(self, model):
         w = self.win
+        regs = [k for k in (getattr(w, "_kind_registered", None) or []) if k]
+        try:
+            if regs and not w.chosen_kind() and getattr(w, "_reg_snap", None) is None:
+                return "choose"                                  # 種類ごとの登録はあるが、まだ種類を選んでいない
+        except Exception:
+            pass
         if getattr(w, "master_cond", None) is not None:
             return True
         if getattr(w, "_reg_snap", None) is not None:          # 測定条件_種類別（種類ごとの登録）から入った

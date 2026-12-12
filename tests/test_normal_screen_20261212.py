@@ -203,6 +203,33 @@ class TestWizardUse(WizardBase):
         finally:
             w.deleteLater()
 
+    def test_main_screen_mode_is_not_asked_again(self):
+        """主画面で型式と「傾斜分割」を決めて開いたら、2軸の製品でも傾斜だけを選んでおく（同じことを2回聞かない）。"""
+        import nd287_app.gui as G
+        data = Path(self.settings["param_product_dir"])
+        (data / "T50014984.prm").write_text((data / "R50014984.prm").read_text(encoding="cp932").replace("Axis=R", "Axis=T"),
+                                            encoding="cp932")
+        probe = G.ParamWizardDialog(None, self.settings, normal=True)
+        probe.e_seiban.setText("50014984")
+        probe.search()
+        model = next(str(f["meta"].get("model") or "") for f in probe._files if f["meta"].get("model"))
+        probe.deleteLater()
+        w = G.ParamWizardDialog(None, self.settings, normal=True, model=model, which="tilt")
+        try:
+            w.e_seiban.setText("50014984")
+            w.search()
+            self.assertEqual(w._which_now(), "tilt")
+            self.assertEqual([f["kind"] for f in w._selected_files()], ["傾斜"])
+        finally:
+            w.deleteLater()
+        w = G.ParamWizardDialog(None, self.settings, normal=True, model="OTHER-1", which="tilt")
+        try:
+            w.e_seiban.setText("50014984")
+            w.search()
+            self.assertEqual(w._which_now(), "")                    # 別の型式を入れていたら聞く
+        finally:
+            w.deleteLater()
+
     def test_inside_beginner_mode_keeps_old_behaviour(self):
         """はじめてモードの中の部品（normal=False）は、今までどおり両方にチェックが入る（あちらの流れを変えない）。"""
         import nd287_app.gui as G
@@ -237,3 +264,25 @@ class TestModelChangeResets(MainBase):
         w.e_wheel.setValue(7.5)
         w._on_model_typed()                                         # 同じ型式のまま（欄を出ただけ）は消さない
         self.assertEqual(w.e_wheel.value(), 7.5)
+
+
+class TestKindVsList(MainBase):
+    def test_kind_registration_differs_from_company_list(self):
+        """2026-12-12 TWA-200: 種類別の登録（0〜12°を0.6°ごと）と会社の一覧（0〜7.2°を0.36°ごと）が違うのを主画面で知らせる。"""
+        w = self.make()
+        if not (w.masters or {}).get("conditions"):
+            self.skipTest("会社の一覧（測定条件.csv）が無い")
+        x = Path(w.settings["kind_conditions_xlsx"])
+        x.unlink()
+        K.build_template(x, [{"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
+                              "ウォーム刻み": 0.6, "ウォーム範囲": 12, "ウォーム開始": 0}])
+        w.reload_kind_table()
+        w.e_model.setText("TWA-200")
+        w._on_model_typed()
+        self.assertEqual(w.chosen_kind(), "セミ・モーター")
+        n = self.note(w)
+        self.assertIn("会社の一覧（今まで）で測り方が違います", n)
+        self.assertIn("0〜12°を0.6°ごと（21点）／0〜7.2°を0.36°ごと（21点）", n)
+        w._note_btns[2].click()                                     # このまま測る
+        self.assertEqual(self.note(w), "")
+        self.assertEqual(w.e_worm.value(), 0.6)

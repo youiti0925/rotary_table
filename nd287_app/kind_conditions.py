@@ -17,18 +17,21 @@ SHEET_ROTARY, SHEET_TILT, SHEET_HELP, SHEET_PLAN = "回転", "傾斜", "説明",
 PLAN_COLUMNS = ["型式", "回転/傾斜", "フルで測る", "セミで測る", "セミの種類", "メモ"]
 PLAN_CHOICES = ("", "分割だけ", "再現性だけ", "両方")
 
+VARIANT = "条件の名前"          # 同じ型式・同じ種類で、特殊な条件を別に持つとき（空＝標準）。2026-12-12 利用者
 ROTARY_COLUMNS = ["型式", "測定の種類", "スケール名", "歯数", "ホイール刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始",
                   "ブロック数", "回数", "再現開始", "再現終了",
-                  "MINA", "MINB", "MAXA", "MAXB", "傾きH", "傾きW", "メモ"]
+                  "MINA", "MINB", "MAXA", "MAXB", "傾きH", "傾きW", "メモ", VARIANT]
 # 傾斜の規格で今アプリが使うのは傾きH・傾きW だけ。MINA〜MAXB は登録画面とひな形に出さない（書いてあっても読めるが、判定には使わない）
 TILT_COLUMNS = ["型式", "測定の種類", "スケール名", "開始角度", "終了角度", "刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始",
-                "ブロック数", "回数", "再現開始", "再現終了", "傾きH", "傾きW", "メモ"]
+                "ブロック数", "回数", "再現開始", "再現終了", "傾きH", "傾きW", "メモ", VARIANT]
 TILT_HIDDEN_COLUMNS = ["MINA", "MINB", "MAXA", "MAXB"]
 
 HELP_LINES = [
     "測定条件を、測定の種類ごとに登録する表です。アプリはこの表を読みます（書き換えません）。",
     "測定の種類: セミ・モーター／セミ・駆動装置／フル・スケール付き。空欄は「種類を決めていない（今までの登録）」です。",
     "同じ型式で、種類だけ変えた行を最大3つ書けます。",
+    "同じ型式・同じ種類で特殊な条件（例: ブレーキ付き・客先指定）があるときは、行を足して「条件の名前」に名前を書きます。"
+    "名前が空の行が「標準」で、ふだんはこれを使います。測るときに画面で名前を選ぶと、その行の条件が入ります。",
     "セミ・モーター: 歯数を書き、ホイール刻みを空にすると、360÷歯数÷10（歯1枚を10等分）で入ります。",
     "セミ・駆動装置: 歯1枚飛ばしでよいので、測る刻みの値を自分で書きます。",
     "フル・スケール付き: 使っているスケールの名前をスケール名に書き、刻みの値を書きます。",
@@ -77,7 +80,7 @@ def normalize_kind(text):
     return ""
 
 
-TEXT_COLS = ("型式", "測定の種類", "スケール名", "メモ")
+TEXT_COLS = ("型式", "測定の種類", "スケール名", "メモ", VARIANT)
 ROW_CELL = "同じ表の中で"
 KNOWN_COLS = {c: c for c in dict.fromkeys(ROTARY_COLUMNS + TILT_COLUMNS + TILT_HIDDEN_COLUMNS + PLAN_COLUMNS)}
 
@@ -160,7 +163,7 @@ def load(path):
             if raw and not kind:
                 issues.append((norm_model(rec["型式"]), f"{key}: 型式 {rec['型式']} の測定の種類「{raw}」が分かりません（空として扱います）"))
             rec["測定の種類"] = kind
-            ident = (key, norm_model(rec["型式"]), kind, rec.get("スケール名", ""))
+            ident = (key, norm_model(rec["型式"]), kind, rec.get("スケール名", ""), rec.get(VARIANT, ""))
             if ident in seen:
                 issues.append((norm_model(rec["型式"]), f"{key}: 型式 {rec['型式']}・{kind or '種類なし'} が重なっています（上の行を使います）"))
             seen.add(ident)
@@ -207,17 +210,20 @@ def hit_rows(table, model, tilt):
 
 def find_via(table, model, tilt, kind="", scale=""):
     """型式＋種類で1行を引く。(行, 種類の行か: bool, via)。無ければ「種類が空」の行（種類の行は False）。どちらも無ければ (None, False, "")。
-    フル・スケール付きで複数あるときは scale（スケール名）で選ぶ。無ければ最初の行。"""
+    scale: 画面で選んだ「条件の名前」（同じ型式・種類の特殊な条件）か、フル・スケール付きのスケール名。
+    空なら、条件の名前が空の行（標準）→ 無ければ最初の行。"""
     hit, via = hit_rows(table, model, tilt)
     if not hit:
         return None, False, ""
     want = [r for r in hit if r["測定の種類"] == normalize_kind(kind)] if kind else []
     if want:
         if scale:
-            sel = [r for r in want if r.get("スケール名", "") == scale]
+            sel = ([r for r in want if r.get(VARIANT, "") == scale]
+                   or [r for r in want if r.get("スケール名", "") == scale and not r.get(VARIANT, "")])
             if sel:
                 return sel[0], True, via
-        return want[0], True, via
+        std = [r for r in want if not r.get(VARIANT, "")]
+        return (std or want)[0], True, via
     blank = [r for r in hit if not r["測定の種類"]]
     if blank:
         return blank[0], False, via
@@ -226,6 +232,17 @@ def find_via(table, model, tilt, kind="", scale=""):
 
 def find(table, model, tilt, kind="", scale=""):
     return find_via(table, model, tilt, kind, scale)[0]
+
+
+def variants_of(table, model, tilt, kind):
+    """その型式・種類で登録されている「条件の名前」の並び（"" = 標準。標準が無ければ入れない）。"""
+    hit, _via = hit_rows(table or {}, model, tilt)
+    k = normalize_kind(kind)
+    out = []
+    for r in hit:
+        if k and r["測定の種類"] == k and r.get(VARIANT, "") not in out:
+            out.append(r.get(VARIANT, ""))
+    return sorted(out, key=lambda x: (x != "", x))
 
 
 def kinds_of(table, model, tilt):
@@ -531,13 +548,15 @@ def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, c
 
         def row_info(r):
             vals = {header[i]: ws.cell(r, i + 1).value for i in range(len(header)) if header[i]}
-            return norm_model(vals.get("型式")), normalize_kind(vals.get("測定の種類")), _s(vals.get("スケール名"))
+            return (norm_model(vals.get("型式")), normalize_kind(vals.get("測定の種類")), _s(vals.get("スケール名")),
+                    _s(vals.get(VARIANT)))
         for kind in KINDS:
             if keep_missing and kind not in by_kind:
                 continue
             rec = dict(by_kind.get(kind) or {})
-            empty = not any(_s(v) for k, v in rec.items() if k not in ("型式", "測定の種類"))
-            rows = [r for r in range(2, ws.max_row + 1) if row_info(r)[:2] == (m, kind)]
+            want_var = _s(rec.get(VARIANT))                      # 条件の名前（空＝標準）。名前の違う行には触らない
+            empty = not any(_s(v) for k, v in rec.items() if k not in ("型式", "測定の種類", VARIANT))
+            rows = [r for r in range(2, ws.max_row + 1) if row_info(r)[:2] == (m, kind) and row_info(r)[3] == want_var]
             if empty:
                 if rows:
                     deletes.append((sheet, kind, rows))
@@ -546,6 +565,8 @@ def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, c
             hit = next((r for r in rows if row_info(r)[2] == want_scale), None) or (rows[0] if rows else None)
             if hit is None:
                 rec["型式"], rec["測定の種類"] = _s(model), kind
+                if want_var:
+                    rec[VARIANT] = want_var
                 ws.append([rec.get(h, "") for h in header])
             else:
                 for i, h in enumerate(header):

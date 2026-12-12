@@ -13,8 +13,10 @@ SETTING_KEY = "kind_conditions_xlsx"
 DEFAULT_PATH = "マスタ/" + K.FILE_NAME
 
 # 画面に出す欄（型式・測定の種類は画面の外側で決める）
-ROTARY_FIELDS = [c for c in K.ROTARY_COLUMNS if c not in ("型式", "測定の種類")]
-TILT_FIELDS = [c for c in K.TILT_COLUMNS if c not in ("型式", "測定の種類")]
+ROTARY_FIELDS = [c for c in K.ROTARY_COLUMNS if c not in ("型式", "測定の種類", K.VARIANT)]
+TILT_FIELDS = [c for c in K.TILT_COLUMNS if c not in ("型式", "測定の種類", K.VARIANT)]
+STANDARD = "標準"
+ADD_NEW = "＋名前を付けて、特殊な条件を足す…"
 
 
 def resolve_path(settings):
@@ -40,9 +42,10 @@ class _Grid(QtWidgets.QTableWidget):
             for c in range(self.columnCount()):
                 self.setItem(r, c, QtWidgets.QTableWidgetItem(""))
 
-    def fill(self, table, model, tilt):
+    def fill(self, table, model, tilt, variant=""):
         self.clear_values()
-        rows = [r for r in (table.get("tilt" if tilt else "rotary") or []) if r["型式"].upper() == model.upper()]
+        rows = [r for r in (table.get("tilt" if tilt else "rotary") or []) if r["型式"].upper() == model.upper()
+                and r.get(K.VARIANT, "") == variant]
         for rec in rows:
             kind = rec.get("測定の種類", "")
             if kind not in K.KINDS:
@@ -51,10 +54,11 @@ class _Grid(QtWidgets.QTableWidget):
             for r, f in enumerate(self.fields):
                 self.item(r, c).setText(str(rec.get(f, "")))
 
-    def by_kind(self):
+    def by_kind(self, variant=""):
         out = {}
         for c, kind in enumerate(K.KINDS):
             out[kind] = {f: (self.item(r, c).text().strip() if self.item(r, c) else "") for r, f in enumerate(self.fields)}
+            out[kind][K.VARIANT] = variant
         return out
 
 
@@ -78,6 +82,16 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.b_load.clicked.connect(self.load_model)
         top.addWidget(self.b_load)
         lay.addLayout(top)
+        # 同じ型式・同じ種類の特殊な条件（例: ブレーキ付き・客先指定）。空＝標準（2026-12-12 利用者「別で追加・状況で選ぶ」）
+        vrow = QtWidgets.QHBoxLayout()
+        vrow.addWidget(QtWidgets.QLabel("条件の名前"))
+        self.cmb_variant = QtWidgets.QComboBox()
+        self.cmb_variant.setToolTip("ふだんは「標準」。同じ型式・同じ種類で、別の測り方（特殊な条件）を持つときは、名前を付けて足します。"
+                                    "測るときに、測定の画面で名前を選ぶと、その条件が入ります")
+        self.cmb_variant.addItems([STANDARD, ADD_NEW])
+        self.cmb_variant.activated.connect(self._variant_chosen)
+        vrow.addWidget(self.cmb_variant, 1)
+        lay.addLayout(vrow)
         self.tabs = QtWidgets.QTabWidget()
         self.g_rot, self.g_tilt = _Grid(ROTARY_FIELDS), _Grid(TILT_FIELDS)
         self.plan = {}
@@ -133,6 +147,47 @@ class KindConditionDialog(QtWidgets.QDialog):
     def path(self):
         return resolve_path(self.settings)
 
+    def variant(self):
+        t = self.cmb_variant.currentText()
+        return "" if t in (STANDARD, ADD_NEW) else t
+
+    def _fill_variants(self, table, model, keep=""):
+        names = []
+        for tilt in (False, True):
+            for kind in K.KINDS:
+                for v in K.variants_of(table, model, tilt, kind):
+                    if v and v not in names:
+                        names.append(v)
+        if keep and keep not in names:
+            names.append(keep)
+        self.cmb_variant.blockSignals(True)
+        self.cmb_variant.clear()
+        self.cmb_variant.addItems([STANDARD] + sorted(names) + [ADD_NEW])
+        self.cmb_variant.setCurrentIndex(max(0, self.cmb_variant.findText(keep)) if keep else 0)
+        self.cmb_variant.blockSignals(False)
+
+    def _variant_chosen(self, _i):
+        if self.cmb_variant.currentText() == ADD_NEW:
+            name, ok = QtWidgets.QInputDialog.getText(
+                self, "特殊な条件を足す", "条件の名前（例: ブレーキ付き・客先指定 5°）:")
+            name = name.strip() if ok else ""
+            if not name or name in (STANDARD, ADD_NEW):
+                self.cmb_variant.setCurrentIndex(0)
+                return
+            self._fill_variants(K.load(self.path()), self.e_model.text().strip(), keep=name)
+            self.lbl_msg.setText(f"「{name}」の条件を入れて『この型式をまとめて保存』を押してください。標準の条件はそのまま残ります。")
+        self._load_grids()
+
+    def _load_grids(self):
+        model = self.e_model.text().strip()
+        self.g_rot.clear_values()
+        self.g_tilt.clear_values()
+        if not model:
+            return
+        t = K.load(self.path())
+        self.g_rot.fill(t, model, False, self.variant())
+        self.g_tilt.fill(t, model, True, self.variant())
+
     def load_model(self, *_):
         model = self.e_model.text().strip()
         self.g_rot.clear_values()
@@ -143,8 +198,9 @@ class KindConditionDialog(QtWidgets.QDialog):
         if not model:
             return
         t = K.load(self.path())
-        self.g_rot.fill(t, model, False)
-        self.g_tilt.fill(t, model, True)
+        self._fill_variants(t, model, keep=self.variant())
+        self.g_rot.fill(t, model, False, self.variant())
+        self.g_tilt.fill(t, model, True, self.variant())
         for name, tilt in (("回転", False), ("傾斜", True)):
             plan = K.find_plan(t, model, False) if not tilt else self._own_plan(t, model)
             if plan:
@@ -175,9 +231,12 @@ class KindConditionDialog(QtWidgets.QDialog):
             return False
         plan = {name: {k: c.currentText() for k, c in cs.items()} for name, cs in self.plan.items()}
         try:
-            n = K.save_model(self.path(), model, self.g_rot.by_kind(), self.g_tilt.by_kind(), plan, confirm_delete=self._confirm_delete)
+            v = self.variant()
+            n = K.save_model(self.path(), model, self.g_rot.by_kind(v), self.g_tilt.by_kind(v), plan if not v else None,
+                             confirm_delete=self._confirm_delete)
         except Exception as e:                       # 黙らない: 理由を画面に出す
             self.lbl_msg.setText(f"保存できませんでした: {e}")
             return False
-        self.lbl_msg.setText(f"{model} を保存しました（{n}行）。保存先: {self.path()}（直前の内容は .bak に残しています）")
+        self.lbl_msg.setText(f"{model}" + (f"（{self.variant()}）" if self.variant() else "") +
+                             f" を保存しました（{n}行）。保存先: {self.path()}（直前の内容は「控え」に残しています）")
         return True

@@ -14518,6 +14518,13 @@ class MainWindow(QtWidgets.QMainWindow):
         lbl_mode.setMinimumWidth(52)
         mode_row.addWidget(lbl_mode)
         mode_row.addWidget(self.mode_combo, 2)
+        # 同じ型式・同じ種類で名前を付けて登録した特殊な条件（2026-12-12 利用者）。名前つきの登録があるときだけ出る（初めは標準）
+        self.cmb_variant = QtWidgets.QComboBox()
+        self.cmb_variant.setToolTip("同じ型式・同じ種類で、名前を付けて登録した特殊な条件。選ぶと、その条件が入ります（ふだんは標準）")
+        self.cmb_variant.activated.connect(lambda _i: self._on_variant(self.cmb_variant.currentData() or ""))
+        self.cmb_variant.setVisible(False)
+        mode_row.addSpacing(6)
+        mode_row.addWidget(self.cmb_variant, 0)
         lbl_comment = QtWidgets.QLabel("コメント")
         mode_row.addSpacing(8)
         mode_row.addWidget(lbl_comment)
@@ -15120,6 +15127,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_no_result.setObjectName("noResult")
         self.lbl_no_result.setWordWrap(True)
         self.lbl_no_result.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
+        # 登録との違い・保存のあとの知らせ（出るときだけ）。左に段を足すと低い画面(150%)で窓が下へはみ出すので右の列の上に置く
+        rv.addWidget(self._build_note_band(), 0)
         rv.addWidget(self.lbl_no_result, 0)  # まだ結果が無いとき（空の表の枠は出さない）
         rv.addWidget(self.table_series, 0)   # 精度PP・傾き
         rv.addWidget(self.table_series2, 0)  # 単一・隣接
@@ -15741,6 +15750,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if model != getattr(self, "_kind_model", None):
             if getattr(self, "_kind_model", None) is not None:
                 self.measure_kind = ""            # 別の型式に替えた: 前の型式の選びを持ち越さない
+                self.measure_scale = ""           # 特殊な条件（条件の名前）も標準に戻す
             self._kind_model = model
             self._kind_user_none = False
         if not model:
@@ -15764,6 +15774,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _rebuild_kind_buttons(self, kinds, registered=None):
         registered = list(kinds if registered is None else registered)
+        self._kind_registered = [k for k in kinds if k in registered]     # 知らせの帯が「種類を選んで」と言うため
         lay = self._kind_btn_lay
         while lay.count():
             it = lay.takeAt(0)
@@ -15774,6 +15785,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._kind_btns = {}
         self.kind_btn_box.setVisible(bool(kinds))
         if not kinds:
+            if getattr(self, "cmb_variant", None) is not None:
+                self.cmb_variant.setVisible(False)
             return
         loop = getattr(self, "machine_closed_loop", None)
         head = QtWidgets.QLabel("測定の種類" + (f"（機械の読み: {loop}クロ）" if loop in ("フル", "セミ") else ""))
@@ -15804,6 +15817,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_kind_register.setVisible(bool(self.chosen_kind()))
         n = len(self._kind_btns)
         lay.addWidget(self.b_kind_register, 1 + n // 2, n % 2, 1, 2 if n % 2 == 0 else 1)
+        # 同じ型式・同じ種類の特殊な条件（条件の名前）。名前つきの登録があるときだけ、測定条件の「モード」の横に選ぶ欄を出す
+        cmb = getattr(self, "cmb_variant", None)
+        if cmb is not None:
+            kind = self.chosen_kind()
+            names = KR.K.variants_of(self.kind_table, self.e_model.text().strip(), self._axis_tilt(), kind) if kind else []
+            cmb.blockSignals(True)
+            cmb.clear()
+            for v in names:
+                cmb.addItem("条件: " + (v or "標準"), v)
+            cmb.setCurrentIndex(max(0, cmb.findData(self.measure_scale)))
+            cmb.blockSignals(False)
+            cmb.setVisible(bool(names) and names != [""])
         lay.setColumnStretch(2, 1)
 
     def _show_register_button(self, on):
@@ -15824,8 +15849,15 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+    def _on_variant(self, name):
+        """特殊な条件（条件の名前）を選んだ: その行の条件を入れる。保存の CSV にも名前を残す。"""
+        self.measure_scale = name or ""
+        self.on_model_entered()
+        self.statusBar().showMessage(f"条件「{name or '標準'}」を入れました", 10000)
+
     def _on_kind_button(self, kind):
         self._kind_user_none = not kind
+        self.measure_scale = ""                       # 種類を替えたら、特殊な条件は標準に戻す
         self.measure_kind = kind or ""
         if kind:
             try:
@@ -15872,6 +15904,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._show_register_button(True)               # 止めた: 登録（または Excel の直し）へ進めるように
             return True
         self._show_register_button(False)
+        self._reg_applied = True
         self.master_cond = None
         base_j = find_entry(self.masters["judgement"], text) if (self.masters and not tilt) else None
         # 精度の合否は、まとまりごとに決める（種類の行 → 種類なしの行 → 回転だけ合否判定.csv）。傾斜は回転の値を引き継がない
@@ -15938,7 +15971,10 @@ class MainWindow(QtWidgets.QMainWindow):
         tilt = self.is_tilt()
         vals = self.easy_cond_get()
         rep_on = self.is_repeat() or self.is_combined()
-        return KR.screen_row(tilt, vals, division=not self.is_repeat(), repeat=rep_on, scale=self.measure_scale)
+        rec = KR.screen_row(tilt, vals, division=not self.is_repeat(), repeat=rep_on)
+        if self.measure_scale:
+            rec[KR.K.VARIANT] = self.measure_scale        # 選んでいる特殊な条件の行に書く（標準の行は触らない）
+        return rec
 
     def register_kind_here(self, ask=True):
         """［この型式・種類で登録］: いまの測定条件を、型式＋選んだ種類で 測定条件_種類別.xlsx に登録する。
@@ -16181,6 +16217,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.master_judge = find_entry(self.masters["judgement"], text)
 
     def on_model_entered(self):
+        """型式入力で測定条件を自動適用する（中身は _apply_model_conditions）。そのあと、登録が無い・登録と違う、の知らせを出し直す。"""
+        self._reg_applied = False
+        self._apply_model_conditions()
+        try:
+            self._snap_registered()
+        except Exception:
+            pass
+
+    def _apply_model_conditions(self):
         """型式入力で測定条件を自動適用する。
 
         分割条件（分割系モードのみ）と再現条件（再現/合体モードのみ）を、
@@ -16200,6 +16245,217 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.is_repeat() or self.is_combined():
             self._apply_repeat_conditions(key)
 
+    # ----- 登録が無い・登録と違う・保存したあと、の知らせ（通常の画面。はじめてモードと同じ決まり。2026-12-12 利用者）-----
+    _COND_NAMES = {"wheel": "ホイール刻み", "worm": "ウォーム刻み", "range": "ウォーム範囲", "start": "ウォーム開始",
+                   "wstart": "開始角度", "wend": "終了角度", "blocks": "再現の箇所数", "repeats": "再現の回数",
+                   "rstart": "再現開始", "rend": "再現終了"}
+
+    def _build_note_band(self):
+        self.band_note = QtWidgets.QFrame()
+        self.band_note.setObjectName("noteBand")
+        h = QtWidgets.QVBoxLayout(self.band_note)
+        h.setContentsMargins(6, 4, 6, 6)
+        h.setSpacing(4)
+        self.lbl_note = QtWidgets.QLabel("")
+        self.lbl_note.setWordWrap(True)
+        h.addWidget(self.lbl_note, 0)
+        self._note_btns = []
+        self._note_fns = [None, None, None]
+        for _i in range(3):
+            b = QtWidgets.QPushButton("")
+            b.setStyleSheet("padding:2px 6px;")
+            b.setVisible(False)
+            b.clicked.connect(lambda _c=False, i=_i: self._note_fns[i] and self._note_fns[i]())
+            h.addWidget(b, 0)
+            self._note_btns.append(b)
+        self.band_note.setVisible(False)
+        self._note_key = None
+        self._reg_snap = None
+        self._reg_ack = None
+        self._after_save = None
+        return self.band_note
+
+    def _cond_keys(self):
+        keys = []
+        if not self.is_repeat():
+            keys += ["wheel", "worm", "range", "start"] + (["wstart", "wend"] if self.is_tilt() else [])
+        if self.is_repeat() or self.is_combined():
+            keys += ["blocks", "repeats", "rstart", "rend"]
+        return keys
+
+    def _note_state_key(self):
+        return (self.e_model.text().strip().upper(), self.current_mode(), self.chosen_kind())
+
+    def _snap_registered(self):
+        """型式・測り方・種類で登録の値が入ったら、その値を覚える（手で変えたら知らせるため）。入らなければ None。"""
+        if not hasattr(self, "band_note"):
+            return
+        if not getattr(self, "_note_wired", False):
+            self._note_wired = True
+            for a in self._EASY_COND.values():
+                getattr(self, a).valueChanged.connect(lambda *_: self._refresh_note())
+        key = self._note_state_key()
+        if self._after_save is not None and self._after_save.get("key") != key:
+            self._after_save = None                         # 型式・測り方・種類を替えた: 保存したあとの知らせは片づける
+        if getattr(self, "_reg_applied", False):
+            got = self.easy_cond_get()
+            self._reg_snap = {k: got[k] for k in self._cond_keys()}
+        else:
+            self._reg_snap = None
+        self._note_key = key
+        self._refresh_note()
+
+    def _note_show(self, text, color, buttons):
+        bg, fg, bd = {"warn": ("#fef9c3", "#713f12", "#facc15"), "info": ("#e0f2fe", "#0c4a6e", "#7dd3fc"),
+                      "ok": ("#dcfce7", "#14532d", "#86efac")}[color]
+        self.band_note.setStyleSheet(f"QFrame#noteBand{{background:{bg}; border:1px solid {bd}; border-radius:4px;}}"
+                                     f"QLabel{{color:{fg}; font-weight:bold; border:none;}}")
+        self.lbl_note.setText(text)
+        self.lbl_note.setToolTip(text)
+        for i, b in enumerate(self._note_btns):
+            if i < len(buttons):
+                label, fn = buttons[i]
+                b.setText(label)
+                self._note_fns[i] = fn
+                b.setVisible(True)
+            else:
+                self._note_fns[i] = None
+                b.setVisible(False)
+        self.band_note.setVisible(True)
+
+    def _note_hide(self):
+        if hasattr(self, "band_note"):
+            self.band_note.setVisible(False)
+
+    def _axis_mode_text(self):
+        return ("傾斜" if self.is_tilt() else "回転") + ("の再現性" if self.is_repeat() else "の分割と再現性" if self.is_combined() else "の分割")
+
+    def _reg_diffs(self):
+        if not self._reg_snap:
+            return []
+        now = self.easy_cond_get()
+        return [(k, self._reg_snap[k], now.get(k)) for k in self._reg_snap if abs(float(now.get(k)) - float(self._reg_snap[k])) > 1e-9]
+
+    def _refresh_note(self):
+        if not hasattr(self, "band_note"):
+            return
+        try:
+            if self.is_capturing():
+                self._note_hide()
+                return
+        except Exception:
+            pass
+        model = self.e_model.text().strip()
+        if self._after_save is not None:
+            a = self._after_save
+            self._note_show(a["text"], a.get("color", "ok"), a["buttons"])
+            return
+        if not model or self._note_key != self._note_state_key():
+            self._note_hide()
+            return
+        if self._reg_snap is None:
+            if self._reg_ack == self._note_key:
+                self._note_hide()
+                return
+            regs = [k for k in getattr(self, "_kind_registered", []) if k in getattr(self, "_kind_btns", {})]
+            if not self.chosen_kind() and regs:
+                # 種類ごとの登録はある。種類を選べば、その測り方が入る（「登録がありません」と言わない）
+                self._note_show(f"{model} は、測定の種類ごとに測り方の登録があります。どれで測るか選んでください。",
+                                "warn", [(f"{KR.label(k)}で測る", (lambda kk=k: self._on_kind_button(kk))) for k in regs[:3]])
+                return
+            self._note_show(f"{model}（{self._axis_mode_text()}）は、測り方の登録がありません。",
+                            "warn", [("登録する", self._note_register_new), ("今回だけ手で入れる", self._note_manual)])
+            return
+        diffs = self._reg_diffs()
+        if not diffs:
+            self._note_hide()
+            return
+        fmt = lambda v: f"{float(v):g}"                                   # noqa: E731
+        text = "登録と違います: " + "・".join(f"{self._COND_NAMES.get(k, k)} {fmt(a)}→{fmt(b)}" for k, a, b in diffs)
+        self._note_show(text, "warn", [("登録の値に戻す", self._note_revert), ("この条件で登録し直す", self._note_register_here)])
+
+    def _note_register_new(self):
+        """登録が無い: 測定条件の登録（種類別）の窓を、この型式で開く。登録したら、その値を入れる。"""
+        self.show_kind_conditions(self.e_model.text().strip())
+        self.on_model_entered()
+
+    def _note_manual(self):
+        """今回だけ手で入れる（登録しない）。知らせを片づけ、最初の欄へ。保存のあとで登録もできる。"""
+        self._reg_ack = self._note_key
+        self._note_hide()
+        (self.e_wstart if self.is_tilt() and not self.is_repeat() else self.e_blocks if self.is_repeat() else self.e_wheel).setFocus()
+        self.statusBar().showMessage("今回だけ手で入れます（登録しません）。保存したあとで「この測定条件で登録」もできます", 15000)
+
+    def _note_revert(self):
+        for k, v in (self._reg_snap or {}).items():
+            self.easy_cond_set(k, v)
+        self._refresh_note()
+
+    def _note_register_here(self):
+        """いまの画面の条件で登録する（はじめてモードの「この測定条件で登録」と同じ easy_cond_register。
+        種類を選んでいれば種類別の表にも入る）。登録したら、その値を覚え直す。"""
+        tilt = self.is_tilt()
+        what = "repeat" if self.is_repeat() else "one" if self.is_combined() else "division"
+        vals = self.easy_cond_get()
+        lines = "\n".join(f"・{self._COND_NAMES.get(k, k)}: {float(vals[k]):g}" for k in self._cond_keys())
+        kind = self.chosen_kind()
+        if QtWidgets.QMessageBox.question(
+                self, "この測定条件で登録",
+                f"{self.e_model.text().strip()}（{self._axis_mode_text()}"
+                + (f"・{KR.label(kind)}" if kind else "") + "）の測り方として、いまの条件を登録します。\n\n" + lines
+                + "\n\n次から、この型式を入れるとこの条件が入ります。よいですか？",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+            return
+        try:
+            msgs = self.easy_cond_register(what, tilt)
+            self.statusBar().showMessage("登録しました: " + "・".join(msgs), 15000)
+        except Exception as e:
+            self.statusBar().showMessage(f"登録できませんでした: {e}", 20000)
+            return
+        if self._after_save is not None:
+            self._after_save["buttons"] = [b for b in self._after_save["buttons"] if b[0] != "この測定条件で登録"]
+            self._after_save["text"] = self._after_save["text"].replace("登録と違う条件です。", "登録しました。")
+            if not self._after_save["buttons"]:
+                self._after_save = None
+        keep = self._after_save
+        self.on_model_entered()
+        self._after_save = keep
+        self._refresh_note()
+
+    def _note_after_save(self):
+        """保存したあと: 登録が無い・違うなら「この測定条件で登録」。フルクロのあとは続けてセミクロ、セミクロのあとはフルクロへ戻すか。"""
+        if not hasattr(self, "band_note"):
+            return
+        model = self.e_model.text().strip()
+        kind = self.chosen_kind()
+        tilt = self.is_tilt()
+        btns, parts, color = [], [], "ok"
+        if kind == "フル・スケール付き":
+            self._full_done = (model.upper(), tilt)
+            parts.append("フルクロを保存しました。続けてセミクロも測れます。")
+            btns.append(("セミクロを測る", self._note_go_semi))
+        elif KR.is_semi(kind) and getattr(self, "_full_done", None) == (model.upper(), tilt):
+            parts.append("セミクロも保存しました。機械をフルクロに戻しますか？")
+            btns.append(("機械を元に戻す", self.show_restore_machine))
+            color = "info"
+        else:
+            parts.append("保存しました")
+        if self._reg_snap is None or self._reg_diffs():
+            parts.append("この型式・種類の登録はまだありません" if self._reg_snap is None else "登録と違う条件です")
+            btns.append(("この測定条件で登録", self._note_register_here))
+        self._after_save = {"key": self._note_state_key(), "text": "".join(p if p.endswith(("。", "？", "］")) else p + "。" for p in parts),
+                            "buttons": btns, "color": color}
+        self._refresh_note()
+
+    def _note_go_semi(self):
+        """フルクロのあと続けてセミクロ: 測定の種類をセミクロ（モーター）にする。機械をセミクロにするのは『機械に入れる』で。"""
+        self._after_save = None
+        self.set_measure_kind("セミ・モーター")
+        self._flow_saved = False
+        self.statusBar().showMessage("測定の種類をセミクロ（モーター）にしました。機械をセミクロにするときは『機械に入れる』の"
+                                     "「位置を読む検出器」で『セミクロにする』を選んで書いてください（駆動装置なら種類を選び直す）", 20000)
+        self._refresh_note()
+
     def _apply_repeat_conditions(self, key):
         """型式ごとの再現性条件（回転/傾斜で別ファイル）を画面へ適用する。"""
         master = self.masters.get(
@@ -16215,6 +16471,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 return float(rec.get(field, "") or default)
             except ValueError:
                 return default
+        self._reg_applied = True
         self.e_blocks.setValue(int(num("ブロック数", self.e_blocks.value())))
         self.e_repeats.setValue(int(num("回数", self.e_repeats.value())))
         self.e_rstart.setValue(num("再現開始", self.e_rstart.value()))
@@ -16236,6 +16493,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._populate_order_list()   # 測定順は既定（画面で変更可）
             rec = self.masters.get("user_tilt", {}).get(key)
             if rec:
+                self._reg_applied = True
                 p = user_condition_params(rec, tilt=True)
                 self.e_wstart.setValue(p["wheel_start"])
                 self.e_wend.setValue(p["wheel_end"])
@@ -16263,6 +16521,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # 回転系・合体：ユーザー回転条件を優先、無ければ提供の測定条件CSV
         user = self.masters.get("user_rotary", {}).get(key)
         if user:
+            self._reg_applied = True
             p = user_condition_params(user, tilt=False)
             self.e_wheel.setValue(p["wheel_pitch"])
             self.e_worm.setValue(p["worm_pitch"])
@@ -16285,6 +16544,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if cond is None and judge is None:
             self.statusBar().showMessage(f"型式 {text} はマスタに見つかりません（手入力で測定可）")
             return
+        if cond:
+            self._reg_applied = True
         message = []
         if cond:
             params = condition_params(cond, judge)
@@ -17649,8 +17910,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if mk and want:                       # 種類を選んでいれば、種類別の表にも同じ値を入れる（次から種類を選ぶだけで入る）
             try:
                 vals = self.easy_cond_get()
-                rec = KR.screen_row(tilt, vals, division=kind in ("division", "one"), repeat=kind in ("repeat", "one"),
-                                    scale=self.measure_scale)
+                rec = KR.screen_row(tilt, vals, division=kind in ("division", "one"), repeat=kind in ("repeat", "one"))
+                if self.measure_scale:
+                    rec[KR.K.VARIANT] = self.measure_scale
                 KR.register_one(self.settings, text, tilt, mk, rec)
                 out.append(f"{KR.label(mk)}の測り方としても登録しました（測定条件_種類別.xlsx）")
                 self.reload_kind_table()
@@ -18051,6 +18313,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.build_division_sequence()
 
     def start(self):
+        self._after_save = None                  # 前の測定の「保存しました」の知らせは片づける
         missing = self.missing_required_fields()
         if missing:
             QtWidgets.QMessageBox.warning(
@@ -19080,6 +19343,8 @@ class MainWindow(QtWidgets.QMainWindow):
         meta = self.build_meta()
         if kind:
             meta["測定の種類"] = KR.label(kind)
+            if self.measure_scale:
+                meta["測定条件の名前"] = self.measure_scale     # 特殊な条件で測ったとき
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             if self.view_kind == "repeat":
@@ -19112,6 +19377,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sync_to_webapp(file_no, saved_files=[str(path)])            # Web の名前も、末尾つき
         self.suffix_sel.ng = 0                                           # 次の測定は、-X なしから
         self._suffix_sync_panels()
+        try:
+            self._note_after_save()
+        except Exception:
+            pass
 
     def sync_to_webapp(self, machine_no, saved_files=None):
         """product-inspection（Firestore）へ測定結果を送信する（セーブ時）"""
@@ -19956,7 +20225,28 @@ class MainWindow(QtWidgets.QMainWindow):
         document.setHtml(html)
         return document
 
+    def unsaved_reason(self):
+        """閉じる前に確かめること（無ければ ""）。測っている途中・測り終えて保存していない結果。"""
+        if getattr(self, "saved", False):
+            return ""
+        try:
+            if self.is_capturing():
+                return "まだ測っている途中です。"
+            if getattr(self, "_flow_measured", False) and not getattr(self, "_flow_saved", False) and self.has_view_data():
+                return "測った結果を、まだ保存していません。"
+        except Exception:
+            return ""
+        return ""
+
     def closeEvent(self, event):
+        # 画面の無い試験（offscreen）では聞かない（聞くと試験が止まる）。本物の画面だけ確かめる
+        why = self.unsaved_reason() if (self.isVisible() and QtWidgets.QApplication.platformName() != "offscreen") else ""
+        if why and QtWidgets.QMessageBox.question(
+                self, "閉じる", why + "\n保存せずに閉じると、この結果は残りません。閉じますか？",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+            event.ignore()                     # 設計 G5: はじめてモードと同じく、保存していない結果があれば確かめる
+            return
         self.rx_timer.stop()
         if getattr(self, "cmd_timer", None) is not None:
             self.cmd_timer.stop()

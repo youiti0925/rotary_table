@@ -98,6 +98,15 @@ class PreWatch(QtCore.QObject):
         w = self.win
         if getattr(w, "master_cond", None) is not None:
             return True
+        if getattr(w, "_reg_snap", None) is not None:          # 測定条件_種類別（種類ごとの登録）から入った
+            return True
+        try:
+            from . import kind_conditions as K
+            t = getattr(w, "kind_table", None)
+            if t and (K.hit_rows(t, model, False)[0] or K.hit_rows(t, model, True)[0]):
+                return True
+        except Exception:
+            pass
         m = getattr(w, "masters", None) or {}
         return any((m.get(k) or {}).get(model.upper()) for k in ("user_rotary", "user_tilt", "user_rotary_repeat",
                                                                  "user_tilt_repeat"))

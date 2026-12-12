@@ -56,9 +56,11 @@ class TestSearch(unittest.TestCase):
         t, r = g["axes"]
         self.assertEqual((t["kind"], t["mode"], P.encoder_text(t)), ("傾斜", "フル", "RCN8380"))
         self.assertEqual((r["kind"], r["mode"], P.encoder_text(r)), ("回転", "セミ", "—"))
-        self.assertEqual(t["capacity"], "")                          # 番手から推定しない（2026-12-12）。データに無ければ不明
-        self.assertEqual((r["capacity"], r["voltage"]), ("", "400V"))
-        self.assertEqual(P.capacity_text(r), "容量不明 400V")
+        # 番手から推定しない（2026-12-12）。容量は製品データ → 容量の表（根拠のある値。motor_capacity）だけ。無ければ不明
+        from nd287_app import motor_capacity
+        self.assertEqual(t["capacity"], motor_capacity.capacity_for(t["motor_id"], "αiF8/3000")[0])
+        self.assertEqual((r["capacity"], r["voltage"]), (motor_capacity.capacity_for(r["motor_id"], "αiF12/4000HV")[0], "400V"))
+        self.assertEqual(P.capacity_text(dict(r, capacity="")), "容量不明 400V")
         self.assertEqual(P.system_text(t), "ファナック")
         self.assertEqual(t["motor_id"], "315")
 

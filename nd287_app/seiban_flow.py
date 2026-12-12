@@ -397,7 +397,14 @@ def product_capacity(amp_model="", motor="", motor_no="", motor_id="", motor_cap
         if cap:
             return cap, "対応表"
     cap = standard_capacity(motor)
-    return (cap, "標準") if cap else ("", "")
+    if cap:
+        return cap, "標準"
+    try:                                           # 容量の表（根拠のある値・利用者が足した値。motor_capacity）
+        from . import motor_capacity
+        cap, _why = motor_capacity.capacity_for(motor_id, motor)
+    except Exception:
+        cap = ""
+    return (cap, "容量表") if cap else ("", "")
 
 
 def read_product_meta(text: str, *, kind="", motor_caps=None) -> dict:

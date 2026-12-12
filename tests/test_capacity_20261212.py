@@ -21,8 +21,12 @@ def twa200(tilt_gear="1/250", rot_gear="1/125", motor="273"):
 
 
 class TestNoGuess(unittest.TestCase):
-    def test_alpha_if4_is_unknown_not_20a(self):
-        self.assertEqual(S.product_capacity("", "αiF4/5000", "A06B-0223-B000", "273", None), ("", ""))
+    def test_alpha_if4_is_not_guessed_as_20a(self):
+        self.assertEqual(S.standard_capacity("αiF4/5000"), "")             # 番手からは決めない
+        cap, src = S.product_capacity("", "αiF4/5000", "A06B-0223-B000", "273", None)
+        self.assertNotEqual(cap, "20A")
+        if cap:                                                            # 容量の表（根拠のある値）にあれば、その値と出どころ
+            self.assertEqual(src, "容量表")
         self.assertEqual(PS.capacity_text({"system": "FANUC", "capacity": "", "voltage": "200V"}), "容量不明 200V")
 
     def test_registered_capacity_is_used(self):
@@ -69,6 +73,14 @@ class TestDecideByMotorAndGear(unittest.TestCase):
     def test_file_gear_reads_2084_2085(self):
         self.assertEqual(E.file_gear({"values": {2084: "1", 2085: "250"}}), "1/250")
         self.assertEqual(E.file_gear({"values": {}}), "")
+
+
+class TestKnownCapacityStillLooksAtGear(unittest.TestCase):
+    def test_twa200_with_40a_goes_to_a_and_z_by_gear(self):
+        prods = [dict(p, cap="40A") for p in twa200()]
+        rows = E.decide_rows(prods, PROBE29, C29())
+        self.assertEqual([r["axis"] for r in rows], ["A", "Z"])
+        self.assertTrue(all(r.get("confirm") for r in rows))
 
 
 class TestBandWhileTheMachineInPageConnects(unittest.TestCase):

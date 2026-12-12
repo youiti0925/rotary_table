@@ -170,7 +170,9 @@ class TestDetectSystem(unittest.TestCase):
 
     def test_meta_hv_sets_voltage_and_half_capacity(self):
         text = _prm(axis="R", amp="", motor="αiS22/4000HV")
-        meta = S.read_product_meta(text)
+        from unittest import mock
+        with mock.patch("nd287_app.motor_capacity.capacity_for", return_value=("", "")):   # 容量の表に無いとき
+            meta = S.read_product_meta(text)
         self.assertEqual(meta["voltage"], "400V")
         self.assertEqual(meta["capacity"], "")       # 推定しない（2026-12-12）
 

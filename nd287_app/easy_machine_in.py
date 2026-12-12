@@ -305,6 +305,32 @@ def decide_rows(products, probe, ctl):
     for p, c in zip(products, chosen):
         rows.append({"kind": p.get("kind") or "", "axis": c["axis"], "alternatives": list(c["alternatives"]),
                      "why": c["why"], "pid": str(p.get("motor_id") or "").strip()})
+    # 容量で決めた軸でも、ギヤ比（2084/2085）が製品と違い、ほかの候補の軸と合うなら、合う方にする（2026-12-12 29号機の TWA-200:
+    # Z・A とも 40A・モーター 273。容量だけだと傾斜→Z になるが、機械の A は 1/250 で製品の傾斜と同じ）。決めたことは人が確かめる
+    gears = [_product_gear(p.get("values") or {}, p.get("gear")) for p in prods]
+
+    def gear_ok(i, a):
+        return bool(gears[i] and a and _machine_gear(probe, a) == gears[i])
+    for i, ri in enumerate(rows):
+        if not ri["axis"] or not gears[i] or gear_ok(i, ri["axis"]):
+            continue
+        for j, rj in enumerate(rows):
+            if j != i and rj["axis"] and gear_ok(i, rj["axis"]) and rj["axis"] in ri["alternatives"] \
+                    and ri["axis"] in rj["alternatives"] and not gear_ok(j, rj["axis"]):
+                ri["axis"], rj["axis"] = rj["axis"], ri["axis"]
+                for k in (i, j):
+                    rows[k]["why"] = (rows[k]["why"] + "。" if rows[k]["why"] else "") + \
+                        f"ギヤ比（{gears[k][0]}/{gears[k][1]}）が同じ軸にしました" if gears[k] else rows[k]["why"]
+                    rows[k]["confirm"] = True
+                break
+        else:
+            taken = {r["axis"] for r in rows if r["axis"]}
+            alt = [a for a in ri["alternatives"] if a not in taken and gear_ok(i, a)
+                   and (not ri["pid"] or _machine_motor(probe, a) == ri["pid"])]
+            if alt:
+                ri["axis"] = alt[0]
+                ri["why"] = (ri["why"] + "。" if ri["why"] else "") + f"ギヤ比（{gears[i][0]}/{gears[i][1]}）が同じ軸にしました"
+                ri["confirm"] = True
     # 容量が合う軸が機械に無いとき（仮のモーターを付けている軸など）は、決められないので、残りの軸を選べるようにする
     # 製品の容量が分からないとき（データに書いていない。2026-12-12 推定はやめた）も同じ。推定の容量で軸を決めない。
     # モーター番号（2020）が製品と同じ軸を先に並べて、どれがそうかを書く（決めるのは人）

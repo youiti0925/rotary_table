@@ -17384,7 +17384,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,
                 "kinds_fn": lambda: (self.easy_kind_state().get("kinds") or [], self.active_kind()),     # 登録した種類が複数で、決まらないとき、選んでもらう
-                "set_kind": self.easy_set_kind}
+                "set_kind": self.easy_set_kind,
+                # 製品の容量が不明のとき、その場で容量の表を開く（motor_capacity_ui。別スレッドの窓を開くだけ）
+                "open_motor_capacity": lambda parent, model="", motor_id="": __import__(
+                    "nd287_app.motor_capacity_ui", fromlist=["x"]).open_editor(
+                    parent, focus_model=model, focus_id=motor_id, path=_motor_table_path(self.settings))}
 
     def easy_apply_handoff(self, h):
         """専用画面で測定プログラムを送り終えた: 型式と測り方（モード）を、送ったプログラムに合わせて入れる。"""

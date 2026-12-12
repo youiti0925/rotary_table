@@ -267,9 +267,11 @@ class TestTwoAxisSameCapacity(TwoAxisBase):
     def test_unknown_capacity_prefers_the_axis_with_the_same_motor(self):
         """受注 50014905 相当: 傾斜も回転も αiF4/5000（2020=273・200V）。容量は製品データに無く、番手から推定しない（2026-12-12）。
         前は推定の 20A で X・Y に決めていた（TWA-200 を 29号機で X・Y に書きかけた原因）。今は 2020 が同じ Z を先に、残りは若い順。"""
-        w, client = self.make(t_hv=False, r_hv=False, t_model="αiF4/5000", r_model="αiF4/5000",
-                              t2020="273", r2020="273")
-        self.search(w)
+        from unittest import mock
+        with mock.patch("nd287_app.motor_capacity.capacity_for", return_value=("", "")):   # 容量の表にも無いとき
+            w, client = self.make(t_hv=False, r_hv=False, t_model="αiF4/5000", r_model="αiF4/5000",
+                                  t2020="273", r2020="273")
+            self.search(w)
         self.assertEqual(w._decided_axes, {"傾斜": "Z", "回転": "X"})
         t = w.lbl_auto.text()
         self.assertIn("製品の必要容量が分かりません", t)

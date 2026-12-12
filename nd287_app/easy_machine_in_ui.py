@@ -1379,6 +1379,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self.lbl_text.setText(f"この製品を動かせる号機は {len(units)} 台です。目の前の機械の号機を選んでください。"
                                   "無ければ、一覧を見て探しに行きます" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
+        self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap:
             self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
@@ -1408,9 +1409,9 @@ class MachineInPanel(QtWidgets.QWidget):
             lst.addItem(it)
 
         for u in units:
-            axes = cand["assign"].get(u) or []
             # 容量が分からない製品は、軸の見当を一覧に出さない（つないで機械のモーター番号で決める。推定の X・Y を見せない）
-            add_row(u, "" if unknown_cap else "　".join(f"{pr['kind']}→{a}軸" for pr, a in zip(self.products, axes)))
+            # 軸の見当は一覧に出さない: 容量だけの見当は、ギヤ比・モーター番号で変わる（29号機の TWA-200 で傾斜→Z と出ていた）
+            add_row(u, "")
         if show_others and others:
             add_head("── ほかの号機（この製品のモーターとは容量などが違う。仮モーターで測るとき）──")
             for u in others:
@@ -1445,7 +1446,8 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _open_motor_capacity(self):
         try:
-            self.env["open_motor_capacity"](self)
+            unk = next((p for p in self.products if not p.get("cap")), {})
+            self.env["open_motor_capacity"](self, unk.get("motor") or "", unk.get("motor_id") or "")
         except Exception as e:
             self._msg(f"容量の画面を開けませんでした: {e}", RED)
             return

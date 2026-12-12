@@ -1483,6 +1483,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._extra_widgets["act"] = b
             QtCore.QTimer.singleShot(0, lambda bb=b: self._show_button(bb))      # 「保存する」が下に隠れて、止まって見えないように
         elif sid == "measuring":
+            self._meas_online = False
             self._show_wide("measure")
         elif sid in ("summary", "view_result"):
             self._show_wide("summary")
@@ -2810,6 +2811,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if sid == "measuring":
             cur, total = c.get("count") or (0, 0)
             wl = ("wait", f"{cur} ／ {total} か所" if total else "値を待っています…")
+            # 測っている途中で機械が止まった・見えなくなった: 知らせる（洗い出し F5・F7）。測った値は画面に残っている（保存はまだ）
+            if (st or {}).get("online"):
+                self._meas_online = True
+                if (st or {}).get("alarm"):
+                    wl = ("stop", f"{cur} ／ {total} か所。機械がアラームで止まりました。測ったところまでは画面に残っています（保存はまだです）。"
+                                  "上の「アラーム」で意味を見られます")
+            elif getattr(self, "_meas_online", False):
+                wl = ("stop", f"{cur} ／ {total} か所。機械が見えなくなりました（電源が切れたか、LAN が外れました）。"
+                              "測ったところまでは画面に残っています（保存はまだです）")
             if wide:
                 try:
                     self.v_measure.refresh(self.host, c)

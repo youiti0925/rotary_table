@@ -805,7 +805,18 @@ class MachineInPanel(QtWidgets.QWidget):
         return int(px * self._k)
 
     def _render(self):
+        same = getattr(self, "_last_page", None) == self.page
+        pos = None
+        if same:                        # 同じ頁を描き直すときは、見ていた所のまま（裏の読み終わりで一番上に戻っていた。2026-12-12 本物の画面）
+            try:
+                pos = self.right_scroll.verticalScrollBar().value()
+            except (RuntimeError, AttributeError):
+                pos = None
+        self._last_page = self.page
         self._render_page()
+        if pos:
+            for ms in (0, 30, 200):
+                QtCore.QTimer.singleShot(ms, lambda p_=pos: self._keep_scroll(p_))
         try:
             self.page_changed.emit()
         except RuntimeError:            # 閉じたあと
@@ -1759,7 +1770,12 @@ class MachineInPanel(QtWidgets.QWidget):
         all_units = [str(c.unit) for c in self.planner.controllers() if str(c.unit)]
         others = [u for u in all_units if u not in units]
         show_others = bool(getattr(self, "_show_other_units", False)) or not units or (self.unit and self.unit in others)
-        if not units:
+        nodata = bool(getattr(self, "_no_data", False))
+        if not units and nodata:                           # 製品データなし: 合わないのではなく、絞る元が無い
+            self.lbl_title.setText("使う号機を、全部の号機から選んでください")
+            self.lbl_text.setText("製品データが無いので、容量では絞れません。目の前の機械の号機を選んでください。"
+                                  "つないだあと、機械の軸を見て、動かす軸を選びます。")
+        elif not units:
             self.lbl_title.setText("この製品のモーターに合う号機が、マスタにありません")
             self.lbl_text.setText(why)
             self._lab("容量・電圧・モーターの規則で、全部外れました。仮モーターで測るときは、下の「ほかの号機」から選べます。"
@@ -1773,7 +1789,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(self.connect_line(), AMBER)
             self._btn("つなぐ軸を変える（製品の頁へ）", lambda: (self._go("order"), self._reveal_later()), "back")
         self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
-        if unknown_cap:
+        if unknown_cap and not nodata:
             self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
             if self.env.get("open_motor_capacity"):
@@ -1806,7 +1822,7 @@ class MachineInPanel(QtWidgets.QWidget):
             # 軸の見当は一覧に出さない: 容量だけの見当は、ギヤ比・モーター番号で変わる（29号機の TWA-200 で傾斜→Z と出ていた）
             add_row(u, "")
         if show_others and others:
-            add_head("── ほかの号機（この製品のモーターとは容量などが違う。仮モーターで測るとき）──")
+            add_head("── 全部の号機 ──" if nodata and not units else "── ほかの号機（この製品のモーターとは容量などが違う。仮モーターで測るとき）──")
             for u in others:
                 add_row(u, "")
         lst.setFixedHeight(min(max(lst.count(), 1), 7) * int(self._fs(40)) + 12)

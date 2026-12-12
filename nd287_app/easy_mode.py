@@ -210,6 +210,32 @@ class TileButton(QtWidgets.QAbstractButton):
             p.drawText(br, QtCore.Qt.AlignCenter, self._badge)
 
 
+class _NoWheelUnlessFocused(QtCore.QObject):
+    """数の欄の上でホイールを回しても、値を変えない（頁を送るつもりで値が変わるのを防ぐ）。押して選んだ欄だけ変わる。"""
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Wheel and isinstance(obj, QtWidgets.QAbstractSpinBox) and not obj.hasFocus():
+            w = obj.parentWidget()
+            while w is not None and not isinstance(w, QtWidgets.QAbstractScrollArea):
+                w = w.parentWidget()
+            if w is not None:                          # 頁の方を送る
+                QtWidgets.QApplication.sendEvent(w.verticalScrollBar(), ev)
+            return True
+        return False
+
+
+_NO_WHEEL = None
+
+
+def no_wheel(sp):
+    global _NO_WHEEL
+    if _NO_WHEEL is None:
+        _NO_WHEEL = _NoWheelUnlessFocused()
+    sp.setFocusPolicy(QtCore.Qt.StrongFocus)
+    sp.installEventFilter(_NO_WHEEL)
+    return sp
+
+
 class _LanSignal(QtCore.QObject):
     done = QtCore.Signal(object)
 
@@ -2008,7 +2034,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 sp.setDecimals(3)
             sp.setValue(int(vals.get(name, 0)) if integer else float(vals.get(name, 0)))
             sp.setMaximumWidth(220)
-            sp.setMinimumSize(180, 38)                     # 数字が小さくて読みにくかった（2026-12-12 本物の画面）
+            sp.setMinimumSize(180, 38)
+            no_wheel(sp)                     # 数字が小さくて読みにくかった（2026-12-12 本物の画面）
             sp.setStyleSheet("font-size:17px; font-weight:600; padding:2px 6px;")
             sp.valueChanged.connect(lambda v, n=name: self._cond_changed(n, v))
             self.extra.addWidget(sp)

@@ -161,3 +161,19 @@ class TestOtherAxis(PanelBase):
         self.assertEqual(entered, [INDEX["machine_in"]])
         self.assertEqual(dlg.ctx["other_preset"], {"query": "50015213", "measure_tilt": False})
         self.assertNotIn("handoff", dlg.ctx)
+
+
+class TestRestoreMore(unittest.TestCase):
+    """元に戻すで1回分を戻したあと、その前の書込が残っていれば知らせる（見直し 7）。"""
+
+    def test_more_only_after_an_undo(self):
+        from unittest import mock
+        from nd287_app import gui
+        d = mock.Mock(_undone_once=False)
+        self.assertIsNone(gui.MainWindow._restore_more(d))
+        older = mock.Mock()
+        d = mock.Mock(_undone_once=True, _ident={"cnc_id": "X"})
+        d._root.return_value = "R"
+        with mock.patch.object(gui.focas_ops, "find_pending_job", return_value=older) as f:
+            self.assertIs(gui.MainWindow._restore_more(d), older)
+            f.assert_called_once_with("R", "X")

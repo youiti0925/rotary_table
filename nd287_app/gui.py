@@ -4555,6 +4555,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._show_items(out, undo=True)
         if out.state == "done":
             self._undone = True
+            self._undone_once = True             # 控えを取り直すと _undone は戻る。窓を閉じたあとの「その前の分も」に使う
             self._undo_partial = False
         elif any(it["status"] == "ok" for it in out.items):
             self._undo_partial = True
@@ -17162,10 +17163,33 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_restore_machine(self):
         """測り終えたあと、機械に書いたパラメータを書く前の値に戻す（今ある「前回書いた分を元の値に戻す」を開くだけ）。
         はじめてモードの「おつかれさまでした」からも呼ぶ。2026-12-12 利用者「パラメータを終わった後に押すボタン。はじめてモード以外でも」。"""
-        d = FocasWriteDialog(self, self.settings, None, undo_only=True, auto=True, auto_backup=True,
-                             subtitle="測り終えたら: 機械に書いたパラメータを、書く前の値に戻します（一覧を見て確かめてから戻します）")
-        d.setWindowTitle("機械を元に戻す（書く前の値に）")
-        d.exec()
+        for _round in range(10):
+            d = FocasWriteDialog(self, self.settings, None, undo_only=True, auto=True, auto_backup=True,
+                                 subtitle="測り終えたら: 機械に書いたパラメータを、書く前の値に戻します（一覧を見て確かめてから戻します）。"
+                                          "1回で戻すのは、いちばん新しい書込の1回分です")
+            d.setWindowTitle("機械を元に戻す（書く前の値に）")
+            d.exec()
+            more = self._restore_more(d)
+            if more is None:
+                return
+            if QtWidgets.QMessageBox.question(
+                    self, "機械を元に戻す",
+                    f"その前（{more.job_time or '日時不明'}）に書いた {len(more.written())} 件も、まだ機械に残っています。\n"
+                    "続けて戻しますか？", QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                    QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+                return
+
+    @staticmethod
+    def _restore_more(d):
+        """元に戻す窓で1回分を戻し終えたあと、同じ機械に、その前の書込がまだ残っていれば、その結果。無ければ None。
+        （設計の見直し 7: 1回押しただけでは、その前の書込の分が残っていた）"""
+        if not getattr(d, "_undone_once", False):
+            return None
+        try:
+            cnc_id = (d._ident or {}).get("cnc_id")
+            return focas_ops.find_pending_job(d._root(), cnc_id)
+        except Exception:
+            return None
 
     # ----- はじめてモード（初心者用。今の機能を呼ぶだけ。easy_mode.py） -----
 

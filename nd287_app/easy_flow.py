@@ -101,12 +101,14 @@ STEPS = [
          lines=["操作盤の「軸取り外し」の列で、測らない方の軸のスイッチを、取り外しの向きにします。",
                 "測る軸だけ有効にします。"], art="axis_detach_off", detect="other_off"),
     dict(id="start1", ch=4, kind="machine", title="緑の起動ボタンを押す",
-         lines=["PC は、もう受け取れます。"], part="start", zoom="start", detect="running"),
+         lines=["測定の準備です。まず振り動作で、歯車のすき間（バックラッシュ）を片側に寄せて消します。",
+                "緑の起動ボタンを押すと、軸が少し行ったり来たり（振り）して、止まります。止まったら準備はおしまい（まだ測りません）。",
+                "PC の取込は、もう始めてあります（赤い帯が出ていなければ）。振りが終わって止まったら、自動で次の画面へ進みます。"], part="start", zoom="start", detect="running"),
     dict(id="counter0", ch=4, kind="machine", title="表示器を 0 にする",
          lines=["機械が止まったら、表示器の画面のすぐ下の「ゼロセット」のボタン（4つ並んだ右はし）を押します。",
                 "表示が 0°00'00.0\" になれば、できています。"], art="counter", zoom="counter"),
     dict(id="start2", ch=4, kind="machine", title="もう一度、緑の起動ボタンを押す",
-         lines=["ここから測りはじめます。"], part="start", zoom="start_again", detect="running"),
+         lines=["ここから測りはじめます。押して機械が動きだしたら、自動で測定の画面へ進みます。"], part="start", zoom="start_again", detect="running"),
     dict(id="measuring", ch=4, kind="run", title="測っています",
          lines=["終わるまで、機械と測定器にさわらないでください。"], art="measure"),
     dict(id="summary", ch=5, kind="pc", title="こういう結果でした",
@@ -172,8 +174,9 @@ WHY = {
     "override": "このつまみは、軸が移動する速さの割合です。ふだんは 25%。100% は、オイルが入っているのを確かめてからにします。",
     "axis_off": "2軸のテーブルで、測らない方の軸が有効のままだと、まちがえてその軸を動かすことがあります。"
                 "傾斜と回転を取り違えて動かすとケガになるので、測る軸だけ有効にします。",
-    "start1": "PC は、取込を始めたあとに来た値だけを受け取ります。だから PC の用意が先、機械の起動があとです。"
-              "1回目の起動では、機械は歯車のすき間を片側に寄せる動きをして、いったん止まります（まだ測りません）。",
+    "start1": "歯車にはすき間（バックラッシュ）があり、どちら向きに寄っているかで角度が少し変わります。"
+              "測る前に振り動作で片側に寄せておくと、毎回同じ条件で測れます。"
+              "PC は取込を始めたあとに来た値だけを受け取るので、PC の用意が先、機械の起動があとです。",
     "counter0": "測るのは、最初の位置から見た角度のずれです。機械が止まったこの位置を 0 にして、基準にします。",
     "start2": "ここから機械が決まった角度ずつ動き、止まるたびに、表示器の値が PC に入ります。",
     "measuring": "測っているのは、1度の 3600 分の1（秒）の小さなずれです。テーブルや測定器にさわると、そのゆれが値に入ります。",
@@ -346,6 +349,11 @@ def can_detect(detect, st):
 PRE_MACHINE = ("power", "estop", "dial_mdi", "estop_press")
 
 
+# 駆動装置で測るとき、出さない手順（社内の号機の操作盤・NC のプログラム）。起動・表示器を 0・測るは残す
+DRIVE_SKIP = ("params_manual", "axis_on", "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin",
+              "dial_mem", "prog_select", "override", "axis_off")
+
+
 def needed(step_id, st, ctx):
     """この手順を出すか。もう済んでいるもの・今回は要らないものは出さない（無駄な画面を出さない）。
     ctx: {"powered_on"（電源の手順を出した）,"cycled"（入れ直した）,"cycled_in_wizard","handoff","skip_machine","counter_reset","finished","saved","missing"}。"""
@@ -357,6 +365,8 @@ def needed(step_id, st, ctx):
         return True
     if step_id == "cond_reg":                        # 「今回だけ手で入れる」（登録しない）ときは、登録の画面を出さない
         return not ctx.get("cond_once_flow")
+    if ctx.get("drive_unit") and step_id in DRIVE_SKIP:
+        return False                                 # 駆動装置（モーターと制御装置がセット）: 社内の号機の操作盤の手順は出さない（2026-12-12 利用者）
     ck = ctx.get("cond_kind") or ""
     if step_id == "cond_div":                        # 分割だけ・両方のとき
         return ck in ("division", "one")

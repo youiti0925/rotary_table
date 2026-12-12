@@ -652,12 +652,13 @@ def cond_dial(pitch=10.0, marks=None, hot=None):
     return _wide(body.replace('font-size="14"', 'font-size="13"'), "測る所")
 
 
-def cond_drawer():
+def cond_drawer(model="RWE-200"):
     """型式の札が、引き出しに入る。"""
+    model = str(model or "RWE-200")[:12]
     body = (f'<rect x="150" y="150" width="240" height="110" rx="10" fill="#E9C46A" stroke="#B88A1B" stroke-width="3"/>'
             f'<rect x="230" y="190" width="80" height="16" rx="6" fill="#B88A1B"/>'
             f'<rect x="190" y="40" width="160" height="90" rx="8" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="3"/>'
-            + _t(270, 92, 22, "RWE-200") + f'<path d="M270 136 L270 150" stroke="{HERE}" stroke-width="6" stroke-linecap="round"/>'
+            + _t(270, 92, 22, model) + f'<path d="M270 136 L270 150" stroke="{HERE}" stroke-width="6" stroke-linecap="round"/>'
             f'<path d="M258 142 L270 156 L282 142 Z" fill="{HERE}"/>')
     return _wide(body, "この型式で登録する")
 
@@ -716,8 +717,19 @@ def kinds(items, ok=True):
     return _wide(body, "見つかった製品")
 
 
-def plug(done):
-    """つなぐ: PC と機械。つながったら緑の線とチェック。"""
+def plug(done, failed=False):
+    """つなぐ: PC と機械。つながったら緑の線とチェック。つながらなかったら赤い ✕（読んでいる絵のままだと、まだ待つのかと思う）。"""
+    if failed:
+        body = (f'<rect x="40" y="90" width="140" height="94" rx="8" fill="{DARK}"/><rect x="50" y="100" width="120" height="74" rx="3" fill="#3F7FE0"/>'
+                + _t(110, 220, 15, "PC", fill=FG)
+                + f'<rect x="340" y="70" width="140" height="130" rx="12" fill="{PANEL}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+                f'<rect x="352" y="82" width="70" height="50" rx="4" fill="#0F2A3A"/><circle cx="448" cy="170" r="13" fill="{RED}"/>'
+                + _t(410, 236, 15, "機械", fill=FG)
+                + '<line x1="190" y1="137" x2="330" y2="137" stroke="#B8C0C8" stroke-width="7" stroke-linecap="round" stroke-dasharray="3 16"/>'
+                + f'<circle cx="260" cy="137" r="30" fill="{RED}"/><path d="M247 124 L273 150 M273 124 L247 150" stroke="#fff" '
+                  'stroke-width="7" stroke-linecap="round"/>'
+                + _t(260, 90, 14, "つながりませんでした", fill=FG))
+        return _wide(body, "PC と機械がつながりません")
     return auto(done, "機械とつながりました" if done else "機械を読んでいます")
 
 

@@ -13,7 +13,7 @@ from . import easy_art, easy_flow
 from . import renzoku as RZ
 from .easy_flow import STEPS, INDEX
 
-RZ_CTX_RESET = dict(rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False,
+RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False,
                     rz_return_answered=False, rz_first=None, rz_first_user=False, rz_semi=False, rz_choice=None,
                     rz_machine=None, rz_machine_note="", rz_prev_model="")
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"
@@ -30,9 +30,80 @@ class RenzokuMixin:
         if self.flow != "measure":
             return None
         try:
-            return self.host.easy_rz_plan()
+            plan = self.host.easy_rz_plan()
         except Exception:
             return None
+        once = self.ctx.get("rz_once") or {}
+        model = self.host.e_model.text().strip() if hasattr(self.host, "e_model") else ""
+        if plan is None and once.get("model") and once["model"] == model:
+            # 予定の登録が無くても、今回だけ「フルクロのあと続けてセミクロ」（2026-12-12 利用者「フルクロ終わったらセミクロやるかもしれない」）
+            # 予定の1行を、読んだ表の写しに足して、登録があるときと同じ決め方・確かめ方で作る（表のファイルには書かない）
+            tbl = getattr(self.host, "kind_table", None) or {}
+            tmp = dict(tbl)
+            tmp["plan"] = list(tbl.get("plan") or []) + [{"型式": model, "回転/傾斜": "", "フルで測る": "両方",
+                                                          "セミで測る": "分割だけ", "セミの種類": once.get("semi_kind") or ""}]
+            try:
+                self.host.kind_table = tmp
+                plan = self.host.easy_rz_plan()
+            except Exception:
+                plan = None
+            finally:
+                self.host.kind_table = tbl
+            if plan is not None:
+                plan["once"] = True
+        return plan
+
+    def _rz_once_fill(self):
+        lay = getattr(self, "_rz_once_lay", None)
+        if lay is None:
+            return
+        try:
+            while lay.count():
+                it = lay.takeAt(0)
+                w = it.widget()
+                if w is not None:
+                    w.setParent(None)
+                    w.deleteLater()
+        except RuntimeError:
+            return
+        self._rz_once_row(lay)
+
+    def _rz_once_row(self, lay):
+        """測り方を確かめる頁: フルクロを選んだとき「このあと続けてセミクロも測る（今回だけ）」を選ぶ1行。予定の登録がある型式は出さない。"""
+        try:
+            if self.host.chosen_kind() != RZ.KIND_FULL:
+                return
+            if self.host.easy_rz_plan() is not None:
+                return
+        except Exception:
+            return
+        model = self.host.e_model.text().strip()
+        cur = (self.ctx.get("rz_once") or {})
+        cur_k = cur.get("semi_kind") if cur.get("model") == model else ""
+        holder = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        head = QtWidgets.QLabel("フルクロのあと、続けてセミクロも測る？")
+        head.setObjectName("rz_once_head")
+        head.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+        lay.addWidget(head)                                 # 見出しは上の行に（横にはみ出していた。2026-12-12 本物の画面）
+        for label, k in (("測らない", ""), ("モーターで測る", "セミ・モーター"), ("駆動装置で測る", "セミ・駆動装置")):
+            b = QtWidgets.QPushButton(("✓ " if k == cur_k else "") + label)
+            b.setObjectName("rz_once_" + (k or "none"))
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setStyleSheet("padding:4px 10px; font-size:13px;" + (" background:#E3F4EA; border:2px solid #16864C; font-weight:700;" if k == cur_k else ""))
+            b.clicked.connect(lambda _c=False, kk=k: self._rz_once_pick(kk))
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addWidget(holder)
+
+    def _rz_once_pick(self, semi_kind):
+        model = self.host.e_model.text().strip()
+        self.ctx["rz_once"] = {"model": model, "semi_kind": semi_kind} if semi_kind else {}
+        self.ctx.update(rz_planned=False, rz_first=None, rz_first_user=False)
+        self._rz_once_fill()
+        self._refresh()
 
     def _rz_ctx(self, c):
         """_all_ctx から呼ぶ: 連続測定に関わる値を足す。"""
@@ -311,8 +382,9 @@ class RenzokuMixin:
         except Exception as e:
             self._notice = f"次の1台を始められませんでした: {e}"
         prev_choice = dict(prog=self.ctx.get("prog") or "auto", params=self.ctx.get("params") or "auto")      # 人が選んだ「手で」を引き継ぐ
+        once = self.ctx.get("rz_once") or {}
         self.ctx.update(RZ_CTX_RESET)
-        self.ctx.update(rz_unit=unit, rz_prev_model=model, handoff=False, skip_machine=False, cycled=False,
+        self.ctx.update(rz_once=once, rz_unit=unit, rz_prev_model=model, handoff=False, skip_machine=False, cycled=False,
                         cycled_in_wizard=False, powered_on=False, prog=prev_choice["prog"], params=prev_choice["params"], finish_seen=False)
         self.history.append(self.i)
         self._enter(INDEX["rz_plan"])

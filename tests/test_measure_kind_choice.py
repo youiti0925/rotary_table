@@ -6,6 +6,7 @@
 ・はじめてモードでも、登録が無い型式で3つの種類を出し、登録すると次から選ぶだけで入る
 表・保存先はすべて一時フォルダ。"""
 import copy
+from PySide6 import QtWidgets
 import os
 import shutil
 import sys
@@ -278,3 +279,87 @@ class TestEasyMode(_Host):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFieldsSuffix(TestEasyMode):
+    """はじめてモードの機番を入れる所に、末尾の表（通常画面と同じ選び）・日付・コメント（2026-12-12 利用者「末尾ないよ」）。"""
+
+    def test_fields_step_has_suffix_table_date_comment(self):
+        from nd287_app import easy_mode
+        w = self.w
+        w._on_loop_read("セミ")
+        dlg = self.open_step("TK-1")
+        dlg._enter(easy_mode.INDEX["fields"])
+        self.app.processEvents()
+        panel = getattr(dlg, "_fields_suffix_panel", None)
+        self.assertIsNotNone(panel)
+        self.assertTrue(panel.picker.isVisibleTo(dlg))
+        self.assertIs(panel.picker.sel, w.suffix_sel)                     # 通常画面と同じ選び
+        self.assertFalse(w._suffix_confirmed)
+        dlg._extra_widgets["suffix_ok"].click()
+        self.assertTrue(w._suffix_confirmed)
+        dates = dlg.findChildren(QtWidgets.QDateEdit)
+        self.assertTrue(dates)
+        w.e_machine.setText("12345")
+        w.refresh_save_name()
+        texts = [x.text() for x in dlg.findChildren(QtWidgets.QLabel) if x.objectName() == "save_name"]
+        self.assertTrue(any("12345" in s for s in texts), texts)
+
+
+class TestStartRefusedReason(_Host):
+    """取込を始めなかったとき、理由を返す（2026-12-12 「取込を始められませんでした: 取込を始められませんでした」）。"""
+
+    def test_reason_is_given(self):
+        from unittest import mock
+        w = self.w
+        w.e_model.setText("TK-1"); w.e_machine.setText("1"); w.e_operator.setText("a"); w.e_temp.setText("20")
+        with mock.patch.object(type(w), "_axis_gate_ok", lambda s: False), \
+             mock.patch.object(type(w), "_confirm_tilt_range", lambda s: True):
+            with self.assertRaises(RuntimeError) as cm:
+                w.easy_start_capture()
+        self.assertIn("測らない方の軸", str(cm.exception))
+        self.assertNotIn("取込を始められませんでした", str(cm.exception))
+
+
+class TestPlanDiff(TestEasyMode):
+    """主画面で手で変えた条件が登録と違うとき、黙って測らない（2026-12-12 利用者）。"""
+
+    def test_diff_blocks_until_chosen(self):
+        from nd287_app import easy_mode
+        w = self.w
+        dlg = self.open_step("TK-1")
+        w._choose_kind_for_test = None
+        w.kind_by_axis[False] = "フル・スケール付き"
+        w.on_model_entered()
+        self.assertEqual(w.easy_plan_diff(), [])
+        w.e_wheel.setValue(10.0)                                   # 登録は 5
+        diff = w.easy_plan_diff()
+        self.assertEqual([d[0] for d in diff], ["ホイール刻み"])
+        self.assertIn("登録と違う条件の確かめ", dlg._all_ctx()["missing"])
+        dlg._enter(easy_mode.INDEX["fields"])
+        self.assertIn("plan_diff", dlg._extra_widgets)
+        dlg._extra_widgets["plan_reset"].click()
+        self.assertEqual(w.e_wheel.value(), 5.0)
+        self.assertEqual(w.easy_plan_diff(), [])
+        w.e_wheel.setValue(10.0)
+        dlg._enter(easy_mode.INDEX["fields"])
+        dlg._extra_widgets["plan_keep"].click()
+        self.assertNotIn("登録と違う条件の確かめ", dlg._all_ctx().get("missing") or ())
+
+
+class TestEasyModelChangeClears(_Host):
+    """はじめてモードで型式・製品が替わったら、前の種類（両方の軸）と条件を残さない（2026-12-12）。"""
+
+    def test_kinds_and_conditions_cleared(self):
+        w = self.w
+        env = w.easy_machine_in_env()
+        env["set_model"]("TK-1")
+        w.easy_set_kind("セミ・駆動装置", False)
+        w.easy_set_kind("セミ・駆動装置", True)
+        w.e_wheel.setValue(12.0)
+        w.e_wstart.setValue(-180.0)
+        env["set_model"]("NEW-2")
+        self.assertEqual(w.chosen_kind(False), "")
+        self.assertEqual(w.chosen_kind(True), "")
+        self.assertEqual(w.e_wheel.value(), w._easy_cond_defaults["wheel"])
+        self.assertEqual(w.e_wstart.value(), w._easy_cond_defaults["wstart"])

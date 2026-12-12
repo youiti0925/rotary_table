@@ -14418,6 +14418,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_rend.setValue(270.0)
         self.e_rend.setSuffix(" °")
         self.box_rend, self.l_rend = field_box("再現終了", self.e_rend)
+        # 測定条件の初めの値（はじめてモードで別の型式に替えたとき、登録の無い欄をここへ戻す）
+        self._easy_cond_defaults = {k: getattr(self, a).value() for k, a in self._EASY_COND.items()}
 
         # 主点評価・バックラッシ手動補正（分割系のみ）
         self.e_evald = QtWidgets.QSpinBox()
@@ -15749,8 +15751,11 @@ class MainWindow(QtWidgets.QMainWindow):
         kinds = KR.kinds_for(self.kind_table, model, self.is_tilt())
         if model != getattr(self, "_kind_model", None):
             if getattr(self, "_kind_model", None) is not None:
-                self.measure_kind = ""            # 別の型式に替えた: 前の型式の選びを持ち越さない
                 self.measure_scale = ""           # 特殊な条件（条件の名前）も標準に戻す
+                # 別の型式に替えた: 前の型式の選びを持ち越さない。回転・傾斜の両方（今の軸だけ消していて、
+                # もう片方の軸の「駆動装置」が次の型式に残っていた。2026-12-12 本物の画面）
+                for _t in (False, True):
+                    self.kind_by_axis[_t] = ""
             self._kind_model = model
             self._kind_user_none = False
         if not model:
@@ -17807,7 +17812,8 @@ class MainWindow(QtWidgets.QMainWindow):
             raise RuntimeError("入れていない欄があります: " + "、".join(missing))
         self.start()
         if self.seq is None:
-            raise RuntimeError("取込を始められませんでした")
+            raise RuntimeError(getattr(self, "_start_refused", "") or
+                               "理由が分かりません。主画面の下の帯に出ている文を見てください")
 
     def easy_save(self):
         """セーブ（測定の画面の「セーブ」と同じ。上書きの確認などは、今までどおり出る）。"""
@@ -17833,6 +17839,16 @@ class MainWindow(QtWidgets.QMainWindow):
     _EASY_COND = {"wheel": "e_wheel", "worm": "e_worm", "range": "e_range", "start": "e_start",
                   "wstart": "e_wstart", "wend": "e_wend", "blocks": "e_blocks", "repeats": "e_repeats",
                   "rstart": "e_rstart", "rend": "e_rend"}
+
+    def easy_reset_conditions(self):
+        """はじめてモードで型式・製品が替わったとき: 測定条件を初めの値にもどす（そのあと新しい型式の登録が入る）。
+        登録の無い型式に、前の製品の条件が残って「これから測る中身」に出ていた（2026-12-12 本物の画面）。"""
+        for k, v in (getattr(self, "_easy_cond_defaults", None) or {}).items():
+            try:
+                self.easy_cond_set(k, v)
+            except Exception:
+                pass
+        self._tilt_range_ok = False
 
     def easy_cond_get(self):
         return {k: getattr(self, a).value() for k, a in self._EASY_COND.items()}
@@ -17920,6 +17936,84 @@ class MainWindow(QtWidgets.QMainWindow):
                 out.append(f"{KR.label(mk)}の測り方としては登録できませんでした: {e}")
         return out
 
+    def easy_once_masters(self, base):
+        """「今回だけ手で入れる」: 型式の測り方を、主画面の値にした写し（登録はしない）。機械に送るプログラムを作るのに使う。"""
+        model = self.e_model.text().strip()
+        m = dict(base or {})
+        if not model:
+            return m
+        keys = {"回転分割": "user_rotary", "傾斜分割": "user_tilt",
+                "回転再現": "user_rotary_repeat", "傾斜再現": "user_tilt_repeat"}
+        for name, spec in condition_targets().items():
+            try:
+                rec = condition_record(self, spec)
+            except Exception:
+                rec = None
+            if rec:
+                k = keys[name]
+                m[k] = dict(m.get(k) or {})
+                m[k][model.upper()] = rec
+        return m
+
+    def easy_register_state(self):
+        """保存後の画面の「この測定条件で登録する」用。いまの型式・種類・軸の登録が、画面の条件と同じか。
+        {"ok","why","model","kind","label","tilt","had","same","axes":{"傾斜":bool,"回転":bool}}"""
+        model = self.e_model.text().strip()
+        kind = self.chosen_kind()
+        tilt = self.is_tilt()
+        if not model:
+            return {"ok": False, "why": "型式が入っていないので登録できません"}
+        if not kind:
+            return {"ok": False, "why": "測定の種類（モーター／駆動装置／フルクロ）を選ぶと登録できます"}
+        rec = self.kind_screen_values()
+        cur, _p, _e = KR.resolve(self.kind_table, model, tilt, kind, self.measure_scale)
+
+        def same(a, b):
+            try:
+                return abs(float(a) - float(b)) < 1e-9
+            except (TypeError, ValueError):
+                return str(a or "").strip() == str(b or "").strip()
+        is_same = cur is not None and all(same(cur.get(k), v) for k, v in rec.items())
+        axes = {name: kind in KR.kinds_for(self.kind_table, model, t) for name, t in (("傾斜", True), ("回転", False))}
+        return {"ok": True, "why": "", "model": model, "kind": kind, "label": KR.label(kind), "tilt": tilt,
+                "had": cur is not None, "same": is_same, "axes": axes,
+                "what": "再現性" if self.is_repeat() else ("分割＋再現性" if self.is_combined() else "分割")}
+
+    def easy_plan_diff(self):
+        """主画面の条件が、型式・種類の登録と違う欄 [(欄, 登録の値, 画面の値)]。種類の登録を使っていないときは []。
+        2026-12-12 利用者: 主画面で手で変えた値で、黙って測らない。"""
+        model = self.e_model.text().strip()
+        kind = self.active_kind()
+        if not model or not kind:
+            return []
+        tilt = self.is_tilt()
+        cur, _p, _e = KR.resolve(self.kind_table, model, tilt, kind, self.measure_scale)
+        if cur is None:
+            return []
+        out = []
+        for k, v in self.kind_screen_values().items():
+            r = cur.get(k)
+            if r is None or str(r).strip() == "":
+                continue                                   # 登録が空の欄（歯数から決める等）は比べない
+            try:
+                same = abs(float(r) - float(v)) < 1e-9
+            except (TypeError, ValueError):
+                same = str(r).strip() == str(v).strip()
+            if not same:
+                out.append((k, f"{r}", f"{v}"))
+        return out
+
+    def easy_reset_to_registered(self):
+        """「登録どおりにもどす」: 型式・種類の登録をもう一度入れる（型式を入れたときと同じ読み込み）。"""
+        self.on_model_entered()
+
+    def easy_repeat_mode(self):
+        """いまが分割なら、同じ軸の再現性のモード名（"傾斜再現性" など）。再現性・まとめて測るときは ""。"""
+        if self.is_repeat() or self.is_combined():
+            return ""
+        name = "傾斜再現性" if self.is_tilt() else "回転再現性"
+        return name if name in MODES else ""
+
     def easy_next_mode(self, mode):
         self.mode_combo.setCurrentText(mode)
         self.on_model_entered()
@@ -17935,11 +18029,13 @@ class MainWindow(QtWidgets.QMainWindow):
         def set_model(m):
             if self.e_model.text().strip() != m:
                 self.e_model.setText(m)
+                self.easy_reset_conditions()      # 前の製品の条件を残さない（登録があれば、このあと入る）
                 self.on_model_entered()
         return {"settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
                 "client_factory": getattr(self, "_rz_client_factory", None), "port_open": getattr(self, "_rz_port_open", None),
                 "model_fn": lambda: self.e_model.text().strip(),
                 "kind_fn": lambda tilt=None: (self.active_kind(tilt), self.measure_scale),
+                "chosen_kind_fn": self.chosen_kind,
                 "kind_table_fn": lambda: self.kind_table,
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,
@@ -18314,8 +18410,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def start(self):
         self._after_save = None                  # 前の測定の「保存しました」の知らせは片づける
+        self._start_refused = ""                          # 始めなかった理由（はじめてモードが、理由と次の手を出す）
         missing = self.missing_required_fields()
         if missing:
+            self._start_refused = "入れていない欄があります: " + "、".join(missing)
             QtWidgets.QMessageBox.warning(
                 self,
                 "取込開始",
@@ -18323,13 +18421,17 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             return
         if self.is_tilt() and self.e_wend.value() <= self.e_wstart.value():
+            self._start_refused = (f"傾斜の終了角度（{self.e_wend.value():g}°）が開始角度（{self.e_wstart.value():g}°）より大きくありません。"
+                                   "主画面の開始・終了角度を直してから、もう一度")
             QtWidgets.QMessageBox.warning(
                 self, "取込開始", "終了角度は開始角度より大きくしてください"
             )
             return
         if not self._confirm_tilt_range():
+            self._start_refused = "傾斜の測る範囲を［いいえ］にしました。主画面の開始・終了角度を直してから、もう一度"
             return
         if not self._axis_gate_ok():                      # 2軸テーブル: 測らない軸が有効のままなら始めない
+            self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
         self.seq = self.build_sequence()

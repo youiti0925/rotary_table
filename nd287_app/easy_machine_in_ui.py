@@ -15,11 +15,11 @@ from PySide6 import QtCore, QtWidgets
 from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_client, focas_find, focas_ops
 from . import wizard_programs as WP
 
-PAGES = ("order", "unit", "connect", "decide", "write", "power", "prog")
+PAGES = ("order", "drive", "unit", "connect", "decide", "write", "power", "prog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
-STAGE_OF = {"order": "伝票番号", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
+STAGE_OF = {"order": "伝票番号", "drive": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
             "write": "書く", "power": "書く", "prog": "プログラム"}
-BACK = {"unit": "order", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
+BACK = {"drive": "order", "unit": "order", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -705,6 +705,8 @@ class MachineInPanel(QtWidgets.QWidget):
             if self._semi_busy or (self.two_axis() and self.measure_tilt is None):   # 2軸は、測る方を選んでから
                 return
             self._after_order()
+        elif self.page == "drive":
+            self.env["skip_machine"]()
         elif self.page == "unit":
             self._go("connect")
         elif self.page == "connect":
@@ -1173,7 +1175,19 @@ class MachineInPanel(QtWidgets.QWidget):
             div = WP.division_conditions(self._masters(), self._model(), tilt, kind=kind, scale=scale, kind_table=table)
         except Exception as e:
             div = {"params": None, "error": str(e)}
-        return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div, "detector": detector}
+        # 選べる種類は、登録の有無に関係なく3つとも（2026-12-12 利用者「フルクロが選択肢として一切出てこない」）。登録のある種類に ● を付ける
+        choices = list(KC.KINDS)
+        if detector == "semi":
+            choices = [k for k in choices if k in KR.SEMI_KINDS]
+        chosen = kind
+        fn = self.env.get("chosen_kind_fn")
+        if fn is not None:
+            try:
+                chosen = fn(tilt) or kind
+            except Exception:
+                pass
+        return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div, "detector": detector,
+                "choices": choices, "chosen": chosen}
 
     def _detector_kind(self, tilt):
         """測る軸の製品がフルクロなら、位置を読む検出器の選び（"full"＝製品どおり／"semi"＝セミクロにする）。違えば ""。"""
@@ -1198,16 +1212,19 @@ class MachineInPanel(QtWidgets.QWidget):
         elif cs.get("detector") == "semi" and not cs["kinds"]:
             self._lab(f"位置を読む検出器が「セミクロにする」なので、セミクロ（モーター・駆動装置）で測ります（{axis}）",
                       "color:#17212B; font-size:15px; font-weight:bold;")
-        if cs["kinds"] and cs.get("detector") != "full":
-            if cs["kind"]:
-                self._lab(f"測定の種類: {KR.label(cs['kind'])}（{axis}）", "color:#17212B; font-size:15px; font-weight:bold;")
+        choices = cs.get("choices") or cs["kinds"]
+        chosen = cs.get("chosen") or cs["kind"]
+        if choices and cs.get("detector") != "full":
+            if chosen:
+                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else "　この種類の登録はまだありません"),
+                          "color:#17212B; font-size:15px; font-weight:bold;")
             else:
-                self._lab(f"測定の種類を選んでください（{axis}）", AMBER)
-            if len(cs["kinds"]) > 1 or not cs["kind"]:
+                self._lab(f"測定の種類を選んでください（{axis}）" + ("　● は登録がある種類" if cs["kinds"] else ""), AMBER)
+            if True:
                 row = QtWidgets.QHBoxLayout()
-                for k in cs["kinds"]:
-                    on = k == cs["kind"]
-                    b = QtWidgets.QPushButton(("✓ " if on else "") + KR.label(k))
+                for k in choices:
+                    on = k == chosen
+                    b = QtWidgets.QPushButton(("✓ " if on else ("● " if k in cs["kinds"] else "")) + KR.label(k))
                     b.setObjectName("back")
                     b.setMinimumHeight(36)
                     if on:
@@ -1216,6 +1233,10 @@ class MachineInPanel(QtWidgets.QWidget):
                     row.addWidget(b)
                 row.addStretch(1)
                 self.extra.addLayout(row)
+        if chosen == "フル・スケール付き" and not cs.get("detector") and self.semi_opts and not getattr(self, "_semi_busy", False):
+            # 製品データ（伝票番号の .prm）がセミクロ: フルクロのパラメータ（スケール）は入っていない。測り方は型式から引けるが、機械に書く値は無い
+            self._lab("この製品データはセミクロ（スケールの設定なし）です。フルクロの測り方は型式の登録から入りますが、"
+                      "機械に書くフルクロのパラメータは、この製品データからは作れません。", AMBER)
         div = cs["div"] or {}
         if div.get("params"):
             if self._cond_once():
@@ -1223,7 +1244,7 @@ class MachineInPanel(QtWidgets.QWidget):
             else:
                 self._lab("測り方: " + (div.get("source") or "登録あり"), GREY)
             return
-        if cs["kinds"] and not cs["kind"]:
+        if cs["kinds"] and not chosen:
             return                                       # 種類を選べば決まる
         once = False
         try:
@@ -1787,8 +1808,33 @@ class MachineInPanel(QtWidgets.QWidget):
             pass
 
     def _after_order(self):
-        """製品が決まった。合う号機の一覧を出す（選ぶのは人）。"""
-        self._go("unit")
+        """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。"""
+        self._go("drive" if self._drive_kind() else "unit")
+
+    def _drive_kind(self):
+        """測る軸の種類が「駆動装置」か。駆動装置はモーターと制御装置がセットなので、社内の号機は使わない（2026-12-12 利用者）。"""
+        fn = self.env.get("chosen_kind_fn") if isinstance(self.env, dict) else None
+        if fn is None or not self.products:
+            return False
+        try:
+            tilt = bool(self.measure_tilt) if self.two_axis() else bool(WP.decide_kind([p["kind"] for p in self.products])[0])
+            return fn(tilt) == "セミ・駆動装置"
+        except Exception:
+            return False
+
+    # ---------------------------------------------------------------- ② 駆動装置で測る（号機を使わない）
+    def _page_drive(self):
+        self._set_bands([])
+        self.art.set_svg(easy_art.kinds([(p["kind"], "駆動装置") for p in self.products], ok=True))
+        self.lbl_title.setText("駆動装置で測ります（号機は使いません）")
+        self.lbl_text.setText("駆動装置は、モーターと制御装置がセットになっています。社内の号機の制御装置にはつなぎません。"
+                              "号機を選ぶ・つなぐ・パラメータを書く・プログラムを送るは、飛ばします。")
+        self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置側の操作の手順は、まだ画面にありません"
+                  "（教えてもらえれば入れます）。", AMBER)
+        self._lab("号機で測るときは、もどって「何を測る？」をモーターかフルクロに選び直してください。",
+                  f"color:#5A6876; font-size:{self._fs(13)}px;")
+        self.b_main.setText("測る準備へ進む ▶")
+        self.b_main.setEnabled(True)
 
     # ---------------------------------------------------------------- ② 号機（合う一覧から人が選ぶ）
     def _page_unit(self):

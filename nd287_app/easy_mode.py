@@ -1872,7 +1872,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         for a in self._kind_axes():
             s = a.get("state") or {}
             ch = s.get("chosen") or ""
-            if ch and ch not in (s.get("kinds") or []):
+            names = [k.get("kind") if isinstance(k, dict) else k for k in (s.get("kinds") or [])]
+            if ch and ch not in names:
                 continue
             out.append(a)
         return out

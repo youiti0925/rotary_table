@@ -17533,6 +17533,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "client_factory": getattr(self, "_rz_client_factory", None), "port_open": getattr(self, "_rz_port_open", None),
                 "model_fn": lambda: self.e_model.text().strip(),
                 "kind_fn": lambda tilt=None: (self.active_kind(tilt), self.measure_scale),
+                "chosen_kind_fn": self.chosen_kind,
                 "kind_table_fn": lambda: self.kind_table,
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,

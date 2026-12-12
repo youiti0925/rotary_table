@@ -1333,3 +1333,24 @@ class TestPanelPrograms(PanelBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDriveKindSkipsUnit(PanelBase):
+    """駆動装置はモーターと制御装置がセット: 号機を選ぶ・つなぐ・書く・送るを飛ばす（2026-12-12 利用者）。"""
+
+    def test_drive_goes_to_drive_page_and_skips(self):
+        skipped = []
+        p = self.panel(chosen_kind_fn=lambda tilt=None: "セミ・駆動装置", skip_machine=lambda: skipped.append(1))
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._main()
+        self.assertEqual(p.page, "drive")
+        self.assertIn("号機は使いません", p.lbl_title.text())
+        p._main()
+        self.assertEqual(skipped, [1])
+        p._prev()
+
+    def test_motor_still_goes_to_unit(self):
+        p = self.panel(chosen_kind_fn=lambda tilt=None: "セミ・モーター")
+        self.to_unit(p)

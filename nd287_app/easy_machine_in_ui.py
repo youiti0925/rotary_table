@@ -1266,8 +1266,11 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.extra.addLayout(row)
         if chosen == "フル・スケール付き" and not cs.get("detector") and self.semi_opts and not getattr(self, "_semi_busy", False):
             # 製品データ（伝票番号の .prm）がセミクロ: フルクロのパラメータ（スケール）は入っていない。測り方は型式から引けるが、機械に書く値は無い
-            self._lab("この製品データはセミクロ（スケールの設定なし）です。フルクロの測り方は型式の登録から入りますが、"
-                      "機械に書くフルクロのパラメータは、この製品データからは作れません。", AMBER)
+            # 作れないと言うだけでなく、どうなるか・今できることを書く（洗い出し B13）
+            self._lab("この製品データはセミクロ（スケールの設定なし）なので、フルクロのパラメータは作れません。"
+                      "フルクロで測るときは、機械がフルクロになっていれば、機械とつながった頁で"
+                      "「パラメータは書かない（測定プログラムだけ送る）」を選びます。"
+                      "フルクロの製品データ（別の伝票番号）があれば、上でその番号を入れ直します。", AMBER)
         axis_ja = "傾斜" if cs["tilt"] else "回転"
         no_semi = any(o.get("full") and o.get("kind") == axis_ja and o.get("stop") for o in (self.semi_opts or []))   # セミクロにできない製品
         if (chosen == "フル・スケール付き" or cs.get("detector") == "full") and self.env.get("cond_flow") and not no_semi:

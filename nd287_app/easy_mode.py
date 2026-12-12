@@ -2037,6 +2037,17 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                                                   ("one", "両方", A.choice_kind("one")))),
                 ("cond_tilt", "回転ですか、傾斜ですか", ((False, "回転", A.choice_tilt(False)), (True, "傾斜", A.choice_tilt(True)))))
         self._model_edit()
+        if self.ctx.get("cond_return") is not None:
+            # 測るの流れの途中から来た: 何を測るか・回転か傾斜かは、もう決まっている。聞き直さず、決まったことだけ見せる（洗い出し B11）
+            names = {"division": "分割だけ", "repeat": "再現性だけ", "one": "分割と再現性の両方"}
+            lb = QtWidgets.QLabel(f"今回測るもの: {names.get(self.ctx.get('cond_kind'), '')}・"
+                                  f"{'傾斜' if self.ctx.get('cond_tilt') else '回転'}（前の頁で決めました）。"
+                                  "このまま「次へ」で、測る刻みを入れます。")
+            lb.setWordWrap(True)
+            lb.setObjectName("cond_kind_fixed")
+            lb.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
+            self.extra.addWidget(lb)
+            return
         for key, head, opts in rows:
             lb = QtWidgets.QLabel(head)
             lb.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")

@@ -18197,6 +18197,16 @@ class MainWindow(QtWidgets.QMainWindow):
         name = "傾斜再現性" if self.is_tilt() else "回転再現性"
         return name if name in MODES else ""
 
+    def easy_set_mode_tilt(self, tilt):
+        """測る軸だけを替える（分割／再現性の別はそのまま）。同じなら何もしない。"""
+        if self.is_tilt() == bool(tilt):
+            return
+        cur = self.current_mode()
+        new = cur.replace("回転", "傾斜") if tilt else cur.replace("傾斜", "回転")
+        if new in MODES and new != cur:
+            self.mode_combo.setCurrentText(new)
+            self.on_model_entered()
+
     def easy_next_mode(self, mode):
         self.mode_combo.setCurrentText(mode)
         self.on_model_entered()
@@ -18221,6 +18231,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "chosen_kind_fn": self.chosen_kind,
                 "now": self.now,                            # 今回なにを測るか（1か所）
                 "plan_fn": self.easy_plan,                  # 製品の頁で、測る中身（点数・条件・規格）を見せる
+                "set_mode_tilt": self.easy_set_mode_tilt,   # 製品の頁で測る軸を選んだ: 主画面の測り方も同じ軸に
                 "kind_table_fn": lambda: self.kind_table,
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,

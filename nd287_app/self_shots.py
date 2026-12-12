@@ -943,15 +943,28 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         p = panel(d)
         seiban(p, "50015213")
         snap(d, "1-02_製品の頁_傾斜は聞き直さない", f"測る方 {p.measure_tilt}")
-        p._cond_pick_kind("フル・スケール付き")
+        p._cond_pick_kind("セミ・モーター")
         pump(10)
-        snap(d, "1-03_フルクロを選ぶ")
+        snap(d, "1-03_モーターを選ぶ_測る中身は傾斜")
+        if p.b_main.isEnabled():
+            p._main()
+            pump(20)
+        snap(d, "1-04_号機の一覧")
+        return w, d
+
+    def s1b():
+        w, d = fresh("TWA-200", "回転分割")
+        d._start_flow("measure")
+        enter(d, "cond_check")
+        p = panel(d)
+        seiban(p, "50015213")
         p._cond_pick_kind("セミ・駆動装置")
         pump(10)
-        snap(d, "1-04_駆動装置を選ぶ")
-        p._main()
-        pump(20)
-        snap(d, "1-05_駆動装置_号機を使わない頁")
+        snap(d, "1-05_回転_駆動装置を選ぶ")
+        if p.b_main.isEnabled():
+            p._main()
+            pump(20)
+        snap(d, "1-06_駆動装置_号機を使わない頁")
         return w, d
 
     def s2():
@@ -1050,7 +1063,12 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         p._cond_pick_kind("セミ・モーター")
         pump(10)
         p.unit = "29"
+        p._prog_axis = "Z"
         p._prog_make_plan()
+        try:
+            p._prog_pick_axis("Z")
+        except Exception:
+            pass
         p._go("prog")
         pump(20)
         snap(d, "8-01_プログラムを送る頁_カスタマイズのボタン")
@@ -1068,7 +1086,7 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         return w, d
 
     try:
-        for name, fn in (("場面0", s0), ("場面1", s1), ("場面2", s2), ("場面3", s3), ("場面4", s4), ("場面5", s5), ("場面6", s6),
+        for name, fn in (("場面0", s0), ("場面1", s1), ("場面1b", s1b), ("場面2", s2), ("場面3", s3), ("場面4", s4), ("場面5", s5), ("場面6", s6),
                          ("場面7", s7), ("カスタマイズ", s8)):
             if not scene(name, fn):
                 code = 1

@@ -1439,6 +1439,7 @@ class MachineInPanel(QtWidgets.QWidget):
         now = self.env.get("now") if isinstance(self.env, dict) else None
         if now is not None:                            # 1か所の入れ物にも書く（帯・測り方の頁はここを読む）
             now.set(tilt=bool(v))
+        self._sync_host_tilt(bool(v))
         self._apply_connect()
         self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
         for ms in (260, 400):                          # 下に出た「今回、制御装置につなぐのは」が見えるように
@@ -1446,6 +1447,17 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _keep_bands(self):
         return []
+
+    def _sync_host_tilt(self, tilt):
+        """測る軸（回転／傾斜）を、主画面の測り方にも合わせる。製品の頁の「測る中身」は主画面の条件から出すので、
+        傾斜を選んでも「回転分割・1周を10°ごと」と出ていた（2026-12-13 写真）。"""
+        fn = self.env.get("set_mode_tilt") if isinstance(self.env, dict) else None
+        if fn is None:
+            return
+        try:
+            fn(bool(tilt))
+        except Exception:
+            pass
 
     # ---------------------------------------------------------------- 伝票番号が無いとき（修理品など）: 型式でさがす
     KATA_MAX = 30                                  # 札を並べる上限（多いときは型式を詳しく入れてもらう）
@@ -1824,6 +1836,11 @@ class MachineInPanel(QtWidgets.QWidget):
             self.rd, self._rd_unit = None, ""
         now = self.env.get("now") if isinstance(self.env, dict) else None
         mt = now.tilt if (now is not None and now.model and now.tilt is not None) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
+        if self.products and not self.two_axis():          # 1軸の製品: 製品の軸で測る。主画面の測り方も合わせる
+            try:
+                self._sync_host_tilt(bool(WP.decide_kind([p["kind"] for p in self.products])[0]))
+            except Exception:
+                pass
         if mt is not None and self.products and self.two_axis():
             # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
             self.measure_tilt = bool(mt)

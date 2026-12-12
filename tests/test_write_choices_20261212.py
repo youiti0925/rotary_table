@@ -825,3 +825,16 @@ class TestProgCustomize(PanelBase):
         self.assertEqual(p._prog_custom["fanuc_dwell_sec"], 3.0)
         self.assertFalse(p._prog_custom["fanuc_counter_reset"])
         self.assertTrue(any("登録と違います" in l for l in p._prog_custom_lines()))
+
+
+class TestPanelSyncsHostTilt(PanelBase):
+    """製品の頁で傾斜を選んだら、主画面の測り方も傾斜にする（測る中身が回転のまま出ていた。2026-12-13 写真）。"""
+
+    def test_measure_pick_calls_set_mode_tilt(self):
+        got = []
+        p = self.panel()
+        p.env["set_mode_tilt"] = got.append
+        p._measure_pick(True)
+        self.assertEqual(got[-1], True)
+        p._measure_pick(False)
+        self.assertEqual(got[-1], False)

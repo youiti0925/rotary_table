@@ -2972,6 +2972,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.show_photo = self.b_photo.isChecked()
         self._refresh()
 
+    def _kinds_registered(self):
+        """今の軸に、種類別の登録があるか（まだ選んでいなくても）。"""
+        try:
+            return bool(self.host.easy_kind_state(self.host.is_tilt()).get("kinds"))
+        except Exception:
+            return False
+
     def _plan_html(self, shrink=1.0):
         """これから測る中身（host.easy_plan。読むだけ）。出せなければ ""（絵のまま）。shrink＝箱に入らないとき字を小さくする倍率。"""
         try:
@@ -2999,8 +3006,18 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'
             elif self.ctx.get("cond_once") == p.get("model"):
                 src_html += f'<span style="color:#7A5200;">● {name}: 今回だけ、手で入れた値です（登録していません）</span><br>'
+            elif not p.get("kind") and self._kinds_registered():
+                # 種類別の登録はあるのに、まだ種類を選んでいない: 「登録がありません」と言わない（2026-12-13 写真 RTT-112,CA）
+                src_html += f'<span style="color:#7A5200;">● {name}: 測定の種類を選ぶと、種類別の登録から入ります</span><br>'
             else:
                 src_html += f'<span style="color:#C8362B;">✕ {name}: この型式は、まだ登録がありません</span><br>'
+        if src_html and "●" in src_html and "種類を選ぶと" in src_html and "✓" not in src_html:
+            k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink
+            return (f'<div style="font-size:{max(10, int(14 * k0))}px; color:#5A6876; font-weight:700;">これから測る中身</div>'
+                    f'<div style="font-size:{int(23 * k0)}px; font-weight:900;">{p["model"]}　{mode}</div>'
+                    f'<div style="font-size:{max(10, int(14 * k0))}px; margin-top:4px;">{src_html}</div>'
+                    f'<div style="font-size:{int(17 * k0)}px; margin-top:8px; color:#7A5200;"><b>測定の種類を選んでください。</b><br>'
+                    '選ぶと、点数と測り方がここに出ます。</div>')
         if src_html and "✕" in src_html and "✓" not in src_html and "●" not in src_html:
             # 登録が無い型式に、画面に残っている（前の製品の）値を出さない。登録か手で入れるまで「まだ決まっていません」（洗い出し A3）
             k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink

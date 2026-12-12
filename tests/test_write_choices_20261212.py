@@ -599,3 +599,55 @@ class TestPatternWalkFixes2(PanelBase):
         p2.start()
         self.assertTrue(p2._no_data)
         self.assertEqual(p2.products[0]["kind"], "傾斜")
+
+
+class TestPatternWalkFixes3(PanelBase):
+    def test_connect_failure_art_says_failed(self):
+        from nd287_app import easy_art
+        self.assertIn("つながりませんでした", easy_art.plug(False, failed=True))
+        self.assertIn("機械を読んでいます", easy_art.plug(False))
+
+    def test_seiban_search_drops_old_kata_result(self):
+        p = self.panel()
+        p.start()
+        p.kata_res = {"groups": []}
+        p.e_seiban.setText("50014984")
+        p._search()
+        self.assertIsNone(p.kata_res)
+
+
+class TestSkipKeepsChoice(unittest.TestCase):
+    def test_keep_wiz_choice_sets_tilt_mode(self):
+        from nd287_app.easy_mode import EasyModeDialog
+
+        class Combo:
+            def __init__(s):
+                s.t = "回転分割"
+
+            def setCurrentText(s, t):
+                s.t = t
+
+        class Edit:
+            def __init__(s, t):
+                s.t = t
+
+            def text(s):
+                return s.t
+
+            def setText(s, t):
+                s.t = t
+
+        class Host:
+            mode_combo = Combo()
+            e_model = Edit("")
+
+            def current_mode(s):
+                return s.mode_combo.t
+
+        d = EasyModeDialog.__new__(EasyModeDialog)
+        d.host = Host()
+        d.ctx = {}
+        d._keep_wiz_choice({"model": "TWA-200", "measure_kind": "傾斜", "kinds": ["傾斜", "回転"], "query": "50015213"})
+        self.assertEqual(d.host.mode_combo.t, "傾斜分割")
+        self.assertEqual(d.host.e_model.t, "TWA-200")
+        self.assertEqual(d.ctx["two_axis_done"], ["傾斜"])

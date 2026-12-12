@@ -938,7 +938,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._btn("つなぐ", self._read)
             self.b_main.setEnabled(False)
             return
-        self.art.set_svg(easy_art.plug(bool(rd["ok"])))
+        self.art.set_svg(easy_art.plug(bool(rd["ok"]), failed=not rd["ok"]))
         if not rd["ok"]:
             self._set_bands([])
             self.lbl_title.setText("機械につながりません")

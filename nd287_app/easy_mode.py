@@ -3170,11 +3170,42 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     # ------------------------------------------------------------ 押すもの
     def _skip_machine(self):
+        res = {}
+        w = self._wiz
+        if w is not None and type(w).__name__ == "MachineInPanel":   # 製品の頁で選んだ製品・測る方は残す（飛ばすと回転分割に戻っていた。2026-12-12 本物の画面）
+            try:
+                res = dict(w.result() or {})
+            except Exception:
+                res = {}
         if self._wiz is not None and not self._close_wizard():
             return
         self._rz_skip_machine()
         self.ctx["skip_machine"] = True
-        self._render()
+        self._keep_wiz_choice(res)
+        if res:                                            # 画面の中の「機械に入れずに進む」: 次の手順へ（同じ頁に戻ると、また選ぶように見えた）
+            QtCore.QTimer.singleShot(0, self._next)
+        else:
+            self._render()
+
+    def _keep_wiz_choice(self, res):
+        """機械に入れずに進むとき: 伝票番号で決まった型式・測る方（傾斜/回転）を、測定の画面に入れる。"""
+        if not res:
+            return
+        try:
+            if res.get("measure_kind"):
+                done = list(self.ctx.get("two_axis_done") or [])
+                if res["measure_kind"] not in done:
+                    done.append(res["measure_kind"])
+                self.ctx["two_axis_done"] = done
+                self.ctx["two_axis_query"] = res.get("query") or ""
+            if res.get("model") and not self.host.e_model.text().strip():
+                self.host.e_model.setText(str(res["model"]))
+            mode = self._mode_for_kinds(self.host.current_mode(),
+                                        [res["measure_kind"]] if res.get("measure_kind") else res.get("kinds"))
+            if mode and mode != self.host.current_mode():
+                self.host.mode_combo.setCurrentText(mode)
+        except Exception:
+            pass
 
     def _open_wizard_inside(self):
         """かんたん作成を、この画面の中に入れる（別の窓を開かない）。開いている間は、機械を読む係を止める。"""

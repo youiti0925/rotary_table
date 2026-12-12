@@ -221,3 +221,19 @@ class TestWizardUse(WizardBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestModelChangeResets(MainBase):
+    def test_typed_new_model_does_not_keep_previous_conditions(self):
+        w = self.make()
+        w.e_model.setText("REG-1")
+        w._on_model_typed()
+        w._on_variant("客先指定")
+        self.assertEqual(w.e_wheel.value(), 5.0)
+        default = w._easy_cond_defaults["wheel"]
+        w.e_model.setText("NOREG-9")
+        w._on_model_typed()
+        self.assertEqual(w.e_wheel.value(), default)               # 前の型式の 5 が残らない
+        w.e_wheel.setValue(7.5)
+        w._on_model_typed()                                         # 同じ型式のまま（欄を出ただけ）は消さない
+        self.assertEqual(w.e_wheel.value(), 7.5)

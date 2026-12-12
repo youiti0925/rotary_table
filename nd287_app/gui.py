@@ -15237,7 +15237,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self, "設定ファイル", err))
         # 起動後にマスタの欠落を確認して、見つからなければ画面が出てから警告する
         QtCore.QTimer.singleShot(300, self.warn_missing_masters)
-        self.e_model.editingFinished.connect(self.on_model_entered)
+        self.e_model.editingFinished.connect(self._on_model_typed)
 
         self.on_mode_changed(self.mode_combo.currentText())
 
@@ -16221,9 +16221,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.master_cond = find_entry(self.masters["conditions"], text)
         self.master_judge = find_entry(self.masters["judgement"], text)
 
+    def _on_model_typed(self):
+        """型式を手で入れ終えた。別の型式に替えたなら、前の型式の測定条件を初めの値にもどしてから登録を入れる
+        （登録の無い型式に、前の製品の刻み・主点評価などが残らないように。はじめてモードと同じ。2026-12-12）。"""
+        model = self.e_model.text().strip().upper()
+        prev = getattr(self, "_model_seen", None)
+        if prev is not None and model and model != prev and not self.is_capturing():
+            self.easy_reset_conditions()
+        self.on_model_entered()
+
     def on_model_entered(self):
         """型式入力で測定条件を自動適用する（中身は _apply_model_conditions）。そのあと、登録が無い・登録と違う、の知らせを出し直す。"""
         self._reg_applied = False
+        self._model_seen = self.e_model.text().strip().upper()
         self._apply_model_conditions()
         try:
             self._snap_registered()

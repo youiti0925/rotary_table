@@ -84,6 +84,18 @@ class Planner:
         from . import model_standard
         return model_standard.register(g, path=self.w.model_standard_path())
 
+    def use_kinds(self, kinds):
+        """つなぐ製品を種別で絞る（2軸の製品で、今回つなぐのは傾斜だけ・回転だけ）。kinds=None で全部にもどす。
+        かんたん作成の製品のチェックを付け外しする（書く中身・号機の候補・軸の決め方がみな、このチェックに従う）。"""
+        for f in self.w._files:
+            if f.get("chk") is None:
+                continue
+            on = kinds is None or f.get("kind") in kinds
+            if f.get("_all_on") is None:
+                f["_all_on"] = f["chk"].isChecked()
+            f["chk"].setChecked(bool(f["_all_on"]) and on)
+        return self._products()
+
     def use_group(self, g):
         """一覧から選んだ1行を、伝票番号で探したときと同じ形で使う（かんたん作成の use_product_group）。"""
         self.w.use_product_group(g)
@@ -615,7 +627,7 @@ class MachineInPanel(QtWidgets.QWidget):
                "unit": self.unit, "program_manual": not self.prog_sent, "panel": True,
                "semi_written": any(self.semi_on(i) for i in range(len(self.products))),       # 連続測定: 実際にセミクロの値で書いたか
                "has_full_product": any(o.get("full") for o in self.semi_opts)}
-        out["kinds"] = [str(p.get("kind") or "") for p in (self.products or [])]
+        out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
             out["query"] = self.e_seiban.text().strip()       # 2軸のもう片方を測るとき、同じものを入れ直す
         except (AttributeError, RuntimeError):
@@ -1167,9 +1179,56 @@ class MachineInPanel(QtWidgets.QWidget):
         self._masters_cache = None
         self._render_keep()
 
+    connect_both = False
+    _filtered = False
+    products_all = ()
+
     def two_axis(self):
-        """製品が傾斜と回転の2つ（2軸テーブル）。"""
-        return {str(p.get("kind") or "") for p in (self.products or [])} >= {"傾斜", "回転"}
+        """製品が傾斜と回転の2つ（2軸テーブル）。つなぐ軸を絞っても、製品としては2軸。"""
+        prods = (self.products_all if getattr(self, "_filtered", False) else self.products) or []
+        return {str(p.get("kind") or "") for p in prods} >= {"傾斜", "回転"}
+
+    def _apply_connect(self):
+        """2軸の製品: 今回つなぐ軸（測る軸だけ／両方）で、製品と号機の候補を絞り直す（2026-12-12 利用者
+        「傾斜だけとか回転だけならもっと制御装置増える。前提条件を最初に聞かないとだめ」）。"""
+        if not self.two_axis() or self.measure_tilt is None:
+            return
+        if not getattr(self, "_filtered", False):
+            self.products_all = list(self.products)
+        kinds = None if self.connect_both else {"傾斜" if self.measure_tilt else "回転"}
+        try:
+            prods = self.planner.use_kinds(kinds)
+        except Exception:
+            return
+        if kinds is None:
+            self.products, self._filtered = list(self.products_all), False
+        else:
+            # 製品の札は、製品の頁で決めたもの（products_all）から種別で選ぶ（かんたん作成のチェックも上で同じに付け外し済み）
+            self.products, self._filtered = [x for x in self.products_all if x.get("kind") in kinds], True
+        self.job, self.rows, self._job_error = None, [], ""
+        self.excluded, self.job_full = None, None
+        self.semi, self.semi_report, self._semi_searched, self._semi_busy = [False] * len(self.products), [], set(), False
+        self._semi_forced = set()
+        self.cand = self.planner.candidates() if self.products else {"units": [], "assign": {}, "notes": []}
+        if self.unit not in self.cand["units"]:
+            self.unit = ""
+            self.rd, self._rd_unit = None, ""
+        self._refresh_semi()
+
+    def connect_line(self):
+        """号機の一覧の上に出す前提の一行。2軸でなければ ""。"""
+        if not self.two_axis() or self.measure_tilt is None:
+            return ""
+        if self.connect_both:
+            return "傾斜と回転の両方（2軸）をつなぐ前提で絞っています"
+        k = "傾斜" if self.measure_tilt else "回転"
+        p = next((x for x in self.products if x.get("kind") == k), {})
+        return f"{k}だけ（{p.get('cap') or '容量不明'}×1軸）をつなぐ前提で絞っています"
+
+    def _connect_pick(self, both):
+        self.connect_both = bool(both)
+        self._apply_connect()
+        self._render_keep()
 
     def _measure_choice(self):
         """2軸: 今回測るのは傾斜か回転か。初めはどちらも選ばない（取り違えると、測る軸・取り外す軸・プログラム・保存の名前が全部違う）。"""
@@ -1187,9 +1246,26 @@ class MachineInPanel(QtWidgets.QWidget):
         self.extra.addLayout(row)
         if self.measure_tilt is None:
             self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER)
+            return
+        k = "傾斜" if self.measure_tilt else "回転"
+        self._lab("今回、制御装置につなぐのは（号機の一覧は、これで絞ります）", "color:#17212B; font-size:15px; font-weight:bold;")
+        row = QtWidgets.QHBoxLayout()
+        self.connect_btns = {}
+        for both, text in ((False, f"{k}だけつなぐ（1軸）"), (True, "両方つなぐ（2軸）")):
+            b = QtWidgets.QPushButton(text + ("　✓" if bool(self.connect_both) is both else ""))
+            b.setObjectName("back")
+            b.setMinimumHeight(38)
+            b.setCheckable(True)
+            b.setChecked(bool(self.connect_both) is both)
+            b.clicked.connect(lambda _c=False, bb=both: self._connect_pick(bb))
+            row.addWidget(b)
+            self.connect_btns[both] = b
+        row.addStretch(1)
+        self.extra.addLayout(row)
 
     def _measure_pick(self, v):
         self.measure_tilt = bool(v)
+        self._apply_connect()
         self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
 
     def _keep_bands(self):
@@ -1544,6 +1620,9 @@ class MachineInPanel(QtWidgets.QWidget):
         """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
         self._no_data = False
         self.products = products
+        self.products_all = list(products)                 # 2軸の製品の両方（つなぐ軸を絞っても、こちらは残す）
+        self.connect_both = False                          # 2軸の製品で、今回つなぐのは測る軸だけ（初め）。両方なら True
+        self._filtered = False
         self.measure_tilt = None                           # 製品が変わったら、測る方は選び直す
         self.job, self.rows, self._job_error = None, [], ""
         self.excluded, self.job_full, self.soft = None, None, M.SOFT_DEFAULT
@@ -1600,6 +1679,9 @@ class MachineInPanel(QtWidgets.QWidget):
             self.lbl_text.setText(f"この製品を動かせる号機は {len(units)} 台です。目の前の機械の号機を選んでください。"
                                   "無ければ、一覧を見て探しに行きます" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
+        if self.connect_line():                                # 前提（何軸つなぐか）を一覧の上に出す。違えば製品の頁で変える
+            self._lab(self.connect_line(), AMBER)
+            self._btn("つなぐ軸を変える（製品の頁へ）", lambda: self._go("order"), "back")
         self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap:
             self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",

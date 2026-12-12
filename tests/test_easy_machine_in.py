@@ -795,6 +795,7 @@ class TestPanelNewOrder(PanelBase):
         self.assertEqual(p.page, "order")
         p.measure_btns[True].click()                                   # 傾斜を測る
         self.assertTrue(p.measure_tilt)
+        p.connect_btns[True].click()                                   # 今回つなぐのは両方（2軸）
         self.assertTrue(p.b_main.isEnabled())
         p._main()
         TestPanel.pick(self, p, "23")

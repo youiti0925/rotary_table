@@ -466,3 +466,25 @@ class TestFinishRegister(PanelBase):
         dlg._unsaved = lambda: False
         b[0].click()
         self.assertTrue(dlg.ctx["other_preset"]["measure_tilt"])
+
+
+class TestConnectOneAxis(PanelBase):
+    """2軸の製品: 今回つなぐのは測る軸だけ（初め）。号機は1軸で絞り、一覧の上に前提を出す（2026-12-12 利用者）。"""
+
+    def test_one_axis_by_default_and_both_on_request(self):
+        p = self.panel()
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        one = p.products[0]
+        two = [dict(one, kind="傾斜", cap="40A"), dict(one, kind="回転", cap="40A")]
+        p._set_products(two)
+        p._render()
+        p.measure_btns[True].click()
+        self.assertEqual([x["kind"] for x in p.products], ["傾斜"])
+        self.assertTrue(p.two_axis())
+        self.assertIn("傾斜だけ（40A×1軸）", p.connect_line())
+        p.connect_btns[True].click()
+        self.assertEqual([x["kind"] for x in p.products], ["傾斜", "回転"])
+        self.assertIn("両方", p.connect_line())
+        self.assertEqual(p.result()["kinds"], ["傾斜", "回転"])

@@ -82,7 +82,7 @@ class TestProgramsByKind(unittest.TestCase):
 
     def test_motor_uses_tooth_division(self):
         d = WP.division_conditions(self.masters, "TK-1", False, kind="セミ・モーター", kind_table=self.t)
-        self.assertAlmostEqual(d["params"]["wheel_pitch"], 0.5)          # 360/72/10
+        self.assertAlmostEqual(d["params"]["wheel_pitch"], 5.0)          # 360/72（歯数ぶんの等分）
         self.assertEqual((d["params"]["wheel_start"], d["params"]["wheel_end"]), (0.0, 360.0))
         self.assertNotIn("error", d)
         self.assertIn("モーター", d["source"])
@@ -108,7 +108,7 @@ class TestProgramsByKind(unittest.TestCase):
         plan = WP.make_plan({}, self.masters, "TK-1", ["R"], kind="セミ・モーター", kind_table=self.t)
         self.assertEqual(plan["problems"], [])
         self.assertTrue(plan["programs"])
-        self.assertIn("0.5°ごとに 721点", plan["programs"][0]["lines"][plan["programs"][0]["numbers"][0]])
+        self.assertIn("5°ごとに 73点", plan["programs"][0]["lines"][plan["programs"][0]["numbers"][0]])
         plain = WP.make_plan({}, self.masters, "TK-1", ["R"])
         self.assertIn("10°ごとに", plain["programs"][0]["lines"][plain["programs"][0]["numbers"][0]])
 
@@ -188,7 +188,7 @@ class TestHost(unittest.TestCase):
         self.assertEqual([w.cmb_kind.itemText(i) for i in range(w.cmb_kind.count())][1:], ["モーター", "駆動装置", "フルクロ"])
         w.cmb_kind.setCurrentIndex(w.cmb_kind.findData("セミ・モーター"))
         self.assertEqual(w.measure_kind, "セミ・モーター")
-        self.assertAlmostEqual(w.e_wheel.value(), 0.5)
+        self.assertAlmostEqual(w.e_wheel.value(), 5.0)                     # 360/72（歯数ぶんの等分）
         st = w.easy_kind_state()
         self.assertEqual(st["kind"], "セミ・モーター")
         self.assertEqual(st["error"], "")
@@ -467,7 +467,7 @@ class TestEasyStep(TestHost):
         dlg._choose_kind("セミ・モーター")
         self.assertTrue(F.done_now("cond_check", dlg.st, dlg._all_ctx()))
         self.assertEqual(self.w.measure_kind, "セミ・モーター")
-        self.assertAlmostEqual(self.w.e_wheel.value(), 0.5)                      # 測定の画面にも入っている
+        self.assertAlmostEqual(self.w.e_wheel.value(), 5.0)                      # 測定の画面にも入っている（360/72）
         self.assertEqual(self.w.easy_make_wizard(self.w)._kind, "セミ・モーター")  # プログラム作りへ
 
     def test_undecidable_kind_blocks_next_with_reason(self):

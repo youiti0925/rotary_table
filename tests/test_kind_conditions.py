@@ -30,7 +30,16 @@ class T(unittest.TestCase):
         p = make([{"型式": "X-1", "測定の種類": "セミ・モーター", "歯数": 72}])
         rec = K.find(K.load(p), "X-1", False, "セミ・モーター")
         pr = K.params(rec, False)
-        self.assertAlmostEqual(pr["wheel_pitch"], 0.5)                 # 360/72/10
+        self.assertAlmostEqual(pr["wheel_pitch"], 5.0)                 # 360/72（歯数ぶんの等分。2026-12-12 決まりに合わせて直した）
+        self.assertAlmostEqual(pr["worm_range"], 5.0)                  # 歯1枚ぶん
+        self.assertAlmostEqual(pr["worm_pitch"], 0.5)                  # 歯1枚を10等分
+        self.assertTrue(pr["_ok"])
+
+    def test_drive_teeth_is_one_tooth_skip(self):
+        """駆動装置は歯1枚とばし: ホイール 360÷歯数×2（2026-12-12 利用者・確定）。"""
+        p = make([{"型式": "X-1", "測定の種類": "セミ・駆動装置", "歯数": 72}])
+        pr = K.params(K.find(K.load(p), "X-1", False, "セミ・駆動装置"), False)
+        self.assertAlmostEqual(pr["wheel_pitch"], 10.0)
         self.assertTrue(pr["_ok"])
 
     def test_drive_without_pitch_is_not_ok(self):

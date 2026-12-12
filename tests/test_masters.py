@@ -27,23 +27,30 @@ class TestConditionsMaster(unittest.TestCase):
         self.assertEqual(cond["div2"], 10)
         self.assertEqual(cond["order"], ["HR", "WR", "WL", "HL"])
 
+    def test_dms(self):
+        from nd287_app.masters import dms_to_deg
+        self.assertAlmostEqual(dms_to_deg(111500), 11.25)
+        self.assertAlmostEqual(dms_to_deg(3600), 0.6)
+        self.assertAlmostEqual(dms_to_deg(120000), 12.0)
+        self.assertAlmostEqual(dms_to_deg(3.6), 3.6)                  # 小数で書いた行は度のまま
+
     def test_rwe200_params(self):
         cond = find_entry(self.conditions, "RWE-200")
         judge = find_entry(self.judgement, "RWE-200")
         params = condition_params(cond, judge)
         # 30°×1/3 = 10°刻み
         self.assertAlmostEqual(params["wheel_pitch"], 10.0)
-        # 歯数なし → 間隔W=3000(0.3°)×分割数10 = 3°
-        self.assertAlmostEqual(params["worm_pitch"], 0.3)
-        self.assertAlmostEqual(params["worm_range"], 3.0)
+        # 間隔W=3000 は度分秒で 0°30′ = 0.5°、×分割数10 = 5°（2026-12-12 まで 0.3° と読み違えていた）
+        self.assertAlmostEqual(params["worm_pitch"], 0.5)
+        self.assertAlmostEqual(params["worm_range"], 5.0)
 
     def test_worm_comes_from_conditions_not_teeth(self):
         # ウォームは測定条件の間隔W基準（歯数はP補正用で測定条件には使わない）
         cond = find_entry(self.conditions, "RW-250")
         judge = find_entry(self.judgement, "RW-250")  # 歯数72があっても無関係
         params = condition_params(cond, judge)
-        self.assertAlmostEqual(params["worm_pitch"], 0.3)
-        self.assertAlmostEqual(params["worm_range"], 3.0)
+        self.assertAlmostEqual(params["worm_pitch"], 0.5)          # 3000 = 0°30′（度分秒）
+        self.assertAlmostEqual(params["worm_range"], 5.0)          # 歯72の1枚ぶん 5° とも合う
         self.assertAlmostEqual(params["wheel_pitch"], 10.0)
 
     def test_variant_lookup(self):

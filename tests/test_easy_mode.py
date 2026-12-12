@@ -776,10 +776,10 @@ class TestDialog(unittest.TestCase):
         dlg._next()
         self.assertIn(("cond_mode", "division", False), host.calls)
         self.assertEqual(self.sid(dlg), "cond_div")           # 分割だけ → 再現性の手順は出ない
-        self.assertIn("36 か所", dlg.lbl_cond.text())           # 360 ÷ 10
+        self.assertIn("37 か所", dlg.lbl_cond.text())           # 360 ÷ 10 ＋1（0° と 360°）
         dlg._cond_spins["wheel"].setValue(15)
         self.assertIn(("cond_set", "wheel", 15.0), host.calls)
-        self.assertIn("24 か所", dlg.lbl_cond.text())
+        self.assertIn("25 か所", dlg.lbl_cond.text())
         dlg._next()
         self.assertEqual(self.sid(dlg), "cond_reg")
         self.assertFalse(dlg.b_next.isEnabled())              # 登録するまで進めない
@@ -814,15 +814,17 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(dlg.b_next.isEnabled())
         dlg._cond_from_check()                                  # その場で決めて登録する
         self.assertEqual(self.sid(dlg), "cond_kind")
-        dlg._choice_btns[("cond_kind", "one")].click()
-        dlg._choice_btns[("cond_tilt", False)].click()
-        dlg._next()
-        dlg._next()
-        dlg._next()
+        # 前の頁で決まったこと（何を測るか・回転か傾斜か）は聞き直さない（洗い出し B11）
+        self.assertNotIn(("cond_kind", "one"), dlg._choice_btns)
+        self.assertIsNotNone(dlg.findChild(type(dlg.lbl_title), "cond_kind_fixed"))
+        for _ in range(4):
+            if self.sid(dlg) == "cond_reg":
+                break
+            dlg._next()
         self.assertEqual(self.sid(dlg), "cond_reg")
         dlg._cond_register()
         self.assertEqual(self.sid(dlg), "cond_done")
-        self.assertEqual(dlg.b_next.text(), "もどる ▶")
+        self.assertEqual(dlg.b_next.text(), "◀ もどる")
         dlg._next()
         self.assertEqual(self.sid(dlg), "cond_check")           # 測るの流れにもどる
         self.assertEqual(dlg.flow, "measure")

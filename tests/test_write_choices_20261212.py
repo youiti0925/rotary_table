@@ -715,3 +715,62 @@ class TestDriveUnitSkipsMachineSteps(unittest.TestCase):
         from nd287_app import easy_flow as F
         for sid in ("axis_on", "prog_select", "override", "dial_mem", "jog_origin"):
             self.assertFalse(F.needed(sid, F.OFFLINE, {"drive_unit": True, "skip_machine": True}), sid)
+
+
+class TestNextNeedsKind(PanelBase):
+    """種類（モーター／駆動装置／フルクロ）を選ぶまで「次へ」は押せない（2026-12-12 洗い出し B12）。"""
+
+    def test_next_waits_for_kind(self):
+        st = {False: "", True: ""}
+
+        def kind_fn(tilt=None):
+            return st.get(bool(tilt), ""), ""
+
+        def set_kind(k, tilt=None):
+            st[bool(tilt)] = k
+
+        p = self.panel(kind_fn=kind_fn, set_kind=set_kind)
+        p.env["chosen_kind_fn"] = lambda tilt=None: st.get(bool(tilt), "")
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p.semi_opts = [{"kind": p.products[0]["kind"], "full": True, "stop": "", "basis": ""}]
+        p.semi = [True]                                 # セミクロにする → セミの種類から選ぶ
+        p._forced_kind = {}
+        p._render()
+        if p._cond_state().get("chosen"):
+            self.skipTest("登録が1つで自動で選ばれた")
+        self.assertTrue(p._kind_missing())
+        self.assertFalse(p.b_main.isEnabled())
+        p._cond_pick_kind("セミ・駆動装置")
+        self.assertFalse(p._kind_missing())
+        self.assertTrue(p.b_main.isEnabled())
+
+
+class TestDataFolderNotSeen(PanelBase):
+    """製品データの置き場所が見えないとき、「見つかりません」と言わない（洗い出し A3）。"""
+
+    def test_folder_not_seen(self):
+        p = self.panel()
+        p.start()
+        p.planner.other_systems = []
+        p.planner.data_folder_seen = lambda: False
+        p._set_products([])
+        self.assertIn("見えません", p.lbl_msg.text())
+        p.planner.data_folder_seen = lambda: True
+        p._set_products([])
+        self.assertIn("見つかりません", p.lbl_msg.text())
+
+
+class TestRewriteOnlyMismatch(PanelBase):
+    """読み戻しで違った所だけを書き直す道（洗い出し D10）。"""
+
+    def test_rewrite_only(self):
+        p = self.panel()
+        p.start()
+        p.job = {"items": [{"no": 1815, "value": 1}, {"no": 2084, "value": 2}], "host": "x", "port": 8193}
+        p._go = lambda page: setattr(p, "_went", page)
+        p._rewrite_only([2084])
+        self.assertEqual([it["no"] for it in p.job["items"]], [2084])
+        self.assertEqual(p._went, "write")
+        self.assertIsNone(p._checked)

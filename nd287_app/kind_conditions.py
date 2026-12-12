@@ -29,8 +29,8 @@ HELP_LINES = [
     "測定条件を、測定の種類ごとに登録する表です。アプリはこの表を読みます（書き換えません）。",
     "測定の種類: セミ・モーター／セミ・駆動装置／フル・スケール付き。空欄は「種類を決めていない（今までの登録）」です。",
     "同じ型式で、種類だけ変えた行を最大3つ書けます。",
-    "セミ・モーター: 歯数を書き、ホイール刻みを空にすると、360÷歯数÷10（歯1枚を10等分）で入ります。",
-    "セミ・駆動装置: 歯1枚飛ばしでよいので、測る刻みの値を自分で書きます。",
+    "セミ・モーター: 歯数を書き、ホイール刻みを空にすると、ホイールは 360÷歯数（歯数ぶんの等分）、ウォームは歯1枚ぶん（360÷歯数）を10等分で入ります（ウォームの欄が空のとき）。",
+    "セミ・駆動装置: 歯1枚とばし。歯数を書き、ホイール刻みを空にすると、ホイールは 360÷歯数×2 ごと、ウォームは歯1枚ぶんを10等分で入ります。",
     "フル・スケール付き: 使っているスケールの名前をスケール名に書き、刻みの値を書きます。",
     "再現性（ブロック数・回数・再現開始・再現終了）も種類ごとの行に書けます。3種類それぞれ別の値にできます。空なら、その種類の再現性は作りません（ほかの種類の値は使いません）。",
     "精度の合否（回転のみ）: MINA・MINB・MAXA・MAXB（温度で変わる精度の上限下限の式）と傾きH・傾きW（傾きの規格）。合否判定.csv と同じ意味です。種類ごとに別の値にできます。空欄なら、今までの合否判定.csv の型式の値を使います。",
@@ -239,20 +239,33 @@ def kinds_of(table, model, tilt):
 
 
 def params(rec, tilt):
-    """1行 → アプリの設定値（user_condition_params と同じ形）。セミ・モーターで刻みが空なら 360÷歯数÷10。"""
+    """1行 → アプリの設定値（user_condition_params と同じ形）。セミ・モーターで刻みが空なら、歯数から:
+    ホイール刻み＝360÷歯数（歯数ぶんの等分）、ウォーム範囲＝360÷歯数（歯1枚ぶん）、ウォーム刻み＝その10分の1（決まり 11-25。
+    2026-12-12 まで 360÷歯数÷10 をホイールに入れていた読み違いを直した）。ウォームの欄に値があれば、そちらを使う。"""
     pitch_key = "刻み" if tilt else "ホイール刻み"
     bad = {c: t for c, t in (rec.get("_bad") or {}).items()
            if c in ("歯数", "刻み", "ホイール刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始", "開始角度", "終了角度")}
     pitch = None if bad else _num(rec.get(pitch_key))
     note = ""
-    if pitch is None and not bad and rec.get("測定の種類") == "セミ・モーター":
+    worm_range_def, worm_pitch_def = 5.0, 0.5
+    kind = rec.get("測定の種類")
+    if pitch is None and not bad and kind in ("セミ・モーター", "セミ・駆動装置"):
         teeth = _num(rec.get("歯数"))
         if teeth and teeth > 0:
-            pitch = 360.0 / teeth / 10.0
-            note = f"歯数 {teeth:g} → 歯1枚を10等分（{pitch:g}°）"
+            tooth = 360.0 / teeth
+            worm_range_def = tooth
+            worm_pitch_def = tooth / 10.0
+            if kind == "セミ・駆動装置":                      # 駆動装置は歯1枚とばし（2026-12-12 利用者・確定）
+                pitch = tooth * 2
+                note = f"式から作った仮の値: 歯数 {teeth:g} → ホイール {pitch:g}° ごと（歯1枚とばし）・ウォーム 歯1枚 {tooth:g}° を10等分（{worm_pitch_def:g}°）"
+            else:
+                pitch = tooth
+                note = f"式から作った仮の値: 歯数 {teeth:g} → ホイール {pitch:g}° ごと（{teeth:g} 等分）・ウォーム 歯1枚 {tooth:g}° を10等分（{worm_pitch_def:g}°）"
+    worm_range = _num(rec.get("ウォーム範囲"), worm_range_def)
+    from_teeth = bool(note)
     out = {"wheel_pitch": pitch if pitch is not None else 10.0,
-           "worm_pitch": _num(rec.get("ウォーム刻み"), 0.5),
-           "worm_range": _num(rec.get("ウォーム範囲"), 5.0),
+           "worm_pitch": _num(rec.get("ウォーム刻み"), worm_range / 10.0 if from_teeth else worm_pitch_def),
+           "worm_range": worm_range,
            "worm_start": _num(rec.get("ウォーム開始"), 0.0)}
     if tilt:
         out["wheel_start"] = _num(rec.get("開始角度"), -30.0)

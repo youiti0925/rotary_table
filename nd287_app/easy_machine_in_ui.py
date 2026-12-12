@@ -55,6 +55,15 @@ class Planner:
         bd = self.w._abs_dir("param_basic_dir")
         return controllers.basic_file_for_unit(bd, unit) if bd else None
 
+    def data_folder_seen(self):
+        """製品データの置き場所（共有サーバーなど）が見えているか。見えないときは「無い」のではなく「見えない」（洗い出し A3）。"""
+        try:
+            from pathlib import Path
+            pd = self.w._abs_dir("param_product_dir")
+            return bool(pd) and Path(pd).is_dir()
+        except Exception:
+            return True
+
     def search(self, seiban):
         """見つかった FANUC の製品（種別ごとに1つ）。戻り値 [{"kind","cap","voltage","motor_id","model","motor","name","values"}]。"""
         w = self.w
@@ -837,6 +846,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_text.setStyleSheet("")
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
+        self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
         self.b_prev.setVisible(self.page in BACK
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         getattr(self, "_page_" + self.page)()
@@ -955,6 +965,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._btn("号機を選び直す", lambda: self._go("unit"), "back")
             if self.env.get("skip_machine"):
                 self._btn("機械に入れずに進む（もう入っている）", self.env["skip_machine"], "back")
+            if self.env.get("params_manual"):            # どうしてもつながらない: 手で打つ流れへ（洗い出し C10）
+                self._btn("つながらないので、パラメータは手で打つ", self.env["params_manual"], "back")
             self.b_main.setEnabled(False)
             return
         probe, alarms = rd["probe"], rd["alarms"]
@@ -1120,7 +1132,7 @@ class MachineInPanel(QtWidgets.QWidget):
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
-        e.setPlaceholderText("例 50014623 ／ TWA-160")
+        e.setPlaceholderText("例 50014984 ／ RTV-510")
         e.returnPressed.connect(self._search)
         self.extra.addWidget(e)
         self.e_seiban = e
@@ -1128,7 +1140,9 @@ class MachineInPanel(QtWidgets.QWidget):
         self._kata_box()
         if self.products:
             self._show_products()
-            self.art.set_svg(easy_art.kinds([(p["kind"], f"{p['cap'] or '容量不明'} {p['voltage']}".strip()) for p in self.products]))
+            nod = bool(getattr(self, "_no_data", False))  # 製品データなし: 見つかったように緑の ✓ を出さない（洗い出し B15）
+            self.art.set_svg(easy_art.kinds([(p["kind"], "製品データなし" if nod else f"{p['cap'] or '容量不明'} {p['voltage']}".strip())
+                                             for p in self.products], ok=not nod))
         else:
             self.art.set_svg(easy_art.product(False))
         self.b_main.setText("次へ ▶")
@@ -1137,7 +1151,20 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.products and not (self.two_axis() and self.measure_tilt is None):
             self._cond_box()
         self.b_main.setEnabled(bool(self.products) and not self._semi_busy
-                               and not (self.two_axis() and self.measure_tilt is None))
+                               and not (self.two_axis() and self.measure_tilt is None)
+                               and not self._kind_missing())
+
+    def _kind_missing(self):
+        """測定の種類（モーター／駆動装置／フルクロ）をまだ選んでいない。選ぶまで「次へ」は押せない（種類で保存の名前・条件が変わる。洗い出し B12）。"""
+        if not (self.env.get("set_kind") and self.env.get("chosen_kind_fn")):
+            return False                                # 種類を選べない（覚える所が無い）ところでは止めない
+        try:
+            cs = self._cond_state()
+        except Exception:
+            return False
+        if not cs or cs.get("detector") == "full":
+            return False
+        return bool(cs.get("choices")) and not (cs.get("chosen") or cs.get("kind"))
 
     def _cond_state(self):
         """製品が決まった時点の、測り方の登録の様子。{"tilt","kinds":[種類…],"kind":選んだ種類,"div":division_conditions の結果}。
@@ -1189,6 +1216,21 @@ class MachineInPanel(QtWidgets.QWidget):
         return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div, "detector": detector,
                 "choices": choices, "chosen": chosen}
 
+    def _plan_lines(self):
+        """測る中身（条件・点数・規格）を、製品の頁にも出す。測る軸を替えたら、ここも替わる（黙って変わっていた。2026-12-12 利用者）。"""
+        fn = self.env.get("plan_fn")
+        if fn is None:
+            return
+        try:
+            pl = fn() or {}
+        except Exception:
+            return
+        lines = [f"{pl.get('mode') or ''}　全部で {pl.get('total', 0)} 点"]
+        lines += list(pl.get("cond") or [])
+        lines += ["規格 " + s for s in (pl.get("spec") or [])]
+        lb = self._lab("\n".join(x for x in lines if x), f"color:#17212B; background:#F4F7FA; border-radius:8px; padding:6px 10px; font-size:{self._fs(13)}px;")
+        lb.setObjectName("plan_lines")
+
     def _detector_kind(self, tilt):
         """測る軸の製品がフルクロなら、位置を読む検出器の選び（"full"＝製品どおり／"semi"＝セミクロにする）。違えば ""。"""
         axis = "傾斜" if tilt else "回転"
@@ -1235,8 +1277,11 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.extra.addLayout(row)
         if chosen == "フル・スケール付き" and not cs.get("detector") and self.semi_opts and not getattr(self, "_semi_busy", False):
             # 製品データ（伝票番号の .prm）がセミクロ: フルクロのパラメータ（スケール）は入っていない。測り方は型式から引けるが、機械に書く値は無い
-            self._lab("この製品データはセミクロ（スケールの設定なし）です。フルクロの測り方は型式の登録から入りますが、"
-                      "機械に書くフルクロのパラメータは、この製品データからは作れません。", AMBER)
+            # 作れないと言うだけでなく、どうなるか・今できることを書く（洗い出し B13）
+            self._lab("この製品データはセミクロ（スケールの設定なし）なので、フルクロのパラメータは作れません。"
+                      "フルクロで測るときは、機械がフルクロになっていれば、機械とつながった頁で"
+                      "「パラメータは書かない（測定プログラムだけ送る）」を選びます。"
+                      "フルクロの製品データ（別の伝票番号）があれば、上でその番号を入れ直します。", AMBER)
         axis_ja = "傾斜" if cs["tilt"] else "回転"
         no_semi = any(o.get("full") and o.get("kind") == axis_ja and o.get("stop") for o in (self.semi_opts or []))   # セミクロにできない製品
         if (chosen == "フル・スケール付き" or cs.get("detector") == "full") and self.env.get("cond_flow") and not no_semi:
@@ -1248,6 +1293,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._lab("測り方: 今回だけ手で入れた値で測ります（登録していません）", AMBER)
             else:
                 self._lab("測り方: " + (div.get("source") or "登録あり"), GREY)
+            self._plan_lines()
             return
         if cs["kinds"] and not chosen:
             return                                       # 種類を選べば決まる
@@ -1390,6 +1436,9 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _measure_pick(self, v):
         self.measure_tilt = bool(v)
+        now = self.env.get("now") if isinstance(self.env, dict) else None
+        if now is not None:                            # 1か所の入れ物にも書く（帯・測り方の頁はここを読む）
+            now.set(tilt=bool(v))
         self._apply_connect()
         self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
         for ms in (260, 400):                          # 下に出た「今回、制御装置につなぐのは」が見えるように
@@ -1466,6 +1515,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 b = QtWidgets.QPushButton(text)
                 b.setObjectName("back")
                 b.setMinimumHeight(40)
+                if getattr(self, "_no_data", False) and self.products and bool(self._cond_state().get("tilt")) == tilt:
+                    b.setStyleSheet(SELECTED_QSS)              # 押した方を選んだ色に（洗い出し B15）
                 b.clicked.connect(lambda _c=False, tt=tilt: self._no_data_go(tt))
                 row.addWidget(b)
             row.addStretch(1)
@@ -1771,13 +1822,28 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.unit not in self.cand["units"]:             # 製品を替えて、選んでいた号機が合わなくなった
             self.unit = ""
             self.rd, self._rd_unit = None, ""
+        now = self.env.get("now") if isinstance(self.env, dict) else None
+        mt = now.tilt if (now is not None and now.model) else (self.env.get("mode_tilt") if isinstance(self.env, dict) else None)
+        if mt is not None and self.products and self.two_axis():
+            # 測り方の頁で回転分割／傾斜分割を決めてから来た: その方を使い、聞き直さない（2026-12-12 利用者）
+            self.measure_tilt = bool(mt)
+            try:
+                self._apply_connect()
+            except Exception:
+                pass
         self._refresh_semi()
         if not self.products:
             self._render()
             other = list(getattr(self.planner, "other_systems", []) or [])
             if other:
                 self._msg(f"この番号の製品は {'・'.join(other)} 用です。ここ（FANUC の製品だけ）では機械に入れられません。"
-                          "もどって「パラメータ: 自分で打つ」を選び、パラメータ表（紙）を見ながら機械で打ってください。", AMBER)
+                          "下の「パラメータは手で打つ」で、パラメータ表（紙）を見ながら機械で打つ流れに切り替えます。", AMBER)
+                if self.env.get("params_manual"):        # 言うだけでなく、切り替えるボタンを出す（洗い出し A7）
+                    self._btn("パラメータは手で打つ（この画面を閉じて進む）", self.env["params_manual"], "back")
+            elif not getattr(self.planner, "data_folder_seen", lambda: True)():
+                # 置き場所が見えない: 「無い」と言わない（無いのか見えないのか分からなくなる）
+                self._msg("製品データの置き場所（共有サーバー）が見えません。LAN ケーブル・K: ドライブがつながっているか確かめて、"
+                          "もう一度「さがす」を押してください。つながらないときは、下の「型式でさがす」→「製品データなしで進む」で進めます", RED)
             else:
                 self._msg("この番号の製品データが見つかりません（FANUC の製品だけ、ここでは使えます）。"
                           "番号を確かめるか、下の「型式でさがす」で型式から選んでください", RED)        # 行き止まりにしない（見直し 12）
@@ -1812,6 +1878,14 @@ class MachineInPanel(QtWidgets.QWidget):
         except (RuntimeError, AttributeError):
             pass
 
+    def _show_current_unit(self, lst):
+        try:
+            it = lst.currentItem()
+            if it is not None:
+                lst.scrollToItem(it, QtWidgets.QAbstractItemView.PositionAtCenter)
+        except RuntimeError:
+            pass
+
     def _after_order(self):
         """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。"""
         self._go("drive" if self._drive_kind() else "unit")
@@ -1834,8 +1908,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_title.setText("駆動装置で測ります（号機は使いません）")
         self.lbl_text.setText("駆動装置は、モーターと制御装置がセットになっています。社内の号機の制御装置にはつなぎません。"
                               "号機を選ぶ・つなぐ・パラメータを書く・プログラムを送るは、飛ばします。")
-        self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置側の操作の手順は、まだ画面にありません"
-                  "（教えてもらえれば入れます）。", AMBER)
+        self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置の操作は、駆動装置の取扱説明書のとおりに行ってください。", AMBER)
         self._lab("号機で測るときは、もどって「何を測る？」をモーターかフルクロに選び直してください。",
                   f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.b_main.setText("測る準備へ進む ▶")
@@ -1847,7 +1920,9 @@ class MachineInPanel(QtWidgets.QWidget):
         一覧に無い制御装置は「一覧に無い制御装置を使う」→ つないで読んで、登録の箱（BASIC を取って登録）。行き止まりにしない。"""
         cand = self.cand
         self._set_bands([])
-        self.art.set_svg(easy_art.kinds([(p["kind"], f"{self.unit}号機" if self.unit else "") for p in self.products],
+        # 絵の下は、製品の容量・電圧のまま（号機名に入れ替わっていた。2026-12-12 利用者）。号機は横に足す
+        self.art.set_svg(easy_art.kinds([(p["kind"], (f"{p.get('cap') or '容量不明'} {p.get('voltage') or ''}".strip()
+                                                      + (f"　{self.unit}号機" if self.unit else ""))) for p in self.products],
                                         ok=bool(self.unit)))
         self.b_main.setText("つなぐ画面へ ▶")
         self.b_main.setEnabled(bool(self.unit) and not self._busy)
@@ -1869,7 +1944,9 @@ class MachineInPanel(QtWidgets.QWidget):
                       "目の前の制御装置が一覧に無いときは「一覧に無い制御装置を使う」。", AMBER)
         else:
             self.lbl_title.setText("使う号機を選んでください")
-            self.lbl_text.setText(f"この製品を動かせる号機は {len(units)} 台です。目の前の機械の号機を選んでください。"
+            head = (f"製品の容量が分からないので、容量では絞っていません（{len(units)} 台）。" if unknown_cap   # 動かせるかは分からない（洗い出し A10）
+                    else f"この製品を動かせる号機は {len(units)} 台です。")
+            self.lbl_text.setText(head + "目の前の機械の号機を選んでください。"
                                   "無ければ、一覧を見て探しに行きます" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line():                                # 前提（何軸つなぐか）を一覧の上に出す。違えば製品の頁で変える
@@ -1877,7 +1954,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._btn("つなぐ軸を変える（製品の頁へ）", lambda: (self._go("order"), self._reveal_later()), "back")
         self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap and not nodata:
-            self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",
+            self._lab("つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
             if self.env.get("open_motor_capacity"):
                 self._btn("このモーターの容量を登録する", self._open_motor_capacity, "fallback")
@@ -1925,6 +2002,9 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"前回選んだ {last}号機を選んであります。目の前の機械と違えば、選び直してください。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.extra.addWidget(lst)
         self.lst_unit = lst
+        if lst.currentItem() is not None:               # 選んである号機（前回など）の行が見えるように（2026-12-12 利用者: 29号機が隠れていた）
+            for ms in (0, 60, 250):
+                QtCore.QTimer.singleShot(ms, lambda l_=lst: self._show_current_unit(l_))
         if others and not show_others:
             self._btn(f"ほかの号機も出す（仮モーターで測るとき。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
@@ -2394,6 +2474,11 @@ class MachineInPanel(QtWidgets.QWidget):
             self.b_main.setEnabled(not self._outcome.get("state") == "done")
         if self._outcome.get("text"):
             self._msg(self._outcome["text"], RED if self._outcome.get("state") in ("protected", "failed", "stopped") else AMBER)
+        if self._outcome.get("state") == "stopped" and self.trial_ok:
+            # 書いている途中で止まった: 次の手を出す（洗い出し D9）。同じ値を書き直すので、書き終わった所はそのまま
+            self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
+                      "全部を書き直します（書き終わった所は同じ値なので変わりません）。"
+                      "元に戻したいときは、書く前の控えから戻せます。", AMBER)
 
     def _log_path(self):
         return self.settings.get("focas_write_log_csv") or None
@@ -2500,6 +2585,19 @@ class MachineInPanel(QtWidgets.QWidget):
         self._set_bands(self._battery_bands(M.split_alarms(ck["alarms"], self.settings, self.unit)[0]))
         self.b_main.setText("次へ ▶" if ck["all_ok"] else "もう一度確かめる")
         self.b_main.setEnabled(True)
+        bad = [r["no"] for r in ck["rows"] if not r["ok"]]
+        if bad:                                          # 読み戻しが違う: 違う所だけ書き直す道（洗い出し D10）
+            self._btn(f"違う所だけ、もう一度書く（{len(bad)} 件）", lambda: self._rewrite_only(bad), "back")
+
+    def _rewrite_only(self, nos):
+        """読み戻しで違った番号だけを、書く頁でもう一度書く（書くのは、書く頁で［書く］を押したとき）。"""
+        want = set(nos)
+        items = [it for it in (self.job or {}).get("items") or [] if it.get("no") in want]
+        if not items:
+            return
+        self.job = dict(self.job, items=items)
+        self._checked, self._outcome = None, {}
+        self._go("write")
 
     def _do_check(self):
         if self._busy:

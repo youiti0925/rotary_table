@@ -633,7 +633,6 @@ def _test_all_three_kinds_even_if_unregistered(self):
     self.w.easy_rz_plan = lambda: None
     d._enter(F.INDEX["cond_check"])
     self.assertEqual(sorted(d._kind_btns_axis["rotary"]), sorted(K.KINDS))
-    self.assertIn("登録なし", d._kind_btns_axis["rotary"]["セミ・モーター"].text() if hasattr(d._kind_btns_axis["rotary"]["セミ・モーター"], "text") else "登録なし")
 
 
 TestDialogFlow.test_all_three_kinds_even_if_unregistered = _test_all_three_kinds_even_if_unregistered

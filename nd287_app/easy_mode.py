@@ -528,7 +528,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         outer.addStretch(1)
         right = QtWidgets.QVBoxLayout(self.card)
         right.setContentsMargins(26, 22, 26, 22)
-        right.setSpacing(10)
+        right.setSpacing(6)
         self.lbl_rz = QtWidgets.QLabel("")                # 連続測定のあいだだけ出す帯（いま何番目の工程か）
         self.lbl_rz.setObjectName("rz_band")
         self.lbl_rz.setWordWrap(True)
@@ -575,7 +575,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._lan_sig = _LanSignal()
         self._lan_sig.done.connect(self._lan_done)
         self.v_map.setParent(self.right_w)          # 操作盤の全体の絵（どこを触るか）は右の空きに置き、左は拡大の絵を大きく
-        self.v_map.setMinimumSize(200, 130)
+        self.v_map.setMinimumSize(200, 70)
         self.v_map.setMaximumHeight(300)
         right.addWidget(self.v_map, 3)
         self.right_scroll = QtWidgets.QScrollArea()   # 右の札が窓より高くなっても、中を潰さない（足りない分は縦に動かす）
@@ -2393,21 +2393,48 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if not h.e_model.text().strip():
             specs.insert(0, ("型式（例 RWE-200）", h.e_model))
         self._edits = []
+        pend = []                                           # 名前・温度は横に2つ並べる（縦に並べると、会社PCの低い画面で右の札が下へはみ出した）
         for label, src in specs:
             lb = QtWidgets.QLabel(label)
             lb.setStyleSheet("color:#5A6876; font-size:13px;")
-            self.extra.addWidget(lb)
             e = QtWidgets.QLineEdit(src.text())
             e.setObjectName("fld")
             e.setMaximumWidth(340)
             e.textChanged.connect(lambda t, src=src: src.setText(t))
             if src is h.e_model:
                 e.editingFinished.connect(lambda: self._model_entered())
-            self.extra.addWidget(e)
             self._edits.append(e)
+            if src in (h.e_operator, h.e_temp):
+                pend.append((lb, e))
+                continue
+            self.extra.addWidget(lb)
+            self.extra.addWidget(e)
             if src is h.e_machine:
                 self._build_fields_suffix()                 # 機番のすぐ下に末尾（通常画面と同じ並び。2026-12-12 利用者「末尾ないよ」）
+        self._add_pair_grid(pend)
         self._build_fields_more()
+
+    def _add_pair_grid(self, items):
+        """[(見出し, 入れる欄)…] を横2列で出す。"""
+        if not items:
+            return
+        g = QtWidgets.QGridLayout()
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(2)
+        for i, (lb, e) in enumerate(items):
+            e.setMaximumWidth(230)
+            if isinstance(e, QtWidgets.QLineEdit):
+                e.setMaximumHeight(34)
+            e.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+            g.addWidget(lb, (i // 2) * 2, i % 2, QtCore.Qt.AlignBottom)
+            g.addWidget(e, (i // 2) * 2 + 1, i % 2, QtCore.Qt.AlignTop)
+        g.setColumnStretch(0, 1)
+        g.setColumnStretch(1, 1)
+        box = QtWidgets.QWidget()
+        box.setStyleSheet("background:transparent;")
+        box.setLayout(g)
+        g.setContentsMargins(0, 0, 0, 0)
+        self.extra.addWidget(box)
 
     def _build_fields_suffix(self):
         """機番の末尾: 社内の表をこの画面に広げて出す。測る状態（種類・仮モーター・クランプ）から決まる記号は先に選んである。
@@ -2429,6 +2456,23 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             panel.setChecked(True)
             panel.blockSignals(False)
             panel.picker.setVisible(True)
+            # 表は初めはたたむ（開いたままだと、右の札を縦に 500px 以上押し出していた。会社PC 12-12）。自動で選んだ末尾は上の「保存する名前」に出ている
+            tg = QtWidgets.QPushButton("末尾の表を開いて直す")
+            tg.setObjectName("fallback")
+            tg.setCursor(QtCore.Qt.PointingHandCursor)
+            tg.setCheckable(True)
+
+            def _toggle(on, panel=panel, tg=tg):
+                panel.setVisible(bool(on))
+                tg.setText("末尾の表を閉じる" if on else "末尾の表を開いて直す")
+                if on:
+                    QtCore.QTimer.singleShot(0, lambda: self._show_button(panel))
+            tg.toggled.connect(_toggle)
+            self._suffix_row = QtWidgets.QHBoxLayout()
+            self._suffix_row.addWidget(tg)
+            self.extra.addLayout(self._suffix_row)
+            self._extra_widgets["suffix_toggle"] = tg
+            panel.setVisible(False)
             self.extra.addWidget(panel)
 
             def _touched(*_a):
@@ -2436,11 +2480,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 h.refresh_save_name()
                 self._refresh_suffix_ok()
             panel.picker.changed.connect(_touched)
-            ok = QtWidgets.QPushButton("この末尾でよい（確かめた）")
+            ok = QtWidgets.QPushButton("この末尾でよい")
             ok.setObjectName("fallback")
             ok.setCursor(QtCore.Qt.PointingHandCursor)
             ok.clicked.connect(_touched)
-            self.extra.addWidget(ok)
+            self._suffix_row.addWidget(ok)
             self._extra_widgets["suffix_ok"] = ok
             self._fields_suffix_panel = panel
             h.register_save_name_label(lb)
@@ -2454,34 +2498,34 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         try:
             done = bool(getattr(self.host, "_suffix_confirmed", False))
-            b.setText("末尾は確かめました ✓（直すときは表を押します）" if done else "この末尾でよい（確かめた）")
+            b.setText("確かめました ✓" if done else "この末尾でよい")
         except RuntimeError:
             pass
 
     def _build_fields_more(self):
         """通常画面の測定情報にあって、ここに無かったもの: 日付・コメント（2026-12-12 突き合わせ）。"""
         h = self.host
+        pend = []
         de = getattr(h, "e_date", None)
         if de is not None:
             lb = QtWidgets.QLabel("日付")
             lb.setStyleSheet("color:#5A6876; font-size:13px;")
-            self.extra.addWidget(lb)
             d = QtWidgets.QDateEdit(de.date())
             d.setDisplayFormat("yyyy-MM-dd")
             d.setCalendarPopup(True)
             d.setMaximumWidth(200)
             d.dateChanged.connect(lambda v, src=de: src.setDate(v))
-            self.extra.addWidget(d)
+            pend.append((lb, d))
         ce = getattr(h, "e_comment", None)
         if ce is not None:
             lb = QtWidgets.QLabel("コメント（任意。保存に残ります）")
             lb.setStyleSheet("color:#5A6876; font-size:13px;")
-            self.extra.addWidget(lb)
             e = QtWidgets.QLineEdit(ce.text())
             e.setObjectName("fld")
             e.setMaximumWidth(340)
             e.textChanged.connect(lambda v, src=ce: src.setText(v))
-            self.extra.addWidget(e)
+            pend.append((lb, e))
+        self._add_pair_grid(pend)
 
     def _open_past(self):
         try:

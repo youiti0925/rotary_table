@@ -293,6 +293,8 @@ class TestFieldsSuffix(TestEasyMode):
         self.app.processEvents()
         panel = getattr(dlg, "_fields_suffix_panel", None)
         self.assertIsNotNone(panel)
+        self.assertFalse(panel.isVisibleTo(dlg))                           # 初めはたたむ（右の札を縦に押し出していた）。自動で選んだ末尾は「保存する名前」に出る
+        dlg._extra_widgets["suffix_toggle"].click()
         self.assertTrue(panel.picker.isVisibleTo(dlg))
         self.assertIs(panel.picker.sel, w.suffix_sel)                     # 通常画面と同じ選び
         self.assertFalse(w._suffix_confirmed)

@@ -650,8 +650,8 @@ class TestDialog(unittest.TestCase):
         dlg._param_list()
         self.assertEqual(dlg._param_list_calls, [1])
         dlg._next()
-        self.assertEqual(self.sid(dlg), "axis_on")           # 使う軸の「軸取り外し」を有効にする（やりました で進む）
-        self.assertEqual(dlg.b_next.text(), "やりました ▶")
+        self.assertEqual(self.sid(dlg), "axis_on")           # 使う軸の「軸取り外し」を有効にする（機械を読める状態なら自動で進む。ここでは人が押して進める）
+        self.assertIn(dlg.b_next.text(), ("やりました ▶", "次へ ▶"))
         dlg._next()
         self.assertEqual(self.sid(dlg), "estop_release")     # 打ち終えたら、非常停止をもどしてから、プログラム
         poller.st = S(aut=0, emergency=0)

@@ -35,6 +35,7 @@ h1{font-size:22px;margin:0 0 4px;} p.sub{margin:0 0 16px;color:#5A6876;font-size
 <div class="br"><i>A6 伝票も製品データも無い</i><br>型式を手で入れる → 号機は全部から選ぶ → パラメータは書かず、測る軸を人が選ぶ → プログラムだけ送る</div>
 <div class="br"><i>A7 ファナック以外</i><br><u>自分で打つ流れに切り替える</u></div>
 <div class="br"><i>A8 2軸なのに片方のデータしか無い</i><br><u>片方だけ書いて進む</u> <u>型式でさがす</u>（2軸として扱う）</div>
+<div class="br"><i>I1〜I3 型式を入れた</i><br>いつもの設定があれば、それが入る（名前と要点を札に出す）。無ければ札から選ぶ。</div>
 <div class="br"><i>B9 容量が資料に無い</i><br>「不明」と出す。<u>このモーターの容量を登録する</u></div>
 </div></div>
 <div class="arrow">▼</div>
@@ -79,11 +80,14 @@ h1{font-size:22px;margin:0 0 4px;} p.sub{margin:0 0 16px;color:#5A6876;font-size
 <div class="arrow">▼</div>
 
 <div class="row"><div class="chap">4 決まったこと</div>
-<div class="step pc"><b>これでいく？</b><br>傾斜 → A軸（機械 40A・モーター番号 273）<br>回転 → Z軸（機械 40A・モーター番号 273）<br>モーター: 製品と同じ／仮モーター<br>「これでいく」「選び直す」<span class="why">なぜ: 書く先の軸を間違えると、別の軸の設定が変わるため。</span></div>
+<div class="step pc"><b>これでいく？（書く前の表つき）</b><br>傾斜 → A軸（機械 40A・モーター番号 273）<br>回転 → Z軸（機械 40A・モーター番号 273）<br>モーター: 製品と同じ／仮モーター<br>「これでいく」「選び直す」<span class="why">なぜ: 書く先の軸を間違えると、別の軸の設定が変わるため。</span></div>
 <div class="branches">
 <div class="br"><i>D2 モーター番号が製品と違う</i><br>両方を並べて出す。初めは「仮モーターのまま測る」。<u>製品のモーターが付いている（番号も書く）</u></div>
 <div class="br"><i>D3 同じ容量の軸が複数</i><br>モーター番号とギヤ比で仮に決める。どの軸にも選び直せる。</div>
 <div class="br"><i>D4・D5 合う軸が無い</i><br>機械の軸の表（軸・容量・モーター番号）から人が選ぶ。</div>
+<div class="br"><i>I3 型式から選んだ・製品ごとに値が分かれる番号</i><br>表に「384 が 146 本・0 が 52 本」と出し、初めは「書かない」。行ごとに 書く／書かない／値を直す。<u>いつもの設定に登録する</u></div>
+<div class="br"><i>I4 伝票番号から来た</i><br>初めは伝票どおり。<u>いつもの設定の扱いを当てる</u></div>
+<div class="br"><i>I8 書かない範囲が、測る範囲より狭い</i><br><u>今回だけ範囲を書く</u> <u>測る範囲を直す</u></div>
 <div class="br"><i>D8 もう同じ値が入っている</i><br><u>プログラムを送るへ進む</u></div>
 <div class="br"><i>C14 号機の BASIC が無い</i><br><u>BASICを取って登録する</u></div>
 </div></div>

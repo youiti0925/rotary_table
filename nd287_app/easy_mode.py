@@ -14,7 +14,7 @@ import threading
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
-from . import easy_art, easy_flow, easy_live, easy_photo, easy_sound, easy_words, flow_guide
+from . import easy_art, easy_flow, easy_live, easy_photo, easy_sound, easy_words, flow_guide, op_log
 from . import kind_runtime as KR
 from . import renzoku as RZ
 from .easy_renzoku import RenzokuMixin, RZ_CTX_RESET
@@ -667,6 +667,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_pause.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
         self.b_pause.setVisible(False)
         foot.addWidget(self.b_pause)
+        self.b_rec = QtWidgets.QPushButton("画面を記録")          # 止まった・おかしいとき、写真と記録を1つにまとめて残す（案3）
+        self.b_rec.setObjectName("sub")
+        self.b_rec.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_rec.setToolTip("いまの画面の写真・直前の操作・機械の状態を、記録のフォルダにまとめます（機械には何もしません）")
+        self.b_rec.clicked.connect(self._record_screen)
+        self.b_rec.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:13px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 10px;}QPushButton:hover{border-color:#1560D4;}")
+        foot.addWidget(self.b_rec)
         self.b_skip = QtWidgets.QPushButton("もう機械に入っている（飛ばす）")
         self.b_skip.setObjectName("sub")
         self.b_skip.setCursor(QtCore.Qt.PointingHandCursor)
@@ -688,6 +695,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             g = scr.availableGeometry()
             self.resize(min(1260, g.width() - 20), min(720, g.height() - 40))
         self.setMinimumSize(900, 580)
+        self._install_click_log()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -837,7 +845,35 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if s["id"] == "start1" or (s["id"] == "start2" and False):
             self._start_capture()
         self._shown_key = None
+        op_log.log("頁", f"{s['id']}（{s['title']}）　{op_log.machine_line(self.st)}")
         self._render()
+
+    def _install_click_log(self):
+        """押したボタンを記録する（この窓の中のボタンだけ。機械・測定には触らない）。"""
+        dlg = self
+
+        class _F(QtCore.QObject):
+            def eventFilter(self, obj, ev):
+                try:
+                    if (ev.type() == QtCore.QEvent.MouseButtonRelease and isinstance(obj, QtWidgets.QAbstractButton)
+                            and obj.window() is dlg and obj.isEnabled()):
+                        op_log.log("押した", obj.text() or obj.objectName() or obj.toolTip()[:20])
+                except Exception:
+                    pass
+                return False
+        self._click_filter = _F(self)
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._click_filter)
+
+    def _record_screen(self, reason="手で記録"):
+        """この画面を記録する。写真＋直前の操作＋機械の状態を1つのフォルダに。"""
+        d = op_log.bundle(reason, self.st, save_shot=lambda p: self.grab().save(p),
+                          extra=f"頁: {STEPS[self.i]['id']}　赤い知らせ: {self._notice or '（なし）'}")
+        if reason == "手で記録":
+            self._notice = self._notice_ok = op_log.short_status(d)
+            self._refresh()
+        return d
 
     def _axis_gate_state(self):
         """いまの機械の様子（1秒ごとに読んでいるもの）から、測らない軸の確かめ。読めなければ UNKNOWN。"""
@@ -3285,6 +3321,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if w is None:
                 w = self._sound_watch = easy_sound.Watcher()
             cur, _total = c.get("count") or (0, 0)
+            stop = wl[1] if wl and wl[0] == "stop" else ""
+            if stop and stop != getattr(self, "_oplog_stop", ""):          # 赤い文が新しく出た: 記録して、自動で1回まとめる
+                op_log.log("赤", stop)
+                self._record_screen("赤い知らせ")
+            self._oplog_stop = stop
             k = w.feed(time.time(), stop_text=(wl[1] if wl and wl[0] == "stop" else ""),
                        measuring=(sid == "measuring"), count=cur, finished=bool(c.get("finished")))
             if k:
@@ -3512,6 +3553,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     # ------------------------------------------------------------ 閉じる
     def done(self, r):
+        try:
+            app = QtWidgets.QApplication.instance()
+            if app is not None and getattr(self, "_click_filter", None) is not None:
+                app.removeEventFilter(self._click_filter)
+        except Exception:
+            pass
         if self._wiz is not None:
             self._close_wizard()
         if self.poller is not None:

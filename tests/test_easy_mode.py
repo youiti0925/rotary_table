@@ -614,10 +614,10 @@ class TestDialog(unittest.TestCase):
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         vis = lambda: sorted(b.text() for b in dlg.findChildren(__import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton)
                              if not b.isHidden() and not dlg.embed.isAncestorOf(b))
-        self.assertEqual(len(vis()), 5)               # もどる・一旦やめる・？ことば・アラーム・次へ
+        self.assertEqual(len(vis()), 6)               # もどる・一旦やめる・？ことば・アラーム・画面を記録・次へ
         self.pass_choose(dlg)
         self.app.processEvents()
-        self.assertEqual(len(vis()), 5)               # もどる・飛ばす（あとは中のかんたん作成が案内する。ここの「次へ」は隠れる）
+        self.assertEqual(len(vis()), 6)               # もどる・飛ばす（あとは中のかんたん作成が案内する。ここの「次へ」は隠れる）
         self.assertTrue(dlg.b_next.isHidden())
         dlg.close()
 

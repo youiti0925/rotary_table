@@ -671,7 +671,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_rec.setObjectName("sub")
         self.b_rec.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_rec.setToolTip("いまの画面の写真・直前の操作・機械の状態を、記録のフォルダにまとめます（機械には何もしません）")
-        self.b_rec.clicked.connect(self._record_screen)
+        self.b_rec.clicked.connect(lambda _c=False: self._record_screen("手で記録"))
         self.b_rec.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:13px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 10px;}QPushButton:hover{border-color:#1560D4;}")
         foot.addWidget(self.b_rec)
         self.b_skip = QtWidgets.QPushButton("もう機械に入っている（飛ばす）")

@@ -839,11 +839,20 @@ def scene_shots(settings, out, say, pump, inside, Poller):
     code = 0
     I = easy_flow.INDEX
 
+    seen = {}
+
     def snap(wd, name, note=""):
         pump(6)
         f = out / f"{name}.png"
         wd.grab().save(str(f))
         say(f"{f.name}: 窓 {wd.width()}x{wd.height()}　画面の中に{inside(wd)}" + (f"　{note}" if note else ""))
+        import hashlib
+        h = hashlib.sha1(f.read_bytes()).hexdigest()
+        if h in seen:                       # 前の写真と1文字も違わない: 見せたい所が写っていない（写真の見直し D1）
+            say(f"　★ {seen[h]} と同じ写真です")
+            nonlocal code
+            code = 1
+        seen[h] = f.name
 
     def fresh(model="", mode="回転分割"):
         w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(st))
@@ -906,12 +915,42 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         pump(10)
         return not getattr(p, "_kata_busy", False)
 
+    def scroll_to(d, bottom):
+        pump(20)                            # 押したあとの「見える所へ動かす」タイマー（〜400ms）が終わってから
+        for _ in range(4):
+            for sc in [d.right_scroll] + d.findChildren(QtWidgets.QScrollArea):
+                try:
+                    if sc.isVisible():
+                        sb = sc.verticalScrollBar()
+                        sb.setValue(sb.maximum() if bottom else 0)
+                except Exception:
+                    pass
+            pump(6)
+
+    def scroll_top(d):
+        """右の札を一番上へ（製品の頁は、伝票を入れると下の札まで自動で動くので、上の写真は上へ戻してから）。"""
+        scroll_to(d, False)
+
     def scroll_bottom(d):
-        try:
-            sb = d.right_scroll.verticalScrollBar()
-            sb.setValue(sb.maximum())
-        except Exception:
-            pass
+        """右の札を一番下まで動かす。機械に入れる画面は、自分の中の札（入れ子の QScrollArea）も動かす。"""
+        pump(20)                            # 押したあとの「見える所へ動かす」タイマー（〜400ms）が終わってから
+        moved = []
+        for _ in range(4):
+            for sc in [d.right_scroll] + d.findChildren(QtWidgets.QScrollArea):
+                try:
+                    if sc.isVisible():
+                        sb = sc.verticalScrollBar()
+                        sb.setValue(sb.maximum())
+                except Exception:
+                    pass
+            pump(6)
+        for sc in [d.right_scroll] + d.findChildren(QtWidgets.QScrollArea):
+            try:
+                if sc.isVisible() and sc.verticalScrollBar().maximum() > 0:
+                    moved.append(f"{sc.verticalScrollBar().value()}/{sc.verticalScrollBar().maximum()}")
+            except Exception:
+                pass
+        say("　下まで動かした: " + ("、".join(moved) if moved else "動かす所がありません"))
 
     def scene(name, fn):
         w = d = None
@@ -942,14 +981,18 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         snap(d, "1-01_型式が先_TWA-200傾斜_測り方を確かめる")
         p = panel(d)
         seiban(p, "50015213")
+        scroll_top(d)
         snap(d, "1-02_製品の頁_傾斜は聞き直さない", f"測る方 {p.measure_tilt}")
         p._cond_pick_kind("セミ・モーター")
         pump(10)
-        snap(d, "1-03_モーターを選ぶ_測る中身は傾斜")
+        scroll_bottom(d)
+        snap(d, "1-03_製品の頁_下の方_測る中身は傾斜")
         if p.b_main.isEnabled():
             p._main()
             pump(20)
         snap(d, "1-04_号機の一覧")
+        scroll_bottom(d)
+        snap(d, "1-04b_号機の一覧_下の方")
         return w, d
 
     def s1b():
@@ -986,6 +1029,8 @@ def scene_shots(settings, out, say, pump, inside, Poller):
             p._main()
             pump(20)
         snap(d, "2-04_号機の一覧")
+        scroll_bottom(d)
+        snap(d, "2-04b_号機の一覧_下の方")
         return w, d
 
     def s3():
@@ -993,6 +1038,7 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         d._start_flow("measure")
         p = panel(d)
         seiban(p, "50014984")
+        scroll_top(d)
         snap(d, "3-01_フルクロ製品_RTV-510WA")
         scroll_bottom(d)
         snap(d, "3-02_フルクロ製品_下の方")
@@ -1003,6 +1049,7 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         d._start_flow("measure")
         p = panel(d)
         seiban(p, "50015140")
+        scroll_top(d)
         snap(d, "4-01_登録なし_RTV-324AA_製品の頁")
         scroll_bottom(d)
         snap(d, "4-02_登録なし_下の方")
@@ -1076,7 +1123,7 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         cur = w.easy_cond_get()
         cd = ProgCustomizeDialog(d, False, cur, p._prog_reg_params(),
                                  {"fanuc_preswing": 10.0, "fanuc_swing_dwell_sec": 1.0, "fanuc_dwell_sec": 1.0, "fanuc_reset_swing": 10.0},
-                                 True, True)
+                                 True, True, count_fn=p._prog_count_fn(w.easy_cond_get, w.easy_cond_set))
         cd.show()
         pump()
         snap(cd, "8-02_カスタマイズの窓_登録どおり")

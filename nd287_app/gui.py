@@ -17916,7 +17916,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 cond.append(f"傾斜: {self.e_wstart.value():g}° から {self.e_wend.value():g}° まで、{self.e_wheel.value():g}° ごと")
             else:
                 cond.append(f"ホイール: 1周を {self.e_wheel.value():g}° ごと")
-            cond.append(f"ウォーム: {self.e_start.value():g}° から {self.e_range.value():g}° の範囲を、{self.e_worm.value():g}° ごと")
+            wn = next((n for label, n in rows if "ウォーム" in label), None)
+            from . import masters as _MS
+            cond.append(_MS.worm_text(self.e_start.value(), self.e_range.value(), self.e_worm.value(), wn))
             for grp, name in (("wheel", "傾斜" if tilt_names else "ホイール"), ("worm", "ウォーム")):
                 parts = [f"{label} {self._spec_text(grp, kind)}" for kind, label in
                          (("single", "単一誤差"), ("adjacent", "隣接誤差"), ("slope", "傾き")) if self._spec_limit(grp, kind)]
@@ -18237,6 +18239,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 "register_cond": self.show_condition_editor,
                 "kinds_fn": lambda tilt=None: (self.easy_kind_state(tilt).get("kinds") or [], self.active_kind(tilt)),     # 登録した種類が複数で、決まらないとき、選んでもらう
                 "set_kind": self.easy_set_kind,
+                # 型式でさがす の候補に、その型式の登録してある測り方（モーター／駆動装置…）を出す（写真の見直し E8）
+                "kinds_of_model": lambda model, tilt: [KR.label(k) for k in KR.kinds_for(self.kind_table, model, bool(tilt))],
                 # 製品の容量が不明のとき、その場で容量の表を開く（motor_capacity_ui。別スレッドの窓を開くだけ）
                 "open_motor_capacity": lambda parent, model="", motor_id="": __import__(
                     "nd287_app.motor_capacity_ui", fromlist=["x"]).open_editor(

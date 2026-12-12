@@ -838,3 +838,34 @@ class TestPanelSyncsHostTilt(PanelBase):
         self.assertEqual(got[-1], True)
         p._measure_pick(False)
         self.assertEqual(got[-1], False)
+
+
+class TestPhotoReview11(unittest.TestCase):
+    """写真の見直し 11章（2026-12-13）: 帯・極小ウォーム・カスタマイズの点数。"""
+
+    def test_band_mode_wait_and_machine_note(self):
+        from nd287_app import easy_live
+        ch = easy_live.status_chips({"mode": "回転分割", "mode_wait": True}, {"online": True}, {"machine_note": "練習用（つなぎません）"})
+        d = {h: v for h, v, _t in ch}
+        self.assertEqual(d["測り方"], "まだ決まっていません")
+        self.assertEqual(d["機械"], "練習用（つなぎません）")
+        ch = easy_live.status_chips({"mode": "回転分割"}, {"online": True}, {})
+        self.assertEqual({h: v for h, v, _t in ch}["測り方"], "回転分割")
+
+    def test_tiny_worm_in_seconds(self):
+        from nd287_app import masters
+        s = masters.worm_text(0, 0.0194, 0.0019, 11)
+        for part in ("70″", "6.8″", "11点", "過去の測定どおり"):
+            self.assertIn(part, s)
+        self.assertEqual(masters.worm_text(0, 0.7, 0.07), "ウォーム: 0° から 0.7° の範囲を、0.07° ごと")
+
+    def test_customize_dialog_shows_total(self):
+        from PySide6 import QtWidgets
+        _a = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+        from nd287_app.easy_machine_in_ui import ProgCustomizeDialog
+        d = ProgCustomizeDialog(None, False, {"wheel": 12.0, "worm": 0.6, "range": 12.0, "start": 0.0}, {},
+                                {"fanuc_preswing": 10.0, "fanuc_swing_dwell_sec": 1.0, "fanuc_dwell_sec": 1.0, "fanuc_reset_swing": 10.0},
+                                True, False, count_fn=lambda v: int(360 / v["wheel"]) + 1)
+        self.assertIn("31", d.lbl_count.text())
+        d._cond_sp["wheel"].setValue(6.0)
+        self.assertIn("61", d.lbl_count.text())

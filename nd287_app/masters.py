@@ -329,3 +329,23 @@ def user_condition_params(rec: dict, tilt: bool) -> dict:
                 ranges.append(None)
         params["eval_ranges"] = ranges
     return params
+
+
+TINY_DEG = 0.1          # これより狭いウォームの範囲は、度でなく秒で見せる（0.0194° では何を測るか分からない）
+
+
+def _sec_text(deg) -> str:
+    s = abs(float(deg)) * 3600.0
+    v = round(s) if s >= 10 else round(s, 1)
+    return f"{'-' if float(deg) < 0 else ''}{v:g}″"
+
+
+def worm_text(start, rng, step, n=None) -> str:
+    """ウォームの測り方の1行（はじめて・通常・登録の窓で同じ文にする）。値はそのまま、見せ方だけ変える。
+    範囲が 0.1° より狭い（フルクロの細かい刻み。過去の測定どおり）ときは秒で出す: 「0〜70″ を 6.8″ごと 11点」。"""
+    start, rng, step = float(start), float(rng), float(step)
+    if 0 < abs(rng) < TINY_DEG:
+        pts = f" {int(n)}点" if n else ""
+        return (f"ウォーム: {_sec_text(start) if start else '0'}〜{_sec_text(rng)} を {_sec_text(step)}ごと{pts}"
+                "（細かい刻み・過去の測定どおり）")
+    return f"ウォーム: {start:g}° から {rng:g}° の範囲を、{step:g}° ごと"

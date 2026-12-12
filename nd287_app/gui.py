@@ -15990,6 +15990,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # ★傾斜：回転の測定条件・規格は絶対に使わない
             self.master_cond = None
             self.master_judge = None
+            # 主点評価（1/N）も回転のもの。回転で入った値を残さない（2026-12-12 29号機 TWA-200 傾斜で
+            # 回転の 30 等分が残り「測定72等分と割り切れません」と出た。読み込みも回転系のみ＝_apply_loaded_main_grid）
+            self.e_evald.setValue(0)
             self._populate_order_list()   # 測定順は既定（画面で変更可）
             rec = self.masters.get("user_tilt", {}).get(key)
             if rec:

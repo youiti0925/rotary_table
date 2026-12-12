@@ -111,7 +111,9 @@ class TestTiltRange(unittest.TestCase):
         w.c_r1.setChecked(False); w.c_r2.setChecked(False); w.e_wstart.setValue(-30)
         w.masters.setdefault("user_tilt", {})["TWA-160"] = loaded
         w._tilt_range_ok = False
+        w.e_evald.setValue(30)                             # 回転で入った主点評価（1/N）
         w._apply_division_conditions("TWA-160", "TWA-160")
+        self.assertEqual(w.e_evald.value(), 0)             # 傾斜には回転の主点評価を残さない（2026-12-12 29号機）
         self.assertTrue(w.c_r1.isChecked() and w.c_r2.isChecked())
         self.assertEqual((w.e_r2s.value(), w.e_r2e.value()), (-30.0, 90.0))
         self.assertEqual(w.e_wstart.value(), -180.0)

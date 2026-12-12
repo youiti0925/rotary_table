@@ -65,7 +65,11 @@ def status_chips(c, st, ctx=None):
     unit = str(ctx.get("unit") or "").strip()
     axes = [(k, a) for k, a in (ctx.get("axes") or []) if a]
     head = (f"{unit}号機 " if unit else "")
-    if not st.get("online"):
+    if not st.get("online") and ctx.get("machine_paused"):
+        # 機械に入れる画面の間は、上の帯の見張りを止めて、その画面が自分でつなぐ（同じ機械へ2本つながない）。
+        # 「見えていません」と出すと、つながらないと思わせる（2026-12-12 利用者）
+        out.append(("機械", head + "この画面でつなぎます", "plain"))
+    elif not st.get("online"):
         out.append(("機械", head + "見えていません", "wait"))
     else:
         from . import easy_flow

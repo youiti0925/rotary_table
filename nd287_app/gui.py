@@ -3120,9 +3120,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, settings, plan_fn, *, subtitle="", seiban="", client_factory=None,
                  basic_text=None, product_axes=(), auto=False, keep_motor=False, motor_id="",
-                 expect_unit="", auto_backup=False, semi_note="", rule_ctx=None):
+                 expect_unit="", auto_backup=False, semi_note="", rule_ctx=None, undo_only=False):
         super().__init__(parent)
         self.settings = settings
+        # 元に戻すだけの窓（測り終えたあと、書く前の値に戻す。2026-12-12 利用者）。書く内容は作らない
+        self._undo_only = bool(undo_only)
         self._rule_ctx = dict(rule_ctx or {})     # 規則の結果記録に残す（モーター型式・使った規則）
         # auto: 入れた IP に居なければ LAN の中を探す・台帳（CNC ID→号機）を使う（FocasDialog と同じ）。
         # 書く窓なので、開いただけでは つながない（「つなぐ」は人が押す）
@@ -3183,6 +3185,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
             + (f"<br>{subtitle}" if subtitle else ""))
         lead.setWordWrap(True)
         lead.setTextFormat(QtCore.Qt.RichText)
+        if self._undo_only:                       # 元に戻すだけの窓
+            lead.setText("<b>機械を元に戻します。</b>このPCから前に書いたパラメータを、書く前の値（そのとき取った控え）に戻します。<br>"
+                         "<b>① つなぐ → ② 控えを取る（自動）→ 下の［前回書いた分を元の値に戻す］</b>。戻す前に、番号ごとに"
+                         "『書いた値 → 元の値』の一覧を見せます。書くあいだは非常停止を押しておきます。")
         v.addWidget(lead)
         self.lbl_lead = lead                      # かんたん作成の中に入れるときは、何を書くかの1行だけにする
         self._subtitle = subtitle
@@ -3307,7 +3313,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         v.addWidget(bk)
 
         # 確認
-        cf = QtWidgets.QGroupBox("③ 確認 → 書く")
+        cf = QtWidgets.QGroupBox("③ 元に戻す" if self._undo_only else "③ 確認 → 書く")
         cl = QtWidgets.QVBoxLayout(cf)
         self.lbl_summary = QtWidgets.QLabel("控えを取ると、機械と違う所の一覧がここに出ます")
         self.lbl_summary.setWordWrap(True)
@@ -3928,6 +3934,17 @@ class FocasWriteDialog(QtWidgets.QDialog):
     def _build_plan(self):
         """控えのパラメータを土台に、作成画面と同じ prepare で中身を決める（plan_fn）。"""
         folder, info = self._backup
+        if self._undo_only or self.plan_fn is None:
+            self._raw, self._plan, self._wplan, self._stage1 = None, None, None, None
+            res = self._result
+            if res is not None and res.written():
+                self.lbl_summary.setText("この窓は、前に書いた分を元の値に戻すだけです（新しく書くものはありません）。"
+                                         "下の一覧を確かめて、［前回書いた分を元の値に戻す］を押してください。")
+            else:
+                self.lbl_summary.setText("この機械に、元に戻す書込の記録はありません（もう戻してあるか、このPCから書いていません）。")
+            self.tbl.setRowCount(0)
+            self._refresh_enabled()
+            return
         try:
             raw = (Path(folder) / "パラメータ.DAT").read_bytes().decode("cp932", errors="replace")
             self._types = focas_ops._backup_values(folder)[1]
@@ -4291,7 +4308,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         ok, reasons = self._writable()
         n = len(self._wplan["items"]) if self._wplan else 0
         self.b_write.setText(f"この {n} 件を機械に書く")
-        self.b_write.setEnabled(idle and ok)
+        self.b_write.setEnabled(idle and ok and not self._undo_only)
+        self.b_write.setVisible(not self._undo_only)
+        for w in (self.chk_zero_all, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
+            w.setVisible(not self._undo_only)
         if ok:
             self.lbl_why.setText(
                 f"書けます。ボタンを1回押すと、{self._machine_name()} に {n} 件を書き込みます"
@@ -7627,10 +7647,21 @@ class ParamWizardDialog(QtWidgets.QDialog):
             pool = [a for a in items[i]["rest"] if a not in used]
             if not pool:
                 continue
-            ax = picks.get(i) if picks.get(i) in pool else min(pool)
+            # 製品の容量が分からない（2026-12-12 推定をやめた）ときは、機械の 2020 が製品と同じ軸を先にする（若い順より先）
+            pid = str(items[i].get("pid") or "").strip()
+            same = [a for a in pool if pid and str(((pr.get("axes") or {}).get(a) or {}).get("motor_id") or "").strip() == pid]
+            if picks.get(i) in pool:
+                ax = picks[i]
+            elif same:
+                ax = min(same)
+            else:
+                ax = min(pool)
             items[i]["axis"] = ax
             used.add(ax)
-            items[i]["why"].append(f"同じ容量の軸が{len(items[i]['rest'])}つ残ったので、番号が最も小さい（若い）軸から割り当てました")
+            if ax in same and picks.get(i) not in pool:
+                items[i]["why"].append(f"機械のモーター番号が製品と同じ（{pid}）軸にしました")
+            else:
+                items[i]["why"].append(f"同じ容量の軸が{len(items[i]['rest'])}つ残ったので、番号が最も小さい（若い）軸から割り当てました")
         self._mx_apply()
 
     def _mx_detected(self, res, pos):
@@ -14448,11 +14479,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_to_machine = QtWidgets.QPushButton("機械に入れる")
         self.b_to_machine.setToolTip("受注伝票番号から、製品に合わせた設定と測定プログラムを機械へ入れます")
         self.b_to_machine.clicked.connect(self.show_param_dialog)
+        self.b_restore = QtWidgets.QPushButton("元に戻す")
+        self.b_restore.setToolTip("測り終えたら押す: 機械に書いたパラメータを、書く前の値（控え）に戻します。"
+                                  "つないで控えを取り、一覧を見て確かめてから戻します")
+        self.b_restore.clicked.connect(self.show_restore_machine)
         self.b_alarm = QtWidgets.QPushButton("アラーム")
         self.b_alarm.setToolTip("FANUCのアラーム番号・メッセージから意味と対処の目安を調べる")
         self.b_alarm.clicked.connect(self.show_alarm_help)
-        self.b_easy = QtWidgets.QPushButton("はじめてモード")
-        self.b_easy.setObjectName("topMode")
+        # 2026-12-12 利用者「はじめてモードのボタンを、もっと分かりやすく」: 色を付け、何ができるかを一言そえる
+        self.b_easy = QtWidgets.QPushButton("▶ はじめてモード（絵で1つずつ案内）")
+        self.b_easy.setObjectName("topEasy")
+        self.b_easy.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_easy.setStyleSheet("QPushButton#topEasy{background:#16a34a; color:white; font-weight:bold;"
+                                  " border:1px solid #15803d; border-radius:6px; padding:3px 12px;}"
+                                  "QPushButton#topEasy:hover{background:#15803d;}")
         self.b_easy.setToolTip("絵で1つずつ案内する、初心者用の画面を開きます（今の画面はそのまま残ります）")
         self.b_easy.clicked.connect(self.show_easy_mode)
         # よく使わないものは「その他 ▾」へまとめる（無くしたボタンは無い）
@@ -14505,7 +14545,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ("測る", (self.b_start, self.b_auto, self.b_partial)),
                 ("結果を残す", (self.b_save, self.b_print, self.b_pdf)),
                 ("データを見る", (self.b_read, b_load, self.b_past, self.b_raw, self.b_analysis)),
-                ("機械", (self.b_to_machine, self.b_alarm)),
+                ("機械", (self.b_to_machine, self.b_restore, self.b_alarm)),
                 ("", (self.b_tools,)))):
             if n:
                 lh.addWidget(main_top.separator())
@@ -14530,7 +14570,7 @@ class MainWindow(QtWidgets.QMainWindow):
         th.setContentsMargins(0, 0, 0, 0)
         th.setSpacing(0)
         th.addWidget(self.top_scroll, 1)
-        th.addWidget(main_top.group("", (self.b_easy, b_settings, b_help)))
+        th.addWidget(main_top.group("はじめての人・慣れていない人は ▼", (self.b_easy, b_settings, b_help)))
         toolbar.addWidget(top)
         self._build_flow_bar(tools_menu)
 
@@ -17049,6 +17089,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self._flow_steps = []
             self.discard_measurement()
         self._refresh_flow()
+
+    def show_restore_machine(self):
+        """測り終えたあと、機械に書いたパラメータを書く前の値に戻す（今ある「前回書いた分を元の値に戻す」を開くだけ）。
+        はじめてモードの「おつかれさまでした」からも呼ぶ。2026-12-12 利用者「パラメータを終わった後に押すボタン。はじめてモード以外でも」。"""
+        d = FocasWriteDialog(self, self.settings, None, undo_only=True, auto=True, auto_backup=True,
+                             subtitle="測り終えたら: 機械に書いたパラメータを、書く前の値に戻します（一覧を見て確かめてから戻します）")
+        d.setWindowTitle("機械を元に戻す（書く前の値に）")
+        d.exec()
 
     # ----- はじめてモード（初心者用。今の機能を呼ぶだけ。easy_mode.py） -----
 

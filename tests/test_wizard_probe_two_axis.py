@@ -264,25 +264,18 @@ class TestTwoAxisAuto(TwoAxisBase):
 
 
 class TestTwoAxisSameCapacity(TwoAxisBase):
-    def test_both_20a_get_x_and_y_and_both_are_temp_motors(self):
-        """受注 50014905 相当: 傾斜も回転も αiF4/5000（2020=273・20A・200V）。23号機の 20A は X・Y（2020 は 255・255）。"""
+    def test_unknown_capacity_prefers_the_axis_with_the_same_motor(self):
+        """受注 50014905 相当: 傾斜も回転も αiF4/5000（2020=273・200V）。容量は製品データに無く、番手から推定しない（2026-12-12）。
+        前は推定の 20A で X・Y に決めていた（TWA-200 を 29号機で X・Y に書きかけた原因）。今は 2020 が同じ Z を先に、残りは若い順。"""
         w, client = self.make(t_hv=False, r_hv=False, t_model="αiF4/5000", r_model="αiF4/5000",
                               t2020="273", r2020="273")
         self.search(w)
-        self.assertEqual(w._decided_axes, {"傾斜": "X", "回転": "Y"})      # 同じ容量が X・Y → 若い順
-        self.assertEqual(self.cur(w), ("23", ["X", "Y"]))
-        self.assertEqual(w.cmb_motor.currentData(), "temp")           # X・Y の 2020 は 255 で製品の 273 と違う
-        self.assertEqual(w._motor_kind, {})                           # 両方仮モーター（製品ごとの区別は要らない）
+        self.assertEqual(w._decided_axes, {"傾斜": "Z", "回転": "X"})
         t = w.lbl_auto.text()
-        self.assertNotIn("決めていません", t)
-        self.assertNotIn("Z軸", t)                                    # 2020 の一致で Z(273) を候補にしない
-        for part in ("傾斜: ", "回転: ", "X軸に決めました", "Y軸に決めました", "仮モーター", "2165 が 20A の軸は X・Y軸"):
-            self.assertIn(part, t)
-        self.assertEqual((w.e_motor_id.text(), w.e_motor_id2.text()), ("255", "255"))
+        self.assertIn("製品の必要容量が分かりません", t)
+        self.assertIn("機械のモーター番号が製品と同じ（273）軸にしました", t)
+        self.assertIn("違えば直してください", t)
         self.assertEqual(client.machine.writes, [])
-        w.e_out.setText("")
-        self.run_machine(w)
-        self.assertEqual(sorted(self.opened[0][1]["product_axes"]), [1, 2])
 
     def test_two_40a_do_not_fit_unit_23(self):
         """受注 50014962 相当: 400V 20A → 200V の機械では 40A が2つ要る。23号機の 40A は Z だけ。"""

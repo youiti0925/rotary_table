@@ -327,9 +327,6 @@ def motor_voltage(motor_model: str) -> str:
     return "400V" if is_hv(s) else "200V"
 
 
-# 番手→アンプ容量の標準組合せ（200V）。400V(HV)は電力同じでも電流が約半分なので半額コード。
-_STD_BANDS_200 = [(4, "20A"), (12, "40A"), (30, "80A"), (50, "160A")]
-_STD_BANDS_400 = [(4, "10A"), (12, "20A"), (30, "40A"), (50, "80A")]
 
 
 _ALPHA_D_CAPS = None
@@ -372,33 +369,19 @@ def _default_alpha_d_csv():
 
 
 def standard_capacity(motor_model: str) -> str:
-    """αiS/αiF モーター型式の「番手」から標準組合せのアンプ容量を返す。
+    """モーター型式 → アンプ容量（資料に載っているものだけ）。分からなければ ""（画面は「容量不明」）。
 
-    200V: 2,4→20A ／ 8,12→40A ／ 22,30→80A ／ 40,50→160A。
-    400V(HV): 2,4→10A ／ 8,12→20A ／ 22,30→40A ／ 40,50→80A（電流が約半分）。
-    例: αiS2/5000→20A, αiS22/4000→80A, αiS22/4000HV→40A。
-
-    対象は αiS/αiF（番手/回転数 形式）に限る。DDモーター(DiS系)や他形式は番手＝トルクで
-    αiS の番手とは別物なので推定しない（"" を返し、モーター容量マスタ/手入力に回す）。
+    載っているもの: 末尾 -D のモーター（サーボ説明書 B-65270JA の標準 2165。`alpha_d_capacity`）。
+    2026-12-12 利用者: 番手から決める推定（αiS/αiF の 2,4→20A など）はやめる。αiF4/5000 を 20A と出したが、
+    29号機の 2165 は 45（40A）だった。推定で容量を出し、その容量で軸を選ぶと、書く軸を間違える。
+    「分からないなら分からないで正直に」。容量は製品データのアンプ・モーター容量マスタ・機械の 2165 で決める。
     """
     s = str(motor_model or "")
-    if is_dd_motor(s):                              # DiS等は番手→容量が当てはまらない
+    if is_dd_motor(s):
         return ""
-    if is_d_motor(s):                               # -D は説明書の標準 2165 が先（番手の表と食い違う型式が多い）
-        cap_d = alpha_d_capacity(s)
-        if cap_d:
-            return cap_d
-    # αiS/αiF の「i + S/F + 番手 + /」形だけを対象（誤ヒット防止のため '/' 必須）
-    m = re.search(r"[iIＩ]\s*[SsFf]\s*(\d+)\s*/", s) \
-        or re.search(r"[αＡ]\s*[iI]?\s*[SsFf]\s*(\d+)\s*/", s)       # 大文字の αIF8/3000 も読む（実データ183件）
-    if not m:
-        return ""
-    size = int(m.group(1))
-    bands = _STD_BANDS_400 if is_hv(s) else _STD_BANDS_200
-    for lim, cap in bands:
-        if size <= lim:
-            return cap
-    return ""                                        # 範囲外(αiS100等)はマスタ外
+    if is_d_motor(s):
+        return alpha_d_capacity(s) or ""
+    return ""
 
 
 def product_capacity(amp_model="", motor="", motor_no="", motor_id="", motor_caps=None):

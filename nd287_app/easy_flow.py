@@ -16,13 +16,16 @@
 モードの数値の読み（メモリ=1・原点復帰=9 など）は仕様の知識で、実機では未確認。
 """
 
-CHAPTERS = ("機械の準備", "書く準備", "機械に入れる", "測る準備", "測る", "結果と保存")
+CHAPTERS = ("用意", "測り方", "製品と号機・機械に入れる", "測る準備", "測る", "結果と保存")
+# 2026-12-12 利用者「どの制御装置を使うか分からないのに、最初に LAN と電源を求めるのはおかしい」:
+# 製品（伝票番号・型式）→ 動かせる号機の一覧から人が選ぶ → その号機の電源・LAN → 読んで確かめる、の順（11-25 に決めた流れ）。
+# 電源・LAN は「機械に入れる」の「つなぐ」の頁で、号機名つきで出す。MDI・非常停止は「書く」の頁で出す。
 
 # 入り口（ホーム）から選ぶ流れ。「測る」以外も、絵と短い言葉で案内する（利用者 2026-11-24「他も全部イラストメインで」）。
 # chapters: 画面の上に出す章。steps の fl（流れ名 → 何章目か）で、どの手順がどの流れに入るかを決める。
 FLOWS = {
     "measure": dict(title="測る", sub="プログラムを入れるところから、保存まで全部", chapters=CHAPTERS, badge="はじめてはこれ"),
-    "program": dict(title="プログラムだけ機械に入れる", sub="測りません。入れるだけ", chapters=("機械の準備", "機械に入れる", "おわり")),
+    "program": dict(title="プログラムだけ機械に入れる", sub="測りません。入れるだけ", chapters=("用意", "製品と号機・機械に入れる", "おわり")),
     "results": dict(title="結果を見る・印刷", sub="保存した結果", chapters=("えらぶ", "見る", "出す")),
     "alarm": dict(title="アラームを調べる", sub="意味とやること", chapters=("調べる",)),
     "words": dict(title="使い方・ことばの説明", sub="結果の見方・用語（絵つき）", chapters=("見る",)),
@@ -42,12 +45,12 @@ WHO = {"machine": "機械で", "pc": "PC で", "auto": "PC が自動で"}
 STEPS = [
     dict(id="home", ch=None, kind="home", title="何をしますか？", lines=[], art="home"),
     dict(id="intro", ch=0, kind="info", title="用意するもの",
-         lines=["受注伝票と LAN ケーブル。", "LAN は ①PC側（ノートPCの LAN 口）と ②制御装置側（機械の LAN 口）の両方に差す。",
+         lines=["受注伝票（無ければ型式）と LAN ケーブル。", "LAN は、使う号機が決まってから差します（どの号機かは、製品から一覧で出ます）。",
                 "表示器は PC の USB につなぐ。"],
          art="scene", button="はじめる ▶"),
     dict(id="prog_intro", ch=None, fl={"program": 0}, kind="info", title="プログラムを機械に入れる",
          lines=["測るための動きを作って、機械に入れます。",
-                "LAN を ①PC側（ノートPCの LAN 口）と ②制御装置側（機械の LAN 口）に差してから始めます。"], art="scene", button="はじめる ▶"),
+                "製品を決めて、使う号機を選んでから、その号機に LAN をつなぎます。"], art="scene", button="はじめる ▶"),
     dict(id="choose", ch=0, kind="choose", title="どうやって準備しますか？",
          lines=["パラメータとプログラムを、それぞれ選びます。", "選んだ流れだけを、順に案内します。"], art="choose"),
     dict(id="power", ch=0, fl={"program": 0}, kind="machine", title="機械の電源を入れる",
@@ -329,6 +332,9 @@ def can_detect(detect, st):
     return st[key] is not None
 
 
+PRE_MACHINE = ("power", "estop", "dial_mdi", "estop_press")
+
+
 def needed(step_id, st, ctx):
     """この手順を出すか。もう済んでいるもの・今回は要らないものは出さない（無駄な画面を出さない）。
     ctx: {"powered_on"（電源の手順を出した）,"cycled"（入れ直した）,"cycled_in_wizard","handoff","skip_machine","counter_reset","finished","saved","missing"}。"""
@@ -363,6 +369,9 @@ def needed(step_id, st, ctx):
                                                 "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin", "axis_on"):
         return False
     params, prog = ctx.get("params") or "auto", ctx.get("prog") or "auto"
+    if (step_id in PRE_MACHINE and not (params == "manual" and prog == "manual")
+            and not ctx.get("handoff") and not ctx.get("skip_machine")):
+        return False                                  # 号機を選ぶ前に、機械の操作を求めない（「機械に入れる」の中で、その号機について出す）
     if step_id == "params_manual":                   # パラメータは手で打つ（アプリは番号と値の一覧を見せるだけ）
         return params == "manual"
     if step_id == "prog_manual":                     # プログラムは機械の側で用意する（アプリは送らず、測るだけ）

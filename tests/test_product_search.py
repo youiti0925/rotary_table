@@ -56,8 +56,9 @@ class TestSearch(unittest.TestCase):
         t, r = g["axes"]
         self.assertEqual((t["kind"], t["mode"], P.encoder_text(t)), ("傾斜", "フル", "RCN8380"))
         self.assertEqual((r["kind"], r["mode"], P.encoder_text(r)), ("回転", "セミ", "—"))
-        self.assertEqual(t["capacity"], "40A")                       # αiF8 → 40A（200V）
-        self.assertEqual((r["capacity"], r["voltage"]), ("20A", "400V"))   # αiF12 HV → 20A（400V）
+        self.assertEqual(t["capacity"], "")                          # 番手から推定しない（2026-12-12）。データに無ければ不明
+        self.assertEqual((r["capacity"], r["voltage"]), ("", "400V"))
+        self.assertEqual(P.capacity_text(r), "容量不明 400V")
         self.assertEqual(P.system_text(t), "ファナック")
         self.assertEqual(t["motor_id"], "315")
 

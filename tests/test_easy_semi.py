@@ -86,6 +86,10 @@ class SemiBase(PanelBase):
         self.assertTrue(p.rd["ok"], p.rd)
         p._main()
         self.assertEqual(p.page, "decide")
+        for _k, _r in enumerate(list(p.rows)):                    # 製品の容量が分からない（推定しない 2026-12-12）: 人が軸を選ぶ
+            if not _r["axis"]:
+                p._apply_axis(_k, "Z")
+        p._render()
 
 
 class TestSemiChoice(SemiBase):
@@ -256,6 +260,10 @@ class TestSemiPlan(SemiBase):
         p._read()
         p._main()
         self.assertEqual(p.page, "decide")
+        for _k, _r in enumerate(list(p.rows)):                    # 製品の容量が分からない（推定しない 2026-12-12）: 人が軸を選ぶ
+            if not _r["axis"]:
+                p._apply_axis(_k, "Z")
+        p._render()
         self.assertIsNotNone(p.job, p.lbl_text.text())
         self.assertEqual([e["applied"] for e in p.semi_report], [False])
         t = self.texts(p)

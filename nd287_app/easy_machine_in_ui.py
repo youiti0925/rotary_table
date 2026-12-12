@@ -103,7 +103,8 @@ class Planner:
             m = f.get("meta") or {}
             out.append({"kind": f["kind"], "cap": m.get("capacity") or "", "voltage": m.get("voltage") or "",
                         "motor_id": wizard_probe.file_motor_id(f), "model": m.get("model") or "",
-                        "motor": m.get("motor") or "", "name": f.get("name") or "", "values": f.get("values") or {}})
+                        "motor": m.get("motor") or "", "name": f.get("name") or "", "values": f.get("values") or {},
+                        "gear": M.file_gear(f)})                             # 2084/2085（軸の見当に使う。読むだけ）
         return out
 
     # ----- フルクロ → セミクロ（semi_convert。かんたん作成と同じ関数を呼ぶ。計算式も規則も、ここでは作り直さない）-----
@@ -375,6 +376,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.prog_plan, self.prog_rd = None, None
         self.prog_results, self.prog_sent = {}, False
         self._prog_tilt, self._prog_choice = None, None
+        self.measure_tilt = None              # 2軸の製品で、今回測るのは傾斜か（True）回転か（False）。初めはどちらでもない（2026-12-12）
         self._prog_error = ""
         self._prog_checks = {}
         self._build(SvgView)
@@ -558,6 +560,8 @@ class MachineInPanel(QtWidgets.QWidget):
                "semi_written": any(self.semi_on(i) for i in range(len(self.products))),       # 連続測定: 実際にセミクロの値で書いたか
                "has_full_product": any(o.get("full") for o in self.semi_opts)}
         out["kinds"] = [str(p.get("kind") or "") for p in (self.products or [])]
+        if self.two_axis() and self.measure_tilt is not None:   # 2軸: 今回測る方（測り方の回転／傾斜を、これに合わせる）
+            out["measure_kind"] = "傾斜" if self.measure_tilt else "回転"
         try:                                                  # 機番の末尾（I=仮モーター）を、通常画面と同じに決めるため
             out["motor_temp"] = any(r.get("motor") == "temp" for r in (self.rows or []))
         except Exception:
@@ -609,7 +613,7 @@ class MachineInPanel(QtWidgets.QWidget):
         if self._busy or self._writing:
             return
         if self.page == "order":
-            if self._semi_busy:
+            if self._semi_busy or (self.two_axis() and self.measure_tilt is None):   # 2軸は、測る方を選んでから
                 return
             self._after_order()
         elif self.page == "unit":
@@ -760,6 +764,8 @@ class MachineInPanel(QtWidgets.QWidget):
         if self.rd["ok"]:
             self.planner.reload_controllers()
             self.idn = M.identify(self.rd["probe"], self.planner.controllers())
+            if getattr(self, "_unlisted", False) and not self.unit and self.idn.get("units"):
+                self._apply_unit(str(self.idn["units"][0]), keep_rd=True)   # 一覧に無いつもりでも、台帳で当たった号機
             self._rd_unit = self.unit
         self._render()
 
@@ -774,7 +780,15 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.lbl_text.setText("機械を読んでいます（読むだけです。何も書きません）")
                 self.b_main.setEnabled(False)
                 return
-            self.lbl_title.setText(f"{self.unit}号機につなぎます")
+            self.art.set_svg(easy_art.power(False))                 # 電源と LAN は、号機が決まったここで初めて求める（2026-12-12）
+            if not self.unit:                                       # 一覧に無い制御装置: 号機なしでつなぐ
+                self.lbl_title.setText("目の前の制御装置の電源を入れて、LAN をつなぎます")
+                self.lbl_text.setText("つないだら［つなぐ］を押します。機械を読んで（読むだけ）、登録が無ければ、その場で登録します。")
+                self._btn("つなぐ", self._read)
+                self._btn("号機の一覧にもどる", lambda: self._go("unit"), "back")
+                self.b_main.setEnabled(False)
+                return
+            self.lbl_title.setText(f"{self.unit}号機の電源を入れて、LAN をつなぎます")
             self.lbl_text.setText(M.lan_guide(self.settings, self.unit)[0])
             for line in M.lan_guide(self.settings, self.unit)[1:]:
                 self._lab(line, f"color:#5A6876; font-size:{self._fs(14)}px;")
@@ -794,8 +808,9 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         probe, alarms = rd["probe"], rd["alarms"]
         bands = []
+        # 人が選んだ号機の行と、機械の値を比べる（台帳で当たったときだけでなく、マスタが違って当たらなかったときも。2026-12-12 設計 C7）
         ctl = M.controller_of(self.planner.controllers(), self.unit) if (
-            self.idn["how"] == "台帳" and M.fits_unit(self.idn, self.unit) == "ok") else None
+            self.unit and M.fits_unit(self.idn, self.unit) != "other") else None
         mm = M.mismatch_lines(probe, ctl)
         if mm["lines"]:
             bands.append(("機械の値が、マスタと違います:\n" + "\n".join(mm["lines"]), RED,
@@ -841,6 +856,9 @@ class MachineInPanel(QtWidgets.QWidget):
         if mine:
             return [(text + f"（{'・'.join(m + '号機' for m in mine)}は、この製品にも合います）", RED,
                      [(f"{mine[0]}号機として続ける", lambda u=mine[0]: self._use_machine_unit(u))])]
+        if us:                                            # 候補の外でも、この機械で続けられる（軸は「決まったこと」で機械の値から選ぶ。仮モーターの扱い）
+            return [(text + "この製品のモーターに合う号機ではありません。つなぎ直すか、この機械で続けます（軸は機械の値から選びます）", RED,
+                     [(f"{us[0]}号機で続ける", lambda u=us[0]: self._use_machine_unit(u))])]
         return [(text + "この製品に合う号機ではありません。決めた号機の機械につなぎ直してください", RED, [])]
 
     def _use_machine_unit(self, unit):
@@ -959,11 +977,39 @@ class MachineInPanel(QtWidgets.QWidget):
         self._kata_box()
         if self.products:
             self._show_products()
-            self.art.set_svg(easy_art.kinds([(p["kind"], f"{p['cap']} {p['voltage']}".strip()) for p in self.products]))
+            self.art.set_svg(easy_art.kinds([(p["kind"], f"{p['cap'] or '容量不明'} {p['voltage']}".strip()) for p in self.products]))
         else:
             self.art.set_svg(easy_art.product(False))
         self.b_main.setText("次へ ▶")
-        self.b_main.setEnabled(bool(self.products) and not self._semi_busy)
+        if self.products and self.two_axis():
+            self._measure_choice()
+        self.b_main.setEnabled(bool(self.products) and not self._semi_busy
+                               and not (self.two_axis() and self.measure_tilt is None))
+
+    def two_axis(self):
+        """製品が傾斜と回転の2つ（2軸テーブル）。"""
+        return {str(p.get("kind") or "") for p in (self.products or [])} >= {"傾斜", "回転"}
+
+    def _measure_choice(self):
+        """2軸: 今回測るのは傾斜か回転か。初めはどちらも選ばない（取り違えると、測る軸・取り外す軸・プログラム・保存の名前が全部違う）。"""
+        from .easy_mode import ChoiceButton
+        self._lab("今回測るのは、どちらですか（2軸の製品です）", "color:#17212B; font-size:15px; font-weight:bold;")
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(10)
+        self.measure_btns = {}
+        for val, text in ((True, "傾斜を測る"), (False, "回転を測る")):
+            b = ChoiceButton(text, easy_art.choice_tilt(val), compact=True)
+            b.setChecked(self.measure_tilt is val)
+            b.clicked.connect(lambda _c=False, v=val: self._measure_pick(v))
+            row.addWidget(b)
+            self.measure_btns[val] = b
+        self.extra.addLayout(row)
+        if self.measure_tilt is None:
+            self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER)
+
+    def _measure_pick(self, v):
+        self.measure_tilt = bool(v)
+        self._render()
 
     def _keep_bands(self):
         return []
@@ -1003,7 +1049,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 QtCore.QTimer.singleShot(ms, lambda w_=bar: self._kata_reveal(w_))
             return
         chk = QtWidgets.QCheckBox("選んだものを、この型式の標準にする（次から型式を入れるだけで入ります）")
-        chk.setChecked(getattr(self, "kata_make_std", True))
+        chk.setChecked(getattr(self, "kata_make_std", False))
         chk.toggled.connect(lambda on: setattr(self, "kata_make_std", bool(on)))
         chk.setStyleSheet(f"font-size:{self._fs(13)}px;")
         self.extra.addWidget(chk)
@@ -1144,7 +1190,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self._kata_all, self._kata_scroll = False, True
         if not from_std:
             self.kata_std_rec = None
-            if getattr(self, "kata_make_std", True):        # この型式の標準にする（既定は入。札の上のチェック）
+            if getattr(self, "kata_make_std", False):       # この型式の標準にする（既定は外す 2026-12-12 利用者: 1回押しただけで標準にしない）
                 try:
                     self.kata_std_rec = self.planner.register_standard(g)
                 except OSError:
@@ -1279,6 +1325,7 @@ class MachineInPanel(QtWidgets.QWidget):
     def _set_products(self, products):
         """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
         self.products = products
+        self.measure_tilt = None                           # 製品が変わったら、測る方は選び直す
         self.job, self.rows, self._job_error = None, [], ""
         self.semi, self.semi_report, self._semi_searched, self._semi_busy = [False] * len(self.products), [], set(), False
         self._semi_forced = set()
@@ -1308,6 +1355,8 @@ class MachineInPanel(QtWidgets.QWidget):
 
     # ---------------------------------------------------------------- ② 号機（合う一覧から人が選ぶ）
     def _page_unit(self):
+        """号機の一覧（2026-12-12 作り直し）。上: この製品のモーターを動かせる号機。下: ほかの号機（仮モーターで測るとき）。
+        一覧に無い制御装置は「一覧に無い制御装置を使う」→ つないで読んで、登録の箱（BASIC を取って登録）。行き止まりにしない。"""
         cand = self.cand
         self._set_bands([])
         self.art.set_svg(easy_art.kinds([(p["kind"], f"{self.unit}号機" if self.unit else "") for p in self.products],
@@ -1315,36 +1364,60 @@ class MachineInPanel(QtWidgets.QWidget):
         self.b_main.setText("つなぐ画面へ ▶")
         self.b_main.setEnabled(bool(self.unit) and not self._busy)
         units = [u for u in cand["units"] if u in self.known_units] + [u for u in cand["units"] if u not in self.known_units]
+        unknown_cap = any(not p.get("cap") for p in self.products)
         why = f"必要な容量: {M.needs_line(self.products)}" + (("　" + "／".join(cand["notes"])) if cand["notes"] else "")
+        all_units = [str(c.unit) for c in self.planner.controllers() if str(c.unit)]
+        others = [u for u in all_units if u not in units]
+        show_others = bool(getattr(self, "_show_other_units", False)) or not units or (self.unit and self.unit in others)
         if not units:
-            self.lbl_title.setText("合う号機が、マスタにありません")
+            self.lbl_title.setText("この製品のモーターに合う号機が、マスタにありません")
             self.lbl_text.setText(why)
-            self._lab("この製品を載せられる制御装置が、制御装置マスタにありません（容量・電圧・モーターの規則で、全部外れました）", RED)
-            self.b_main.setEnabled(False)
-            return
-        self.lbl_title.setText("使う号機を選んでください")
-        self.lbl_text.setText(f"この製品を動かせる号機は {len(units)} 台です。目の前の機械の号機を選んでください" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
-        self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
+            self._lab("容量・電圧・モーターの規則で、全部外れました。仮モーターで測るときは、下の「ほかの号機」から選べます。"
+                      "目の前の制御装置が一覧に無いときは「一覧に無い制御装置を使う」。", AMBER)
+        else:
+            self.lbl_title.setText("使う号機を選んでください")
+            self.lbl_text.setText(f"この製品を動かせる号機は {len(units)} 台です。目の前の機械の号機を選んでください。"
+                                  "無ければ、一覧を見て探しに行きます" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
+            self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
+        if unknown_cap:
+            self._lab("製品の容量が分からないので、容量では絞っていません。つないだあと、機械のモーター番号で軸を確かめます。",
+                      f"color:#5A6876; font-size:{self._fs(13)}px;")
+            if self.env.get("open_motor_capacity"):
+                self._btn("このモーターの容量を登録する", self._open_motor_capacity, "fallback")
+        last = str((self.settings.get("last_ctrl") or {}).get("unit") or "") if hasattr(self.settings, "get") else ""
         lst = QtWidgets.QListWidget()
         lst.setObjectName("units")
         lst.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         lst.setStyleSheet(f"QListWidget{{font-size:{self._fs(17)}px; border:1px solid #D5DBE1; border-radius:8px;}}"
                           f"QListWidget::item{{padding:6px 10px;}} QListWidget::item:selected{{background:#DCEBFF; color:#16324F;}}")
-        for u in units:
+
+        def add_row(u, use):
             ctl = M.controller_of(self.planner.controllers(), u)
-            axes = cand["assign"].get(u) or []
-            use = "　".join(f"{pr['kind']}→{a}軸" for pr, a in zip(self.products, axes))
             star = "★ " if u in self.known_units else ""
-            tail = ""
-            lab = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}　{use}{tail}"
-            it = QtWidgets.QListWidgetItem(lab)
+            caps = ("　" + ctl.caps_text()) if ctl is not None else ""
+            mark = "　（前回）" if u == last else ""
+            it = QtWidgets.QListWidgetItem(f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}")
             it.setData(QtCore.Qt.UserRole, u)
             lst.addItem(it)
             if u == self.unit:
                 lst.setCurrentItem(it)
-        lst.setFixedHeight(min(len(units), 6) * int(self._fs(40)) + 12)
-        lst.currentItemChanged.connect(lambda cur, _prev: self._pick_unit(cur.data(QtCore.Qt.UserRole)) if cur else None)
-        last = str((self.settings.get("last_ctrl") or {}).get("unit") or "") if hasattr(self.settings, "get") else ""
+
+        def add_head(text):
+            it = QtWidgets.QListWidgetItem(text)
+            it.setFlags(QtCore.Qt.NoItemFlags)
+            lst.addItem(it)
+
+        for u in units:
+            axes = cand["assign"].get(u) or []
+            # 容量が分からない製品は、軸の見当を一覧に出さない（つないで機械のモーター番号で決める。推定の X・Y を見せない）
+            add_row(u, "" if unknown_cap else "　".join(f"{pr['kind']}→{a}軸" for pr, a in zip(self.products, axes)))
+        if show_others and others:
+            add_head("── ほかの号機（この製品のモーターとは容量などが違う。仮モーターで測るとき）──")
+            for u in others:
+                add_row(u, "")
+        lst.setFixedHeight(min(max(lst.count(), 1), 7) * int(self._fs(40)) + 12)
+        lst.currentItemChanged.connect(lambda cur, _prev: self._pick_unit(cur.data(QtCore.Qt.UserRole))
+                                       if cur and cur.data(QtCore.Qt.UserRole) else None)
         if not self.unit and last in units and not self.known_units:
             self._apply_unit(last, render=True)                    # 前回選んだ号機を、初めから選んでおく（選び直せる）
             for i in range(lst.count()):
@@ -1355,6 +1428,33 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"前回選んだ {last}号機を選んであります。目の前の機械と違えば、選び直してください。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.extra.addWidget(lst)
         self.lst_unit = lst
+        if others and not show_others:
+            self._btn(f"ほかの号機も出す（仮モーターで測るとき。{len(others)} 台）", self._show_others, "fallback")
+        self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
+
+    def _show_others(self):
+        self._show_other_units = True
+        self._render()
+
+    def _use_unlisted(self):
+        """号機を決めないまま「つなぐ」へ。読んで台帳で当たればその号機、登録が無ければ登録の箱（今ある BASIC 取得 → 登録）。"""
+        self.unit, self.job, self._job_error, self.rows = "", None, "", []
+        self.rd, self._rd_unit = None, ""
+        self._unlisted = True
+        self._go("connect")
+
+    def _open_motor_capacity(self):
+        try:
+            self.env["open_motor_capacity"](self)
+        except Exception as e:
+            self._msg(f"容量の画面を開けませんでした: {e}", RED)
+            return
+        if self.seiban:                                    # 容量が入ったので、製品を読み直す（号機の一覧も作り直す）
+            try:
+                self._set_products(self.planner.search(self.seiban))
+            except Exception:
+                pass
+        self._render()
 
     # ---------------------------------------------------------------- ④ 決まったこと
     def _page_decide(self):
@@ -1370,9 +1470,22 @@ class MachineInPanel(QtWidgets.QWidget):
         self.art.set_svg(easy_art.kinds([(r["kind"], f"{r['axis']}軸" if r["axis"] else "未定") for r in self.rows], ok=not bad))
         self._lab(M.reason_line(self.rows), f"color:#5A6876; font-size:{self._fs(13)}px;")
         self._semi_notes()
+        probe = (self.rd or {}).get("probe") or {}
+        table = "／".join(f"{a} {M.axis_label(probe, a)}" for a in [M.AXES[i - 1] for i in sorted((probe.get("axes") or {})) if 0 < i <= len(M.AXES)] if M.axis_label(probe, a))
+        if table:                                              # 機械の軸の表（軸・モーター番号・容量）。選ぶときの手がかり
+            self._lab("機械の軸: " + table, f"color:#17212B; font-size:{self._fs(14)}px;")
+        for r in self.rows:                                    # モーター番号が違う（仮モーター）: 両方を並べて出す（設計 D2）
+            if r.get("axis") and r.get("motor") == "temp":
+                self._lab(f"{r['kind']}: 機械の {r['axis']}軸のモーターは {r.get('motor_id') or '?'}、製品のモーターは {r.get('pid') or '?'}。"
+                          "仮モーターのまま測ります（モーター番号は書きません）。製品のモーターが付いているときは、"
+                          "通常の画面のかんたん作成で書きます（この画面ではまだ書けません）。", AMBER)
         if bad:
-            self._lab("使う軸を選んでください（容量が合う軸が、機械にありません）", AMBER)
+            self._lab("使う軸を選んでください（" + (bad[0].get("why") or "合う軸が、機械にありません") + "）", AMBER)
             self._change(render=False)
+        elif any(r.get("confirm") for r in self.rows):
+            # 容量が分からず、モーター番号（とギヤ比）で軸を仮に決めた: これでいくかを人に聞く（2026-12-12 利用者）
+            self._lab("この軸でいいですか？ 違えば［変える］で選び直してください", AMBER)
+            self._btn("変える", self._change, "back")
         elif M.changeable(self.rows):
             self._btn("変える", self._change, "back")
         self.b_main.setText("書く画面へ ▶")
@@ -1415,7 +1528,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 if not r["axis"]:
                     cmb.addItem(f"{r['kind']} → 選んでください", "")
                 for a in r["alternatives"]:
-                    cmb.addItem(f"{r['kind']} → {a}軸", a)
+                    info = M.axis_label((self.rd or {}).get("probe"), a)       # 機械から読んだモーター番号・容量を添える
+                    cmb.addItem(f"{r['kind']} → {a}軸" + (f"（機械: {info}）" if info else ""), a)
                 cmb.setCurrentIndex(cmb.findData(r["axis"]))
                 cmb.currentIndexChanged.connect(lambda _i, k=k, c=cmb: self._apply_axis(k, c.currentData()))
                 self.extra.addWidget(cmb)
@@ -1530,11 +1644,21 @@ class MachineInPanel(QtWidgets.QWidget):
         self._set_bands([])
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
-        self.art.set_svg(easy_art.auto(False, "機械に書きます"))
         self._semi_notes()
         for line in needs["lines"]:
             self._lab(line, AMBER)
-        self._lab("機械は、非常停止を押したままにしてください。", GREY)
+        from . import focas_ops
+        emode = focas_ops.estop_mode()                       # 非常停止を押して書く（estop_only）／もどして書く（released_only）／どちらでも
+        if emode == "released_only":
+            self.art.set_svg(easy_art.estop(False))
+            self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止をもどしてください（この機械は、もどした状態で書く設定です）。", AMBER)
+        elif emode == "estop_only":
+            self.art.set_svg(easy_art.estop_press(False))
+            self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止を押してください（書くあいだは押したまま）。", AMBER)
+            self._lab("設定は、非常停止を押した状態で書く決まりです。押していないと「書けるか確かめる」で止まります。", GREY)
+        else:
+            self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], 5, False))
+            self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせてください。", AMBER)
         n = M.trial_count(job)
         if not self.trial_ok:
             self._btn(f"書けるか確かめる（今と同じ値を{n}件書きます）", self._do_trial)
@@ -1710,7 +1834,7 @@ class MachineInPanel(QtWidgets.QWidget):
     def _enter_prog(self):
         self.prog_rd, self.prog_results, self.prog_sent = None, {}, False
         self._prog_error, self._prog_checks = "", {}
-        self._prog_tilt, self._prog_choice = None, None
+        self._prog_tilt, self._prog_choice = self.measure_tilt if self.two_axis() else None, None   # 製品の頁で選んだもの（聞き直さない）
         self._prog_axis = ""                     # パラメータを書かなかったとき、人が選んだ動かす軸
         self._prog_make_plan()
         self._go("prog")
@@ -2039,7 +2163,10 @@ class MachineInPanel(QtWidgets.QWidget):
                       "color:#17212B; font-size:15px; font-weight:bold;")
             if picked and not self.prog_sent:
                 self._btn("動かす軸を選び直す", lambda: self._prog_pick_axis(""), "back")
-        if plan["ambiguous"]:                                  # 製品が無い・2軸: 回転か傾斜かを選ぶ
+        if plan["ambiguous"] and self.two_axis() and self.measure_tilt is not None:   # 2軸: 製品の頁で選んだ（聞き直さない）
+            self._lab("今回測るのは " + ("傾斜" if self.measure_tilt else "回転") + "（製品の頁で選んだもの）。違うときは、伝票番号の頁にもどって選び直します。",
+                      "color:#17212B; font-size:15px; font-weight:bold;")
+        elif plan["ambiguous"]:                                # 製品が無い・2軸: 回転か傾斜かを選ぶ
             # 大きい選びのボタン（小さい選び枠はつぶれて、押せるか分からなかった。2026-12-05 洗い出し）
             from .easy_mode import ChoiceButton
             self._lab("どちらのプログラムを作りますか", "color:#17212B; font-size:15px; font-weight:bold;")

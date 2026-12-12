@@ -120,7 +120,7 @@ def ledger_ip(settings, unit):
 def lan_guide(settings, unit):
     """機械側の LAN のつなぎ方（つなぐ画面の案内）。"""
     ip = ledger_ip(settings, unit)
-    lines = [f"{unit}号機の機械の電源を入れ、LAN ケーブルを PC につないでください。",
+    lines = [f"{unit}号機の電源を入れ（操作盤の緑の「入」）、LAN ケーブルで PC と機械をつないでください。",
              "機械の LAN（イーサネット）の設定は済んでいるものとします。つないだら［つなぐ］を押します（読むだけです。何も書きません）。"]
     if ip:
         lines.append(f"前につないだときの IP: {ip}")
@@ -163,16 +163,18 @@ def read_machine(settings, client_factory, *, port_open=None, on_client=None):
         items = []
         for k in range(1, n + 1):
             items += [{"no": wizard_probe.MOTOR_ID_PARAM, "label": f"A{k}"},
-                      {"no": wizard_probe.AMR_PARAM, "label": f"A{k}"}]
+                      {"no": wizard_probe.AMR_PARAM, "label": f"A{k}"},
+                      {"no": 2084, "label": f"A{k}"}, {"no": 2085, "label": f"A{k}"}]     # ギヤ比（製品の容量が分からないとき、軸の見当に使う。読むだけ）
         res = client.call("param_read_many", {"items": items})
         axes = {k: {"motor_id": "", "amr": ""} for k in range(1, n + 1)}
+        names_of = {wizard_probe.MOTOR_ID_PARAM: "motor_id", wizard_probe.AMR_PARAM: "amr", 2084: "g2084", 2085: "g2085"}
         for it in res.get("items", []):
             if not it.get("ok"):
                 continue
             k = int(str(it.get("label", "A0"))[1:] or 0)
-            if k in axes:
-                axes[k]["motor_id" if it.get("no") == wizard_probe.MOTOR_ID_PARAM else "amr"] = \
-                    wizard_probe._clean(it.get("value"))
+            key = names_of.get(it.get("no"))
+            if k in axes and key:
+                axes[k][key] = wizard_probe._clean(it.get("value"))
         status = client.call("status")
         try:
             alarms = list(client.call("alarms").get("alarms") or [])
@@ -297,21 +299,86 @@ def decide_rows(products, probe, ctl):
     m = re.search(r"(\d+)\s*V", str(getattr(ctl, "voltage", "") or "").upper()) if ctl is not None else None
     voltage = f"{m.group(1)}V" if m else ""
     prods = [{"cap": p.get("cap") or "", "voltage": p.get("voltage") or "", "motor_id": p.get("motor_id") or "",
-              "values": p.get("values") or {}} for p in products]
+              "values": p.get("values") or {}, "gear": p.get("gear") or ""} for p in products]
     chosen = machine_decide.choose_axes(prods, probe, voltage)
     rows = []
     for p, c in zip(products, chosen):
         rows.append({"kind": p.get("kind") or "", "axis": c["axis"], "alternatives": list(c["alternatives"]),
                      "why": c["why"], "pid": str(p.get("motor_id") or "").strip()})
     # 容量が合う軸が機械に無いとき（仮のモーターを付けている軸など）は、決められないので、残りの軸を選べるようにする
+    # 製品の容量が分からないとき（データに書いていない。2026-12-12 推定はやめた）も同じ。推定の容量で軸を決めない。
+    # モーター番号（2020）が製品と同じ軸を先に並べて、どれがそうかを書く（決めるのは人）
     used = {r["axis"] for r in rows if r["axis"]}
     free = [a for a in machine_decide.machine_caps(probe) if a not in used]
-    for r in rows:
-        if not r["axis"]:
-            r["alternatives"] = list(free)
-            r["why"] = "容量が合う軸が機械にありません。使う軸を選んでください"
+    # 2026-12-12 利用者「選んだものが今のモーターと合っていれば、そのまま使えて、容量もどの軸か画面に出して、
+    # これでいく？にして、それでもこっちで選べる」: モーター番号（2020）が製品と同じ軸を、ギヤ比（2084/2085）も見て仮に決める。
+    free0 = list(free)                                     # 選べる軸（入れ替えもできるよう、ほかの製品が仮に取った軸も入れる）
+    for p, r in zip(prods, rows):
+        if r["axis"]:
+            continue
+        same0 = [a for a in free0 if r["pid"] and _machine_motor(probe, a) == r["pid"]]
+        r["alternatives"] = same0 + [a for a in free0 if a not in same0]
+        same = [a for a in same0 if a in free]
+        lead = ("製品の容量が分かりません（製品データに書いていません）" if not p["cap"]
+                else f"容量 {p['cap']} の軸が機械にありません")
+        if same:
+            gear = _product_gear(p.get("values") or {}, p.get("gear"))
+            by_gear = [a for a in same if gear and _machine_gear(probe, a) == gear]
+            pick = (by_gear or same)[0]
+            free.remove(pick)
+            r["axis"], r["confirm"] = pick, True
+            r["why"] = (f"{lead}。機械のモーター番号が製品と同じ（{r['pid']}）"
+                        + (f"・ギヤ比も同じ（{gear[0]}/{gear[1]}）" if pick in by_gear else "") + "の軸にしました。違えば変えてください")
+        else:
+            r["why"] = f"{lead}。モーター番号が同じ軸もありません。使う軸を選んでください（仮モーターなら、付けた軸）"
+    # 人はどの軸にも選び直せる（2026-12-12 利用者「それでもこっちで選択もできる」）。合う軸を先に、ほかを後ろに並べる
+    all_axes = list(machine_decide.machine_caps(probe)) or [a for a in AXES[:len((probe or {}).get("axes") or {})]]
+    for p, r in zip(prods, rows):
+        r["alternatives"] = list(r["alternatives"]) + [a for a in all_axes if a not in r["alternatives"]]
+        r["need"] = p["cap"]
     set_motors(rows, probe)
     return rows
+
+
+def file_gear(f):
+    """製品データ1つの 2084/2085 を「1/250」の形で（値が読めていればそれ、無ければファイルを読むだけ）。分からなければ ""。"""
+    vals = f.get("values") or {}
+    g = _product_gear(vals)
+    if not g and f.get("path"):
+        try:
+            from . import prm_format
+            with open(f["path"], "rb") as fh:
+                raw = fh.read()
+            text = raw.decode("cp932", errors="replace")
+            got = {r[0].strip(): (r[4] if len(r) > 4 else "") for r in prm_format.parse_prm(text)["rows"] if r}
+            g = _product_gear({2084: got.get("2084", ""), 2085: got.get("2085", "")})
+        except Exception:
+            g = None
+    return f"{g[0]}/{g[1]}" if g else ""
+
+
+def _product_gear(values, text=""):
+    """製品のギヤ比 (2084, 2085)。値に無ければ、製品データの見出しの「1/250」から。"""
+    g = (str(values.get(2084, values.get("2084", "")) or "").strip("' "), str(values.get(2085, values.get("2085", "")) or "").strip("' "))
+    if all(g):
+        return g
+    m = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", str(text or "").strip("' "))
+    return (m.group(1), m.group(2)) if m else None
+
+
+def _machine_gear(probe, letter):
+    ax = ((probe or {}).get("axes") or {}).get(AXES.index(letter) + 1) or {}
+    g = (str(ax.get("g2084") or "").strip(), str(ax.get("g2085") or "").strip())
+    return g if all(g) else None
+
+
+def axis_label(probe, letter):
+    """軸を選ぶときに添える、機械から読んだ中身（例「モーター 273・40A」）。読めなければ ""。"""
+    if not letter:
+        return ""
+    mid = _machine_motor(probe, letter)
+    cap = machine_decide.machine_caps(probe).get(letter, "")
+    return "・".join(x for x in ((f"モーター {mid}" if mid else ""), cap) if x)
 
 
 def _machine_motor(probe, letter):
@@ -323,6 +390,7 @@ def _machine_motor(probe, letter):
 
 def set_motors(rows, probe):
     for r in rows:
+        r["info"] = axis_label(probe, r["axis"])           # 画面に出す「機械: モーター 273・40A」
         mid = _machine_motor(probe, r["axis"])
         if r["pid"] and mid and r["pid"] == mid:
             r.update(motor="product", motor_id=mid)
@@ -332,24 +400,34 @@ def set_motors(rows, probe):
 
 
 def change_axis(rows, idx, new_axis, probe):
-    """［変える］: 同じ容量の軸にだけ替えられる。ほかの製品がその軸なら入れ替える（2つが同じ軸にならない）。"""
+    """［変える］: 機械のどの軸にも替えられる（容量が違えば一言出す）。ほかの製品がその軸なら入れ替える（2つが同じ軸にならない）。"""
     r = rows[idx]
     if new_axis not in r["alternatives"]:
-        raise EasyError("その軸は、容量が違うので選べません")
+        raise EasyError("その軸は機械にありません")
     out = [dict(x) for x in rows]
     old = out[idx]["axis"]
     for j, o in enumerate(out):
-        if j != idx and o["axis"] == new_axis:
-            if old not in o["alternatives"]:
-                raise EasyError("入れ替えると、もう一つの製品の容量が合わなくなります")
+        if j != idx and o["axis"] == new_axis:          # 2つが同じ軸にならないよう入れ替える
             o["axis"] = old
+            o["why"] = "入れ替えた軸" + _cap_warn(o, probe, old)
+            o.pop("confirm", None)
     out[idx]["axis"] = new_axis
-    out[idx]["why"] = "選んだ軸"
+    out[idx]["why"] = "選んだ軸" + _cap_warn(out[idx], probe, new_axis)
+    out[idx].pop("confirm", None)
     return set_motors(out, probe)
 
 
+def _cap_warn(r, probe, letter):
+    """選んだ軸の機械の容量（2165）が、製品の容量（分かるときだけ）と違えば、その一言。"""
+    need = r.get("need") or ""
+    have = machine_decide.machine_caps(probe).get(letter, "") if letter else ""
+    if need and have and need != have:
+        return f"（機械のこの軸は {have}。製品は {need} です。合っているか確かめてください）"
+    return ""
+
+
 def changeable(rows):
-    """［変える］を出すか（同じ容量の軸が、ほかにもあるとき）。"""
+    """［変える］を出すか（ほかに選べる軸があるとき）。"""
     return any(len(r["alternatives"]) > 1 for r in rows)
 
 
@@ -357,7 +435,8 @@ def card_text(idn, rows):
     """「使う機械：21号機　回転→Y軸　傾斜→X軸　モーター：仮（315）／製品」"""
     parts = [f"使う機械：{unit_phrase(idn) or '（号機がまだ決まっていません）'}"]
     for r in rows:
-        parts.append(f"{r['kind']}→{r['axis']}軸" if r["axis"] else f"{r['kind']}→（軸が決まりません）")
+        parts.append((f"{r['kind']}→{r['axis']}軸" + (f"（{r['info']}）" if r.get("info") else "")) if r["axis"]
+                     else f"{r['kind']}→（軸が決まりません）")
     mot = "／".join(f"仮（{r['motor_id']}）" if r["motor"] == "temp" and r["motor_id"] else
                     "仮" if r["motor"] == "temp" else "製品" for r in rows)
     parts.append(f"モーター：{mot}")

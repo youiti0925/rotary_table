@@ -26,8 +26,17 @@ class TestFlow(unittest.TestCase):
     def ids(self, st, ctx=None):
         return [s["id"] for s in F.STEPS if "measure" in s["fl"] and F.needed(s["id"], st, ctx or {})]
 
+    def test_machine_steps_wait_until_the_unit_is_chosen(self):
+        """2026-12-12 利用者: どの号機か分からないのに、最初に電源・LAN を求めない。自動で入れるときは「機械に入れる」の中で出す。"""
+        ids = self.ids(F.OFFLINE)
+        for sid in ("power", "estop", "dial_mdi", "estop_press"):
+            self.assertNotIn(sid, ids)
+        self.assertEqual(ids[:2], ["intro", "choose"])
+        self.assertIn("machine_in", ids)
+        self.assertNotIn("両方に差す", " ".join(F.step("intro")["lines"]))
+
     def test_already_ok_machine_skips_power(self):
-        ids = self.ids(S(aut=3))
+        ids = self.ids(S(aut=3), {"params": "manual", "prog": "manual"})
         self.assertNotIn("power", ids)
         self.assertIn("dial_mdi", ids)
 
@@ -35,13 +44,13 @@ class TestFlow(unittest.TestCase):
         """利用者の決定（2026-11-24）: パラメータは非常停止がかかっているときだけ書ける。測定プログラムは解除してから。"""
         ids = self.ids(S(emergency=0), {"param_estop": "estop_only"})
         self.assertNotIn("estop", ids)                       # 先に解除する手順は出さない
-        self.assertLess(ids.index("estop_press"), ids.index("machine_in"))
+        self.assertNotIn("estop_press", ids)                 # 2026-12-12: 押す案内は「機械に入れる」の「書く」の頁で出す（号機が決まってから）
         # すでに押してあれば、押す手順は出さず、書いたあとに解除する手順が出る
         ids = self.ids(S(emergency=1), {"param_estop": "estop_only"})
         self.assertNotIn("estop_press", ids)
         self.assertGreater(ids.index("estop_release"), ids.index("machine_in"))
         # 解除してから書く設定（released_only）は、前の順
-        ids = self.ids(S(emergency=1), {"param_estop": "released_only"})
+        ids = self.ids(S(emergency=1), {"param_estop": "released_only", "params": "manual", "prog": "manual"})
         self.assertIn("estop", ids)
         self.assertNotIn("estop_press", ids)
         self.assertNotIn("estop_release", ids)
@@ -79,9 +88,10 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(F.watch_line("estop_press", S(emergency=1))[0], "ok")
 
     def test_offline_machine_starts_with_power_then_origin_return(self):
-        ids = self.ids(F.OFFLINE, {"powered_on": True, "param_estop": "released_only"})
+        man = {"params": "manual", "prog": "manual"}
+        ids = self.ids(F.OFFLINE, dict(man, powered_on=True, param_estop="released_only"))
         self.assertEqual(ids[:4], ["intro", "choose", "power", "estop"])
-        ids = self.ids(F.OFFLINE, {"powered_on": True})
+        ids = self.ids(F.OFFLINE, dict(man, powered_on=True))
         self.assertEqual(ids[:4], ["intro", "choose", "power", "dial_mdi"])
         self.assertNotIn("jog_origin", ids)                  # 利用者 2026-11-26: 軸選択＋送り（原点へもどす）は、ふだんは要らない
         self.assertIn("jog_origin", self.ids(F.OFFLINE, {"powered_on": True, "ref_needed": True}))
@@ -427,15 +437,10 @@ class TestDialog(unittest.TestCase):
     def test_walk_through_to_the_end(self):
         dlg, host, poller = self.make(S(aut=0))
         self.assertEqual(self.sid(dlg), "intro")
-        self.pass_choose(dlg)                          # 用意するもの → 分かれ道 → （電源・MDI は済んでいる）→ 非常停止を押す
-        self.assertEqual(self.sid(dlg), "estop_press")
-        self.assertFalse(dlg.b_next.isEnabled())
-        poller.st = S(aut=0, emergency=1)              # 押した（パラメータは非常停止中に書く）
-        dlg._tick()
-        self.assertTrue(dlg.b_next.isEnabled())
-        dlg._next()
-        self.skip_cond_check(dlg)
+        self.pass_choose(dlg)                          # 用意するもの → 分かれ道 → 機械に入れる（製品・号機が決まる前に、電源・MDI・非常停止を求めない 2026-12-12）
         self.assertEqual(self.sid(dlg), "machine_in")
+        poller.st = S(aut=0, emergency=1)              # 機械に入れる画面の中で、MDI・非常停止を押して書いた
+        dlg.st = poller.st
         self.assertIsNotNone(dlg._wiz)                # かんたん作成は、この画面の中に入っている
         self.assertFalse(dlg.embed.isHidden())
         self.assertTrue(dlg.b_next.isHidden())        # 外側の「次へ」は出ない（中が案内する）
@@ -577,7 +582,7 @@ class TestDialog(unittest.TestCase):
 
     def test_offline_machine_shows_power_first(self):
         dlg, host, poller = self.make(F.OFFLINE)
-        self.pass_choose(dlg)
+        self.pass_choose(dlg, "manual", "manual")         # 電源の手順が外に出るのは、両方「自分で」のとき（2026-12-12）
         self.assertEqual(self.sid(dlg), "power")
         self.assertFalse(dlg.b_next.isEnabled())
         self.assertIn("さがして", dlg.lbl_watch.text())
@@ -966,7 +971,7 @@ class TestDialog(unittest.TestCase):
 
     def test_power_step_has_an_offline_fallback_and_later_steps_follow(self):
         dlg, host, poller = self.make(F.OFFLINE)
-        self.pass_choose(dlg)
+        self.pass_choose(dlg, "manual", "manual")         # 電源の手順が外に出るのは、両方「自分で」のとき（2026-12-12）
         self.assertEqual(self.sid(dlg), "power")
         self.assertTrue(dlg.b_manual.isHidden())               # はじめは待つ
         self.assertFalse(dlg.b_next.isEnabled())
@@ -998,7 +1003,7 @@ class TestDialog(unittest.TestCase):
         dlg, host, poller = self.make(F.OFFLINE)
         ps = FakePS([eth(["169.254.167.182/16"])])
         dlg._lan_run = ps
-        self.pass_choose(dlg)
+        self.pass_choose(dlg, "manual", "manual")         # 電源の手順が外に出るのは、両方「自分で」のとき（2026-12-12）
         self.assertEqual(self.sid(dlg), "power")
         dlg._refresh()
         self.assertTrue(dlg.b_lan.isHidden())                  # はじめは待つ（調べない）

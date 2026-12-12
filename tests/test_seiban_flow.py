@@ -106,20 +106,14 @@ class TestReadProductMeta(unittest.TestCase):
 
 
 class TestStandardCapacity(unittest.TestCase):
-    def test_size_bands(self):
-        self.assertEqual(S.standard_capacity("αiS2/5000"), "20A")
-        self.assertEqual(S.standard_capacity("αiS4/5000-B"), "20A")
-        self.assertEqual(S.standard_capacity("αiS8/4000"), "40A")
-        self.assertEqual(S.standard_capacity("αiS12/4000"), "40A")
-        self.assertEqual(S.standard_capacity("αiS22/4000"), "80A")
-        self.assertEqual(S.standard_capacity("αiS30/4000"), "80A")
-        self.assertEqual(S.standard_capacity("αiS40/4000"), "160A")
-        self.assertEqual(S.standard_capacity("αiS50/3000"), "160A")
-        self.assertEqual(S.standard_capacity("αiF8/3000"), "40A")
+    def test_no_guess_from_the_size(self):
+        # 2026-12-12 利用者: 番手からの推定はやめる（αiF4/5000 を 20A と出したが、29号機の 2165 は 45＝40A だった）。分からなければ ""
+        for m in ("αiS2/5000", "αiS4/5000-B", "αiS8/4000", "αiS12/4000", "αiS22/4000", "αiS50/3000", "αiF8/3000",
+                  "αiF4/5000", "αiS8/4000HV", "αiS2/5000HV"):
+            self.assertEqual(S.standard_capacity(m), "", m)
 
-    def test_does_not_pick_speed(self):
-        # 5000(回転数)ではなく 2(番手)を見る
-        self.assertEqual(S.standard_capacity("αiS2/5000"), "20A")
+    def test_d_motor_still_from_the_manual(self):
+        self.assertEqual(S.standard_capacity("αiF4/5000-D"), "40A")       # 説明書 B-65270JA の標準 2165＝45
 
     def test_out_of_range_and_empty(self):
         self.assertEqual(S.standard_capacity("αiS100/2500"), "")  # マスタ範囲外
@@ -166,12 +160,6 @@ class TestDetectSystem(unittest.TestCase):
         m = S.read_product_meta(self._p(motor="HG-H104T", amp="MDS-E/EH", printform="20"))
         self.assertEqual(m["system"], "三菱")
 
-    def test_hv_halves_capacity(self):
-        # 400V(HV)は電流が約半分のコード
-        self.assertEqual(S.standard_capacity("αiS8/4000HV"), "20A")   # 200Vなら40A
-        self.assertEqual(S.standard_capacity("αiS22/4000HV"), "40A")  # 200Vなら80A
-        self.assertEqual(S.standard_capacity("αiS40/4000HV"), "80A")  # 200Vなら160A
-        self.assertEqual(S.standard_capacity("αiS2/5000HV"), "10A")   # 200Vなら20A
 
     def test_motor_voltage(self):
         self.assertEqual(S.motor_voltage("αiS8/4000HV"), "400V")
@@ -184,13 +172,13 @@ class TestDetectSystem(unittest.TestCase):
         text = _prm(axis="R", amp="", motor="αiS22/4000HV")
         meta = S.read_product_meta(text)
         self.assertEqual(meta["voltage"], "400V")
-        self.assertEqual(meta["capacity"], "40A")    # 200Vなら80A
+        self.assertEqual(meta["capacity"], "")       # 推定しない（2026-12-12）
 
     def test_meta_uses_standard_when_no_table(self):
         text = _prm(axis="R", amp="", motor="αiS2/5000")
-        meta = S.read_product_meta(text)        # 対応表なしでも標準で判定
-        self.assertEqual(meta["capacity"], "20A")
-        self.assertEqual(meta["capacity_src"], "標準")
+        meta = S.read_product_meta(text)        # 対応表もアンプの欄も無ければ、容量は分からない（推定しない 2026-12-12）
+        self.assertEqual(meta["capacity"], "")
+        self.assertEqual(meta["capacity_src"], "")
 
     def test_table_overrides_standard(self):
         import tempfile

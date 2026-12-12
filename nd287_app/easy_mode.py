@@ -1278,6 +1278,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 el.setStyleSheet("color:#5A6876; font-size:12px;")
                 self.extra.addWidget(el)
                 self._extra_widgets["path"] = el
+            if hasattr(self.host, "show_restore_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
+                rb = QtWidgets.QPushButton("機械を元に戻す（書く前の値に）…")
+                rb.setObjectName("sub")
+                rb.setCursor(QtCore.Qt.PointingHandCursor)
+                rb.setToolTip("機械に書いたパラメータを、書く前の控えの値に戻します。一覧を見て確かめてから戻します")
+                rb.clicked.connect(lambda _c=False: self.host.show_restore_machine())
+                self.extra.addWidget(rb)
+                self._extra_widgets["restore"] = rb
             self._act_button("印刷する", self._print)
             self._act_button("PDFにする", self._pdf)
             if c.get("saved_path"):
@@ -1357,6 +1365,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if w is None or type(w).__name__ != "MachineInPanel":
             return "", []
         try:
+            if getattr(w, "measure_tilt", None) is not None and w.two_axis():
+                return w._model(), ["傾斜" if w.measure_tilt else "回転"]      # 2軸: 今回測る方
             return w._model(), [str(p.get("kind") or "") for p in (w.products or [])]
         except Exception:
             return "", []
@@ -1375,8 +1385,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             c = dict(c or {}, model=model)
         if kinds:
             c = dict(c or {}, mode=self._mode_for_kinds((c or {}).get("mode"), kinds))
+        ctx = self.ctx
+        if self._wiz is not None and self.poller is not None and getattr(getattr(self.poller, "_paused", None), "is_set", lambda: False)():
+            ctx = dict(ctx, machine_paused=True)             # 機械に入れる画面が自分でつなぐ間
         try:
-            chips = easy_live.status_chips(c, st, self.ctx)
+            chips = easy_live.status_chips(c, st, ctx)
         except Exception:
             chips = []
         key = repr(chips)
@@ -2913,7 +2926,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             try:
                 if res.get("model") and not self.host.e_model.text().strip():
                     self.host.e_model.setText(str(res["model"]))
-                mode = self._mode_for_kinds(self.host.current_mode(), res.get("kinds"))
+                mode = self._mode_for_kinds(self.host.current_mode(),
+                                            [res["measure_kind"]] if res.get("measure_kind") else res.get("kinds"))
                 if mode and mode != self.host.current_mode():
                     self.host.mode_combo.setCurrentText(mode)
             except Exception:

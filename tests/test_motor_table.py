@@ -44,9 +44,10 @@ class TestEquivalentCap(unittest.TestCase):
 class TestCapacityUppercaseIF(unittest.TestCase):
     def test_uppercase_IF_is_read(self):
         from nd287_app import seiban_flow as sf
-        self.assertEqual(sf.standard_capacity("αIF8/3000 HV-B"), "20A")
-        self.assertEqual(sf.standard_capacity("αiF8/3000 HV-B"), "20A")
-        self.assertEqual(sf.standard_capacity("αIF12/4000"), "40A")
+        # 番手からの推定はやめた（2026-12-12）。大文字の αIF も、-D でなければ分からない（""）
+        self.assertEqual(sf.standard_capacity("αIF8/3000 HV-B"), "")
+        self.assertEqual(sf.standard_capacity("αiF8/3000 HV-B"), "")
+        self.assertEqual(sf.standard_capacity("αIF12/4000"), "")
 
 
 class TestDDriveMotor(unittest.TestCase):
@@ -88,7 +89,7 @@ class TestAlphaDFromManual(unittest.TestCase):
         self.assertEqual(sf.standard_capacity("αiF12/4000-D"), "80A")
         self.assertEqual(sf.standard_capacity("αiF4/5000-D"), "40A")      # 2165=45（以前は20A）
         self.assertEqual(sf.standard_capacity("αiS2/5000HV-D"), "10A")
-        self.assertEqual(sf.standard_capacity("αiS8/4000"), "40A")        # -D でないものは今までどおり
+        self.assertEqual(sf.standard_capacity("αiS8/4000"), "")           # -D でないものは推定しない（2026-12-12）
 
     def test_motor_table_is_overlaid_and_old_numbers_are_kept(self):
         from nd287_app import seiban_flow as sf

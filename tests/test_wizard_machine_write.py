@@ -58,7 +58,7 @@ class WizardBase(unittest.TestCase):
             controller_master_csv=str(REPO / "マスタ" / "制御装置マスタ.csv"),
             param_change_csv=str(self.work / "db.csv"),
             param_custom_index_csv=str(self.work / "idx.csv"), model_standard_csv=str(self.work / "型式の標準.csv"),
-            motor_capacity_csv=str(REPO / "マスタ" / "モーター容量マスタ.csv"))
+            motor_capacity_csv=str(HERE / "fixtures" / "モーター容量_試験用.csv"))   # 番手の推定はやめた（2026-12-12）。試験の製品の容量は登録で入れる
         self.opened = []
 
     def wizard(self):

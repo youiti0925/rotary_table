@@ -202,8 +202,11 @@ class TestLogic(unittest.TestCase):
         other = [a for a in rows[1]["alternatives"] if a != rows[1]["axis"]][0]
         out = M.change_axis(rows, 1, other, PROBE21)
         self.assertEqual(out[1]["axis"], other)
+        out2 = M.change_axis(rows, 1, "Y", PROBE21)                          # 容量が違う軸にも替えられる（人が選べる 2026-12-12）。一言出す
+        self.assertEqual(out2[1]["axis"], "Y")
+        self.assertIn("製品は 80A", out2[1]["why"])
         with self.assertRaises(M.EasyError):
-            M.change_axis(rows, 1, "Y", PROBE21)                             # 容量が違う軸には替えられない
+            M.change_axis(rows, 1, "Q", PROBE21)                             # 機械に無い軸は選べない
 
     def test_no_capacity_match_leaves_a_choice_of_the_free_axes(self):
         ctl21 = next(c for c in CTL if c.unit == "21")
@@ -212,7 +215,7 @@ class TestLogic(unittest.TestCase):
         rows = M.decide_rows(prods, PROBE21, ctl21)
         self.assertEqual(rows[0]["axis"], "X")
         self.assertEqual(rows[1]["axis"], "")                                 # 40A の軸は無い → 決めない
-        self.assertEqual(rows[1]["alternatives"], ["Y", "Z", "A"])            # 使われていない軸から選ぶ
+        self.assertEqual(rows[1]["alternatives"], ["Y", "Z", "A", "X"])       # 使われていない軸を先に（どの軸にも選び直せる）
         out = M.change_axis(rows, 1, "Y", PROBE21)
         self.assertEqual(out[1]["axis"], "Y")
         self.assertEqual(out[1]["motor"], "temp")                             # 製品の 2020 と機械の 315 が違う → 仮（315）
@@ -269,6 +272,13 @@ class PanelBase(WizardBase):
 
     def tearDown(self):
         O.set_estop_mode("released_only")
+
+    def choose_undecided(self, p, axis="Z"):
+        """軸が決まらなかった製品（容量が分からず、モーター番号も機械と違う）に、人が軸を選ぶ（試験の機械の仮モーターの軸 Z）。"""
+        for k, r in enumerate(list(p.rows)):
+            if not r["axis"]:
+                p._apply_axis(k, axis)
+        p._render()
 
     def panel(self, **extra):
         from nd287_app.easy_machine_in_ui import MachineInPanel
@@ -367,6 +377,8 @@ class TestModelStandard(PanelBase):
         p.e_seiban.setText("RTV-510")                    # 伝票番号の欄に型式 → 標準が無いので一覧
         p._search()
         self.assertEqual(len(p.kata_res["groups"]), 1)
+        self.assertFalse(getattr(p, "kata_make_std", False))   # 「この型式の標準にする」は初めは外れている（2026-12-12）
+        p.kata_make_std = True                            # 人が入れたときだけ標準にする
         p._kata_use(p.kata_res["groups"][0])
         self.assertTrue(p.products)
         p2 = self.panel()
@@ -489,6 +501,7 @@ class TestPanel(PanelBase):
         self.connected(p)
         p._main()
         self.assertEqual(p.page, "decide")
+        self.choose_undecided(p)                                       # 製品の容量が分からない（推定しない）: 人が軸を選ぶ
         self.assertIsNotNone(p.job, p.lbl_text.text())
         self.assertEqual(self.models[-1:], [p.products[0]["model"]])               # 型式は製品のデータから自動で入る
         p._main()
@@ -754,6 +767,7 @@ class TestPanelNewOrder(PanelBase):
         p._read()
         p._main()
         self.assertEqual(p.page, "decide")
+        self.choose_undecided(p)                                       # 製品の容量が分からない（推定しない）: 人が軸を選ぶ
         self.assertEqual(p.unit, "23")
         self.assertTrue(all(r["axis"] for r in p.rows))                   # 軸は機械の 2165 から自動
         self.assertIn("使う機械：23号機", p.lbl_text.text())
@@ -774,6 +788,14 @@ class TestPanelNewOrder(PanelBase):
         one = p.products[0]
         p.products = [dict(one, kind="傾斜", cap="80A", voltage="200V"), dict(one, kind="回転", cap="160A", voltage="200V")]
         p.cand = {"units": ["23"], "assign": {}, "notes": []}
+        p._render()
+        self.assertFalse(p.b_main.isEnabled())                         # 2軸: 今回測る方を選ぶまで進めない（初めはどちらも選ばない）
+        self.assertFalse(any(b.isChecked() for b in p.measure_btns.values()))
+        p._main()
+        self.assertEqual(p.page, "order")
+        p.measure_btns[True].click()                                   # 傾斜を測る
+        self.assertTrue(p.measure_tilt)
+        self.assertTrue(p.b_main.isEnabled())
         p._main()
         TestPanel.pick(self, p, "23")
         p._main()
@@ -781,6 +803,7 @@ class TestPanelNewOrder(PanelBase):
         p._read()
         p._main()
         self.assertEqual(p.page, "decide")
+        self.choose_undecided(p)                                       # 製品の容量が分からない（推定しない）: 人が軸を選ぶ
         axes = [r["axis"] for r in p.rows]
         self.assertEqual([r["kind"] for r in p.rows], ["傾斜", "回転"])
         self.assertIn(axes[0], ("A", "B"))                                # 23号機の 80A は A・B、160A は C
@@ -803,8 +826,10 @@ class TestPanelNewOrder(PanelBase):
         self.assertFalse(any("決めた" in b[0] for b in self.bands(p)))
         p._main()
         self.assertEqual(p.page, "decide")
+        self.choose_undecided(p)                                       # 製品の容量が分からない（推定しない）: 人が軸を選ぶ
 
-    def test_machine_of_a_unit_that_does_not_fit_cannot_go_on(self):
+    def test_machine_of_a_unit_that_does_not_fit_can_still_go_on_as_that_unit(self):
+        """2026-12-12 設計 C5: 候補の外の機械でも、行き止まりにしない（「◯号機で続ける」。軸は機械の値から選ぶ）。"""
         p = self.panel()
         p.planner.candidates = lambda: {"units": ["22"], "assign": {"22": ["Z"]}, "notes": []}
         TestPanel.to_connect(self, p, "22")
@@ -813,10 +838,13 @@ class TestPanelNewOrder(PanelBase):
         self.assertEqual(M.fits_unit(p.idn, "22"), "other")
         red = [b for b in self.bands(p) if "決めた 22号機ではありません" in b[0]]
         self.assertTrue(red)
-        self.assertEqual(red[0][1], [])                                   # 続けるボタンは無い
+        self.assertEqual([b.text() for b in red[0][1]], ["23号機で続ける"])
         self.assertFalse(p.b_main.isEnabled())
         self.assertIn("もう一度つなぐ", self.labels(p))
         self.assertIn("号機を選び直す", self.labels(p))
+        red[0][1][0].click()
+        self.assertEqual(p.unit, "23")
+        self.assertTrue(p.b_main.isEnabled())
 
     def test_unregistered_machine_offers_basic_registration_for_the_chosen_unit(self):
         self.lib.m.cnc_id = [9, 9, 9, 9]                                  # 台帳に無い
@@ -838,6 +866,7 @@ class TestPanelNewOrder(PanelBase):
         p._read()
         p._main()
         self.assertEqual(p.page, "decide")
+        self.choose_undecided(p)                                       # 製品の容量が分からない（推定しない）: 人が軸を選ぶ
         for want in ("connect", "unit", "order"):
             p._prev()
             self.assertEqual(p.page, want)
@@ -878,6 +907,56 @@ class TestPanelNewOrder(PanelBase):
 
 # ------------------------------------------------------------------ 測定プログラムを送る段（かんたん作成の段④と同じ中身）
 FOLDER = "//CNC_MEM/USER/PATH1/"
+
+
+class TestPanelNoDeadEnd20261212(PanelBase):
+    """2026-12-12 利用者「もう少し考えて」: 号機の一覧で止まらない。ほかの号機（仮モーター）・一覧に無い制御装置。"""
+    def setUp(self):
+        super().setUp()
+        self.up = [False]
+
+    def panel(self, **extra):
+        extra.setdefault("port_open", lambda ip, port, timeout=0.3: self.up[0])
+        return super().panel(**extra)
+
+    labels = TestPanelNewOrder.labels
+    rows = TestPanelNewOrder.rows
+
+    def test_other_units_can_be_shown_and_chosen(self):
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        n = p.lst_unit.count()
+        b = [x for x in self.labels(p) if x.startswith("ほかの号機も出す")]
+        self.assertTrue(b, self.labels(p))
+        p._show_others()
+        self.assertGreater(p.lst_unit.count(), n)
+        self.assertTrue(any("ほかの号機" in t for t in self.rows(p)))
+        other = [p.lst_unit.item(r).data(0x0100) for r in range(n, p.lst_unit.count()) if p.lst_unit.item(r).data(0x0100)]
+        self.assertTrue(other)
+        p.lst_unit.setCurrentRow(n + 1)
+        self.assertEqual(p.unit, other[0])
+        p._main()
+        self.assertEqual(p.page, "connect")
+        self.assertIn(f"{other[0]}号機の電源を入れて、LAN をつなぎます", p.lbl_title.text())
+
+    def test_unlisted_controller_connects_without_a_unit_and_finds_it_by_the_ledger(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        self.assertIn("一覧に無い制御装置を使う（つないで読んで、登録します）", self.labels(p))
+        p._use_unlisted()
+        self.assertEqual((p.page, p.unit), ("connect", ""))
+        self.assertIn("目の前の制御装置", p.lbl_title.text())
+        p._read()
+        self.assertTrue(p.rd["ok"])
+        self.assertEqual(p.unit, "23")                                 # 台帳（CNC ID）で当たった号機
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
+    def test_previous_unit_is_marked(self):
+        self.settings["last_ctrl"] = {"unit": "23", "axes": []}
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        self.assertTrue(any(t.startswith("23号機") and "（前回）" in t for t in self.rows(p)), self.rows(p))
 
 
 class TestPanelPrograms(PanelBase):

@@ -7131,14 +7131,20 @@ class ParamWizardDialog(QtWidgets.QDialog):
             b.setChecked(k == self._wkind)
         self.lbl_driver.setVisible(self.is_driver())
 
+    def _driver_model(self):
+        """駆動装置で測るときに使う型式（型式の欄 → 見つけた製品データの型式）。"""
+        if not self.is_driver():
+            return ""
+        return (self._p_model() or "").strip() or next(
+            (str((f.get("meta") or {}).get("model") or "").strip() for f in self._files
+             if str((f.get("meta") or {}).get("model") or "").strip()), "")
+
     def _driver_go(self):
         """駆動装置で測る: 号機・つなぐ・書く・送るを飛ばして、型式と測り方だけを測定の画面へ渡す。"""
         sel = self._selected_files()
-        model = (self._p_model() or "").strip() or next(
-            (str((f.get("meta") or {}).get("model") or "").strip() for f in self._files
-             if str((f.get("meta") or {}).get("model") or "").strip()), "")
+        model = self._driver_model()
         if not model:
-            self.lbl_decided.setText("▶ 次にやること: 型式を入れるか、受注伝票番号で製品データを探してください（測定条件と保存の名前に使います）")
+            self.lbl_decided.setText("▶ 次にやること: " + W.DRIVER_NEED_MODEL)
             return
         which = self._which_now()
         if not which:
@@ -9194,7 +9200,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         idx = self.cmb_ctrl.currentData()
         return dict(
             found=bool(self._files), selected=len(sel),
-            ask_which=self._normal and self._two_kinds_found(), driver=self.is_driver(),
+            ask_which=self._normal and self._two_kinds_found(), driver=self.is_driver(), model=self._driver_model(),
             non_fanuc=any(f["meta"].get("system", "FANUC") != "FANUC" for f in sel),
             motor=self.cmb_motor.currentData() or "", seiban=self.e_seiban.text(),
             ctrl_chosen=idx is not None and 0 <= idx < len(self._cand),
@@ -9229,6 +9235,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_conn.setVisible(simple and step < 3)     # ③④は、下の帯が今のつながり方を言う
         if simple:
             self._refresh_conn()
+            if self.is_driver():                          # 駆動装置: 社内の機械にはつながない（「③でつなぎます」と言わない）
+                self.lbl_conn.setText("○ 駆動装置で測るので、社内の機械にはつなぎません")
+                self.lbl_conn.setStyleSheet("color:#64748b;")
         if hasattr(self, "_f1"):
             self._f1.setStretchFactor(self.found_scroll, 1)          # 一覧は伸ばす（かんたん表示は高さ150まで。残りは下の空き）
             self._f1.setStretch(self._f1.count() - 1, 1 if simple else 0)
@@ -9285,11 +9294,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
         names = []
         for n in W.STEPS:
             t = W.STEP_TITLES[n]
-            if n == 3 and step == 4 and not (self._params_ok or self._params_same):
+            if n > 1 and step == 1 and self.is_driver():
+                names.append(f"<span style='color:#94a3b8;'>{t}（駆動装置なので使いません）</span>")
+            elif n == 3 and step == 4 and not (self._params_ok or self._params_same):
                 names.append(f"<span style='color:#94a3b8;'>{t}（送らない）</span>")
             elif n < step:
                 names.append(f"<span style='color:#166534;'>✓ {t}</span>")
             elif n == step:
+                if n == 1 and self.is_driver():
+                    t = "① 型式（受注番号か型式で探す）"
                 names.append(f"<b style='color:#1d4ed8;'>▶ {t}</b>")
             else:
                 names.append(f"<span style='color:#94a3b8;'>{t}</span>")

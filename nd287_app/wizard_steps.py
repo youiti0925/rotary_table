@@ -10,8 +10,11 @@ STEP_TITLES = {1: "① 受注番号とモーター", 2: "② 制御装置", 3: "
 STEPS = (1, 2, 3, 4)
 
 
+DRIVER_NEED_MODEL = "型式を入れるか、受注伝票番号で製品データを探してください（測定条件と保存の名前に使います）"
+
+
 def step_state(step, *, found=False, selected=0, non_fanuc=False, motor="", seiban="",
-               ctrl_chosen=False, basic_ok=False, semi_stop="", ask_which=False, driver=False):
+               ctrl_chosen=False, basic_ok=False, semi_stop="", ask_which=False, driver=False, model=""):
     """戻り値 {"can_next": 次へ進めるか, "missing": [足りないものの文…]}。"""
     missing = []
     warnings = []
@@ -26,7 +29,8 @@ def step_state(step, *, found=False, selected=0, non_fanuc=False, motor="", seib
         elif non_fanuc:
             missing.append("FANUC 以外の製品は作れません。FANUC の製品だけにチェックしてください")
         if driver:                     # 駆動装置で測る: 社内のモーター・号機は使わない（右下の『測定へ進む』）
-            missing = [m for m in missing if not m.startswith(("今回使うもの", "作るもの"))]
+            # 要るのは型式だけ（測定条件と保存の名前）。伝票番号が無くても、型式が分かれば進める
+            missing = [] if model.strip() else [DRIVER_NEED_MODEL]
             return {"can_next": False, "missing": missing, "warnings": warnings, "driver": True}
         if found and selected and not non_fanuc and not motor:
             missing.append("機械に付いているモーターを選んでください（製品のモーター／社内の仮モーター）")

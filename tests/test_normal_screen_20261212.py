@@ -33,6 +33,9 @@ class TestStepState(unittest.TestCase):
         self.assertFalse(st["can_next"])
         self.assertTrue(st["driver"])
         self.assertFalse(any("モーター" in m for m in st["missing"]))
+        self.assertEqual(st["missing"], [W.DRIVER_NEED_MODEL])          # 型式がまだ分からない
+        st = W.step_state(1, seiban="", driver=True, model="TWA-200")
+        self.assertEqual(st["missing"], [])                              # 型式が分かれば伝票番号は要らない
 
 
 class TestVariants(unittest.TestCase):
@@ -196,6 +199,9 @@ class TestWizardUse(WizardBase):
             self.assertTrue(w.is_driver())
             self.assertTrue(w.b_next.isHidden())
             self.assertFalse(w.b_go_driver.isHidden())
+            self.assertIn("社内の機械にはつなぎません", w.lbl_conn.text())     # 「③でつなぎます」と言わない
+            self.assertIn("駆動装置なので使いません", w.lbl_steps.text())
+            self.assertNotIn("受注伝票番号を入れて", w.lbl_decided.text())
             w._on_which("rotary")
             w._driver_go()
             self.assertTrue(w.handoff["driver"])

@@ -429,6 +429,9 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
                                    amps={"X": "A06B-6240-H206"}, b_corr="○", d_drive="○")
         self.assertEqual(self._check(lambda s: G.ControllerEditDialog(None, c)), [])
         self.assertEqual(self._check(lambda s: G.MotorRulesDialog(None, "no_such_rules.csv")), [])
+        from nd287_app import motor_capacity_ui as MCU
+        self.assertEqual(self._check(lambda s: MCU.MotorCapacityDialog(None, path="no_such_motor_table.csv")), [])
+        self.assertEqual(self._check(lambda s: G.ControllerMasterDialog(None, "no_such_master.csv")), [])
 
     def test_focas_program_send_dialog(self):
         import nd287_app.gui as G

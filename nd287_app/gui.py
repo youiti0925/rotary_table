@@ -981,6 +981,12 @@ def out_param_name(settings, prefix, seiban, ext=None, model="", axes=(), semi=F
         detail=bool((settings or {}).get("param_name_detail", True)))
 
 
+def _motor_table_path(settings) -> str:
+    """モーター番号表（モーター→アンプ容量）の場所。設定 motor_table_csv（相対ならアプリの場所から）。"""
+    p = (settings or {}).get("motor_table_csv", "マスタ/モーター番号表.csv") or "マスタ/モーター番号表.csv"
+    return p if Path(p).is_absolute() else str(app_dir() / p)
+
+
 def fit_to_screen(dialog, want_w, want_h, margin=60):
     """ダイアログを「その画面に収まる大きさ」で開く。
 
@@ -5868,9 +5874,11 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         self.basic_dir = basic_dir
         self.settings = settings if settings is not None else {}
         v = QtWidgets.QVBoxLayout(self)
-        v.addWidget(QtWidgets.QLabel(
-            "登録済みの制御装置(号機)一覧です。無い号機は「手入力で追加」または\n"
-            "「BASICから取り込む」で登録してください（かんたん作成の候補になります）。"))
+        lbl_head = QtWidgets.QLabel(
+            "登録済みの制御装置(号機)一覧です。無い号機は「手入力で追加」または"
+            "「BASICから取り込む」で登録してください（かんたん作成の候補になります）。")
+        lbl_head.setWordWrap(True)
+        v.addWidget(lbl_head)
         self.tbl = QtWidgets.QTableWidget(0, len(self.COLS))
         self.tbl.setHorizontalHeaderLabels(self.COLS)
         self.tbl.verticalHeader().setVisible(False)
@@ -5881,6 +5889,7 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         self.tbl.doubleClicked.connect(self.edit)
         v.addWidget(self.tbl, 1)
         self.lbl = QtWidgets.QLabel("")
+        self.lbl.setWordWrap(True)
         v.addWidget(self.lbl)
 
         row = QtWidgets.QHBoxLayout()
@@ -5888,11 +5897,27 @@ class ControllerMasterDialog(QtWidgets.QDialog):
             ("手入力で追加…", self.add, "号機・電圧・各軸容量を入れて登録"),
             ("編集…", self.edit, "選択した号機を編集"),
             ("削除", self.delete, "選択した号機を削除"),
-            ("モーター末尾の規則…", self.edit_rules,
-             "モーター型式の末尾（-D・-B など）と、使える制御装置の対応を編集"),
+        ):
+            b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        row = QtWidgets.QHBoxLayout()            # 字を大きくしても窓に収まるよう段を分ける
+        for label, slot, tip in (
             ("BASICから取り込む…", self.import_basic, "BASICフォルダから軸数・容量を自動登録"),
             ("Webから取り込む…", self.import_web,
              "product-inspection（Webアプリ/Firestore）の制御装置データを取り込む"),
+        ):
+            b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        row = QtWidgets.QHBoxLayout()            # 2段目: モーターの表（号機の表とは別のファイル）
+        for label, slot, tip in (
+            ("モーターのアンプ容量…", self.edit_motor_caps,
+             "モーターの番号(2020)ごとのアンプ容量の表（根拠つき）を見る・直す・足す"),
+            ("モーター末尾の規則…", self.edit_rules,
+             "モーター型式の末尾（-D・-B など）と、使える制御装置の対応を編集"),
         ):
             b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
             row.addWidget(b)
@@ -5967,6 +5992,10 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         self._backup()
         controllers.delete_controller(self.master_path, sel.unit)
         self.reload()
+
+    def edit_motor_caps(self):
+        from . import motor_capacity_ui
+        motor_capacity_ui.open_editor(self, path=_motor_table_path(self.settings))
 
     def edit_rules(self):
         rpath = self.settings.get("motor_rules_csv", "マスタ/モーター規則.csv")
@@ -13920,6 +13949,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setMaximumSize(16777215, 16777215)
         self.dev = device
         self.settings = settings
+        # モーターのアンプ容量の表が古い版（番手からの推定入り）なら入れ替える。利用者が入れた行は残す（motor_capacity）
+        self._motor_table_note = ""
+        try:
+            from . import motor_capacity as _MC
+            self._motor_table_note = _MC.ensure_table(_motor_table_path(settings))
+        except Exception:
+            pass
+        if self._motor_table_note:
+            QtCore.QTimer.singleShot(1500, lambda: self.statusBar().showMessage(self._motor_table_note, 30000))
         self._connecting = False  # 接続スレッド実行中はシリアルに触らない
         self._conn_dev = None     # 接続を試みているデバイス（切替の取り残し検出用）
         self.auto_mode = False    # 自動測定（SwitchBot起動＋NG自動再測定）中か

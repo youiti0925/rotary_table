@@ -17228,7 +17228,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     param_estop=focas_ops.estop_mode(True),
                     has_data=self.has_view_data(), ng_items=self._safe_ng_items(g["ng"]),
                     model=self.e_model.text().strip(), serial=self.e_machine.text().strip(), kind=self._easy_kind_name(),
-                    nd_ok=g["nd_ok"], nd_dummy=g["nd_dummy"], **self._easy_view())
+                    nd_ok=g["nd_ok"], nd_dummy=g["nd_dummy"], now=self.now.snapshot(), **self._easy_view())
 
     def easy_plan(self):
         """これから測る中身（はじめてモードが、測る前に見せる。読むだけ。取込は始めない）。

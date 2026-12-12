@@ -92,9 +92,43 @@ def status_chips(c, st, ctx=None):
         out.append(("表示器", "つながっています", "ok"))
     elif c.get("nd_ok") is False:
         out.append(("表示器", "つながっていません", "stop"))
+    out += now_chips(c.get("now"), ctx)
     n = len(st.get("alarms") or [])
     if n:
         out.append(("アラーム", f"{n} 件", "stop"))
+    return out
+
+
+# 「今回の作業」の札（案1）: 今回決まったことを、出どころつきで。まだのものは「まだ」（黄色）、手で入れたものも黄色。
+SOURCE_WORDS = {"登録": "登録から", "会社の一覧": "会社の一覧から", "過去の測定": "過去の測定ファイルから",
+                "式の仮": "式の仮の値（過去の結果が無いため）", "手(今回だけ)": "手で入れた（登録していません）"}
+
+
+def now_chips(now, ctx=None):
+    """MeasureNow.snapshot() から、種類・条件・何で回すか を [(見出し, 中身, 調子)] で出す。
+    前の頁で決めたことが札に残るので、次の頁で聞き直さない・前の製品の値が残らないことが、画面で見える。"""
+    if not now:
+        return []
+    ctx = ctx or {}
+    out = []
+    tilt = now.get("tilt")
+    if tilt is None:
+        return [("測るもの", "まだ（傾斜か回転かを選びます）", "wait")]
+    axis = "傾斜" if tilt else "回転"
+    what = {"division": "分割", "repeat": "再現性", "both": "分割＋再現性"}.get(now.get("what") or "", "")
+    out.append(("測るもの", axis + (" " + what if what else ""), "plain"))
+    kind = (now.get("kind") or {}).get(bool(tilt)) or ""
+    out.append(("種類", kind if kind else "まだ（モーター・駆動装置・フルクロから選びます）", "plain" if kind else "wait"))
+    src = (now.get("cond_source") or {}).get(bool(tilt))
+    if src:
+        out.append(("条件", SOURCE_WORDS.get(src, str(src)), "wait" if src in ("手(今回だけ)", "式の仮") else "plain"))
+    elif kind:
+        out.append(("条件", "まだ", "wait"))
+    unit = str(now.get("unit") or ctx.get("unit") or "").strip()
+    if kind == "セミ・駆動装置":
+        out.append(("回すもの", "駆動装置（社内の号機は使いません）", "plain"))
+    elif unit:
+        out.append(("回すもの", f"{unit}号機", "plain"))
     return out
 
 

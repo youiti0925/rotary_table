@@ -83,3 +83,31 @@ class TestAutoNext(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNowChips(unittest.TestCase):
+    def test_not_decided_yet_is_yellow(self):
+        from nd287_app import easy_live, measure_now
+        n = measure_now.MeasureNow()
+        self.assertEqual(easy_live.now_chips(n.snapshot())[0][2], "wait")
+        n.set(tilt=True, what="division")
+        n.set(kind=(True, "セミ・モーター"), cond_source=(True, "登録"))
+        ch = dict((h, (v, t)) for h, v, t in easy_live.now_chips(n.snapshot()))
+        self.assertEqual(ch["測るもの"][0], "傾斜 分割")
+        self.assertEqual(ch["種類"][0], "セミ・モーター")
+        self.assertEqual(ch["条件"], ("登録から", "plain"))
+        n.set(cond_source=(True, "手(今回だけ)"))
+        ch = dict((h, (v, t)) for h, v, t in easy_live.now_chips(n.snapshot()))
+        self.assertEqual(ch["条件"][1], "wait")
+
+    def test_drive_unit_has_no_unit_and_new_model_clears(self):
+        from nd287_app import easy_live, measure_now
+        n = measure_now.MeasureNow()
+        n.set_model("TWA-200")
+        n.set(tilt=False, what="repeat", unit="23")
+        n.set(kind=(False, "セミ・駆動装置"))
+        ch = dict((h, v) for h, v, t in easy_live.now_chips(n.snapshot()))
+        self.assertIn("駆動装置", ch["回すもの"])
+        n.set_model("RTV-231")
+        self.assertEqual(easy_live.now_chips(n.snapshot())[0][0], "測るもの")
+        self.assertIn("まだ", easy_live.now_chips(n.snapshot())[0][1])

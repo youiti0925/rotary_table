@@ -1732,17 +1732,16 @@ class MachineInPanel(QtWidgets.QWidget):
             QtCore.QTimer.singleShot(ms, self._reveal_choice)
 
     def _reveal_choice(self):
-        """製品の頁で、いま人が選ぶ所（2軸の測る方 → つなぐ軸）が見えるように送る。それ以外は下の端（測り方の札）まで送る。"""
+        """製品の頁で、いま人が選ぶ所が見えるように送る。2軸で測る方がまだなら、その札。それ以外は下の端（つなぐ軸・種類・測り方）まで。"""
         try:
             if self.page != "order":
                 return
             self.right_w.layout().activate()
-            mb, cb = getattr(self, "measure_btns", {}) or {}, getattr(self, "connect_btns", {}) or {}
+            mb = getattr(self, "measure_btns", {}) or {}
             w = None
             if self.two_axis() and self.measure_tilt is None and mb.get(True) is not None:
                 w = mb[True]
-            elif self.two_axis() and cb.get(False) is not None:
-                w = cb[False]
+            # 測る方を選んだあとは下の端へ（つなぐ軸・測定の種類まで見える。つなぐ軸で止めると、種類を選ぶ所が隠れていた）
             if w is not None and self.right_w.isAncestorOf(w):
                 self.right_scroll.ensureWidgetVisible(w, 0, 60)
             else:

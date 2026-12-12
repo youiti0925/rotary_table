@@ -2034,6 +2034,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 m = str(self.env["model_fn"]() or "").strip()
             except Exception:
                 m = ""
+        if not m:
+            # 画面の型式の欄が空のとき（はじめてモードは製品データから入る）: 測る製品の型式を使う。
+            # 2026-12-12 29号機で、欄が空のまま「この型式の測定条件が見つかりません」と出た
+            m = next((str(p.get("model") or "").strip() for p in (self.products or []) if str(p.get("model") or "").strip()), "")
         return m
 
     def _kind_args(self, tilt=None):
@@ -2089,6 +2093,16 @@ class MachineInPanel(QtWidgets.QWidget):
             kinds_of_products = [p["kind"] for p in self.products]
             tilt_now = self._prog_tilt if self._prog_tilt is not None else WP.decide_kind(kinds_of_products)[0]
             kind, scale, table = self._kind_args(tilt_now)          # 回転と傾斜で種類が違うときは、作る軸の種類で
+            if not kind and table and self.env.get("set_kind"):
+                # その軸に登録した種類が 1 つだけなら、それを使う（聞いても答えは 1 つ。2026-12-12 TWA-200 傾斜はセミ・モーターだけ）
+                from . import kind_conditions as KC
+                only = KC.kinds_of(table, self._model(), bool(tilt_now))
+                if len(only) == 1:
+                    try:
+                        self._prog_set_kind(only[0])
+                        kind, scale, table = self._kind_args(tilt_now)
+                    except Exception:
+                        pass
             self.prog_plan = M.prog_plan(self.settings, self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
@@ -2098,9 +2112,36 @@ class MachineInPanel(QtWidgets.QWidget):
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}
 
+    def _prog_tilt_now(self):
+        """これから作るプログラムが傾斜か（製品の頁で選んだもの。無ければ製品の種別から）。"""
+        if self._prog_tilt is not None:
+            return bool(self._prog_tilt)
+        return bool(WP.decide_kind([p["kind"] for p in self.products])[0])
+
+    def _prog_kinds(self):
+        """作るプログラムの軸（回転/傾斜）で登録した種類と、選んだ種類。主画面の軸ではなく、測る軸で引く（2026-12-12
+        29号機: 傾斜を測るのに回転の種類を聞き、選んでも「測定条件が見つかりません」になった）。"""
+        fn = self.env.get("kinds_fn")
+        if not fn:
+            return [], ""
+        try:
+            try:
+                return fn(self._prog_tilt_now())
+            except TypeError:
+                return fn()
+        except Exception:
+            return [], ""
+
+    def _prog_set_kind(self, kind):
+        fn = self.env["set_kind"]
+        try:
+            fn(kind, self._prog_tilt_now())
+        except TypeError:
+            fn(kind)
+
     def _prog_pick_kind(self, kind):
         try:
-            self.env["set_kind"](kind)
+            self._prog_set_kind(kind)
         except Exception as e:
             self._prog_error = f"種類を入れられませんでした: {e}"
         self._masters_cache = None
@@ -2390,10 +2431,7 @@ class MachineInPanel(QtWidgets.QWidget):
                     row.addWidget(b)
                 row.addStretch(1)
                 self.extra.addLayout(row)
-            try:
-                kinds, cur = self.env["kinds_fn"]() if self.env.get("kinds_fn") else ([], "")
-            except Exception:
-                kinds, cur = [], ""
+            kinds, cur = self._prog_kinds()
             if kinds and not cur and self.env.get("set_kind"):          # 登録した種類が複数で、機械の読みでも決まらない: 選んでもらう
                 self._lab("どの種類で作りますか？", GREY)
                 for k in kinds:

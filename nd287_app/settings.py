@@ -38,6 +38,7 @@ DEFAULTS = dict(
     user_tilt_repeat_csv=r"マスタ/ユーザー傾斜再現条件.csv",
     # 過去データ閲覧・分析の既定件数（重いので少なめ。必要なら画面で増やす）
     recent_count=5,
+    easy_sound=True,            # はじめてモード: 音で知らせる（測り終わり・止まった・値が来ない・自動で次へ）。False で切る
     # 画面のテーマ（見た目）。themes.THEME_NAMES の名前。"システム"=OS既定
     ui_theme="ネイビー・コーポレート",
     # 画面の基準文字サイズ[pt]（7〜22）

@@ -73,7 +73,7 @@ STEPS = [
          button="打つ一覧を見る…"),
     dict(id="axis_on", ch=2, kind="machine", title="使う軸の「軸取り外し」を、有効にする",
          lines=["操作盤の「軸取り外し」の列で、製品をつないだ軸のスイッチを、有効の向きにします。",
-                "ほかの軸のスイッチは、そのままにします。"], art="axis_detach"),
+                "ほかの軸のスイッチは、そのままにします。"], art="axis_detach", detect="used_on"),
     dict(id="cycle_power", ch=2, fl={"program": 1}, kind="machine", title="電源を入れ直す",
          lines=["「切」を押して、画面が消えたら「入」を押します。"], part="power", zoom="power_cycle", detect="cycled"),
     dict(id="estop_release", ch=2, fl={"program": 1}, kind="machine", title="非常停止をもどす",
@@ -321,6 +321,9 @@ def is_done(detect, st, track=None):
     if detect == "other_off":                        # 測らない軸（track["other"]）が、ぜんぶ取り外し中
         det, other = st.get("detached"), track.get("other") or []
         return det is not None and bool(other) and all(str(a).upper() in det for a in other)
+    if detect == "used_on":                          # 使う軸（track["used"]）が、ぜんぶ有効（取り外し中でない）。2026-12-12
+        det, used = st.get("detached"), track.get("used") or []
+        return det is not None and bool(used) and not any(str(a).upper() in det for a in used)
     return False
 
 
@@ -338,7 +341,7 @@ def can_detect(detect, st):
     """この状態で「できた」を機械から読めるか。読めない値のとき、人が押す小さなボタンを出す。"""
     if not st["online"]:
         return detect == "online"
-    if detect == "other_off":
+    if detect in ("other_off", "used_on"):
         return st.get("detached") is not None
     key = {"estop_off": "emergency", "estop_on": "emergency", "aut_mdi": "aut", "aut_mem": "aut", "aut_ref": "aut", "running": "run"}.get(detect)
     if key is None:
@@ -441,6 +444,8 @@ def done_now(step_id, st, ctx, track=None):
         d = s.get("detect")
         if d == "other_off":
             track = dict(track or {}, other=ctx.get("axis_other") or [])
+        if d == "used_on":
+            track = dict(track or {}, used=ctx.get("axis_used") or [])
         return bool(d) and is_done(d, st, track)
     if step_id == "choose":
         return bool(ctx.get("params")) and bool(ctx.get("prog"))
@@ -508,6 +513,41 @@ def chapter_progress(i, flow="measure"):
             n = sum(1 for k in ids if INDEX[k] < i)
             out.append(n / max(1, len(ids)))
     return out
+
+
+def chapter_count(i, flow, shown):
+    """下の数字: 「章の名前 2／4」。shown=いま要る手順の位置の並び（i を含む）。
+
+    全部の通し番号（3／15 → 12／18 → 17／17）は、機械の様子や選び方で全体の数が変わり、
+    あとどれだけかの目安にならなかった（2026-12-12）。章の中の番号にする。
+    章が無い流れ・手順（ホームなど）は ""。"""
+    f = flow if flow in FLOWS else "measure"
+    names = FLOWS[f]["chapters"]
+    if i not in shown or STEPS[i].get("ch") is None and f not in STEPS[i]["fl"]:
+        return ""
+    if f not in STEPS[i]["fl"]:
+        return ""
+    ch = STEPS[i]["fl"][f]
+    if ch is None or not (0 <= ch < len(names)):
+        return ""
+    same = [x for x in shown if STEPS[x]["fl"].get(f) == ch]
+    if i not in same:
+        return ""
+    return f"{names[ch]}　{same.index(i) + 1} ／ {len(same)}"
+
+
+# 機械を読んで「できた」が分かったら、［次へ］を押さなくても進む手順（2026-12-12 利用者「起動後は機械を読んで自動で次の画面へ」を広げた）。
+# 起動（running）は easy_mode._auto_start_next が、取込の様子も見て進める。ここには入れない。
+AUTO_NEXT_DETECTS = ("online", "estop_off", "estop_on", "aut_mdi", "aut_mem", "aut_ref", "cycled", "other_off", "used_on")
+AUTO_NEXT_TICKS = 3            # 0.5 秒ごとの見張りで、つづけて何回「できた」なら進むか（1.5 秒。✓ を見せてから進む）
+
+
+def auto_next(step_id, done0, done_ticks):
+    """この手順を、機械を読んで自動で進めるか。done0=入ったときもう「できた」だった（そのときは人が確かめて押す）。"""
+    s = step(step_id)
+    if s.get("kind") != "machine" or s.get("detect") not in AUTO_NEXT_DETECTS:
+        return False
+    return (not done0) and done_ticks >= AUTO_NEXT_TICKS
 
 
 # ------------------------------------------------------------------ 画面に出す一行（いまの機械の様子）

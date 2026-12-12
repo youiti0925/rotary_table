@@ -14,7 +14,7 @@ import threading
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
-from . import easy_art, easy_flow, easy_live, easy_photo, easy_words, flow_guide
+from . import easy_art, easy_flow, easy_live, easy_photo, easy_sound, easy_words, flow_guide
 from . import kind_runtime as KR
 from . import renzoku as RZ
 from .easy_renzoku import RenzokuMixin, RZ_CTX_RESET
@@ -731,6 +731,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             c["drive_unit"] = False
         c["cond_unreg"] = bool(self._cond_lacking()) and self.ctx.get("cond_once") != self._model_text()
         c["axis_other"] = self._axis_gate_other()               # 2軸テーブル: 取り外しにする、測らない軸（分からなければ空）
+        try:                                                    # 「軸取り外しを有効にする」: 有効にする軸（機械を読んで、できたかを見る）
+            c["axis_used"] = [str(a).upper() for _k, a in self._axis_on_axes()]
+        except Exception:
+            c["axis_used"] = []
         diff = self._plan_diff()
         if diff and self.ctx.get("plan_diff_ok") != tuple(diff):   # 登録と違う値: どちらで測るかを選ぶまで先へ進めない
             c["missing"] = tuple(c.get("missing") or ()) + ("登録と違う条件の確かめ",)
@@ -821,6 +825,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.manual = False
         self._entered_at = time.time()
         self.track = {"offline": not self.st["online"]} if s["id"] == "cycle_power" else {"offline": False}
+        self._auto_done0, self._auto_ticks = None, 0     # 機械を読んで自動で次へ: 入ったときの「できた」・つづけて「できた」だった回数
         if s.get("detect") == "running":                 # 起動: 入ったときの運転の状態（振りの後 M00 で止まると、戻らない）
             self.track["run0"] = self.st.get("run") if self.st.get("online") else None
         if s["id"] == "power":
@@ -2803,6 +2808,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._notice = f"結果を出せませんでした: {e}"
         if sid == "start1" and not c.get("capturing") and not self._notice:
             wl = ("wait", "PC の取込を始めています…")
+        self._sound_feed(sid, wl, c)
         if wl:
             bg, fg = WATCH_COLORS[wl[0]]
             self.lbl_watch.setStyleSheet(f"background:{bg}; color:{fg};")
@@ -2874,7 +2880,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 act.setEnabled(not done)
         self.b_back.setEnabled(bool(self.history))
         shown = [x for x in range(len(STEPS)) if x == self.i or (self.flow in STEPS[x]["fl"] and easy_flow.needed(STEPS[x]["id"], st, c))]
-        self.lbl_count.setText(f"{shown.index(self.i) + 1} ／ {len(shown)}" if self.i in shown else "")
+        self.lbl_count.setText(easy_flow.chapter_count(self.i, self.flow, shown))     # 「測る準備　2 ／ 4」（全体の通し番号は数が変わるのでやめた）
         self._set_bar()
 
     def _set_bar(self):
@@ -3165,6 +3171,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 return
         if self._auto_start_next(s):
             return
+        if self._auto_machine_next(s):
+            return
         # 機械の様子が変わって、いまの手順がもう要らなくなったときは、そのまま見せる（勝手に飛ばさない）
         self._refresh()
 
@@ -3189,8 +3197,54 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if not go:
             return False
         self.track["auto_sent"] = True
+        self._sound("next")
         QtCore.QTimer.singleShot(0, self._next)
         return True
+
+    def _auto_machine_next(self, s):
+        """機械でやる手順（電源・非常停止・つまみ・軸取り外し）: できたのが機械を読んで分かったら、
+        ✓ を 1.5 秒見せてから、［次へ］を押さなくても次の画面へ（2026-12-12）。
+        入ったときにもう「できた」だった手順は、人が確かめて押す（勝手に飛ばさない）。
+        人が「やりました」を押した・知らせが出ている・中の画面を出しているときは進めない。"""
+        if s.get("kind") != "machine" or s.get("detect") not in easy_flow.AUTO_NEXT_DETECTS:
+            return False
+        if self.manual or self._notice or self.track.get("auto_sent") or self._wiz is not None:
+            return False
+        try:
+            done = bool(easy_flow.done_now(s["id"], self.st, self._all_ctx(), self.track))
+        except Exception:
+            return False
+        if self._auto_done0 is None:
+            self._auto_done0 = done
+        self._auto_ticks = self._auto_ticks + 1 if done else 0
+        if not easy_flow.auto_next(s["id"], self._auto_done0, self._auto_ticks):
+            return False
+        self.track["auto_sent"] = True
+        self._sound("next")
+        QtCore.QTimer.singleShot(0, self._next)
+        return True
+
+    # ------------------------------------------------------------ 音で知らせる
+    def _sound(self, kind):
+        try:
+            easy_sound.play(kind, getattr(self.host, "settings", None), getattr(self, "_sound_log", None))
+        except Exception:
+            pass
+
+    def _sound_feed(self, sid, wl, c):
+        """赤い知らせ・測り終わり・値が来ないを、音でも知らせる（画面を見ていなくても分かるように）。"""
+        try:
+            import time
+            w = getattr(self, "_sound_watch", None)
+            if w is None:
+                w = self._sound_watch = easy_sound.Watcher()
+            cur, _total = c.get("count") or (0, 0)
+            k = w.feed(time.time(), stop_text=(wl[1] if wl and wl[0] == "stop" else ""),
+                       measuring=(sid == "measuring"), count=cur, finished=bool(c.get("finished")))
+            if k:
+                self._sound(k)
+        except Exception:
+            pass
 
     def _params_only_done(self):
         """パラメータが機械に入った（または同じだった）。プログラムは送らず、次へ進む。"""

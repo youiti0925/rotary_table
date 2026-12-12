@@ -2128,7 +2128,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 txt = "どこから・どこまで・刻みを入れてください"
         elif sid == "cond_div":
             w = g.get("wheel") or 0
-            txt = f"360 ÷ {w:g} ＝ {360 / w:g} か所" if w else "刻みを入れてください"
+            # 0° と 360° の両方を測るので、か所は 360÷刻み＋1（まとめの点数と同じ数え方。洗い出し B9）
+            txt = (f"0° から 360° まで {w:g}° ごと ＝ {int(round(360 / w)) + 1} か所（0° と 360° の両方）" if w else "刻みを入れてください")
         else:
             marks = self._cond_marks()
             txt = (" ・ ".join(f"{a:g}°" for a in marks) + f"　の {len(marks)} か所 × {g.get('repeats', 0):g} 回") if marks else ""
@@ -2904,8 +2905,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     def _set_bar(self):
         f = self.flow if self.flow in easy_flow.FLOWS else "measure"
-        self.bar.set_progress(easy_flow.chapter_progress(self.i, f), STEPS[self.i]["fl"].get(f, 0),
-                              easy_flow.FLOWS[f]["chapters"])
+        chapters = easy_flow.FLOWS[f]["chapters"]
+        if f == "cond" and self.ctx.get("cond_once_flow"):
+            chapters = tuple("今回だけ" if c == "登録" else c for c in chapters)   # 登録しないのに「登録」の段が進んでいた（洗い出し B10）
+        self.bar.set_progress(easy_flow.chapter_progress(self.i, f), STEPS[self.i]["fl"].get(f, 0), chapters)
 
     def _update_strip(self):
         w = self._wiz

@@ -776,10 +776,10 @@ class TestDialog(unittest.TestCase):
         dlg._next()
         self.assertIn(("cond_mode", "division", False), host.calls)
         self.assertEqual(self.sid(dlg), "cond_div")           # 分割だけ → 再現性の手順は出ない
-        self.assertIn("36 か所", dlg.lbl_cond.text())           # 360 ÷ 10
+        self.assertIn("37 か所", dlg.lbl_cond.text())           # 360 ÷ 10 ＋1（0° と 360°）
         dlg._cond_spins["wheel"].setValue(15)
         self.assertIn(("cond_set", "wheel", 15.0), host.calls)
-        self.assertIn("24 か所", dlg.lbl_cond.text())
+        self.assertIn("25 か所", dlg.lbl_cond.text())
         dlg._next()
         self.assertEqual(self.sid(dlg), "cond_reg")
         self.assertFalse(dlg.b_next.isEnabled())              # 登録するまで進めない

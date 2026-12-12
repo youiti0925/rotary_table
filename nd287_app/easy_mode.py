@@ -810,6 +810,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _enter(self, i):
         import time
         cur = getattr(self, "i", None)
+        if STEPS[i]["id"] not in ("home", "choose"):           # 型式・製品を確かめる頁から先は、帯に今回の製品を出す
+            self.ctx["model_seen"] = True
         if STEPS[i]["id"] == "start1" and (cur is None or STEPS[cur]["id"] != "start1") and not self._axis_gate_ok():
             if self.history and self.history[-1] == self.i:
                 self.history.pop()                      # 進まなかったので、積んだ「もどり先」も取り消す
@@ -949,7 +951,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if flow == "measure":
             self.rz, self.rz_last_machine = None, None
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False)   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
+            self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False)
+            self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
             self.ctx["cond_once_flow"] = False
             self.ctx.update(cond_kind="one", cond_tilt=self._default_tilt(), cond_registered=False, cond_msgs=[])
@@ -1557,6 +1560,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             c = dict(c or {}, model=model)
         if kinds:
             c = dict(c or {}, mode=self._mode_for_kinds((c or {}).get("mode"), kinds))
+        elif self.flow == "measure" and self.ctx.get("model_seen") is False and not model:
+            # 測り始めたばかり: 主画面に残っている前回の製品・測り方を「今回」と出さない（洗い出し B1）
+            c = dict(c or {}, prev_model=(c or {}).get("model") or "", model="", serial="", mode="", kind="")
         ctx = self.ctx
         if self._wiz is not None and self.poller is not None and getattr(getattr(self.poller, "_paused", None), "is_set", lambda: False)():
             ctx = dict(ctx, machine_paused=True)             # 機械に入れる画面が自分でつなぐ間

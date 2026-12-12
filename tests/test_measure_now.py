@@ -34,3 +34,13 @@ class TestMeasureNow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBandAtStart(unittest.TestCase):
+    def test_prev_model_is_not_this_time(self):
+        """測り始めたばかりの帯: 前回の製品を「今回」と出さない（洗い出し B1）。"""
+        from nd287_app import easy_live
+        chips = easy_live.status_chips({"prev_model": "TWA-200"}, {}, {})
+        self.assertEqual(chips[0][0], "製品")
+        self.assertIn("まだ決まっていません", chips[0][1])
+        self.assertIn("前回 TWA-200", chips[0][1])

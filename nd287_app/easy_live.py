@@ -56,7 +56,8 @@ def status_chips(c, st, ctx=None):
     if model or serial:
         out.append(("製品", "　".join(x for x in (model, ("機番 " + serial) if serial else "") if x), "plain"))
     else:
-        out.append(("製品", "まだ決まっていません", "wait"))
+        prev = str(c.get("prev_model") or "").strip()
+        out.append(("製品", "まだ決まっていません" + (f"（前回 {prev}）" if prev else ""), "wait"))
     mode = str(c.get("mode") or "").strip()
     kind = str(c.get("kind") or "").strip()
     if mode:

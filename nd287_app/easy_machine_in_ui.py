@@ -1121,7 +1121,7 @@ class MachineInPanel(QtWidgets.QWidget):
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
-        e.setPlaceholderText("例 50014623 ／ TWA-160")
+        e.setPlaceholderText("例 50014984 ／ RTV-510")
         e.returnPressed.connect(self._search)
         self.extra.addWidget(e)
         self.e_seiban = e
@@ -1129,7 +1129,9 @@ class MachineInPanel(QtWidgets.QWidget):
         self._kata_box()
         if self.products:
             self._show_products()
-            self.art.set_svg(easy_art.kinds([(p["kind"], f"{p['cap'] or '容量不明'} {p['voltage']}".strip()) for p in self.products]))
+            nod = bool(getattr(self, "_no_data", False))  # 製品データなし: 見つかったように緑の ✓ を出さない（洗い出し B15）
+            self.art.set_svg(easy_art.kinds([(p["kind"], "製品データなし" if nod else f"{p['cap'] or '容量不明'} {p['voltage']}".strip())
+                                             for p in self.products], ok=not nod))
         else:
             self.art.set_svg(easy_art.product(False))
         self.b_main.setText("次へ ▶")
@@ -1499,6 +1501,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 b = QtWidgets.QPushButton(text)
                 b.setObjectName("back")
                 b.setMinimumHeight(40)
+                if getattr(self, "_no_data", False) and self.products and bool(self._cond_state().get("tilt")) == tilt:
+                    b.setStyleSheet(SELECTED_QSS)              # 押した方を選んだ色に（洗い出し B15）
                 b.clicked.connect(lambda _c=False, tt=tilt: self._no_data_go(tt))
                 row.addWidget(b)
             row.addStretch(1)

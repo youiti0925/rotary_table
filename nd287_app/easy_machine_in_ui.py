@@ -508,7 +508,16 @@ class MachineInPanel(QtWidgets.QWidget):
         self._wait_head = "お待ちください\n" + text
         self._wait_lab = lb
         self._wait_update()
+        for ms in (30, 200):                           # 画面の下にはみ出さないよう、札が見える所まで送る（2026-12-12 半分しか見えなかった）
+            QtCore.QTimer.singleShot(ms, lambda w_=lb: self._show_widget(w_))
         return lb
+
+    def _show_widget(self, w):
+        try:
+            self.right_w.layout().activate()
+            self.right_scroll.ensureWidgetVisible(w, 0, 20)
+        except (RuntimeError, AttributeError):
+            pass
 
     def _wait_update(self):
         lb = getattr(self, "_wait_lab", None)
@@ -1075,8 +1084,77 @@ class MachineInPanel(QtWidgets.QWidget):
         self.b_main.setText("次へ ▶")
         if self.products and self.two_axis():
             self._measure_choice()
+        if self.products and not (self.two_axis() and self.measure_tilt is None):
+            self._cond_box()
         self.b_main.setEnabled(bool(self.products) and not self._semi_busy
                                and not (self.two_axis() and self.measure_tilt is None))
+
+    def _cond_state(self):
+        """製品が決まった時点の、測り方の登録の様子。{"tilt","kinds":[種類…],"kind":選んだ種類,"div":division_conditions の結果}。
+        2026-12-12 利用者「登録が無かったらどうなるの？」: 今までは、書いて電源を入れ直したあとのプログラムの頁で初めて分かった。"""
+        from . import kind_conditions as KC
+        tilt = bool(self.measure_tilt) if self.two_axis() else bool(WP.decide_kind([p["kind"] for p in self.products])[0])
+        kind, scale, table = self._kind_args(tilt)
+        kinds = KC.kinds_of(table, self._model(), tilt) if table else []
+        try:
+            div = WP.division_conditions(self._masters(), self._model(), tilt, kind=kind, scale=scale, kind_table=table)
+        except Exception as e:
+            div = {"params": None, "error": str(e)}
+        return {"tilt": tilt, "kinds": kinds, "kind": kind, "div": div}
+
+    def _cond_box(self):
+        """製品の頁: 測り方（登録）を先に見せる。種類を選ぶ・変える。登録が無ければ、いま登録できる（あとでプログラムの所でも）。"""
+        from . import kind_runtime as KR
+        try:
+            cs = self._cond_state()
+        except Exception as e:
+            self._lab(f"測り方の登録を確かめられませんでした: {e}", GREY)
+            return
+        axis = "傾斜" if cs["tilt"] else "回転"
+        if cs["kinds"]:
+            if cs["kind"]:
+                self._lab(f"測定の種類: {KR.label(cs['kind'])}（{axis}）", "color:#17212B; font-size:15px; font-weight:bold;")
+            else:
+                self._lab(f"測定の種類を選んでください（{axis}）", AMBER)
+            if len(cs["kinds"]) > 1 or not cs["kind"]:
+                row = QtWidgets.QHBoxLayout()
+                for k in cs["kinds"]:
+                    b = QtWidgets.QPushButton(KR.label(k) + ("（いま）" if k == cs["kind"] else ""))
+                    b.setObjectName("back")
+                    b.setMinimumHeight(36)
+                    b.setEnabled(k != cs["kind"])
+                    b.clicked.connect(lambda _c=False, kk=k: self._cond_pick_kind(kk))
+                    row.addWidget(b)
+                row.addStretch(1)
+                self.extra.addLayout(row)
+        div = cs["div"] or {}
+        if div.get("params"):
+            self._lab("測り方: " + (div.get("source") or "登録あり"), GREY)
+            return
+        if cs["kinds"] and not cs["kind"]:
+            return                                       # 種類を選べば決まる
+        self._lab(f"この型式（{self._model() or '型式なし'}）の{axis}の測り方が登録されていません。"
+                  + (f"（{div.get('error')}）" if div.get("error") else ""), RED)
+        self._lab("いま登録すると、このまま先へ進めます。あとで、プログラムを送る頁でも登録できます。", GREY)
+        if self.env.get("register_kind"):
+            self._btn("いま登録する（種類別）…", lambda: self._cond_register("register_kind"), "back")
+        if self.env.get("register_cond"):
+            self._btn("いま登録する（今までの登録画面）…", lambda: self._cond_register("register_cond"), "back")
+
+    def _cond_pick_kind(self, kind):
+        try:
+            self._prog_set_kind(kind)
+        except Exception as e:
+            self._msg(f"種類を変えられませんでした: {e}", RED)
+        self._render_keep()
+
+    def _cond_register(self, key):
+        try:
+            self.env[key]()
+        except Exception as e:
+            self._msg(f"登録の画面を開けませんでした: {e}", RED)
+        self._masters_cache = None
+        self._render_keep()
 
     def two_axis(self):
         """製品が傾斜と回転の2つ（2軸テーブル）。"""
@@ -1101,7 +1179,7 @@ class MachineInPanel(QtWidgets.QWidget):
 
     def _measure_pick(self, v):
         self.measure_tilt = bool(v)
-        self._render()
+        self._render_keep()                            # 押した所のまま（2026-12-12 本物の画面で一番上に戻っていた）
 
     def _keep_bands(self):
         return []
@@ -1908,10 +1986,14 @@ class MachineInPanel(QtWidgets.QWidget):
         self.excluded = ex
         self.job = M.exclude_items(self.job_full, ex)
         self.trial_ok = False
+        self._render_keep()
+
+    def _render_keep(self):
+        """描き直しても、見ていた所のまま（上に戻さない）。札の大きさが決まってから戻す（型式でさがすの _kata_reveal と同じ間）。"""
         sb = self.right_scroll.verticalScrollBar()
-        pos = sb.value()                                       # 描き直しても、見ていた所のまま（上に戻さない）
+        pos = sb.value()
         self._render()
-        for ms in (0, 30, 200):                                # 札の大きさが決まってから（型式でさがすの _kata_reveal と同じ間）
+        for ms in (0, 30, 200):
             QtCore.QTimer.singleShot(ms, lambda: self._keep_scroll(pos))
 
     def _keep_scroll(self, pos):
@@ -2189,6 +2271,12 @@ class MachineInPanel(QtWidgets.QWidget):
                         kind, scale, table = self._kind_args(tilt_now)
                     except Exception:
                         pass
+                elif only:
+                    # 種類の登録が複数あるのに選んでいない: 黙って別の登録（種類なし）で作らない（設計 B5b）
+                    self.prog_plan = {"problems": ["測定の種類を選んでください（この型式には種類ごとの登録があります）"],
+                                      "programs": [], "slots": [], "allowed": [], "choice": "", "ambiguous": False,
+                                      "tilt": bool(tilt_now)}
+                    return
             self.prog_plan = M.prog_plan(self.settings, self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
@@ -2569,6 +2657,8 @@ class MachineInPanel(QtWidgets.QWidget):
             cc.setCurrentIndex(max(0, cc.findData(plan["choice"])))
             cc.activated.connect(lambda _i, c=cc: self._prog_choice_changed(c.currentData()))
             self.extra.addWidget(cc)
+        if plan.get("div_source"):                       # どの登録で作ったか（設計 B5b: 黙って別の登録を使わない）
+            self._lab("測り方: " + str(plan["div_source"]), GREY)
         self._prog_rows(plan, rd)
         if self._prog_error:
             self._lab(self._prog_error, RED)

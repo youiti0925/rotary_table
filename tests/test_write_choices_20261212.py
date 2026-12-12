@@ -282,3 +282,23 @@ class TestQuickProgramBackup(unittest.TestCase):
         self.assertEqual(EM.full_backup_for(part.folder, cid), "")             # 一部だけの控えは使わない
         self.assertEqual(EM.full_backup_for(full.folder, "other"), "")         # 別の機械
         self.assertEqual(EM.full_backup_for(full.folder, cid, now=time.time() + 31 * 60), "")   # 古い
+
+
+class TestCondOnProductPage(PanelBase):
+    """製品が決まった頁で、測り方の登録の有無を先に出す（2026-12-12 利用者「登録が無かったらどうなるの？」）。"""
+
+    def test_missing_registration_is_told_on_the_product_page(self):
+        reg = []
+        p = self.panel(register_cond=lambda: reg.append(1))
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._masters = lambda: {}                                                  # 登録なし
+        p._render()
+        labs = [p.extra.itemAt(i).widget().text() for i in range(p.extra.count())
+                if p.extra.itemAt(i).widget() is not None and hasattr(p.extra.itemAt(i).widget(), "text")]
+        self.assertTrue(any("測り方が登録されていません" in t for t in labs), labs)
+        btn = next(p.extra.itemAt(i).widget() for i in range(p.extra.count())
+                   if type(p.extra.itemAt(i).widget()).__name__ == "QPushButton" and p.extra.itemAt(i).widget().text().startswith("いま登録する"))
+        btn.click()
+        self.assertEqual(reg, [1])

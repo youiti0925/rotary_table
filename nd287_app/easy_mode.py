@@ -2361,6 +2361,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             b.setObjectName("act" if first else "sub")
             b.setCursor(QtCore.Qt.PointingHandCursor)
             b.setToolTip("パラメータはそのまま・プログラムを送り直します")
+            b.setAccessibleName(f"次に{label}を測る")
             b.clicked.connect(slot)
             grid.addWidget(b, r, 1)
             dash = QtWidgets.QLabel("—")

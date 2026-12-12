@@ -150,11 +150,13 @@ class TestOtherAxis(PanelBase):
         dlg._wizard_finished(1)
         self.assertEqual(dlg._other_axis_kind(), "回転")
         dlg._enter(INDEX["finish"])
-        btns = [b for b in dlg.findChildren(QtWidgets.QPushButton) if b.text().startswith("次に回転を測る")]
+        btns = [b for b in dlg.findChildren(QtWidgets.QPushButton) if b.accessibleName().startswith("次に回転を測る")]
         self.assertEqual(len(btns), 1)
         lay = dlg.extra
-        idx = lambda w: next(i for i in range(lay.count()) if lay.itemAt(i).widget() is w)
-        self.assertLess(idx(btns[0]), idx(dlg._extra_widgets["restore"]))       # 元に戻すより上（戻すと書き直しになる）
+        i_table = next(i for i in range(lay.count()) if lay.itemAt(i).widget() is dlg._extra_widgets["plan_table"])
+        i_restore = next(i for i in range(lay.count()) if lay.itemAt(i).layout() is not None
+                         and lay.itemAt(i).layout().indexOf(dlg._extra_widgets["restore"]) >= 0)
+        self.assertLess(i_table, i_restore)       # 元に戻すより上（戻すと書き直しになる）。次に測る表の下に小さく並べる
         entered = []
         dlg._enter = lambda i: entered.append(i)
         btns[0].click()
@@ -438,7 +440,7 @@ class TestFinishRegister(PanelBase):
         dlg, host = self._dlg(st)
         modes = []
         host.easy_next_mode = lambda m: modes.append(m)
-        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.text().startswith("次に傾斜再現性を測る")]
+        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.accessibleName().startswith("次に傾斜再現性を測る")]
         self.assertEqual(len(b), 1)
         entered = []
         dlg._enter = lambda i: entered.append(i)
@@ -461,7 +463,7 @@ class TestFinishRegister(PanelBase):
         dlg._start_flow("measure")
         dlg._other_axis_kind = lambda: "傾斜"
         dlg._enter(INDEX["finish"])
-        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.text().startswith("次に傾斜を測る")]
+        b = [w for w in dlg.findChildren(QtWidgets.QPushButton) if w.accessibleName().startswith("次に傾斜を測る")]
         dlg._enter = lambda i: None
         dlg._unsaved = lambda: False
         b[0].click()

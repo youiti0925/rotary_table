@@ -279,7 +279,7 @@ class TestQuickProgramBackup(unittest.TestCase):
         self.assertGreater(info["programs"]["listed"], 1)                     # 一覧は全部
         cid = info["cnc_id"]
         self.assertEqual(EM.full_backup_for(full.folder, cid), str(full.folder))
-        self.assertEqual(EM.full_backup_for(part.folder, cid), "")             # 一部だけの控えは使わない
+        self.assertEqual(EM.full_backup_for(part.folder, cid), str(part.folder))   # 1回目もプログラムは一部だけ（2026-12-12）。一覧はある
         self.assertEqual(EM.full_backup_for(full.folder, "other"), "")         # 別の機械
         self.assertEqual(EM.full_backup_for(full.folder, cid, now=time.time() + 31 * 60), "")   # 古い
 

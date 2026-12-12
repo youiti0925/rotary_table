@@ -283,12 +283,13 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
             if not nums:
                 problems.append("パラメータの番号が1つも読めません")
 
-        listed, saved, n_folders, list_rcs = [], 0, 0, []
+        listed, saved, n_folders, list_rcs, comments = [], 0, 0, [], {}
         if not cancelled:
             tree = client.call("prog_list", {"path": "//CNC_MEM/", "recursive": True})["tree"]
             for t in tree:
                 for pr in t["programs"]:
                     listed.append(t["path"] + pr["name"])
+                    comments[t["path"] + pr["name"]] = str(pr.get("comment") or "")
                 n_folders += len(t.get("folders") or [])
                 rs, ra = t.get("rc_sub"), t.get("rc_all")
                 list_rcs.append({"path": t["path"], "rc_sub": rs, "rc_all": ra})
@@ -300,8 +301,9 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
                         f"正常な終わりは {SUBDIR_END_RC} と {ALLDIR_END_RC}）")
             to_read = listed
             if only is not None:                     # 上書きする番号だけ（一覧は全部残す）
-                to_read = [pth for pth in listed if (m := re.fullmatch(r"[Oo]0*(\d+)", pth.rsplit("/", 1)[-1]))
-                           and int(m.group(1)) in only]
+                from .focas_ops import is_app_made   # アプリが前に作った測定プログラムも読む（片付けの候補を探せるように）
+                to_read = [pth for pth in listed if ((m := re.fullmatch(r"[Oo]0*(\d+)", pth.rsplit("/", 1)[-1]))
+                                                     and int(m.group(1)) in only) or is_app_made(comments.get(pth))]
             for i, path in enumerate(to_read):
                 if stop():
                     cancelled = True

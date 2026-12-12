@@ -537,6 +537,22 @@ class Emit:
         return int(time.time() - self.t0)
 
 
+OLD_APP_NUMBERS = (100, 1000, 161, 1610)     # 前の版が測定プログラムに使った番号（settings._migrate_prog_numbers の説明）
+
+
+def app_numbers(settings):
+    """このアプリが測定プログラムに使う番号（いまの設定）と、前の版が使った番号。控えで中身を読むのはこれだけ。"""
+    from . import wizard_programs as WP
+    main = int(settings.get("fanuc_main_number", 7900))
+    sub = int(settings.get("fanuc_rep_sub_number", 7910))
+    out = {main, sub, *OLD_APP_NUMBERS}
+    try:
+        out.add(WP.repeat_number(main, sub))
+    except ValueError:
+        pass
+    return sorted(out)
+
+
 def backup_step(client, settings, *, unit, host, port, controllers_list=None, progress=None, root=None):
     """読むだけ。つなぐ → 控え。戻り値 {"ident","res","raw","types","folder"}（失敗は EasyError）。"""
     client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
@@ -545,8 +561,11 @@ def backup_step(client, settings, *, unit, host, port, controllers_list=None, pr
     if not ident.get("cnc_id"):
         raise EasyError("機械ごとの番号（CNC ID）が読めないので、この機械には書きません")
     root = root or focas_backup.resolve_root({"focas_backup_dir": settings.get("focas_backup_dir", "")})
+    # パラメータは全部・プログラムは一覧と、このアプリが使う番号の中身だけ（2026-12-12 利用者「控えってこんなにたくさんとる必要あるの？」。
+    # アプリが書き換えるのはパラメータと測定プログラムだけ。全部のプログラムの控えは、FOCAS の控えの画面で取れる）
     res = focas_backup.take_backup(client, root, settings, purpose="書込前", unit=str(unit or ""), host=host,
-                                   port=port, controllers=controllers_list, progress=progress)
+                                   port=port, controllers=controllers_list, progress=progress,
+                                   only_programs=app_numbers(settings))
     if not res.complete:
         raise EasyError("控えが不完全です（この控えでは書けません）: " + "／".join(res.problems[:3]))
     from pathlib import Path
@@ -796,7 +815,8 @@ def full_backup_for(folder, cnc_id, now=None):
         taken = time.mktime(time.strptime(info["taken_at"], "%Y-%m-%d %H:%M:%S"))
     except Exception:
         return ""
-    if info.get("partial") or not info.get("complete") or info.get("cnc_id") != cnc_id:
+    part = info.get("partial") or {}
+    if (part and part.get("programs") is None) or not info.get("complete") or info.get("cnc_id") != cnc_id:
         return ""
     if (now if now is not None else time.time()) - taken > QUICK_BACKUP_SEC:
         return ""
@@ -818,7 +838,8 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
         raise EasyError("機械ごとの番号（CNC ID）が読めないので、この機械には書きません")
     root = root or focas_backup.resolve_root({"focas_backup_dir": settings.get("focas_backup_dir", "")})
     full = full_backup_for(full_folder, ident["cnc_id"])
-    quick = dict(only_programs=prog_numbers(plan), dumps=("param",)) if full else {}
+    # 2回目は、上書きする番号（とアプリの番号）の中身・一覧・パラメータだけ（1回目が無くても同じ。全部は読まない）
+    quick = dict(only_programs=sorted(set(prog_numbers(plan)) | set(app_numbers(settings))), dumps=("param",))
     res = focas_backup.take_backup(client, root, settings, purpose="測定プログラム書込前", unit=str(unit or ""), host=host,
                                    port=port, controllers=controllers_list, progress=progress, **quick)
     info = dict(res.info, complete=bool(res.complete))

@@ -1220,8 +1220,8 @@ class TestPanelPrograms(PanelBase):
         from PySide6 import QtWidgets
         from nd287_app import prog_cleanup_ui as PC
         self.m.status["emergency"] = 0
-        self.m.add_program(FOLDER + "O160", b"%\nO0160(MEASURE KEISHA BUNKATSU) \nM30 \n%", "OLD1")
-        self.m.add_program(FOLDER + "O1610", b"%\nO1610(SAIGEN SUB) \nM30 \n%", "OLD2")
+        self.m.add_program(FOLDER + "O160", b"%\nO0160(MEASURE KEISHA BUNKATSU) \nM30 \n%", "MEASURE KEISHA BUNKATSU")
+        self.m.add_program(FOLDER + "O1610", b"%\nO1610(SAIGEN SUB) \nM30 \n%", "SAIGEN SUB")
         p = self.panel()
         self.connected(p)
         p._skip_params()

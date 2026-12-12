@@ -18000,6 +18000,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.easy_cond_set(k, v)
             except Exception:
                 pass
+        try:                                        # 主点評価（1/N）も前の製品のものを残さない（残ると「測定12等分と割り切れません」と出る）
+            self.e_evald.setValue(0)
+        except Exception:
+            pass
         self._tilt_range_ok = False
 
     def easy_cond_get(self):

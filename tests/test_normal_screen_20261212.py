@@ -312,3 +312,13 @@ class TestKindVsList(MainBase):
         w.set_measure_kind("セミ・モーター")
         self.assertIs(w.better.pre._has_conditions("TWA-200"), True)
         self.assertIn("取込開始のときに機械を読んで", w.lbl_axis_state.text())
+
+    def test_model_change_clears_main_grid(self):
+        """2026-12-12 写真 6: TWA-200 の主点評価 30等分が、登録の無い型式に残り「測定12等分と割り切れません」と出た。"""
+        w = self.make()
+        w.e_model.setText("NOREG-8")
+        w.on_model_entered()
+        w.e_evald.setValue(30)
+        w.e_model.setText("NOREG-9")
+        w._on_model_typed()
+        self.assertEqual(w.e_evald.value(), 0)

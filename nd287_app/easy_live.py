@@ -92,7 +92,7 @@ def status_chips(c, st, ctx=None):
         out.append(("表示器", "つながっています", "ok"))
     elif c.get("nd_ok") is False:
         out.append(("表示器", "つながっていません", "stop"))
-    out += now_chips(c.get("now"), ctx)
+    out += now_chips(c.get("now"), ctx, shown={h for h, _v, _t in out}, kind_shown=bool(kind), unit_shown=bool(unit))
     n = len(st.get("alarms") or [])
     if n:
         out.append(("アラーム", f"{n} 件", "stop"))
@@ -101,34 +101,30 @@ def status_chips(c, st, ctx=None):
 
 # 「今回の作業」の札（案1）: 今回決まったことを、出どころつきで。まだのものは「まだ」（黄色）、手で入れたものも黄色。
 SOURCE_WORDS = {"登録": "登録から", "会社の一覧": "会社の一覧から", "過去の測定": "過去の測定ファイルから",
-                "式の仮": "式の仮の値（過去の結果が無いため）", "手(今回だけ)": "手で入れた（登録していません）"}
+                "式の仮": "式の仮の値", "手(今回だけ)": "手で入れた（登録なし）"}
 
 
-def now_chips(now, ctx=None):
-    """MeasureNow.snapshot() から、種類・条件・何で回すか を [(見出し, 中身, 調子)] で出す。
-    前の頁で決めたことが札に残るので、次の頁で聞き直さない・前の製品の値が残らないことが、画面で見える。"""
+def now_chips(now, ctx=None, shown=(), kind_shown=False, unit_shown=False):
+    """MeasureNow.snapshot() から、帯にまだ出ていない「今回決まったこと」だけを [(見出し, 中身, 調子)] で出す。
+    （測り方・種類・号機が帯にもう出ているときは、同じことを2度出さない。幅が足りなくなり、機械の字が切れた）
+    出どころ（登録から／手で入れた など）と、まだ決まっていないこと（黄色）が主。"""
     if not now:
         return []
     ctx = ctx or {}
     out = []
     tilt = now.get("tilt")
     if tilt is None:
-        return [("測るもの", "まだ（傾斜か回転かを選びます）", "wait")]
-    axis = "傾斜" if tilt else "回転"
-    what = {"division": "分割", "repeat": "再現性", "both": "分割＋再現性"}.get(now.get("what") or "", "")
-    out.append(("測るもの", axis + (" " + what if what else ""), "plain"))
+        return [] if "測り方" in shown else [("測るもの", "まだ（傾斜か回転か）", "wait")]
     kind = (now.get("kind") or {}).get(bool(tilt)) or ""
-    out.append(("種類", kind if kind else "まだ（モーター・駆動装置・フルクロから選びます）", "plain" if kind else "wait"))
+    if not kind and not kind_shown:
+        out.append(("種類", "まだ", "wait"))
     src = (now.get("cond_source") or {}).get(bool(tilt))
     if src:
         out.append(("条件", SOURCE_WORDS.get(src, str(src)), "wait" if src in ("手(今回だけ)", "式の仮") else "plain"))
-    elif kind:
+    elif kind or kind_shown:
         out.append(("条件", "まだ", "wait"))
-    unit = str(now.get("unit") or ctx.get("unit") or "").strip()
     if kind == "セミ・駆動装置":
-        out.append(("回すもの", "駆動装置（社内の号機は使いません）", "plain"))
-    elif unit:
-        out.append(("回すもの", f"{unit}号機", "plain"))
+        out.append(("回すもの", "駆動装置", "plain"))
     return out
 
 

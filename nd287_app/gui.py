@@ -17234,6 +17234,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """「今回の作業」の札に出す、決まったことと出どころ。条件の出どころは、いまの登録を見て決める（読むだけ）。"""
         try:
             tilt = self.is_tilt()
+            self.now.set(tilt=tilt, what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
             st = self.easy_cond_state()
             src = st["div"] if st["div"] in ("登録", "会社の一覧") else None
             if src is None and self.now.cond_once and self.now.cond_once == self.e_model.text().strip():

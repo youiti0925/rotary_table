@@ -304,3 +304,18 @@ class TestFieldsSuffix(TestEasyMode):
         w.refresh_save_name()
         texts = [x.text() for x in dlg.findChildren(QtWidgets.QLabel) if x.objectName() == "save_name"]
         self.assertTrue(any("12345" in s for s in texts), texts)
+
+
+class TestStartRefusedReason(_Host):
+    """取込を始めなかったとき、理由を返す（2026-12-12 「取込を始められませんでした: 取込を始められませんでした」）。"""
+
+    def test_reason_is_given(self):
+        from unittest import mock
+        w = self.w
+        w.e_model.setText("TK-1"); w.e_machine.setText("1"); w.e_operator.setText("a"); w.e_temp.setText("20")
+        with mock.patch.object(type(w), "_axis_gate_ok", lambda s: False), \
+             mock.patch.object(type(w), "_confirm_tilt_range", lambda s: True):
+            with self.assertRaises(RuntimeError) as cm:
+                w.easy_start_capture()
+        self.assertIn("測らない方の軸", str(cm.exception))
+        self.assertNotIn("取込を始められませんでした", str(cm.exception))

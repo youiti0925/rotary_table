@@ -858,7 +858,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         try:
             self.host.easy_start_capture()
         except Exception as e:                          # 取込を始められないとき: 理由を出す（黙らない）
-            self._notice = f"取込を始められませんでした: {e}"
+            self._notice = (f"取込を始められませんでした。理由: {e}。"
+                            "直したら［もどる］で前の画面へもどり、もう一度この画面に入ると、取込をやり直します（機械の起動はまだ押さないでください）")
 
     def _start_flow(self, flow):
         """ホームのタイルが押された: その流れの最初の手順へ。"""

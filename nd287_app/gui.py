@@ -17306,7 +17306,8 @@ class MainWindow(QtWidgets.QMainWindow):
             raise RuntimeError("入れていない欄があります: " + "、".join(missing))
         self.start()
         if self.seq is None:
-            raise RuntimeError("取込を始められませんでした")
+            raise RuntimeError(getattr(self, "_start_refused", "") or
+                               "理由が分かりません。主画面の下の帯に出ている文を見てください")
 
     def easy_save(self):
         """セーブ（測定の画面の「セーブ」と同じ。上書きの確認などは、今までどおり出る）。"""
@@ -17806,8 +17807,10 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.build_division_sequence()
 
     def start(self):
+        self._start_refused = ""                          # 始めなかった理由（はじめてモードが、理由と次の手を出す）
         missing = self.missing_required_fields()
         if missing:
+            self._start_refused = "入れていない欄があります: " + "、".join(missing)
             QtWidgets.QMessageBox.warning(
                 self,
                 "取込開始",
@@ -17815,13 +17818,17 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             return
         if self.is_tilt() and self.e_wend.value() <= self.e_wstart.value():
+            self._start_refused = (f"傾斜の終了角度（{self.e_wend.value():g}°）が開始角度（{self.e_wstart.value():g}°）より大きくありません。"
+                                   "主画面の開始・終了角度を直してから、もう一度")
             QtWidgets.QMessageBox.warning(
                 self, "取込開始", "終了角度は開始角度より大きくしてください"
             )
             return
         if not self._confirm_tilt_range():
+            self._start_refused = "傾斜の測る範囲を［いいえ］にしました。主画面の開始・終了角度を直してから、もう一度"
             return
         if not self._axis_gate_ok():                      # 2軸テーブル: 測らない軸が有効のままなら始めない
+            self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
         self.seq = self.build_sequence()

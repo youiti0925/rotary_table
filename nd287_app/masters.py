@@ -193,7 +193,11 @@ def find_entry(entries: dict, model_text: str):
 
 def dms_to_deg(v) -> float:
     """会社の一覧の角度（度.分秒×10000。例 111500 → 11°15′00″ → 11.25°）を度に直す。"""
-    n = int(round(abs(float(v))))
+    f = float(v)
+    if abs(f - round(f)) > 1e-9:
+        # 小数で書いてある行（「3.6」「7.2」など。RNCV の RE ほか13行）は、度で書いたものとして読む（0.00036°にしない）
+        return f
+    n = int(round(abs(f)))
     d, rest = divmod(n, 10000)
     m, s = divmod(rest, 100)
     deg = d + m / 60.0 + s / 3600.0

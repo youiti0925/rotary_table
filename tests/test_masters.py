@@ -32,6 +32,7 @@ class TestConditionsMaster(unittest.TestCase):
         self.assertAlmostEqual(dms_to_deg(111500), 11.25)
         self.assertAlmostEqual(dms_to_deg(3600), 0.6)
         self.assertAlmostEqual(dms_to_deg(120000), 12.0)
+        self.assertAlmostEqual(dms_to_deg(3.6), 3.6)                  # 小数で書いた行は度のまま
 
     def test_rwe200_params(self):
         cond = find_entry(self.conditions, "RWE-200")

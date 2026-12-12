@@ -774,3 +774,54 @@ class TestRewriteOnlyMismatch(PanelBase):
         self.assertEqual([it["no"] for it in p.job["items"]], [2084])
         self.assertEqual(p._went, "write")
         self.assertIsNone(p._checked)
+
+
+class TestProgCustomize(PanelBase):
+    """プログラムを送る頁の「カスタマイズ」（2026-12-12 利用者）。"""
+
+    def test_dialog_marks_diff_from_registration(self):
+        from nd287_app.easy_machine_in_ui import ProgCustomizeDialog
+        d = ProgCustomizeDialog(None, False, {"wheel": 10.0, "worm": 0.5, "range": 5.0, "start": 0.0},
+                                {"wheel_pitch": 10.0, "worm_pitch": 0.5, "worm_range": 5.0, "worm_start": 0.0},
+                                {"fanuc_preswing": 10.0}, True, True)
+        self.assertEqual(d.diff_names(), [])
+        d._cond_sp["wheel"].setValue(5.0)
+        self.assertEqual(len(d.diff_names()), 1)
+        self.assertIn("登録 10 と違う", d._marks["wheel"].text())
+        vals, prog, m00, reg = d.values()
+        self.assertEqual(vals["wheel"], 5.0)
+        self.assertTrue(m00)
+        self.assertFalse(reg)
+
+    def test_customize_applies_values_and_once(self):
+        from nd287_app import easy_machine_in_ui as UI
+        got, once = {}, []
+        p = self.panel()
+        p.env.update(cond_get=lambda: {"wheel": 10.0, "worm": 0.5, "range": 5.0, "start": 0.0},
+                     cond_set=lambda k, v: got.__setitem__(k, v), set_cond_once=lambda: once.append(1))
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+
+        class FakeDlg:
+            def __init__(self, *a, **k):
+                pass
+            def exec(self):
+                return UI.QtWidgets.QDialog.Accepted
+            def values(self):
+                return {"wheel": 5.0}, {"fanuc_dwell_sec": 3.0}, False, False
+            def diff_names(self):
+                return ["何度ごとに測るか（°） 10→5"]
+            def prog_names(self):
+                return []
+        old = UI.ProgCustomizeDialog
+        UI.ProgCustomizeDialog = FakeDlg
+        try:
+            p._prog_customize()
+        finally:
+            UI.ProgCustomizeDialog = old
+        self.assertEqual(got, {"wheel": 5.0})
+        self.assertEqual(once, [1])
+        self.assertEqual(p._prog_custom["fanuc_dwell_sec"], 3.0)
+        self.assertFalse(p._prog_custom["fanuc_counter_reset"])
+        self.assertTrue(any("登録と違います" in l for l in p._prog_custom_lines()))

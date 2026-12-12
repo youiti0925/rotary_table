@@ -3330,7 +3330,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
                        skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine),   # つながらないときの別の道
-                       params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel))   # ファナック以外・つながらない: 手で打つへ
+                       params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel),
+                       # プログラムを送る頁の「カスタマイズ」: 主画面の測る中身を読む・変える・今回だけにする・登録する
+                       cond_get=self.host.easy_cond_get, cond_set=self.host.easy_cond_set,
+                       set_cond_once=lambda: self.ctx.__setitem__("cond_once", self._model_text()),
+                       cond_register=lambda tilt: self.host.easy_cond_register(self._default_cond_kind(), bool(tilt)))   # ファナック以外・つながらない: 手で打つへ
             if hasattr(self.host, "easy_once_masters"):
                 env = dict(env, once_masters=self.host.easy_once_masters)
             panel = MachineInPanel(env, self.embed)

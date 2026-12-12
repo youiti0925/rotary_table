@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None, kind=False, tilt_art=False):
+def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -154,6 +154,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False):
         return kind_shots(settings, out, say, pump, inside, Poller)
     if tilt_art:
         return tilt_art_shots(settings, out, say, pump, inside, Poller)
+    if normal:
+        return normal_shots(settings, out, say, pump, inside)
     code = 0
     try:
         one("1分割", "RNA-250R", "", [("回転", "Z")], ["cond_check", "fields", "axis_on", "start1"], 23, main_shot=True)
@@ -509,4 +511,175 @@ def tilt_art_shots(settings, out, say, pump, inside, Poller):
     except Exception:
         say("★ 途中で止まりました:\n" + traceback.format_exc())
         code = 1
+    return code
+
+
+def normal_shots(settings, out, say, pump, inside):
+    """通常画面（はじめてモードでない方）の場面を写す（2026-12-12「通常画面も全パターンで整える」）。
+    起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --normal`。種類別の表・保存先は一時フォルダ（本番を書かない・機械につながない）。"""
+    import copy
+    import shutil
+    import tempfile
+    from unittest import mock
+    from PySide6 import QtWidgets
+    from . import kind_conditions as K
+    from . import nd287
+    from . import gui as G
+    tmp = Path(tempfile.mkdtemp())
+    x = tmp / K.FILE_NAME
+    K.build_template(x, [{"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 10},
+                         {"型式": "REG-1", "測定の種類": "セミ・モーター", "ホイール刻み": 5, K.VARIANT: "客先指定"},
+                         {"型式": "REG-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5},
+                         {"型式": "TWA-200", "測定の種類": "セミ・モーター", "ホイール刻み": 12,
+                          "ウォーム刻み": 0.5, "ウォーム範囲": 10, "ウォーム開始": 0}])   # 会社の一覧は 0.6/12。わざと違う値で「違います」の知らせを写す
+    st = copy.deepcopy(dict(settings))
+    st.update(focas_auto_find=False, save_root=str(tmp / "save"), bs_save_root="", webapp_sync_enabled=False,
+              kind_conditions_xlsx=str(x), last_kinds={},
+              user_rotary_csv=str(tmp / "r.csv"), user_tilt_csv=str(tmp / "t.csv"),
+              user_rotary_repeat_csv=str(tmp / "rr.csv"), user_tilt_repeat_csv=str(tmp / "tr.csv"))
+    code = 0
+    w = None
+    cur = {"tag": ""}
+    orig_exec = QtWidgets.QDialog.exec
+
+    def shot_dialog(dlg):
+        dlg.show()
+        pump()
+        dlg.grab().save(str(out / f"通常_{cur['tag']}.png"))
+        say(f"通常_{cur['tag']}.png: 窓 {dlg.width()}x{dlg.height()}　画面の中に{inside(dlg)}")
+        dlg.close()
+        return 0
+
+    def snap(name):
+        pump()
+        try:                                     # 帯と点検は時計で出し直すので、写す前に今の状態で出し直す
+            w._refresh_flow()
+            w.better.tick()
+        except Exception:
+            pass
+        pump()
+        w.grab().save(str(out / f"通常_{name}.png"))
+        note = w.lbl_note.text() if not w.band_note.isHidden() else "（知らせなし）"
+        btns = [b.text() for b in w._note_btns if not b.isHidden()] if not w.band_note.isHidden() else []
+        say(f"通常_{name}.png: 窓 {w.width()}x{w.height()}　画面の中に{inside(w)}　知らせ「{note}」 {btns}")
+        # 言っていることが同じかを見るための字（写真の矛盾 原因4）: 上の帯・下の帯・保存する名前・点検の札
+        try:
+            pre = getattr(getattr(w, "better", None), "pre", None)
+            rows = [x.text() for x in pre.panel.findChildren(QtWidgets.QLabel)] if pre is not None and not pre.panel.isHidden() else []
+        except Exception:
+            rows = []
+        if w.axis_box.isVisibleTo(w):
+            say(f"　2軸の帯「{w.lbl_axis_caution.text()}」「{w.lbl_axis_state.text()}」")
+        say(f"　上の帯「{w.lbl_flow.text()}」　下の帯「{w.statusBar().currentMessage()}」　{w.lbl_save_name.text()}")
+        say(f"　種類 {w.chosen_kind() or '未選択'}　点検 {[r for r in rows if r][:6]}")
+
+    def measure_and_save():
+        w.e_machine.setText("2612345")
+        w.e_operator.setText("写真")
+        w.e_temp.setText("20")
+        w._suffix_confirmed = True
+        with mock.patch.object(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes), \
+                mock.patch.object(QtWidgets.QMessageBox, "information", lambda *a, **k: QtWidgets.QMessageBox.Ok):
+            w.start()
+            n = 0
+            while w.seq is not None and not w.seq.done() and n < 2000:
+                w.take_manual()
+                n += 1
+            w.save()
+
+    # 写している間に出る確かめの窓（型式マスタが見つかりません 等）で止まらない。出た窓は 結果.txt に書く（窓を作る前に差し替える）
+    mb = QtWidgets.QMessageBox
+    orig_mb = {n: getattr(mb, n) for n in ("warning", "information", "critical", "question")}
+
+    def _mb(name):
+        def f(*a, **k):
+            say(f"　（出た窓: {name}「{a[1] if len(a) > 1 else ''}」）")
+            return mb.Yes if name == "question" else mb.Ok
+        return f
+    for n in orig_mb:
+        setattr(mb, n, staticmethod(_mb(n)))
+    try:
+        w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+        try:
+            w.fit_before_show()
+        except Exception:
+            pass
+        w.showMaximized()
+        pump(12)
+        QtWidgets.QDialog.exec = lambda self: shot_dialog(self)       # 窓が開いても止まらない（写して閉じる）
+        w.e_model.setText("NOREG-1"); w.on_model_entered()
+        snap("1登録なし")
+        w.e_model.setText("REG-1"); w.on_model_entered()
+        snap("2種類ごとに登録あり")
+        w._note_btns[0].click()                                 # モーターで測る
+        snap("3種類を選んだ")
+        w.e_wheel.setValue(2.5)
+        snap("4手で変えた")
+        if w._note_btns[0].text() == "登録の値に戻す":
+            w._note_btns[0].click()
+        try:
+            w._on_variant("客先指定")
+            snap("5条件の名前を選んだ")
+            w._on_variant("")
+        except Exception:
+            say("★ 条件の名前を選べません:\n" + traceback.format_exc())
+        w.e_model.setText("TWA-200"); w._on_model_typed()
+        snap("5b登録と会社の一覧が違う")
+        w._on_kind_button("セミ・駆動装置")
+        snap("5c駆動装置")
+        w.e_model.setText("NOREG-2"); w._on_model_typed()
+        w._on_kind_button("フル・スケール付き")
+        w.e_wheel.setValue(30)
+        measure_and_save()
+        snap("6フルクロ保存のあと")
+        w._note_btns[0].click()                                 # セミクロを測る
+        measure_and_save()
+        snap("7セミクロ保存のあと")
+        for tag, fn in (("8測定条件の種類別登録", lambda: w.show_kind_conditions("REG-1")),
+                        ("9機番の末尾", lambda: w._open_suffix_dialog(True))):
+            cur["tag"] = tag
+            try:
+                fn()
+            except Exception:
+                say(f"★ {tag} を開けません:\n" + traceback.format_exc())
+        QtWidgets.QDialog.exec = orig_exec
+        d = G.ParamWizardDialog(w, w.settings, normal=True)
+        d.show()
+        pump()
+        d.grab().save(str(out / "通常_10かんたん作成_はじめ.png"))
+        say(f"通常_10かんたん作成_はじめ.png: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}"
+            f"　種類のボタン {len(getattr(d, '_wkind_btns', {}))}")
+        try:
+            d._on_wkind("セミ・駆動装置")
+            d._apply_mode()
+            pump()
+            from PySide6 import QtWidgets as _QW
+            p = d.box_use.parentWidget()
+            while p is not None and not isinstance(p, _QW.QScrollArea):
+                p = p.parentWidget()
+            if p is not None:
+                p.ensureWidgetVisible(d.box_use)
+            pump()
+            d.grab().save(str(out / "通常_11かんたん作成_駆動装置.png"))
+            say(f"通常_11かんたん作成_駆動装置.png: 駆動装置なら号機へ進まない={not d.b_go_driver.isHidden() or 'ボタンは製品を選んだあと'}")
+        except Exception:
+            say("★ 駆動装置の場面:\n" + traceback.format_exc())
+        d.close()
+        say("おわり（最後まで写せました）")
+    except Exception:
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    finally:
+        QtWidgets.QDialog.exec = orig_exec
+        for n, f in orig_mb.items():
+            setattr(mb, n, f)
+        try:
+            if w is not None:
+                w.saved = True
+                w.hide()
+                w.deleteLater()
+        except Exception:
+            pass
+        pump()
+        shutil.rmtree(str(tmp), ignore_errors=True)
     return code

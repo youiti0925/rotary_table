@@ -128,7 +128,7 @@ class TestTopRows(unittest.TestCase):
     def test_menu_keeps_what_left_the_bar(self):
         w = self._window(1366)
         texts = [a.text() for a in w.b_tools.menu().actions()]
-        for t in ("測定条件の登録…", "測定条件を種類別に登録…", "ピッチエラー補正…", "型式ごとに一括作成…",
+        for t in ("測定条件の登録（種類別）…", "今までの登録（ユーザー条件CSV・古い）…", "ピッチエラー補正…", "型式ごとに一括作成…",
                   "機械と直接つなぐ（FOCAS）…", "はじめての手順を見る…", "作業の案内を出す（上の帯）"):
             self.assertIn(t, texts)
 

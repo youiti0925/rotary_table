@@ -176,8 +176,12 @@ class BackupResult:
 
 
 def take_backup(client, root, settings, *, purpose="手動", unit="", host="", port=None,
-                controllers=None, cancel=None, progress=None, now=None):
+                controllers=None, cancel=None, progress=None, now=None, only_programs=None, dumps=None):
     """機械から控えを取って root の下に保存する。
+
+    only_programs（番号の集まり）を渡すと、プログラムは一覧を全部読んだうえで、その番号の中身だけを読む。
+    dumps（"param" など）を渡すと、その種類だけを読む（型情報も読まない）。測定プログラムを送る前の
+    2回目の控え用（2026-12-12 利用者「いいよ」: 全部の控えは書く前の1回目で取る。2回目は上書きする番号と一覧だけ）。
 
     読むだけ（書込の命令は呼ばない）。戻り値は BackupResult。
     接続が切れたとき（lost）は例外のまま上へ出す（途中までの控えは「不完全」として残す）。
@@ -215,7 +219,12 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
         p.write_bytes(data)                         # 受け取ったバイトのまま
         files[str(Path(rel).as_posix())] = {"size": len(data), "sha256": _sha(data)}
 
-    total_steps = 2 + len(DUMPS)
+    use_dumps = [d for d in DUMPS if dumps is None or d[0] in set(dumps)]
+    only = None if only_programs is None else {int(n) for n in only_programs}
+    if only is not None or dumps is not None:
+        info["partial"] = {"programs": sorted(only) if only is not None else None,
+                           "dumps": [d[0] for d in use_dumps]}
+    total_steps = 2 + len(use_dumps)
     step = 0
 
     def tick(note):
@@ -227,7 +236,7 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
     try:
         info["program_info"] = client.call("prog_info")
         tick("プログラムの登録数")
-        pinfo = client.call("param_info")
+        pinfo = client.call("param_info") if dumps is None else {"types": []}
         types = pinfo["types"]
         if pinfo.get("complete") is False:
             problems.append(
@@ -244,7 +253,7 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
         tick("型情報")
 
         texts = {}
-        for kind, fname, required in DUMPS:
+        for kind, fname, required in use_dumps:
             if stop():
                 cancelled = True
                 break
@@ -289,7 +298,11 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
                         f"プログラムの一覧を最後まで読めませんでした: {t['path']}"
                         f"（フォルダ一覧の戻り値 {rs}・プログラム一覧の戻り値 {ra}。"
                         f"正常な終わりは {SUBDIR_END_RC} と {ALLDIR_END_RC}）")
-            for i, path in enumerate(listed):
+            to_read = listed
+            if only is not None:                     # 上書きする番号だけ（一覧は全部残す）
+                to_read = [pth for pth in listed if (m := re.fullmatch(r"[Oo]0*(\d+)", pth.rsplit("/", 1)[-1]))
+                           and int(m.group(1)) in only]
+            for i, path in enumerate(to_read):
                 if stop():
                     cancelled = True
                     break
@@ -301,13 +314,13 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
                         raise
                     unread[path] = e.message
                     problems.append(f"プログラム {path} を読めませんでした: {e.message}")
-                    prog(step, total_steps + len(listed), path)
+                    prog(step, total_steps + len(to_read), path)
                     continue
                 if not data.rstrip(b"\0").endswith(b"%"):
                     problems.append(f"プログラム {path} の末尾が % ではありません")
                 save(_safe_rel(path), data)
                 saved += 1
-                prog(total_steps + i + 1, total_steps + len(listed), path)
+                prog(total_steps + i + 1, total_steps + len(to_read), path)
         info["programs"] = {"listed": len(listed), "saved": saved, "paths": listed,
                             "folders": n_folders, "list_rcs": list_rcs}
         reg = (info.get("program_info") or {}).get("registered")
@@ -317,8 +330,8 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
                 f"{n_folders} 個 = {len(listed) + n_folders}）が合いません。"
                 "登録本数はプログラムとフォルダの数とみられます（目安で、不完全とはしていません）。"
                 "読み漏れが無いか確かめてください")
-        if not cancelled and saved != len(listed):
-            problems.append(f"プログラムの本数が合いません（一覧 {len(listed)} 本・保存 {saved} 本）")
+        if not cancelled and saved != len(to_read):
+            problems.append(f"プログラムの本数が合いません（読む {len(to_read)} 本・保存 {saved} 本）")
     except C.FocasError as e:
         problems.append(f"途中で止まりました: {e.message}")
         info["aborted"] = e.message

@@ -2300,7 +2300,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._render()
         self._spawn(self._prog_client_work(lambda c: M.prog_read(
             c, self.settings, plan, host=host, port=port, unit=self.unit, controllers_list=self.planner.controllers(),
-            progress=lambda d, t, n: self.progress_sig.emit(f"控え {d}/{t} {n}"), root=self.env.get("backup_root"))), done)
+            progress=lambda d, t, n: self.progress_sig.emit(f"控え {d}/{t} {n}"), root=self.env.get("backup_root"),
+            full_folder=str(((self.job_full or self.job or {}).get("backup_folder")) or ""))), done)
 
     def _prog_reread(self):
         """もう一度確かめる（非常停止をもどしたあとなど）。控えは、取ったものをそのまま使う。"""
@@ -2573,7 +2574,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(self._prog_error, RED)
             self._btn("もう一度確かめる", self._prog_reread, "back")
         elif self._busy and not self.prog_sent:
-            self._wait_box("機械の今の中身を控えています（読むだけ。1分ほど）")
+            self._wait_box("機械の今の中身を控えています（読むだけ）")
         elif rd is None and not self._busy:
             self._prog_read()
             return

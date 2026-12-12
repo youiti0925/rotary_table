@@ -252,3 +252,33 @@ class TestWaitBox(PanelBase):
         self.assertIn("控え 12/167", lb.text())
         self.assertNotIn("CNC_MEM", lb.text())
         self.assertIn("font-size:22px", lb.styleSheet())
+
+
+class TestQuickProgramBackup(unittest.TestCase):
+    """プログラムを送る前の2回目の控え: 上書きする番号の中身・一覧・パラメータだけ（2026-12-12 利用者「いいよ」）。"""
+
+    def test_partial_backup_and_full_lookup(self):
+        import copy, json, tempfile, time, sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from fake_client import DirectClient
+        from nd287_app import focas_backup as B, easy_machine_in as EM
+        from nd287_app.settings import DEFAULTS
+        tmp = Path(tempfile.mkdtemp())
+        st = copy.deepcopy(DEFAULTS)
+        st["focas_backup_dir"] = str(tmp)
+        full = B.take_backup(DirectClient().connect(), tmp, st)
+        self.assertTrue(full.complete)
+        part = B.take_backup(DirectClient().connect(), tmp, st, only_programs={901}, dumps=("param",))
+        self.assertTrue(part.complete, part.problems)
+        self.assertTrue((part.folder / "パラメータ.DAT").is_file())
+        self.assertFalse((part.folder / "ピッチ誤差補正.DAT").exists())
+        self.assertTrue((part.folder / "プログラム/CNC_MEM/USER/PATH1/O901").is_file())
+        self.assertFalse((part.folder / "プログラム/CNC_MEM/USER/LIBRARY/O9001").exists())
+        info = json.loads((part.folder / B.INFO_NAME).read_text(encoding="utf-8"))
+        self.assertGreater(info["programs"]["listed"], 1)                     # 一覧は全部
+        cid = info["cnc_id"]
+        self.assertEqual(EM.full_backup_for(full.folder, cid), str(full.folder))
+        self.assertEqual(EM.full_backup_for(part.folder, cid), "")             # 一部だけの控えは使わない
+        self.assertEqual(EM.full_backup_for(full.folder, "other"), "")         # 別の機械
+        self.assertEqual(EM.full_backup_for(full.folder, cid, now=time.time() + 31 * 60), "")   # 古い

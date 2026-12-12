@@ -782,9 +782,32 @@ def prog_allowed(settings, unit):
     return focas_ops.allowed_codes(settings, str(unit or ""))
 
 
-def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=None, progress=None, root=None):
+QUICK_BACKUP_SEC = 30 * 60      # 1回目（書く前）の全部の控えを、2回目に使ってよい古さ
+
+
+def full_backup_for(folder, cnc_id, now=None):
+    """この機械（CNC ID）の、全部の控え（一部だけではない・完全）で、30 分以内に取ったものなら、そのフォルダ。無ければ ""。"""
+    import json, time
+    from pathlib import Path
+    if not folder or not cnc_id:
+        return ""
+    try:
+        info = json.loads((Path(folder) / focas_backup.INFO_NAME).read_text(encoding="utf-8"))
+        taken = time.mktime(time.strptime(info["taken_at"], "%Y-%m-%d %H:%M:%S"))
+    except Exception:
+        return ""
+    if info.get("partial") or not info.get("complete") or info.get("cnc_id") != cnc_id:
+        return ""
+    if (now if now is not None else time.time()) - taken > QUICK_BACKUP_SEC:
+        return ""
+    return str(folder)
+
+
+def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=None, progress=None, root=None, full_folder=""):
     """読むだけ。つなぐ → 控え（機械のプログラム一覧ごと）→ 送れるかの点検 → 機械の中の確認。
-    戻り値 {"info","cnc_id","chk","states","folder"}。控えが不完全・CNC ID が読めないときは EasyError。"""
+    戻り値 {"info","cnc_id","chk","states","folder"}。控えが不完全・CNC ID が読めないときは EasyError。
+    full_folder: 書く前に取った全部の控え。同じ機械で 30 分以内なら、この控えは「上書きする番号の中身・一覧・
+    パラメータ」だけにする（1分→数秒。2026-12-12 利用者「いいよ」）。古いプログラムの片付けは、全部の控えから探す。"""
     nc = prog_nc(plan)
     if not nc:
         raise EasyError("送るプログラムを作れません: " + "／".join((plan or {}).get("problems") or ["中身がありません"]))
@@ -794,8 +817,10 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
     if not ident.get("cnc_id"):
         raise EasyError("機械ごとの番号（CNC ID）が読めないので、この機械には書きません")
     root = root or focas_backup.resolve_root({"focas_backup_dir": settings.get("focas_backup_dir", "")})
+    full = full_backup_for(full_folder, ident["cnc_id"])
+    quick = dict(only_programs=prog_numbers(plan), dumps=("param",)) if full else {}
     res = focas_backup.take_backup(client, root, settings, purpose="測定プログラム書込前", unit=str(unit or ""), host=host,
-                                   port=port, controllers=controllers_list, progress=progress)
+                                   port=port, controllers=controllers_list, progress=progress, **quick)
     info = dict(res.info, complete=bool(res.complete))
     if not res.complete:
         raise EasyError("控えが不完全です（この控えでは書けません）: " + "／".join(res.problems[:3]))
@@ -804,14 +829,14 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
                                        allowed=prog_allowed(settings, unit))
     states = focas_ops.inspect_programs(client, nc, fanuc.DEFAULT_EOB, folder=folder) if not chk["reasons"] else {}
     return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder,
-            "backup_folder": str(res.folder)}
+            "backup_folder": str(res.folder), "full_folder": full or str(res.folder)}
 
 
 def prog_leftovers(plan, rd):
     """控えから、このアプリが作った古い測定プログラム（いま送る番号以外）を探す（読むだけ）。"""
     if not rd or not rd.get("backup_folder"):
         return []
-    return focas_ops.app_leftovers(rd["backup_folder"], folder=rd["folder"], keep=prog_numbers(plan))
+    return focas_ops.app_leftovers(rd.get("full_folder") or rd["backup_folder"], folder=rd["folder"], keep=prog_numbers(plan))
 
 
 def prog_cleanup(client, settings, rd, items, *, host, port):

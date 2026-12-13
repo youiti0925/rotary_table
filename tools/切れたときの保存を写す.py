@@ -125,6 +125,20 @@ KROOT = TMP / "検査表の代わり"
 KROOT.mkdir()
 subprocess.run(["subst", f"{free}:", str(KROOT)], check=True)
 wait(SS.STABLE_SEC * 1000 + 1000)                 # 保存したばかりのファイルは、書き終わるまで送らない決まり（3秒）
+# USB から取り込む: このPCが送る前に、別のPC（PC2）が USB の中身を共有へ送る
+PC2 = TMP / "別のPC"
+(PC2 / "マスタ").mkdir(parents=True)
+r = carry.send_in(st, PC2, out)
+K0 = KROOT / "検査表" / "データ"
+say(f"USB から送った: 送った {r['送った']} 件・同じ {r['同じ']} 件・残した {len(r['残した'])} 件")
+say(f"USB から届いた検査表: {sorted(str(p.relative_to(K0)) for p in K0.rglob('*') if p.is_file())}")
+say(f"USB から届いた測定データ: {sorted(str(p.relative_to(SHARE / '測定データ')) for p in (SHARE / '測定データ').rglob('*') if p.is_file())}")
+box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Information, "USB などから送る",
+                            f"{out.name}: 送った {r['送った']} 件・もう入っていた {r['同じ']} 件", parent=win)
+box.show()
+wait(800)
+box.grab().save(str(OUT / "1c_USBから送った知らせ.png"))
+box.close()
 panel.tick(data=True)
 while panel._busy:
     wait(100)

@@ -249,6 +249,33 @@ class TestHost(unittest.TestCase):
         self.assertIn("M100.BS", names)
         self.assertIn("M100C.BS", names)
 
+    def test_test_window_never_touches_shared_backup(self):
+        """試験で作る画面（共有の帯なし）は、検査表を上書きしても共有の「控え\\検査表」を渡さない（2026-12-13
+        既定の共有の場所へ M100_…_上書きする前.BS を書いていた）。"""
+        from nd287_app import gui as G
+        seen = []
+        real = G.OB.save_file
+        def spy(*a, **k):
+            seen.append(k.get("shared_backup"))
+            return real(*a, **k)
+        G.OB.save_file = spy
+        try:
+            w = self.w
+            w.sync_to_webapp = lambda *a, **k: None
+            w.e_model.setText("TK-1")
+            w.on_model_entered()
+            self.fill_data()
+            w.easy_set_kind("セミ・モーター")
+            bs = self.t / "bs" / "TK"
+            bs.mkdir(parents=True, exist_ok=True)
+            (bs / "M100.BS").write_text("OLD", encoding="cp932")         # 上書きで「前のもの」を残す場面
+            w._ask_overwrite = lambda existing, x_name: "overwrite"
+            w.save()
+        finally:
+            G.OB.save_file = real
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {None})
+
     def test_auto_preselection(self):
         w = self.w
         w.e_model.setText("TK-1")

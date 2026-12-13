@@ -19845,9 +19845,13 @@ class MainWindow(QtWidgets.QMainWindow):
         """検査表（.BS/.KS/.RS/.RSK）を、まずこのPCの送り待ちに書いてから検査表のフォルダへ送る（outbox.py）。
         つながっていなければ預けたままにして、つながったら自動で送る（2026-12-13 ゆうさん）。"""
         from . import shared_ui
+        # 共有の控え（控え\\検査表）に書くのは、run() が共有の帯を付けた本物の画面だけ。試験で作る画面は帯が無いので
+        # 共有に触らない（2026-12-13 試験が既定の共有の場所へ M100_…_上書きする前.BS を書いていた）。
+        panel = getattr(self, "_shared_panel", None)
+        backup = shared_ui.shared_backup(self.settings, panel.rep) if panel is not None else None
         ok, notes = OB.save_file(app_dir(), path, writer, root=bs_root,
                                  overwrite=bool(getattr(self, "_save_overwrite", False)),
-                                 shared_backup=shared_ui.shared_backup(self.settings), label=Path(path).name)
+                                 shared_backup=backup, label=Path(path).name)
         if ok:
             self.statusBar().showMessage(f"{self.statusBar().currentMessage()} ／ {ext}も保存しました: {path}")
         else:

@@ -1,0 +1,850 @@
+# -*- coding: utf-8 -*-
+"""はじめてモードを、実際に使う順に、頁を飛ばさず最初から最後まで通して写す（2026-12-13 利用者
+「この画像が実際使う順番に流れたの確認できたら問題ないかわかる」）。
+
+起動: `python -m nd287_app --self-shots <出すフォルダ> --flows`
+- 流れ1: 受注伝票番号あり・測定条件の登録なし・2軸だが傾斜軸だけ測る → 続けて再現性 → 分割と再現性をセットで登録
+- 流れ2: 伝票番号なし・型式だけ・登録なしの2軸・両軸を測る → 最後に登録
+- 機械は偽物（tests の fake_fwlib／fake_client。実機にはつながない）。機械の操作（電源・つまみ・起動ボタン）は、
+  その場面の案内の頁を写して、偽物の機械の状態を変えて進める。
+- 種類別の表・設定・控え・保存先は一時フォルダ（本番を書かない）。伝票番号・型式は共有の製品データを読むだけ。
+- 出力: 流れ1.png / 流れ2.png（縦長の一覧）・流れ1.pdf / 流れ2.pdf・個別写真・結果.txt
+"""
+import copy
+import shutil
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+
+class Stuck(Exception):
+    pass
+
+
+def run(settings, out, say, pump, inside, Poller):
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from . import easy_flow, easy_mode, nd287
+    from . import gui as G
+    from . import kind_runtime as KR
+
+    here = Path(__file__).resolve().parent.parent
+    tdir = here / "tests"
+    if not (tdir / "fake_fwlib.py").exists():
+        say("★ tests フォルダの偽物の機械（fake_fwlib.py）がありません。ソースのフォルダから動かしてください")
+        return 1
+    sys.path.insert(0, str(tdir))
+    from fake_client import DirectClient
+    from fake_fwlib import FakeFwlib
+    from nd287_app import focas_find, focas_ops as O
+
+    I = easy_flow.INDEX
+    UNIT = "31"                                  # 偽の機械は、31号機（35i-MB）のつもり
+    code = [0]
+    work = Path(tempfile.mkdtemp())
+
+    def mk_settings():
+        st = dict(settings)
+        src = KR.resolve_path(settings)
+        if src.exists():
+            shutil.copy2(str(src), str(work / src.name))
+            st["kind_conditions_xlsx"] = str(work / src.name)
+        bdir = work / "BASIC"
+        bdir.mkdir(exist_ok=True)
+        for u_ in {UNIT, "11", "29", "81"}:
+            shutil.copy2(str(tdir / "fixtures" / "focas_param_31i.DAT"), str(bdir / f"F{u_}BASIC.dat"))
+        st.update(param_basic_dir=str(bdir), focas_auto_find=False, save_root=str(work / "保存"), bs_save_root=str(work / "bs"),
+                  webapp_sync_enabled=False, focas_backup_dir=str(work / "控え"), focas_write_log_csv=str(work / "log.csv"),
+                  focas_families={u_: "31i" for u_ in ("11", "29", "31", "81")}, basic_from_machine_dir=str(work / "取ったBASIC"),
+                  focas_registry_csv=str(work / "ledger.csv"), model_standard_csv=str(work / "型式の標準.csv"),
+                  param_change_csv=str(work / "db.csv"), param_custom_index_csv=str(work / "idx.csv"),
+                  product_list_index=str(work / "一覧索引.json"))
+        return st
+
+    class Scripted:
+        """会社の機械の代わり。状態は、写真を撮る側が操作盤を動かしたつもりで変える。"""
+
+        def __init__(self):
+            self.vals = {"aut": 1, "run": 0, "emergency": 0, "alarm": 0}
+            self.online = True
+            self.detached = None
+            self.st = self._make()
+
+        def _make(self):
+            return easy_flow.machine_state({"values": dict(self.vals)}, [], online=self.online, detached=self.detached)
+
+        def set(self, **k):
+            for a in ("online", "detached"):
+                if a in k:
+                    setattr(self, a, k.pop(a))
+            self.vals.update(k)
+            self.st = self._make()
+
+        def state(self):
+            return dict(self.st)
+
+        def pause(self): pass
+        def resume(self): pass
+        def stop(self): pass
+
+    class Flow:
+        """1つの流れ。頁ごとに、写真・番号・何の頁か・何を押したかを覚える。"""
+
+        def __init__(self, tag, title):
+            self.tag, self.title = tag, title
+            self.cards = []
+            self.dir = out / tag
+            self.dir.mkdir(parents=True, exist_ok=True)
+            self.w = self.d = None
+            self.poller = Scripted()
+            self.lib = FakeFwlib(scenario={"status": {"emergency": 0}})
+
+        # ---- 窓
+        def open(self, model="", mode="回転分割"):
+            for sub in ("保存", "bs", "控え", "取ったBASIC"):          # 流れごとに、保存先は空から（前の流れの保存と名前がぶつからないように）
+                shutil.rmtree(str(work / sub), ignore_errors=True)
+            for f_ in ("ledger.csv", "型式の標準.csv", "db.csv", "idx.csv", "log.csv"):
+                try:
+                    (work / f_).unlink()
+                except OSError:
+                    pass
+            st = mk_settings()
+            self.settings = st
+            self.w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(st))
+            w = self.w
+            try:
+                w.fit_before_show()
+            except Exception:
+                pass
+            w.showMaximized()
+            pump(12)
+            w.flow_timer.stop() if hasattr(w, "flow_timer") else None
+            w.mode_combo.setCurrentText(mode)
+            if model:
+                w.e_model.setText(model)
+                w.on_model_entered()
+            w._rz_client_factory = lambda s: DirectClient(lib=self.lib)
+            w._rz_port_open = lambda ip, port, timeout=0.3: True
+            w._prog_client_factory = lambda s: DirectClient(lib=self.lib)
+            w._probe_client_factory = lambda s: DirectClient(lib=self.lib)
+            w._probe_port_open = lambda ip, port=8193, timeout=0.3: True
+            reg = focas_find.registry_path(st)
+            focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
+            O.set_estop_mode("released_only")
+            self.d = easy_mode.EasyModeDialog(w, self.poller)
+            d = self.d
+            d._timer.stop()                              # 時計は自分で進める（勝手に頁が進まないように）
+            d._yesno = lambda text, yes="はい", no="いいえ": (self.note_dialog(text, yes), True)[1]
+            d.show()
+            pump()
+            self.modal_handler = None
+            self.mtimer = QtCore.QTimer()
+            self.mtimer.setInterval(200)
+            self.mtimer.timeout.connect(self._modal_tick)
+            self.mtimer.start()
+
+        def _modal_tick(self):
+            """窓（確かめの小さい画面）が開いて止まっているとき: 写して、決めておいた答えを押す。"""
+            m = QtWidgets.QApplication.activeModalWidget()
+            if m is None or m is self.d:
+                return
+            if self.modal_handler is None:             # 決めていない窓: 写す。「はい」があれば人は「はい」を押す（記録する）。無ければ閉じる
+                texts = [x.text() for x in m.findChildren(QtWidgets.QLabel) if x.text()]
+                yes = next((b for b in m.findChildren(QtWidgets.QPushButton) if b.text().startswith("はい")), None)
+                self.snap(wd=m, tag="_窓", name="確かめの窓: " + (texts[0].splitlines()[0] if texts else m.windowTitle()))
+                if yes is not None:
+                    self.did(f"窓の「はい」を押した（{texts[0].splitlines()[0] if texts else ''}）")
+                    say(f"　（窓の全文: {' | '.join(texts)[:400]}）")
+                    yes.click()
+                else:
+                    say(f"★ [{self.tag}] 想定外の窓（{self.page_name()}）: {m.windowTitle()} / {' | '.join(texts)[:300]} → 閉じました")
+                    m.reject()
+                return
+            h, self.modal_handler = self.modal_handler, None
+            try:
+                h(m)
+            except Exception:
+                say("★ 確かめの窓の扱いで失敗:\n" + traceback.format_exc())
+                m.reject()
+
+        def close(self):
+            try:
+                self.mtimer.stop()
+            except Exception:
+                pass
+            for x in (self.d, self.w):
+                try:
+                    if x is self.d:
+                        x._timer.stop()
+                    else:
+                        x.saved = True
+                    x.hide()
+                    x.deleteLater()
+                except Exception:
+                    pass
+            pump()
+
+        def note_dialog(self, text, yes):
+            self.dialogs = getattr(self, "dialogs", [])
+            self.dialogs.append(text)
+            say(f"　（確かめの窓: {text.splitlines()[0]} → 「{yes}」を押した）")
+
+        # ---- 写す
+        @property
+        def sid(self):
+            return easy_flow.STEPS[self.d.i]["id"]
+
+        def page_name(self):
+            d = self.d
+            sid = self.sid
+            t = easy_flow.STEPS[d.i]["title"]
+            w = getattr(d, "_wiz", None)
+            if sid == "machine_in" and w is not None and type(w).__name__ == "MachineInPanel":
+                try:
+                    t += "（中の頁: " + w.lbl_title.text() + "）"
+                except Exception:
+                    pass
+            return t
+
+        def did(self, text):
+            """直前に写した頁で、何を押して（したくて）次へ進んだか。"""
+            if self.cards:
+                c = self.cards[-1]
+                c["did"] = (c["did"] + " → " if c["did"] else "") + text
+                say(f"　　↳ {text}")
+
+        def snap(self, did="", wd=None, tag="", name=None):
+            """いまの頁を写す。did=この頁で何をしたか（次の頁へ進むために押したもの）。"""
+            pump(10)
+            try:
+                self.d._refresh()
+            except Exception:
+                pass
+            pump(6)
+            wd = wd or self.d
+            n = len(self.cards) + 1
+            f = self.dir / f"{n:02d}_{self.sid}{tag}.png"
+            wd.grab().save(str(f))
+            card = dict(n=n, file=f, page=name or (self.page_name() if wd is self.d else tag), did=did, sid=self.sid)
+            self.cards.append(card)
+            say(f"[{self.tag}] {n:02d} {card['page']}: 窓 {wd.width()}x{wd.height()}　画面の中に{inside(wd)}" + (f"　→ {did}" if did else ""))
+            if wd is self.d and not tag:                 # 縦に長くて隠れている所があれば、下の方も写す（頁を飛ばさない）
+                scs = [sc for sc in [self.d.right_scroll] + self.d.findChildren(QtWidgets.QScrollArea)
+                       if sc.isVisible() and sc.verticalScrollBar().maximum() > 40]
+                if scs:
+                    for sc in scs:
+                        sc.verticalScrollBar().setValue(sc.verticalScrollBar().maximum())
+                    pump(10)
+                    n2 = len(self.cards) + 1
+                    f2 = self.dir / f"{n2:02d}_{self.sid}_下の方.png"
+                    wd.grab().save(str(f2))
+                    self.cards.append(dict(n=n2, file=f2, page=card["page"] + "（下の方）", did="", sid=self.sid))
+                    say(f"[{self.tag}] {n2:02d} 　（同じ頁の下の方）")
+                    for sc in scs:
+                        sc.verticalScrollBar().setValue(0)
+                    pump(4)
+            return card
+
+        def tick(self, n=4):
+            for _ in range(n):
+                self.d._tick()
+                pump(4)
+
+        def press_next(self):
+            d = self.d
+            b = d.b_next
+            if b.isHidden() or not b.isEnabled():
+                raise Stuck(f"「次へ」が押せません（{self.page_name()}／ボタン「{b.text()}」 {'非表示' if b.isHidden() else '押せない状態'}）。画面の知らせ: "
+                            f"{(d.lbl_note.text() if hasattr(d, 'lbl_note') else '')}")
+            txt = b.text()
+            i0 = d.i
+            b.click()
+            pump(20)
+            return txt, i0
+
+        def machine_page(self, did_machine, **state):
+            """機械でやる頁: 案内の頁を写す（まだ）→ 機械の状態を変える（人が機械を操作したつもり）→ 読めて進む。"""
+            sid0 = self.sid
+            self.snap()
+            self.poller.set(**state)
+            self.tick(5)
+            if self.sid != sid0:
+                self.did(f"{did_machine} → 機械の様子を読んで、自動で次の頁へ進んだ")
+                return
+            txt, _i = self.press_next()
+            self.did(f"{did_machine} → 「{txt}」を押した")
+
+    # ------------------------------------------------------------------ 共通の動き
+    def walk_front(F):
+        """ホーム → 「測る」→ 用意するもの → 製品の頁（機械に入れる画面）。実際に押して進む。"""
+        d = F.d
+        F.snap()
+        F.did("「測る」のタイルを押した")
+        d._start_flow("measure")
+        pump(10)
+        while F.sid != "machine_in":
+            F.snap()
+            txt, i0 = F.press_next()
+            F.did(f"「{txt}」を押した")
+            if F.d.i == i0:
+                raise Stuck(f"頁が進みません: {F.page_name()}")
+
+    def panel(F):
+        p = getattr(F.d, "_wiz", None)
+        if p is None or type(p).__name__ != "MachineInPanel":
+            raise Stuck("機械に入れる画面が開いていません")
+        return p
+
+    def idle(p, limit=60.0):
+        import time
+        t0 = time.time()
+        pump(4)
+        while (p._busy or p._writing) and time.time() - t0 < limit:
+            pump(6)
+        pump(10)
+        if p._busy or p._writing:
+            raise Stuck(f"機械とのやりとりが終わりません（{p.page}）")
+
+    def click(F, text_part):
+        """いま見えているボタンから、文字が合うものを探して押す（本物のボタンを押す）。"""
+        d = F.d
+        for b in d.findChildren(QtWidgets.QPushButton):
+            if b.isVisible() and b.isEnabled() and text_part in b.text():
+                t = b.text()
+                b.click()
+                pump(10)
+                return t
+        raise Stuck(f"「{text_part}」のボタンが見つかりません（頁: {F.page_name()}）")
+
+    def seiban_in(F, p, no):
+        F.snap()
+        p.e_seiban.setText(no)
+        p._search()
+        pump(25)
+        F.did(f"伝票番号 {no} を入れて「さがす」を押した")
+
+    def finish_wizard(F, p, label, enable_text=None):
+        pass
+
+    def drive(F, handlers, stop, limit=60):
+        """「次へ」を押して進める頁は押す。特別な動きが要る頁は handlers[頁のid](F) が動く（写真は撮ってから呼ぶ）。"""
+        for _ in range(limit):
+            sid = F.sid
+            if sid in stop:
+                return
+            F.snap()
+            h = handlers.get(sid)
+            if h is not None:
+                h(F)
+            else:
+                txt, i0 = F.press_next()
+                F.did(f"「{txt}」を押した")
+                if F.d.i == i0:
+                    raise Stuck(f"頁が進みません: {F.page_name()}")
+        raise Stuck("頁が多すぎます（止まらない）")
+
+    def pick_unit(p, unit=UNIT):
+        for r in range(p.lst_unit.count()):
+            if p.lst_unit.item(r).data(0x0100) == unit:
+                p.lst_unit.setCurrentRow(r)
+                return unit
+        for r in range(p.lst_unit.count()):
+            u = p.lst_unit.item(r).data(0x0100)
+            if u:
+                p.lst_unit.setCurrentRow(r)
+                return u
+        raise Stuck("号機の一覧が空です")
+
+    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division"):
+        """機械に入れる画面（中の頁）を、最後（プログラムを送り終えて、測る準備へ）まで、順に押して進める。"""
+        d = F.d
+        last = ""
+        for _ in range(limit):
+            if F.sid != "machine_in" or getattr(d, "_wiz", None) is None:
+                return
+            p = panel(F)
+            pg = p.page
+            if pg == last:
+                raise Stuck(f"機械に入れる画面の頁「{pg}」から進みません: {p.lbl_title.text()} / {p.lbl_msg.text()}")
+            last = pg
+            F.snap()
+            if pg == "order":
+                if p.two_axis() and both and not getattr(p, "connect_both", False) and getattr(p, "measure_btns", None):
+                    p._connect_pick(True)
+                    pump(10)
+                    F.did("「両方つなぐ（2軸）」を押した")
+                    F.snap()
+                    last = ""
+                if not p.b_main.isEnabled() and any(b.isVisible() and b.text() == "モーター" for b in p.findChildren(QtWidgets.QPushButton)):
+                    p._cond_pick_kind("セミ・モーター")                  # 続けて回転を測るときは、回転の測定の種類をここで選ぶ
+                    pump(10)
+                    F.did("「モーター」を押した（回転の測定の種類）")
+                    F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("製品の頁の「次へ」が押せません: " + p.lbl_text.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "how":
+                p._how_choose("unit")
+                pump(15)
+                F.did("「社内の号機」を押した")
+            elif pg == "unit":
+                u = pick_unit(p)
+                if u != UNIT:                               # この製品に合う号機が別の番号のとき: 偽の機械を、その号機のつもりにする
+                    shutil.copy2(str(tdir / "fixtures" / "focas_param_31i.DAT"), str(work / "BASIC" / f"F{u}BASIC.dat"))
+                    focas_find.remember(focas_find.registry_path(F.settings), "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=u)
+                pump(10)
+                F.did(f"一覧から {u}号機 を選んだ")
+                F.snap()
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "connect":
+                if p.rd is None:
+                    p._read()
+                    idle(p)
+                    F.did("「つなぐ」を押した（偽の機械につないで、読むだけ）")
+                    F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("つないだあと「次へ」が押せません: " + p.lbl_title.text() + " / " + p.lbl_text.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "decide":
+                chosen = []
+                for k, r in enumerate(list(p.rows)):
+                    if not r["axis"]:
+                        used = {x["axis"] for x in p.rows if x["axis"]}
+                        a = next(x for x in ("Z", "A", "B", "C") if x not in used)
+                        p._apply_axis(k, a)
+                        chosen.append(f"{r.get('kind') or ''}→{a}軸")
+                p._render()
+                for _k in range(6):                       # 書く中身は、機械の控えを取って作る（少し待つ）
+                    idle(p)
+                    if p.job is not None or p._job_error:
+                        break
+                    p._render()
+                if chosen:
+                    F.did("軸が決まらない製品は、軸を選んだ（" + "・".join(chosen) + "）")
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("「決まったこと」の頁で「書く画面へ」が押せません: " + (p._job_error or "書く中身ができていません"))
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "write":
+                p._do_trial()
+                idle(p)
+                F.did("「書き試し」を押した")
+                F.snap()
+                t = p.b_main.text()
+                p.b_main.click()
+                idle(p)
+                F.did(f"「{t}」を押した")
+            elif pg == "power":
+                if not p.b_main.isEnabled():
+                    raise Stuck("書いたあとの頁で「次へ」が押せません: " + p.lbl_title.text() + " / " + p.lbl_text.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                idle(p)
+                F.did(f"「{t}」を押した")
+                last = ""
+            elif pg == "prog":
+                if p.prog_sent:
+                    t = p.b_main.text()
+                    p.b_main.click()
+                    pump(15)
+                    F.did(f"「{t}」を押した")
+                    continue
+                if prog_choice and getattr(p.prog_plan, "get", None) and p.prog_plan.get("choice") != prog_choice:
+                    p._prog_choice_changed(prog_choice)
+                    pump(15)
+                    idle(p)
+                    F.did("送るプログラムの選びを変えた（「分割だけ」。再現性は、測り終えてから続けて測る）")
+                    F.snap()
+
+                def gate(m):
+                    F.modal_handler = gate                 # 続けて別の窓が出ることがある（送ったあと終わるまで受ける）
+                    if not hasattr(m, "chk"):               # 「機械にある O7900 は消えて…入れ替えますか」などの確かめ
+                        texts = [x.text() for x in m.findChildren(QtWidgets.QLabel) if x.text()]
+                        btns = [b for b in m.findChildren(QtWidgets.QPushButton)]
+                        go = next((b for b in btns if any(k in b.text() for k in ("入れ替える", "はい", "送る", "OK"))), None)
+                        F.snap(wd=m, tag="_窓", name="確かめの窓: " + (texts[0].splitlines()[0] if texts else m.windowTitle()))
+                        F.did(f"「{go.text() if go else '閉じる'}」を押した（{' '.join(texts)[:60]}）")
+                        say(f"　（窓の全文: {' | '.join(texts)[:300]}）")
+                        (go.click() if go else m.reject())
+                        return
+                    F.snap(wd=m, tag="_窓", name="2軸テーブル: 測らない軸の確認（窓）")
+                    on = m.chk.isVisible()
+                    if on:
+                        m.chk.setChecked(True)
+                        pump(6)
+                        F.snap(wd=m, tag="_窓_チェック後", name="2軸テーブル: 測らない軸の確認（窓。チェックを入れたあと）")
+                    F.did(("「" + m.chk.text() + "」にチェックを入れて" if on else "") + f"「{m.b_go.text()}」を押した")
+                    m.b_go.click()
+                F.modal_handler = gate
+                if not p.b_main.isEnabled():
+                    raise Stuck("プログラムの頁で「送る」が押せません: " + p.lbl_msg.text())
+                t = p.b_main.text()
+                F.did(f"「{t}」を押した（偽の機械に送って、読み戻して確かめる）")
+                p.b_main.click()
+                idle(p, 90)
+                F.modal_handler = None
+                last = "" if p.page != "prog" or p.prog_sent else last
+            else:
+                raise Stuck(f"知らない頁: {pg}")
+        raise Stuck("機械に入れる画面が終わりません")
+
+    def fill_fields(F):
+        d, w = F.d, F.w
+        w.e_machine.setText("50015213")
+        w.e_operator.setText("試験")
+        w.e_temp.setText("20")
+        pump(10)
+        d._refresh()
+        F.did("機番・名前・温度を入れた（機番は伝票番号と同じ 50015213／名前 試験／温度 20）")
+        txt, _i = F.press_next()
+        F.did(f"「{txt}」を押した")
+
+    def machine_h(did, pre=None, **state):
+        def h(F):
+            if pre:
+                F.poller.set(**pre)
+            F.did("（機械の案内の頁）")
+            F.poller.set(**state)
+            sid0, i0 = F.sid, F.d.i
+            F.tick(5)
+            if F.d.i != i0:
+                F.did(f"{did} → 機械の様子を読んで、自動で次の頁へ進んだ")
+                return
+            txt, _i = F.press_next()
+            F.did(f"{did} → 「{txt}」を押した")
+        return h
+
+    def press_h(did):
+        def h(F):
+            F.tick(2)
+            txt, _i = F.press_next()
+            F.did(f"{did}「{txt}」を押した")
+        return h
+
+    def run_start1(F):
+        F.did("（機械の案内の頁）")
+        F.poller.set(run=3)
+        F.tick(3)
+        F.poller.set(run=2)                           # 振りが終わって M00 で止まった
+        F.tick(5)
+        F.did("緑の起動ボタンを押した（振り動作→M00で止まる） → 機械の様子を読んで、自動で次の頁へ進んだ")
+
+    def run_start2(F):
+        F.did("（機械の案内の頁）")
+        F.poller.set(run=3)
+        F.tick(5)
+        F.did("もう一度、緑の起動ボタンを押した（運転が始まった） → 機械の様子を読んで、自動で次の頁へ進んだ")
+
+    def do_measure(F, n_first=12):
+        """測っています: 偽の表示器の値を取り込んで、最後まで。終わると結果の頁へ。"""
+        w, d = F.w, F.d
+        if w.seq is None:
+            raise Stuck("取込が始まっていません（測定を始められていません）")
+        for _ in range(n_first):
+            w.take_manual()
+        try:
+            w.better.tick()
+        except Exception:
+            pass
+        d._refresh()
+        F.snap()
+        F.did("（偽の表示器の値が入ってくる）")
+        while w.seq is not None and not w.seq.done():
+            w.take_manual()
+        pump(10)
+        d._pending_next = False
+        d._after_measuring()
+        pump(10)
+
+    def save_h(F):
+        t = click(F, "保存する")
+        pump(20)
+        F.did(f"「{t}」を押した")
+        F.snap()
+        txt, _i = F.press_next()
+        F.did(f"「{txt}」を押した")
+
+    def axis_off_h(F):
+        other = list(F.d._axis_gate_other() or [])
+        machine_h("測らない軸（" + "・".join(f"{a}軸" for a in other) + "）のスイッチを「取り外し」の向きにした", detached=other)(F)
+
+    def post_handlers():
+        return {
+            "axis_on": machine_h("操作盤の「軸取り外し」で、傾斜軸・回転軸の両方を有効の向きにした", detached=[]),
+            "fields": lambda F: fill_fields(F),
+            "dial_mem": machine_h("つまみを「メモリ運転」に合わせた", aut=1),
+            "prog_select": press_h("プログラムを①→②→③で呼び出した → "),
+            "override": press_h("早送りのつまみを 25% に合わせた → "),
+            "axis_off": axis_off_h,
+            "start1": run_start1,
+            "counter0": press_h("表示器のゼロセットを押して 0 にした → "),
+            "start2": run_start2,
+            "measuring": lambda F: do_measure(F),
+            "result": save_h,
+        }
+
+    def register_only(F):
+        """保存後の頁の「この測定条件で登録する」を押す（登録した知らせまで写す）。"""
+        F.snap()
+        t = click(F, "この測定条件で登録")
+        pump(20)
+        F.did(f"「{t.split('（')[0]}」を押した")
+
+    def register_and_show(F, label="この測定条件で登録", tilt=True):
+        """保存後の頁の「この測定条件で登録する」を押す → 登録済みの表示 → 種類別の表（登録されたもの）を写す。"""
+        register_only(F)
+        F.snap()
+        model = F.w.e_model.text().strip()
+
+        def table(m):
+            F.snap(wd=m, tag="_表", name=f"種類別の表（{model}）: 登録したあとの中身（窓。{m.tabs.tabText(m.tabs.currentIndex())}の表）")
+            other = 1 - m.tabs.currentIndex() if m.tabs.count() == 2 else None
+            if other is not None:
+                m.tabs.setCurrentIndex(other)
+                pump(10)
+                F.snap(wd=m, tag="_表2", name=f"種類別の表（{model}）: 登録したあとの中身（窓。{m.tabs.tabText(other)}の表）")
+            F.did("（登録した内容が、表に入っている）。窓を閉じた")
+            m.reject()
+        F.modal_handler = table
+        F.did("「種類別にまとめて登録…」を開いて、表を見た")
+        F.w.easy_open_kind_conditions(model, tilt=tilt)
+        pump(10)
+
+    # ------------------------------------------------------------------ 流れ1
+    def flow1():
+        F = Flow("流れ1", "受注伝票番号あり・登録なし・2軸の傾斜だけ測る → 再現性も測る → 分割と再現性をセットで登録")
+        made.append(F)
+        F.open()
+        try:
+            walk_front(F)
+            p = panel(F)
+            seiban_in(F, p, "50015213")
+            F.snap()
+            if p.two_axis():
+                p._measure_pick(True)
+                pump(10)
+                F.did("「傾斜を測る」を押した")
+                F.snap()
+                p._connect_pick(True)
+                pump(10)
+                F.did("「両方つなぐ（2軸）」を押した（傾斜だけ測るが、両軸を動かせる状態にする）")
+            F.snap()
+            F.did("「モーター」を押した（測る種類）")
+            p._cond_pick_kind("セミ・モーター")
+            pump(10)
+            F.snap()
+            F.did("「" + click(F, "測り方を決める") + "」を押した")
+            pump(20)
+            F.snap()
+            F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（この型式は登録が無いので、まず今回だけ手で入れて測る）")
+            drive(F, {}, ("machine_in",))
+            wizard_drive(F)
+            F.poller.set(aut=0, run=0, emergency=0, detached=[])
+            drive(F, post_handlers(), ("finish",))
+            F.snap()
+            register_only(F)                       # 傾斜の分割の測定条件を登録（ここで登録しておくと、再現性のあとで1組になる）
+            F.snap()
+            # 続けて再現性も測る（保存後の表の「▶ 次はこれ」）
+            F.did("「▶ 次はこれ」（傾斜再現性）を押した（同じ製品・同じ号機のまま、再現性のプログラムを送り直す）")
+            click(F, "次はこれ")
+            pump(30)
+            F.poller.set(aut=0, run=0)
+            wizard_drive(F, prog_choice="repeat")
+            drive(F, post_handlers(), ("finish",))
+            F.snap()
+            register_and_show(F)
+        finally:
+            F.close()
+        return F
+
+    made = []
+
+    def compose(F):
+        """番号つきの一覧にまとめる: 1枚ずつ（番号・頁の名前・何を押したか・写真）を縦に並べて、3枚ずつ1ページに。
+        <出力>/<流れ名>_一覧_01.png …（順番に見る用）と <流れ名>.pdf（同じものを1つにまとめたもの）。"""
+        W, PAD, IMG_W, IMG_MAX_H = 1500, 24, 1452, 760
+        per_page = 3
+        font_b = QtGui.QFont("Yu Gothic UI", 20)
+        font_b.setBold(True)
+        font_t = QtGui.QFont("Yu Gothic UI", 15)
+        pages = []
+        cards = F.cards
+        for p0 in range(0, len(cards), per_page):
+            chunk = cards[p0:p0 + per_page]
+            cells = []
+            for c in chunk:
+                img = QtGui.QImage(str(c["file"]))
+                sc = min(IMG_W / max(1, img.width()), IMG_MAX_H / max(1, img.height()), 1.0 if img.width() < 1200 else 9.9)
+                img = img.scaled(int(img.width() * sc), int(img.height() * sc), QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
+                did = c["did"] or "（この頁は、見せるだけ。押す所は次の頁で）"
+                fm = QtGui.QFontMetrics(font_t)
+                r = fm.boundingRect(0, 0, W - 2 * PAD - 20, 2000, QtCore.Qt.TextWordWrap, "▶ " + did)
+                head_h = 56 + r.height() + 18
+                cells.append((c, img, head_h, r.height()))
+            H = sum(hh + im.height() + 28 for _c, im, hh, _rh in cells) + PAD
+            page = QtGui.QImage(W, max(H, 400), QtGui.QImage.Format_RGB32)
+            page.fill(QtGui.QColor("#FFFFFF"))
+            pt = QtGui.QPainter(page)
+            pt.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+            y = PAD // 2
+            for c, img, hh, rh in cells:
+                pt.fillRect(PAD, y, W - 2 * PAD, hh, QtGui.QColor("#EEF2F7"))
+                pt.setPen(QtGui.QColor("#0F3D2E"))
+                pt.setFont(font_b)
+                pt.drawText(PAD + 12, y + 38, f"{F.tag}　No.{c['n']:03d}　{c['page']}")
+                pt.setPen(QtGui.QColor("#1F2937"))
+                pt.setFont(font_t)
+                pt.drawText(QtCore.QRect(PAD + 12, y + 52, W - 2 * PAD - 24, rh + 8), QtCore.Qt.TextWordWrap, "▶ " + (c["did"] or "（この頁は、見せるだけ。押す所は次の頁で）"))
+                y += hh
+                pt.drawImage(PAD + (IMG_W - img.width()) // 2, y, img)
+                pt.setPen(QtGui.QPen(QtGui.QColor("#94A3B8"), 2))
+                pt.drawRect(PAD + (IMG_W - img.width()) // 2, y, img.width(), img.height())
+                y += img.height() + 28
+            pt.end()
+            pages.append(page)
+        for i, pg in enumerate(pages, 1):
+            pg.save(str(out / f"{F.tag}_一覧_{i:02d}.png"))
+        # PDF（同じページを順に）
+        from PySide6.QtGui import QPdfWriter, QPageSize, QPageLayout
+        pdf = QPdfWriter(str(out / f"{F.tag}.pdf"))
+        pdf.setResolution(100)
+        pdf.setPageSize(QPageSize(QtCore.QSizeF(W / 100 * 25.4, 2300 / 100 * 25.4), QPageSize.Millimeter))
+        pdf.setPageMargins(QtCore.QMarginsF(0, 0, 0, 0))
+        pt = QtGui.QPainter(pdf)
+        for i, pg in enumerate(pages):
+            if i:
+                pdf.newPage()
+            pt.drawImage(0, 0, pg)
+        pt.end()
+        say(f"[{F.tag}] 一覧: {len(F.cards)} 枚 → {len(pages)} ページ（{F.tag}_一覧_01.png ～ / {F.tag}.pdf）")
+
+    # ------------------------------------------------------------------ 流れ2
+    def click_acc(F, acc):
+        for b in F.d.findChildren(QtWidgets.QPushButton):
+            if b.isVisible() and b.isEnabled() and b.accessibleName() == acc:
+                t = b.text()
+                b.click()
+                pump(10)
+                return t
+        raise Stuck(f"「{acc}」のボタンが見つかりません（頁: {F.page_name()}）")
+
+    def flow2():
+        import os
+        import time
+        F = Flow("流れ2", "伝票番号なし・型式だけ（型式でさがす）・登録なしの2軸・傾斜と回転の両軸を測る → 最後に登録")
+        made.append(F)
+        F.open()
+        try:
+            walk_front(F)
+            p = panel(F)
+            F.snap()
+            q = os.environ.get("FLOW2_MODEL", "TWA-160")
+            p._render()
+            pump()
+            p.e_kata.setText(q)
+            p._kata_search()
+            t0 = time.time()
+            while getattr(p, "_kata_busy", False) and time.time() - t0 < 900:
+                pump(4)
+            pump(10)
+            F.did(f"伝票番号は入れず、型式 {q} を入れて「型式でさがす」を押した")
+            F.snap()
+            cards = [b for b in p.findChildren(QtWidgets.QPushButton) if b.objectName().startswith("kata") and b.isEnabled()]
+            if not cards:
+                raise Stuck(f"型式 {q} の候補の札が出ません: " + " / ".join(x.text() for x in p.findChildren(QtWidgets.QLabel) if "型式" in x.text())[:200])
+            t = cards[0].text().splitlines()[0]
+            cards[0].click()
+            pump(30)
+            F.did(f"候補の札を押した（{t}）")
+            F.snap()
+            if p.two_axis():
+                p._measure_pick(True)
+                pump(10)
+                F.did("「傾斜を測る」を押した（まず傾斜から。回転はあとで続けて測る）")
+                F.snap()
+                p._connect_pick(True)
+                pump(10)
+                F.did("「両方つなぐ（2軸）」を押した")
+            F.snap()
+            F.did("「モーター」を押した（測る種類）")
+            p._cond_pick_kind("セミ・モーター")
+            pump(10)
+            F.snap()
+            F.did("「" + click(F, "測り方を決める") + "」を押した")
+            pump(20)
+            F.snap()
+            try:
+                F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（この型式は登録が無いので、まず今回だけ手で入れて測る）")
+            except Stuck:
+                say("　（「今回だけ手で入れる」は出ませんでした。この型式に登録があるのかもしれません）")
+            drive(F, {}, ("machine_in",))
+            wizard_drive(F)
+            F.poller.set(aut=0, run=0, emergency=0, detached=[])
+            drive(F, post_handlers(), ("finish",))
+            F.snap()
+            register_only(F)
+            F.snap()
+            F.did("「▶ 次はこれ」（回転）を押した（同じ製品・同じ号機のまま、回転のプログラムを送り直す）")
+            click_acc(F, "次に回転を測る")
+            pump(30)
+            F.poller.set(aut=0, run=0)
+            wizard_drive(F)
+            hs = post_handlers()
+
+            def save_rot(F):
+                """傾斜の保存と同じ名前になるので、人が「末尾の記号を選び直す」で、回転単品（IR）にする。"""
+                def pick(m):
+                    F.snap(wd=m, tag="_窓", name="機番の末尾を選ぶ（窓）")
+                    from .serial_suffix_ui import COLUMNS, ROWS
+                    r_ = next(i for i, x in enumerate(ROWS) if x[0] == "temp" and not x[1])
+                    c_ = next(i for i, x in enumerate(COLUMNS) if x[0] == "rotary")
+                    m.picker._clicked(r_, c_)
+                    pump(6)
+                    F.snap(wd=m, tag="_窓_選んだ後", name="機番の末尾を選ぶ（窓。回転単品を押したあと）")
+                    F.did("表で「仮（I）・回転単品」を押して「この末尾にする」を押した")
+                    m.accept()
+                F.modal_handler = pick
+                F.did("「" + click(F, "末尾の記号を選び直す") + "」を押した（傾斜と同じ名前なので、末尾で回転と分ける）")
+                pump(20)
+                F.snap()
+                save_h(F)
+            hs["result"] = save_rot
+            drive(F, hs, ("finish",))
+            F.snap()
+            register_and_show(F, tilt=False)
+        finally:
+            F.close()
+        return F
+
+    try:
+        only = __import__("os").environ.get("FLOWS_ONLY", "")
+        flows_done = []
+        for fn, key in ((flow1, "1"), (flow2, "2")):
+            if only and only != key:
+                continue
+            try:
+                flows_done.append(fn())
+            except Exception:
+                say("★ 途中で止まりました:\n" + traceback.format_exc())
+                code[0] = 1
+    finally:
+        for fl in made:
+            try:
+                compose(fl)
+            except Exception:
+                say('★ 一覧の作成で失敗:\n' + traceback.format_exc())
+                code[0] = 1
+        shutil.rmtree(str(work), ignore_errors=True)
+    return code[0]

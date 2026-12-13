@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False):
+def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False, flows=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -174,6 +174,9 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         return tilt_art_shots(settings, out, say, pump, inside, Poller)
     if fix:
         return fix_shots(settings, out, say, pump, inside, Poller)
+    if flows:
+        from . import flow_shots
+        return flow_shots.run(settings, out, say, pump, inside, Poller)
     if scenes:
         return scene_shots(settings, out, say, pump, inside, Poller)
     if normal:
@@ -856,7 +859,6 @@ def fix_shots(settings, out, say, pump, inside, Poller, seiban="50015213"):
                 pass
         pump()
         shutil.rmtree(str(tmp), ignore_errors=True)
-        shutil.rmtree(str(save_dir), ignore_errors=True)
     return code
 
 

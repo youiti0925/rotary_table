@@ -63,7 +63,7 @@ class _Grid(QtWidgets.QTableWidget):
 
 
 class KindConditionDialog(QtWidgets.QDialog):
-    def __init__(self, parent=None, settings=None, model=""):
+    def __init__(self, parent=None, settings=None, model="", tilt=None):
         super().__init__(parent)
         self.settings = settings if settings is not None else {}
         self.setWindowTitle("測定条件を種類別に登録する")
@@ -126,6 +126,8 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.cmb_semi = self.plan["回転"]["セミで測る"]
         self.cmb_semi_kind = self.plan["回転"]["セミの種類"]
         lay.addWidget(self.tabs, 1)
+        if tilt:                                                      # 傾斜を測ったあとに開いたときは、傾斜の札を先に見せる（2026-12-13）
+            self.tabs.setCurrentIndex(1)
         self.lbl_msg = QtWidgets.QLabel("")
         self.lbl_msg.setWordWrap(True)
         lay.addWidget(self.lbl_msg)

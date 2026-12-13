@@ -1511,7 +1511,7 @@ class TestKindConditionsButton(unittest.TestCase):
         from PySide6 import QtWidgets
         dlg, host, poller = self.make(F.machine_state({}, [], online=False))
         got = []
-        host.easy_open_kind_conditions = lambda model="": got.append(model)
+        host.easy_open_kind_conditions = lambda model="", tilt=None: got.append(model)
         dlg._enter(F.INDEX["cond_check"])
         self.app.processEvents()
         btns = [b for b in dlg.findChildren(QtWidgets.QPushButton) if b.text().startswith("種類別")]

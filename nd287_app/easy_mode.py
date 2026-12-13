@@ -1232,7 +1232,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._notice = f"登録できませんでした: {e}"
             ok = False
         if ok:
-            self._notice = "登録しました。次から、この型式と種類を選ぶだけで、この測定条件が入ります。"
+            self._notice = self._notice_ok = "登録しました。次から、この型式と種類を選ぶだけで、この測定条件が入ります。"      # うまくいった知らせは緑で出す
         self._enter(self.i)
 
     def _remeasure(self):
@@ -1942,7 +1942,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             k.setToolTip("モーター・駆動装置・フルクロの3種類の測り方を、1つの画面でまとめて登録します（測定条件_種類別.xlsx）")
             k.setObjectName("sub")
             k.setCursor(QtCore.Qt.PointingHandCursor)
-            k.clicked.connect(lambda: self.host.easy_open_kind_conditions(st.get("model") or ""))
+            k.clicked.connect(lambda: self.host.easy_open_kind_conditions(st.get("model") or "", tilt=bool(st.get("tilt"))))
         if r is not None or k is not None:                  # 小さい2つは1行に並べる（札が縦にはみ出さないように）
             line = QtWidgets.QHBoxLayout()
             for x in (r, k):
@@ -2089,7 +2089,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._notice = f"登録できませんでした: {e}"
             ok = False
         if ok:
-            self._notice = "この型式・種類の測り方として登録しました。次から種類を選ぶだけで入ります。"
+            self._notice = self._notice_ok = "この型式・種類の測り方として登録しました。次から種類を選ぶだけで入ります。"
         self._enter(self.i)                  # 登録したあとの状態（種類の選び・帯）で札を作り直す
 
     def _kind_axes_eff(self):
@@ -3847,7 +3847,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _save(self):
         try:
             self.host.easy_save()
-            if getattr(self.host, "saved", False):
+            try:
+                _saved = bool(getattr(self.host, "saved", False) or self.host.easy_ctx().get("saved"))
+            except Exception:
+                _saved = bool(getattr(self.host, "saved", False))
+            if _saved:                                      # 2026-12-13 流れの写真: 実機の窓には saved が無く、「✓ 済み」の行が出なかった
                 self._record_recent()
                 self._plan_done_add()
         except Exception as e:

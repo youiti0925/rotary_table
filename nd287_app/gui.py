@@ -16061,12 +16061,12 @@ class MainWindow(QtWidgets.QMainWindow):
             "「設定」でCSVの場所を確認してください。\n\n" + lines,
         )
 
-    def show_kind_conditions(self, model=None):
+    def show_kind_conditions(self, model=None, tilt=None):
         """測定条件の種類別の登録（kind_conditions_ui.KindConditionDialog）。型式は今の画面の型式を先に入れる。"""
         from .kind_conditions_ui import KindConditionDialog
         if model is None or isinstance(model, bool):
             model = self.e_model.text().strip() if hasattr(self, "e_model") else ""
-        KindConditionDialog(self, self.settings, model=model or "").exec()
+        KindConditionDialog(self, self.settings, model=model or "", tilt=tilt).exec()
         self.reload_kind_table()          # 登録し直したあとの表を読み直す（問題があれば状態欄に出る）
         if self.active_kind():
             self.on_model_entered()
@@ -16220,9 +16220,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.suffix_sel.ng = 0
         self._suffix_sync_panels()
 
-    def easy_open_kind_conditions(self, model=""):
+    def easy_open_kind_conditions(self, model="", tilt=None):
         """はじめてモードの「測り方」の段から、同じ登録画面を開く。"""
-        self.show_kind_conditions(model or "")
+        self.show_kind_conditions(model or "", tilt=tilt)
 
     def show_condition_editor(self):
         """条件登録/編集ダイアログを開く（現在のモードに合った対象を初期選択）"""
@@ -18198,6 +18198,7 @@ class MainWindow(QtWidgets.QMainWindow):
         m = dict(base or {})
         if not model:
             return m
+        m["_once"] = True                       # 手で入れた値で作る印（種類別の登録に再現性が無くても、画面の再現性の値で作る）
         keys = {"回転分割": "user_rotary", "傾斜分割": "user_tilt",
                 "回転再現": "user_rotary_repeat", "傾斜再現": "user_tilt_repeat"}
         for name, spec in condition_targets().items():
@@ -19702,6 +19703,15 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "セーブ", f"機番の末尾が作れません: {e}")
             return
         path = build_save_path(root, self.e_model.text(), file_no)
+        if self.view_kind == "repeat" and path.exists():
+            # 同じ機番の分割を先に保存してある（分割→続けて再現性）: 再現性の結果で分割のCSVを上書きしない。
+            # 合体測定と同じ名前（機番_再現.csv）に保存する（2026-12-13 流れの写真で見つかった行き止まり）
+            try:
+                _kind_old = load_measurement(str(path))[1]
+            except Exception:
+                _kind_old = ""
+            if _kind_old and _kind_old != "repeat":
+                path = path.with_name(f"{path.stem}_再現{path.suffix}")
         self._save_overwrite = False
         # 同じ名前のファイル（CSV・再現性CSV・検査表 .BS/.KS/.RS/.RSK）が1つでもあれば、必ず聞く（黙って上書きしない）。
         # 既定は「上書きしない」。精度NGの測り直しなら、-X の数字を +1 した名前も同じ画面で選べる。

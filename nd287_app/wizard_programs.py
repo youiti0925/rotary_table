@@ -178,11 +178,15 @@ def repeat_conditions(masters, model, tilt, kind="", scale="", kind_table=None):
     if use:
         from . import kind_conditions as K
         r = K.repeat(krec) if krec else None
-        if not r:
+        if r:
+            blocks = tilt_blocks(r["start"], r["end"], r["blocks_n"])
+            return {"blocks": blocks, "repeats": r["repeats"],
+                    "source": f"種類別の登録（{kname}）の再現性（{r['blocks_n']}箇所×{r['repeats']}回）"}
+        if not masters.get("_once"):
             return None
-        blocks = tilt_blocks(r["start"], r["end"], r["blocks_n"])
-        return {"blocks": blocks, "repeats": r["repeats"],
-                "source": f"種類別の登録（{kname}）の再現性（{r['blocks_n']}箇所×{r['repeats']}回）"}
+        # 「今回だけ手で入れた値」で測っているとき: 分割だけ登録した（再現性はまだ）あとに続けて再現性を測る。
+        # 登録に再現性が無いからと止めず、画面の再現性の値で作る（2026-12-13 流れの写真で見つかった:
+        # 分割を登録すると、続く再現性のプログラムが分割のまま作られた）
     key = "user_tilt_repeat" if tilt else "user_rotary_repeat"
     rec = _find(masters.get(key), model)
     if rec:

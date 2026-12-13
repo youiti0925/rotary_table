@@ -111,6 +111,19 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         for sid in steps:
             goto(sid)
             snap(sid)
+            if sid == "fields" and hasattr(d, "_chip_clicked"):     # 帯の札を押した窓（案1）
+                from PySide6 import QtCore
+
+                def grab_box():
+                    box = QtWidgets.QApplication.activeModalWidget()
+                    if box is not None and box is not d:
+                        f = out / f"{tag}_札を押した窓.png"
+                        box.grab().save(str(f))
+                        say(f"{f.name}: 窓 {box.width()}x{box.height()}　{box.windowTitle()}　ボタン {[b.text() for b in box.findChildren(QtWidgets.QPushButton)]}")
+                        box.reject()
+                QtCore.QTimer.singleShot(800, grab_box)
+                d.history = [easy_flow.INDEX["home"], easy_flow.INDEX["cond_check"]]   # ふつうの流れ（測り方の頁を通ってきた）
+                d._chip_clicked("条件", "会社の一覧から")
         goto("measuring")
         if w.seq is None:
             w.start()
@@ -132,6 +145,11 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         say(f"　結果の画面: {d.v_summary.lbl_verdict.text()}　表のます {len(d.v_summary.cells)}　赤 {sum(1 for _t, r in d.v_summary.cells if r)}")
         d._next()
         snap("save")
+        if tag.startswith("2") and hasattr(w, "_on_kind_button"):  # 種類を選ぶと、終わりの頁に「この測定条件で登録する」の長いボタンが出る
+            w._on_kind_button("セミ・モーター")
+            pump()
+        goto("finish")                                           # 終わりの頁（長いボタンが右へはみ出さないか）
+        snap("finish")
         if main_shot:
             d.hide()
             pump()
@@ -1012,6 +1030,10 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         if p.b_main.isEnabled():
             p._main()
             pump(20)
+        if getattr(p, "page", "") == "how":                      # 製品のあと「何で回しますか」（案5）→ 社内の号機
+            snap(d, "1-03b_何で回しますか")
+            p._how_choose("unit")
+            pump(20)
         snap(d, "1-04_号機の一覧")
         scroll_bottom(d)
         snap(d, "1-04b_号機の一覧_下の方")
@@ -1049,6 +1071,9 @@ def scene_shots(settings, out, say, pump, inside, Poller):
             pump(10)
         if p.b_main.isEnabled():
             p._main()
+            pump(20)
+        if getattr(p, "page", "") == "how":
+            p._how_choose("unit")
             pump(20)
         snap(d, "2-04_号機の一覧")
         scroll_bottom(d)

@@ -2345,6 +2345,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.host.easy_cond_set(name, v)
         except Exception as e:
             self._notice = f"入れられませんでした: {e}"
+        else:
+            if self.ctx.get("cond_once_flow") and not self._range_pending():
+                self._tell_now_cond_once()                   # 今回だけの条件: 入れた直後に、上の帯の「条件」を「手で入れた（登録なし）」にする
         self._cond_summary(STEPS[self.i]["id"])
         self._refresh()
 

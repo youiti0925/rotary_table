@@ -68,12 +68,14 @@ class TestTiltRangeBlank(unittest.TestCase):
         sp["wstart"].setValue(0.0)
         d._refresh()
         self.assertFalse(d.b_next.isEnabled())               # 片方だけでは決まらない
+        self.assertIsNone(self.w._now_snapshot()["cond_source"][True])
         sp["wend"].setValue(90.0)
         d._refresh()
         self.assertTrue(d.b_next.isEnabled())
         self.assertFalse(self.w.tilt_range_unconfirmed())    # 測る直前の「仮の数字ですが」の窓は出ない
         self.assertEqual((self.w.e_wstart.value(), self.w.e_wend.value()), (0.0, 90.0))
-        d._tell_now_cond_once()                              # 今回だけの条件を入れ終えた: 上の帯の「条件」は「まだ」ではなくなる
+        snap = self.w._now_snapshot()                        # 入れた直後に、上の帯の「条件」は「まだ」ではなくなる
+        self.assertEqual(snap["cond_source"][True], "手(今回だけ)")
         snap = self.w._now_snapshot()
         self.assertEqual(snap["cond_source"][True], "手(今回だけ)")
 

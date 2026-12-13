@@ -71,6 +71,14 @@ def _legend(pairs):
     return "　".join(f'<span style="color:{c};">■</span> {n}' for n, c in pairs)
 
 
+def _host_tilt(host):
+    """測定の画面が、いま傾斜を測る設定か（分からなければ False）。"""
+    try:
+        return bool(host.is_tilt())
+    except Exception:
+        return False
+
+
 class LiveGraph(QtWidgets.QWidget):
     """測定の画面と同じ値を描くグラフ（横: 指令角度、縦: ずれ[秒]）。分割はホイールとウォーム、再現性は止める角度ごとの点。"""
 
@@ -170,8 +178,13 @@ class LiveGraph(QtWidgets.QWidget):
                                       and not (kind == "combined" and rep_now))
         self.boxes["rep"].setVisible(kind == "repeat" or (kind == "combined" and (rep_now or (has_rep and not live))))
         many = sum(1 for b in self.boxes.values() if not b.isHidden()) >= 3
+        tilt = _host_tilt(host)                # 傾斜は回らない: 「1周」「時計回り」と言わない（2026-12-13）
         for name, head in self.heads.items():
-            head.setText(self.titles[name][1 if many else 0])
+            t = self.titles[name][1 if many else 0]
+            head.setText(LG.tilt_words(t) if tilt else t)
+        self.legends["wheel"].setText(_legend(
+            [("CW の向き", EL.SERIES_COLOR["wheel_cw"]), ("CCW の向き", EL.SERIES_COLOR["wheel_ccw"])] if tilt else
+            [("時計回り（CW）", EL.SERIES_COLOR["wheel_cw"]), ("反時計回り（CCW）", EL.SERIES_COLOR["wheel_ccw"])]))
         self.legends["rep"].setText(_legend(
             [("● CW", EL.SERIES_COLOR["cw"]), ("▼ CCW", EL.SERIES_COLOR["ccw"])] if many else
             [("● CW から止めた", EL.SERIES_COLOR["cw"]), ("▼ CCW から止めた", EL.SERIES_COLOR["ccw"])]))
@@ -352,7 +365,8 @@ class MeasureView(QtWidgets.QWidget):
         lclock = getattr(live, "clock", self.clock) if live is not None else self.clock
         lnow = lclock()
         elapsed = (lnow - t0) if t0 is not None else (now - (self._t0 or now))
-        lines = LG.narration(key, cur, total, elapsed=elapsed, usual=usual[0], usual_n=usual[1], intervals=intervals)
+        lines = LG.narration(key, cur, total, elapsed=elapsed, usual=usual[0], usual_n=usual[1], intervals=intervals,
+                             tilt=_host_tilt(host))
         self.lbl_remain.setText(lines.get("remain", ""))
         name = lines.get("name", "")
         self.lbl_dir.setText(("いま: " + name) if name else "")

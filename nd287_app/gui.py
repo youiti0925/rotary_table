@@ -6823,6 +6823,14 @@ class ParamWizardDialog(QtWidgets.QDialog):
             lambda _i: self.e_motor_id2.setEnabled(self.cmb_motor.currentData() == "temp"))
         self.fm.addRow("仮モーターの番号（2つ目）", self.e_motor_id2)
         self._set_row_visible(self.e_motor_id2, False)
+        self.b_motor_list = QtWidgets.QPushButton("仮モーターをリストから選ぶ…")       # 2026-12-13 利用者「リストから選択できるように」
+        self.b_motor_list.setToolTip("社内の号機の軸に入っているモーター・前に選んだもの・モーター番号表の全部から選べます。\n"
+                                     "選ぶと、上の「仮モーターの番号」に入ります。")
+        self.b_motor_list.clicked.connect(self._pick_motor_from_list)
+        self.fm.addRow("", self.b_motor_list)
+        self._set_row_visible(self.b_motor_list, False)
+        self.cmb_motor.currentIndexChanged.connect(
+            lambda _i: self._set_row_visible(self.b_motor_list, self.cmb_motor.currentData() == "temp"))
         self.cmb_motor_suggest = QtWidgets.QComboBox()
         self.cmb_motor_suggest.setToolTip("仮モーターが決まっていないときは、この製品と同じ容量のモーターの候補から選べます。選ぶと番号が入ります")
         self.cmb_motor_suggest.activated.connect(self._pick_suggested_motor)
@@ -8909,6 +8917,32 @@ class ParamWizardDialog(QtWidgets.QDialog):
         lab = self.fm.labelForField(cmb)
         if lab is not None:
             lab.setVisible(show)
+
+    def _pick_motor_from_list(self):
+        """仮モーターを、リストの窓から選ぶ（はじめてモードの頁と同じリスト。temp_motor.py）。2軸は製品ごと。"""
+        from . import temp_motor as TM
+        from .temp_motor_ui import TempMotorDialog
+        sel = self._selected_files()
+        two = len(sel) == 2
+        edits = [self.e_motor_id, self.e_motor_id2] if two else [self.e_motor_id]
+        names = [f.get("kind") or "" for f in sel] if two else [""]
+        prefer = [((f.get("meta") or {}).get("capacity") or "", (f.get("meta") or {}).get("voltage") or "") for f in sel][:len(edits)]
+        try:
+            items = TM.load(_motor_table_path(self.settings))
+        except Exception:
+            items = TM.load()
+        dlg = TempMotorDialog(self, items, self.settings.get(TM.RECENT_KEY) or [], names=names,
+                              current=[e.text() for e in edits], prefer=prefer)
+        self._motor_list_dlg = dlg
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return
+        for e, no in zip(edits, dlg.chosen()):
+            if no:
+                self._motor_id_by_user = True
+                e.setText(no)
+                TM.remember(self.settings, no)
+        self._remember_motor()
+        self._update_candidates()
 
     def _pick_suggested_motor(self, _i):
         no = self.cmb_motor_suggest.currentData()

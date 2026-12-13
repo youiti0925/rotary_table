@@ -13,13 +13,14 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_client, focas_find, focas_ops
+from . import temp_motor as TM
 from . import wizard_programs as WP
 
-PAGES = ("order", "drive", "unit", "connect", "decide", "write", "power", "prog")
+PAGES = ("order", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
-STAGE_OF = {"order": "伝票番号", "how": "号機", "drive": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
+STAGE_OF = {"order": "伝票番号", "how": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
             "write": "書く", "power": "書く", "prog": "プログラム"}
-BACK = {"how": "order", "drive": "how", "unit": "how", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
+BACK = {"how": "order", "drive": "how", "motor": "how", "unit": "how", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -50,6 +51,23 @@ class Planner:
     def reload_controllers(self):
         self.w._controllers = controllers.load_controllers(self.w._mpath)
         return self.w._controllers
+
+    def motor_table_path(self):
+        """モーター番号表（根拠つきの容量の表）の場所。"""
+        from pathlib import Path
+        from .settings import app_dir
+        p = self.settings.get("motor_table_csv", "マスタ/モーター番号表.csv") or "マスタ/モーター番号表.csv"
+        return str(p if Path(p).is_absolute() else app_dir() / p)
+
+    def motor_rules(self):
+        """モーター末尾の規則（-D は -D駆動の号機だけ、など）。"""
+        from pathlib import Path
+        from . import motor_rules
+        from .settings import app_dir
+        p = self.settings.get("motor_rules_csv", "マスタ/モーター規則.csv")
+        if p and not Path(p).is_absolute():
+            p = str(app_dir() / p)
+        return motor_rules.load_rules(p)
 
     def basic_path(self, unit):
         bd = self.w._abs_dir("param_basic_dir")
@@ -381,6 +399,10 @@ class MachineInPanel(QtWidgets.QWidget):
         self.page = "order"
         self.known_units = []        # 入ったとき読んで分かった、つながっている機械の号機（一覧の先頭に ★ を付けるだけ）
         self.cand = {"units": [], "assign": {}, "notes": []}      # 製品に合う号機（マスタ＋モーターの規則）
+        self.temp_on = False         # 人が「社内の仮モーターで回す」と言った（2026-12-13。「何で回しますか」の頁）
+        self.temp_by_kind = {}       # {種別: 選んだ仮モーター（TM.find の戻り。番号が分からないときは {}）}。無い種別は製品のモーター
+        self._tm_items = None        # 仮モーターのリスト（モーター番号表から。初めて使うときに読む）
+        self._tm_query = ""
         self._rd_unit = ""           # いま読んだ機械を確かめた号機
         self.rd = None               # つないで読んだもの
         self.idn = {"units": [], "unit": "", "how": "無し", "unknown": True}
@@ -646,6 +668,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._search()
                 if pre.get("measure_tilt") is not None and self.two_axis():
                     self._measure_pick(bool(pre["measure_tilt"]))
+                    if pre.get("connect_both"):             # 「両方つなぐ（2軸）」を選んでいた: もどっても残す（2026-12-13 写真 No.018）
+                        self._connect_pick(True)
             except Exception:
                 pass
 
@@ -661,8 +685,11 @@ class MachineInPanel(QtWidgets.QWidget):
             out["query"] = self.seiban or ""
         if self.two_axis() and self.measure_tilt is not None:   # 2軸: 今回測る方（測り方の回転／傾斜を、これに合わせる）
             out["measure_kind"] = "傾斜" if self.measure_tilt else "回転"
+            out["connect_both"] = bool(self.connect_both)
         try:                                                  # 機番の末尾（I=仮モーター）を、通常画面と同じに決めるため
-            out["motor_temp"] = any(r.get("motor") == "temp" for r in (self.rows or []))
+            out["motor_temp"] = (any(r.get("motor") == "temp" and not r.get("motor_unread") for r in (self.rows or []))
+                                 or bool(self.temp_on and any(m is not None for m in (self.motors() or []))))
+            out["temp_motors"] = self.temp_line()
         except Exception:
             out["motor_temp"] = False
         try:                                                  # アプリが決めた軸（種別, 軸の文字）。はじめてモードの「原点にもどす」と上の帯が、そのまま出す
@@ -705,6 +732,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._go("connect")
             return
         back = BACK.get(self.page)
+        if self.page == "unit" and self.temp_on:        # 仮モーターを選んでから来た: ひとつ前は、仮モーターを選ぶ頁
+            back = "motor"
         if back:
             self._go(back)
 
@@ -715,6 +744,24 @@ class MachineInPanel(QtWidgets.QWidget):
             if self._semi_busy or (self.two_axis() and self.measure_tilt is None):   # 2軸は、測る方を選んでから
                 return
             self._after_order()
+        elif self.page == "how":
+            self._how_choose(getattr(self, "_how_pre", "unit"))
+        elif self.page == "motor":
+            if not self._motor_ready():
+                return
+            for m in self.temp_by_kind.values():           # 選んだ仮モーターを覚える（次はリストの先頭の段）
+                if m:
+                    TM.remember(self.settings, m.get("no"))
+            try:
+                save = self.env.get("save_settings")
+                if save:
+                    save()
+            except Exception:
+                pass
+            if self.unit and self.unit not in self.cand["units"]:
+                self.unit = ""
+                self.rd, self._rd_unit = None, ""
+            self._go("unit")
         elif self.page == "drive":
             self.env["skip_machine"]()
         elif self.page == "unit":
@@ -860,7 +907,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self._clear(self.extra)
         self._msg("")
         self.lbl_text.setStyleSheet("")
-        self._art_small(self.page in ("order", "unit"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
+        self._art_small(self.page in ("order", "how", "unit", "motor"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
         self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
@@ -1024,7 +1071,11 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         self.lbl_title.setText(f"{self.unit}号機とつながりました")
         self.lbl_text.setText(f"軸の容量: {M.axes_summary(probe)}")
-        self._lab(f"{self.unit}号機の機械です。この機械で、続けます。", GREENB)
+        if mm["lines"]:                                   # 赤い帯と緑の文が食い違って見えないように、何が合って何が違うかを分けて言う（2026-12-13）
+            self._lab(f"機械の番号は、{self.unit}号機と合いました。上の赤い所は、会社の表（マスタ）の数字が機械と違うという知らせです。"
+                      "このまま続けられます（軸は、機械から読んだ値で決めます）。", GREENB)
+        else:
+            self._lab(f"{self.unit}号機の機械です。この機械で、続けます。", GREENB)
         self._btn("パラメータは書かない（測定プログラムだけ送る）", self._skip_params, "fallback")
         self.b_main.setEnabled(True)
 
@@ -1394,11 +1445,52 @@ class MachineInPanel(QtWidgets.QWidget):
         self.excluded, self.job_full = None, None
         self.semi, self.semi_report, self._semi_searched, self._semi_busy = [False] * len(self.products), [], set(), False
         self._semi_forced = set()
-        self.cand = self.planner.candidates() if self.products else {"units": [], "assign": {}, "notes": []}
+        self.cand = self._candidates()
         if self.unit not in self.cand["units"]:
             self.unit = ""
             self.rd, self._rd_unit = None, ""
         self._refresh_semi()
+
+    # ---------------------------------------------------------------- 仮モーター（人が先に言う。2026-12-13）
+    def motors(self):
+        """製品と同じ順の、言ってある仮モーター（製品のモーターのままの製品は None）。仮モーターを言っていなければ None。"""
+        if not self.temp_on:
+            return None
+        return [self.temp_by_kind.get(p.get("kind")) for p in self.products]
+
+    def _candidates(self):
+        """製品を載せられる号機。仮モーターを言った製品は、仮モーターの容量・電圧・型式（-D など）で絞る。"""
+        if not self.products:
+            return {"units": [], "assign": {}, "notes": []}
+        ms = self.motors()
+        if not ms or all(m is None for m in ms):
+            return self.planner.candidates()
+        try:
+            rules = self.planner.motor_rules()
+        except Exception:
+            rules = None
+        return TM.capable_units(self.planner.controllers(), TM.needs(self.products, ms), rules)
+
+    def tm_items(self):
+        if self._tm_items is None:
+            try:
+                self._tm_items = TM.load(self.planner.motor_table_path())
+            except Exception:
+                try:
+                    self._tm_items = TM.load()
+                except Exception:
+                    self._tm_items = []
+        return self._tm_items
+
+    def temp_line(self):
+        """帯や頁に出す「傾斜: 仮モーター αiF4/5000（273・40A）／回転: 製品のモーター」。言っていなければ ""。"""
+        ms = self.motors()
+        if not ms or all(m is None for m in ms):
+            return ""
+        parts = []
+        for p, m in zip(self.products, ms):
+            parts.append(f"{p.get('kind')}: " + ("製品のモーター" if m is None else "仮モーター " + TM.short(m)))
+        return "／".join(parts)
 
     def connect_line(self):
         """号機の一覧の上に出す前提の一行。2軸でなければ ""。"""
@@ -1866,6 +1958,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self._forced_kind = {}
         self._no_data = False
         self.products = products
+        self.temp_on, self.temp_by_kind = False, {}        # 製品が変わったら、仮モーターは言い直す
         self.products_all = list(products)                 # 2軸の製品の両方（つなぐ軸を絞っても、こちらは残す）
         self.connect_both = False                          # 2軸の製品で、今回つなぐのは測る軸だけ（初め）。両方なら True
         self._filtered = False
@@ -1874,7 +1967,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.excluded, self.job_full, self.soft = None, None, M.SOFT_DEFAULT
         self.semi, self.semi_report, self._semi_searched, self._semi_busy = [False] * len(self.products), [], set(), False
         self._semi_forced = set()
-        self.cand = self.planner.candidates() if self.products else {"units": [], "assign": {}, "notes": []}
+        self.cand = self._candidates()
         if self.unit not in self.cand["units"]:             # 製品を替えて、選んでいた号機が合わなくなった
             self.unit = ""
             self.rd, self._rd_unit = None, ""
@@ -1961,13 +2054,18 @@ class MachineInPanel(QtWidgets.QWidget):
         """製品が決まったあと、1回だけ聞く。号機を使わない道（駆動装置・もう入っている・客先・ファナック以外）を1か所にまとめる。
         駆動装置を選んでいたら、初めから「駆動装置」が選ばれている（選び直せる）。"""
         self._set_bands([])
-        pre = "drive" if self._drive_kind() else "unit"
+        pre = "drive" if self._drive_kind() else ("temp" if self.temp_on else "unit")
         self.art.set_svg(easy_art.kinds([(p["kind"], "") for p in self.products], ok=True))
-        self.b_main.setText("上の3つから選びます")
-        self.b_main.setEnabled(False)
+        self._how_pre = pre
+        self.b_main.setText("次へ ▶")                       # 選ばれているものでよければ、そのまま進める（選ばれているのに押し直させない）
+        self.b_main.setEnabled(not self._busy)
         self.lbl_title.setText("今回は、何で回しますか？")
-        self.lbl_text.setText("製品が決まりました。テーブルを回す制御装置を選びます。")
-        opts = (("unit", "社内の号機", "号機の一覧から選び、つないで、パラメータとプログラムを入れます"),
+        self.lbl_text.setText("製品が決まりました。テーブルを回す制御装置とモーターを選びます。")
+        pm = "・".join(dict.fromkeys(str(p.get("motor") or "") for p in self.products if p.get("motor")))
+        opts = (("unit", "社内の号機 ＋ 製品のモーター", "製品に付いているモーター" + (f"（{pm}）" if pm else "")
+                 + "のまま回します。号機の一覧から選び、つないで、パラメータとプログラムを入れます"),
+                ("temp", "社内の号機 ＋ 社内の仮モーター", "製品のモーターの代わりに、社内のモーターを付けて回します。"
+                 "次の頁で、付けた仮モーターをリストから選びます（機番の末尾は I になります）"),
                 ("drive", "駆動装置（モーターと制御装置のセット）", "社内の号機は使いません。つなぐ・書く・送るを飛ばします"),
                 ("other", "そのほか（機械にもう入っている・客先の制御装置・ファナック以外）", "つなぐ・書く・送るを飛ばし、手で打つ値の一覧を見ます"))
         self._how_btns = {}
@@ -1987,18 +2085,130 @@ class MachineInPanel(QtWidgets.QWidget):
         if key == "other":
             self.env["skip_machine"]()
             return
+        was = self.temp_on
+        self.temp_on = key == "temp"
+        if was != self.temp_on:                                # 号機の候補・決めた軸は、モーターが変われば作り直す
+            self._motor_changed()
         want = "セミ・駆動装置" if key == "drive" else None
         if key == "drive" and not self._drive_kind():
             try:
                 self._prog_set_kind(want, self._prog_tilt_now())
             except Exception:
                 pass
-        elif key == "unit" and self._drive_kind():             # 駆動装置を選んでいたが、社内の号機で測る: モーターに選び直す
+        elif key in ("unit", "temp") and self._drive_kind():   # 駆動装置を選んでいたが、社内の号機で測る: モーターに選び直す
             try:
                 self._prog_set_kind("セミ・モーター", self._prog_tilt_now())
             except Exception:
                 pass
-        self._go("drive" if key == "drive" else "unit")
+        self._go("drive" if key == "drive" else "motor" if key == "temp" else "unit")
+
+    def _motor_changed(self):
+        """製品のモーター／仮モーターの選びが変わった。号機の候補と、決めた軸・書く中身を作り直す（選んだ号機は、合えば残す）。"""
+        self.job, self.rows, self._job_error = None, [], ""
+        self.excluded, self.job_full = None, None
+        self.cand = self._candidates()
+
+    # ---------------------------------------------------------------- ② 仮モーターをリストから選ぶ（2026-12-13）
+    def _page_motor(self):
+        """付けた仮モーターを、製品ごと（2軸なら傾斜・回転それぞれ）にリストから選ぶ。
+        リスト: 前に選んだもの → 社内の号機の軸に入っているモーター → モーター番号表の全部。容量は表にあるものだけ（無ければ容量不明）。"""
+        self._set_bands([])
+        self.art.set_svg(easy_art.kinds([(p["kind"], "仮モーター" if self.temp_by_kind.get(p["kind"]) is not None else "")
+                                         for p in self.products], ok=self._motor_ready()))
+        self.lbl_title.setText("付けた仮モーターを選んでください")
+        self.lbl_text.setText("製品のモーターの代わりに付けた、社内のモーターです。モーターの銘板の型式（例 αiF4/5000）で探せます。"
+                              "選んだモーターの容量で、使える号機を絞ります。")
+        self._lab("なぜ: モーターが違うと、合うアンプ（号機の軸）が変わります。機械のモーター番号（2020）は、機械に入っている値のまま使い、製品の番号は書きません。",
+                  f"color:#5A6876; font-size:{self._fs(13)}px;")
+        e = QtWidgets.QLineEdit(self._tm_query)
+        e.setObjectName("fld")
+        e.setPlaceholderText("型式か番号で絞る（例 4/5000・273）")
+        e.setClearButtonEnabled(True)
+        e.textEdited.connect(self._motor_filter)
+        self.extra.addWidget(e)
+        self.e_tm = e
+        self.lst_tm = {}
+        recent = (self.settings.get(TM.RECENT_KEY) or []) if hasattr(self.settings, "get") else []
+        two = len(self.products) > 1
+        for p in self.products:
+            kind = p["kind"]
+            cur = self.temp_by_kind.get(kind, "none")
+            pm = str(p.get("motor") or "")
+            self._lab(f"{kind}に付けたモーター" + (f"（製品のモーターは {pm}" + (f"・{p['cap']}" if p.get("cap") else "") + "）" if pm else ""),
+                      f"color:#17212B; font-size:{self._fs(15)}px; font-weight:bold;")
+            lst = QtWidgets.QListWidget()
+            lst.setObjectName("temp_motors")
+            lst.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            lst.setStyleSheet(f"QListWidget{{font-size:{self._fs(16)}px; border:1px solid #D5DBE1; border-radius:8px;}}"
+                              f"QListWidget::item{{padding:5px 10px;}} QListWidget::item:selected{{background:#DCEBFF; color:#16324F;}}")
+
+            def add(text, data, sel=False, lst=lst):
+                it = QtWidgets.QListWidgetItem(text)
+                if data is None:
+                    it.setFlags(QtCore.Qt.NoItemFlags)
+                else:
+                    it.setData(QtCore.Qt.UserRole, data)
+                lst.addItem(it)
+                if sel:
+                    lst.setCurrentItem(it)
+            if two:                                            # 2軸: 片方だけ仮モーターのことがある
+                add("製品のモーターのまま（この軸は仮モーターではありません）", "product", cur is None)
+            for head, items in TM.sections(self.tm_items(), recent, self._tm_query, prefer_cap=str(p.get("cap") or ""),
+                                           prefer_voltage=str(p.get("voltage") or "")):
+                add(f"── {head} ──", None)
+                for m in items:
+                    add(TM.label(m), m["no"], isinstance(cur, dict) and cur.get("no") == m["no"])
+            add("── リストに無いとき ──", None)
+            add("リストに無い・分からない（つないで、機械に入っているモーター番号のまま測ります）", TM.UNKNOWN_NO,
+                isinstance(cur, dict) and not cur)
+            rows = min(max(lst.count(), 3), 6 if two else 9)
+            lst.setFixedHeight(rows * int(self._fs(34)) + 12)
+            lst.currentItemChanged.connect(lambda c, _p, k=kind: self._motor_pick(k, c.data(QtCore.Qt.UserRole)) if c is not None else None)
+            self.extra.addWidget(lst)
+            self.lst_tm[kind] = lst
+            if lst.currentItem() is not None:
+                for ms in (0, 60):
+                    QtCore.QTimer.singleShot(ms, lambda l_=lst: self._show_current_unit(l_))
+        self.lbl_tm = self._lab(self._motor_summary(), AMBER)
+        self.b_main.setText("号機の一覧へ ▶")
+        self.b_main.setEnabled(self._motor_ready() and not self._busy)
+
+    def _motor_ready(self):
+        """製品ごとに選んであり、少なくとも1つは仮モーターか。"""
+        ks = [p["kind"] for p in self.products]
+        return bool(ks) and all(k in self.temp_by_kind for k in ks) and any(self.temp_by_kind[k] is not None for k in ks)
+
+    def _motor_summary(self):
+        ks = [p["kind"] for p in self.products]
+        if not all(k in self.temp_by_kind for k in ks):
+            return "リストから、付けた仮モーターを選んでください" + ("（傾斜・回転のそれぞれ）" if len(ks) > 1 else "")
+        if not any(self.temp_by_kind[k] is not None for k in ks):
+            return "どの軸も「製品のモーターのまま」です。仮モーターを使わないときは、ひとつ前で「社内の号機 ＋ 製品のモーター」を選んでください"
+        line = self.temp_line()
+        unknown = [p["kind"] for p in self.products if isinstance(self.temp_by_kind.get(p["kind"]), dict)
+                   and not (self.temp_by_kind[p["kind"]] or {}).get("cap")]
+        return ("選んだもの　" + line
+                + ("　※ " + "・".join(unknown) + "の仮モーターは容量が分からないので、号機は容量で絞りません（全部の号機から選びます）" if unknown else ""))
+
+    def _motor_pick(self, kind, data):
+        if data is None:
+            return
+        self.temp_by_kind[kind] = None if data == "product" else TM.find(self.tm_items(), data)
+        self._motor_changed()
+        try:
+            self.lbl_tm.setText(self._motor_summary())
+            self.b_main.setEnabled(self._motor_ready() and not self._busy)
+        except (RuntimeError, AttributeError):
+            pass
+
+    def _motor_filter(self, text):
+        self._tm_query = str(text or "")
+        self._render_keep()
+        try:
+            self.e_tm.setFocus()
+            self.e_tm.setCursorPosition(len(self._tm_query))
+        except (RuntimeError, AttributeError):
+            pass
 
     def _drive_kind(self):
         """測る軸の種類が「駆動装置」か。駆動装置はモーターと制御装置がセットなので、社内の号機は使わない（2026-12-12 利用者）。"""
@@ -2037,8 +2247,12 @@ class MachineInPanel(QtWidgets.QWidget):
         self.b_main.setText("つなぐ画面へ ▶")
         self.b_main.setEnabled(bool(self.unit) and not self._busy)
         units = [u for u in cand["units"] if u in self.known_units] + [u for u in cand["units"] if u not in self.known_units]
-        unknown_cap = any(not p.get("cap") for p in self.products)
-        why = f"必要な容量: {M.needs_line(self.products)}" + (("　" + "／".join(cand["notes"])) if cand["notes"] else "")
+        ms = self.motors()
+        temp = bool(ms) and any(m is not None for m in ms)       # 仮モーターを言ってある: 仮モーターの容量で絞っている
+        need = TM.needs(self.products, ms)
+        unknown_cap = any(not n.get("cap") for n in need)
+        why = ("必要な容量: " + (TM.needs_line(need) if temp else M.needs_line(self.products))
+               + (("　" + "／".join(cand["notes"])) if cand["notes"] else ""))
         all_units = [str(c.unit) for c in self.planner.controllers() if str(c.unit)]
         others = [u for u in all_units if u not in units]
         show_others = bool(getattr(self, "_show_other_units", False)) or not units or (self.unit and self.unit in others)
@@ -2048,13 +2262,18 @@ class MachineInPanel(QtWidgets.QWidget):
             self.lbl_text.setText("製品データが無いので、容量では絞れません。目の前の機械の号機を選んでください。"
                                   "つないだあと、機械の軸を見て、動かす軸を選びます。")
         elif not units:
-            self.lbl_title.setText("この製品のモーターに合う号機が、マスタにありません")
+            self.lbl_title.setText("選んだ仮モーターに合う号機が、マスタにありません" if temp else "この製品のモーターに合う号機が、マスタにありません")
             self.lbl_text.setText(why)
-            self._lab("容量・電圧・モーターの条件で、全部の号機が外れました。仮モーターで測るときは、下の「ほかの号機」から選べます。"
-                      "目の前の制御装置が一覧に無いときは「一覧に無い制御装置を使う」を押してください。", AMBER)
+            self._lab("容量・電圧・モーターの条件で、全部の号機が外れました。"
+                      + ("仮モーターを選び直すときは「ひとつ前」を押してください。" if temp else
+                         "仮モーターで測るときは、ひとつ前の頁で「社内の号機 ＋ 社内の仮モーター」を選ぶと、仮モーターに合う号機が出ます。")
+                      + "目の前の制御装置が一覧に無いときは「一覧に無い制御装置を使う」を押してください。", AMBER)
         else:
             self.lbl_title.setText("使う号機を選んでください")
-            head = (f"製品の容量が分からないので、容量では絞っていません（{len(units)} 台）。" if unknown_cap   # 動かせるかは分からない（洗い出し A10）
+            unk = "・".join(f"{n['kind']}の{'仮モーター' if n['temp'] else '製品のモーター'}" for n in need if not n.get("cap"))
+            head = ((f"{unk}の容量が分からないので、その軸は容量で絞っていません（{len(units)} 台）。" if temp else
+                     f"製品の容量が分からないので、容量では絞っていません（{len(units)} 台）。") if unknown_cap   # 動かせるかは分からない（洗い出し A10）
+                    else f"選んだ仮モーターを動かせる号機は {len(units)} 台です。" if temp
                     else f"この製品を動かせる号機は {len(units)} 台です。")
             self.lbl_text.setText(head + "目の前の機械の号機を選んでください。"
                                   "無ければ、一覧を見て探してください" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
@@ -2095,7 +2314,9 @@ class MachineInPanel(QtWidgets.QWidget):
             # 軸の見当は一覧に出さない: 容量だけの見当は、ギヤ比・モーター番号で変わる（29号機の TWA-200 で傾斜→Z と出ていた）
             add_row(u, "")
         if show_others and others:
-            add_head("── 全部の号機 ──" if nodata and not units else "── ほかの号機（この製品のモーターとは容量などが違います。仮モーターで測るとき用）──")
+            add_head("── 全部の号機 ──" if nodata and not units else
+                     "── ほかの号機（選んだ仮モーターとは容量などが違います）──" if temp else
+                     "── ほかの号機（この製品のモーターとは容量などが違います。仮モーターで測るとき用）──")
             for u in others:
                 add_row(u, "")
         lst.setFixedHeight(min(max(lst.count(), 1), 7) * int(self._fs(40)) + 12)
@@ -2115,7 +2336,8 @@ class MachineInPanel(QtWidgets.QWidget):
             for ms in (0, 60, 250):
                 QtCore.QTimer.singleShot(ms, lambda l_=lst: self._show_current_unit(l_))
         if others and not show_others:
-            self._btn(f"ほかの号機も出す（仮モーターで測るとき用。{len(others)} 台）", self._show_others, "fallback")
+            self._btn(f"ほかの号機も出す（容量などが合わない号機。{len(others)} 台）" if temp else
+                      f"ほかの号機も出す（仮モーターで測るとき用。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
         if self.unit:
             self._prep_choice()
@@ -2212,7 +2434,7 @@ class MachineInPanel(QtWidgets.QWidget):
             return
         if not self.rows:
             ctl = M.controller_of(self.planner.controllers(), self.unit)
-            self.rows = M.decide_rows(self.products, self.rd["probe"], ctl)
+            self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors())
             self._refresh_semi()
         self._set_bands([])
         self.lbl_title.setText("決まったこと")
@@ -2227,12 +2449,38 @@ class MachineInPanel(QtWidgets.QWidget):
         if table:                                              # 機械の軸の表（軸・モーター番号・容量）。選ぶときの手がかり
             self._lab("機械の軸: " + table, f"color:#17212B; font-size:{self._fs(14)}px;")
         for r in self.rows:                                    # モーター番号が違う（仮モーター）: 両方を並べて出す（設計 D2）
-            if r.get("axis") and r.get("motor") == "temp":
-                self._lab(f"{r['kind']}: 機械の {r['axis']}軸のモーターは {r.get('motor_id') or '?'}、製品のモーターは {r.get('pid') or '?'}。"
-                          "仮モーターのまま測ります（モーター番号は書きません）。製品のモーターが付いているときは、"
-                          "通常の画面のかんたん作成で書きます（この画面ではまだ書けません）。", AMBER)
+            if not (r.get("axis") and r.get("motor") == "temp"):
+                continue
+            mid = r.get("motor_id") or "?"
+            if r.get("said_temp"):                             # 人が先に仮モーターと言った（2026-12-13）
+                tm = r.get("temp") or {}
+                if not tm:
+                    self._lab(f"{r['kind']}: 仮モーターで測ります。機械の {r['axis']}軸に入っているモーター番号 {mid} のまま使います"
+                              "（モーター番号は書きません）。", AMBER)
+                elif r.get("temp_differs"):
+                    self._lab(f"{r['kind']}: 選んだ仮モーターは {TM.short(tm)} ですが、機械の {r['axis']}軸に入っているモーター番号は {mid} です。"
+                              "付けたモーターと機械の設定が合っていないかもしれません。軸が違えば［変える］で選び直し、"
+                              "仮モーターが違えば「ひとつ前」から選び直してください。このまま進むと、機械の番号 "
+                              f"{mid} のまま測ります（モーター番号は書きません）。", RED)
+                elif not r.get("motor_id"):
+                    self._lab(f"{r['kind']}: 仮モーター {TM.short(tm)} で測ります。機械の {r['axis']}軸のモーター番号は読めなかったので、"
+                              "選んだ仮モーターと同じかは確かめられていません（モーター番号は書きません）。", AMBER)
+                else:
+                    self._lab(f"{r['kind']}: 仮モーター {TM.short(tm)} で測ります。機械の {r['axis']}軸のモーター番号も {mid} で同じです"
+                              "（モーター番号は書きません）。", GREENB)
+                continue
+            if r.get("motor_unread"):                          # 読めないだけ: 仮モーターと決めつけない
+                self._lab(f"{r['kind']}: 機械の {r['axis']}軸のモーター番号が読めませんでした。製品のモーターか仮モーターか、"
+                          "アプリには分かりません。モーター番号は書かず、機械に入っている値のまま測ります。"
+                          "仮モーターを付けているときは「ひとつ前」から「社内の号機 ＋ 社内の仮モーター」を選んでください"
+                          "（機番の末尾が I になります）。", AMBER)
+                continue
+            self._lab(f"{r['kind']}: 機械の {r['axis']}軸のモーターは {mid}、製品のモーターは {r.get('pid') or '?'}。"
+                      "番号が違うので、仮モーターとして測ります（モーター番号は書きません。機番の末尾は I になります）。"
+                      "製品のモーターが付いているときは、通常の画面のかんたん作成で書きます（この画面ではまだ書けません）。", AMBER)
         if bad:
-            self._lab("使う軸を選んでください（" + (bad[0].get("why") or "合う軸が、機械にありません") + "）", AMBER)
+            why = bad[0].get("why") or "合う軸が、機械にありません"       # 同じ文を2回言わない（2026-12-13 写真の見直し）
+            self._lab(f"{bad[0]['kind']}: " + (why if "選んでください" in why else f"使う軸を選んでください（{why}）"), AMBER)
             self._change(render=False)
         elif any(r.get("confirm") for r in self.rows):
             # 容量が分からず、モーター番号（とギヤ比）で軸を仮に決めた: これでいくかを人に聞く（2026-12-12 利用者）
@@ -2289,6 +2537,7 @@ class MachineInPanel(QtWidgets.QWidget):
                     cmb.addItem(f"{r['kind']} → {a}軸" + (f"（機械: {info}）" if info else ""), a)
                 cmb.setCurrentIndex(cmb.findData(r["axis"]))
                 cmb.currentIndexChanged.connect(lambda _i, k=k, c=cmb: self._apply_axis(k, c.currentData()))
+                cmb.setStyleSheet(f"QComboBox {{ font-size:{self._fs(15)}px; padding:5px 8px; }}")   # 字が小さくて読めなかった（2026-12-13 写真の見直し）
                 self.extra.addWidget(cmb)
         self._btn("決める", self._render, "back")
         if render is False:
@@ -2637,11 +2886,13 @@ class MachineInPanel(QtWidgets.QWidget):
             self.b_main.setText(f"書く（{len(job['items'])} 件）")
             self.b_main.setEnabled(False)
         else:
-            self._lab("書けることを確かめました。", GREENB)
+            if self._outcome.get("state") != "ok":            # 確かめた直後は、下の文（確かめた結果）が同じことを言う
+                self._lab("書けることを確かめました。", GREENB)
             self.b_main.setText(f"書く（{len(job['items'])} 件）")
             self.b_main.setEnabled(not self._outcome.get("state") == "done")
         if self._outcome.get("text"):
-            self._msg(self._outcome["text"], RED if self._outcome.get("state") in ("protected", "failed", "stopped") else AMBER)
+            self._msg(self._outcome["text"], RED if self._outcome.get("state") in ("protected", "failed", "stopped") else
+                      GREENB if self._outcome.get("state") in ("ok", "done") else AMBER)
         if self._outcome.get("state") == "stopped" and self.trial_ok:
             # 書いている途中で止まった: 次の手を出す（洗い出し D9）。同じ値を書き直すので、書き終わった所はそのまま
             self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
@@ -3167,7 +3418,14 @@ class MachineInPanel(QtWidgets.QWidget):
         used = easy_flow.program_axes(M.prog_nc(self.prog_plan))
         st = dict(self.settings, focas_port=port) if port else self.settings
         names, det = axis_gate.read_machine(st, host, self.factory)
-        return axis_gate.gate(names, det, used or None)
+        g = axis_gate.gate(names, det, used or None)
+        care = {str(r.get("axis") or "").upper()[:1] for r in (self.rows or []) if r.get("axis")}
+        if len(care) >= 2 and g.get("state") == axis_gate.LEFT_ON:
+            # 製品の軸（傾斜・回転）が分かっている: 知らせるのは製品の「測らない方の軸」だけ。製品に関係ない軸
+            # （X・Y・B・C など）まで「取り外してください」と並べない（2026-12-13 流れの写真 No.041）
+            left = [a for a in g["left"] if a in care]
+            g = dict(g, left=left, state=axis_gate.LEFT_ON if left else axis_gate.OK, care=sorted(care))
+        return g
 
     def _prog_axis_ok(self, g):
         """測らない軸が有効のまま・読めないときは、大きい窓で止める（通常の画面の送る前の確かめと同じ。2026-12-05 写真で見つかった）。"""

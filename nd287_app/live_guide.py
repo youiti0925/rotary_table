@@ -164,10 +164,20 @@ def stall_watch(since_last, intervals):
 
 
 # ------------------------------------------------------------------ 実況
-def narration(key, done, total, *, elapsed=0.0, usual=None, usual_n=0, intervals=()):
-    """実況の行（上から 向き・何を測っているか・進み・あと何分）。"""
-    name = SERIES_NAME.get(key, "")
-    lines = dict(name=name, note=SERIES_NOTE.get(key, ""), count=f"{done} ／ {total} 点")
+def tilt_words(text):
+    """傾斜を測っているときの言い方（傾斜は回らないので「時計回り」「1周」と言わない。2026-12-13 流れの写真の見直し）。"""
+    return (text.replace("反時計回り（CCW）", "CCW の向き").replace("時計回り（CW）", "CW の向き")
+            .replace("テーブルを時計回りに少しずつ回して", "テーブルを少しずつ傾けて")
+            .replace("今度は反対向きに回して", "今度は反対向きに傾けて")
+            .replace("1周を大きな刻みで", "測る範囲を大きな刻みで"))
+
+
+def narration(key, done, total, *, elapsed=0.0, usual=None, usual_n=0, intervals=(), tilt=False):
+    """実況の行（上から 向き・何を測っているか・進み・あと何分）。tilt＝傾斜を測っている。"""
+    name, note = SERIES_NAME.get(key, ""), SERIES_NOTE.get(key, "")
+    if tilt:
+        name, note = tilt_words(name), tilt_words(note)
+    lines = dict(name=name, note=note, count=f"{done} ／ {total} 点")
     rem = remaining(elapsed, done, total, intervals)
     if rem is not None:
         lines["remain"] = "あと " + minutes_text(rem)

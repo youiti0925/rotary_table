@@ -135,7 +135,7 @@ class LiveWatch(QtCore.QObject):
         cur = seq.current()
         key = cur[0] if cur else ""
         lines = LG.narration(key, idx, len(seq), elapsed=now - self._t0, usual=self._usual[0], usual_n=self._usual[1],
-                             intervals=self._intervals)
+                             intervals=self._intervals, tilt=self._tilt())
         stall = LG.stall_watch(now - self._last_t, self._intervals)
         over = self._count_over(seq)
         ok = ("値は順に入っています。" if idx else "まだ値が入っていません。機械の前で測定プログラムを起動してください。")
@@ -169,6 +169,12 @@ class LiveWatch(QtCore.QObject):
         if not d:
             return ""
         return LG.step_watch(d[0], d[1], self._limit(key))
+
+    def _tilt(self):
+        try:
+            return bool(self.win.is_tilt())
+        except Exception:
+            return False
 
     def _count_over(self, seq):
         if not hasattr(seq, "order"):

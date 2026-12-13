@@ -1168,6 +1168,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if not self._unsaved_ok():
             return
         self.ctx["other_preset"] = {"query": self.ctx.get("two_axis_query"), "measure_tilt": kind == "傾斜"}
+        if self.ctx.get("connect_both"):
+            self.ctx["other_preset"]["connect_both"] = True
         for k in ("handoff", "finish_seen", "cycled", "cycled_in_wizard"):
             self.ctx.pop(k, None)
         self.history.append(self.i)
@@ -1191,6 +1193,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._render()
             return
         preset = {"query": self.ctx.get("two_axis_query") or self.ctx.get("last_query"), "measure_tilt": mode.startswith("傾斜")}
+        if self.ctx.get("connect_both"):     # 分割で「両方つなぐ」を選んでいた: 再現性でも同じ
+            preset["connect_both"] = True
         self.ctx["other_preset"] = preset
         self.ctx["choice_pref"] = "repeat"
         for k in ("handoff", "finish_seen", "cycled", "cycled_in_wizard"):
@@ -2199,6 +2203,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["other_preset"] = dict(query)
         elif query:
             self.ctx["other_preset"] = {"query": query, "measure_tilt": tilt}
+            try:                                           # 「両方つなぐ（2軸）」を選んでいたら、もどったときも残す（2026-12-13）
+                if self._wiz is not None and getattr(self._wiz, "connect_both", False):
+                    self.ctx["other_preset"]["connect_both"] = True
+            except Exception:
+                pass
 
         def go():
             if self._wiz is not None and not self._close_wizard():
@@ -3257,6 +3266,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 act.setEnabled(not done)
         self.b_back.setEnabled(bool(self.history))
         shown = [x for x in range(len(STEPS)) if x == self.i or (self.flow in STEPS[x]["fl"] and easy_flow.needed(STEPS[x]["id"], st, c))]
+        # 済んだ手順が数から抜けて「2／5」の次が「2／4」になっていた（2026-12-13 流れの写真）。一度出した手順は数に残す
+        seen = getattr(self, "_count_seen", None)
+        if seen is None or seen[0] != self.flow or self.i == 0:
+            seen = (self.flow, set())
+        seen[1].update(x for x in shown if self.flow in STEPS[x]["fl"])
+        self._count_seen = seen
+        shown = sorted(set(shown) | seen[1])
         self.lbl_count.setText(easy_flow.chapter_count(self.i, self.flow, shown))     # 「測る準備　2 ／ 4」（全体の通し番号は数が変わるのでやめた）
         self._set_bar()
 
@@ -3744,6 +3760,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     pass
             if self.ctx.get("choice_pref"):                  # 再現性を続けて測る: 再現性のプログラムを作る
                 env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
+            elif not env.get("choice_pref"):
+                # 測り方で選んだもの（分割／再現性／分割＋再現）に合わせる。分割を選んだのに、初めの選びが
+                # 「1本にまとめる（分割＋再現）」になっていた（2026-12-13 流れの写真 No.037）。人は頁で選び直せる
+                try:
+                    pref = ("one" if self.host.is_combined() else "repeat" if self.host.is_repeat() else "division")
+                    env = dict(env, choice_pref=pref)
+                except Exception:
+                    pass
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
                        skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine),   # つながらないときの別の道
@@ -3801,6 +3825,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._rz_after_wizard(res)
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
+        self.ctx["connect_both"] = bool(res.get("connect_both"))   # 続けて再現性・もう片方を測るとき、同じつなぎ方で始める
         if res.get("measure_kind"):                        # 2軸: 測った方を覚える（おつかれさまで「次にもう片方を測る」を出す）
             done = list(self.ctx.get("two_axis_done") or [])
             if res["measure_kind"] not in done:

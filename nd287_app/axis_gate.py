@@ -79,6 +79,10 @@ def headline(g):
 def detail(g):
     if g["state"] == OK:
         return "機械を読んで確かめました（有効な軸: " + ("・".join(f"{a}軸" for a in g["enabled"]) or "なし") + "）。"
+    if g["state"] == LEFT_ON and g.get("care"):         # 製品の軸が分かっている: 製品に関係ない軸を並べない（2026-12-13）
+        on = [a for a in g["enabled"] if a in g["care"]]
+        return ("この製品の軸で、いま有効なのは " + "・".join(f"{a}軸" for a in on) + "（機械のほかの軸は、ここでは見ていません）。"
+                "傾斜と回転を取り違えて動かすとケガをします。取り外すと、ここが自動で変わります。")
     if g["state"] == LEFT_ON:
         return ("有効な軸: " + "・".join(f"{a}軸" for a in g["enabled"]) + "。傾斜と回転を取り違えて動かすとケガをします。"
                 "取り外すと、ここが自動で変わります。")

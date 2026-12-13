@@ -5,6 +5,7 @@
 起動: `python -m nd287_app --self-shots <出すフォルダ> --flows`
 - 流れ1: 受注伝票番号あり・測定条件の登録なし・2軸だが傾斜軸だけ測る → 続けて再現性 → 分割と再現性をセットで登録
 - 流れ2: 伝票番号なし・型式だけ・登録なしの2軸・両軸を測る → 最後に登録
+- 流れ3: 伝票番号あり・社内の仮モーターを言って、リストから選ぶ（傾斜だけ仮モーター・回転は製品のモーター）→ 測って保存
 - 機械は偽物（tests の fake_fwlib／fake_client。実機にはつながない）。機械の操作（電源・つまみ・起動ボタン）は、
   その場面の案内の頁を写して、偽物の機械の状態を変えて進める。
 - 種類別の表・設定・控え・保存先は一時フォルダ（本番を書かない）。伝票番号・型式は共有の製品データを読むだけ。
@@ -318,6 +319,7 @@ def run(settings, out, say, pump, inside, Poller):
 
     def seiban_in(F, p, no):
         F.snap()
+        F.machine_no = no
         p.e_seiban.setText(no)
         p._search()
         pump(25)
@@ -370,7 +372,7 @@ def run(settings, out, say, pump, inside, Poller):
                 return u
         raise Stuck("号機の一覧が空です")
 
-    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division"):
+    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division", temp=None):
         """機械に入れる画面（中の頁）を、最後（プログラムを送り終えて、測る準備へ）まで、順に押して進める。"""
         d = F.d
         last = ""
@@ -401,10 +403,32 @@ def run(settings, out, say, pump, inside, Poller):
                 p.b_main.click()
                 pump(15)
                 F.did(f"「{t}」を押した")
+            elif pg == "how" and temp:
+                p._how_btns["temp"].click()
+                pump(15)
+                F.did("「社内の号機 ＋ 社内の仮モーター」を押した（製品のモーターの代わりに、社内のモーターを付けて回す）")
+            elif pg == "motor":
+                picked = []
+                for kd, lst in p.lst_tm.items():           # 製品ごとのリストから選ぶ（temp に無い軸は「製品のモーターのまま」）
+                    want = temp.get(kd, "product")
+                    row = next((i for i in range(lst.count()) if lst.item(i).data(0x0100) == want), None)
+                    if row is None:
+                        raise Stuck(f"仮モーターのリストに {want} がありません（{kd}）")
+                    lst.setCurrentRow(row)
+                    pump(6)
+                    picked.append(f"{kd}: {lst.item(row).text().split('　社内')[0]}")
+                F.did("リストから選んだ（" + "／".join(picked) + "）")
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("仮モーターを選んだのに「号機の一覧へ」が押せません: " + p.lbl_tm.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
             elif pg == "how":
                 p._how_choose("unit")
                 pump(15)
-                F.did("「社内の号機」を押した")
+                F.did("「社内の号機 ＋ 製品のモーター」を押した")
             elif pg == "unit":
                 u = pick_unit(p)
                 if u != UNIT:                               # この製品に合う号機が別の番号のとき: 偽の機械を、その号機のつもりにする
@@ -517,12 +541,14 @@ def run(settings, out, say, pump, inside, Poller):
 
     def fill_fields(F):
         d, w = F.d, F.w
-        w.e_machine.setText("50015213")
+        no = getattr(F, "machine_no", "") or "50015213"
+        w.e_machine.setText(no)
         w.e_operator.setText("試験")
         w.e_temp.setText("20")
         pump(10)
         d._refresh()
-        F.did("機番・名前・温度を入れた（機番は伝票番号と同じ 50015213／名前 試験／温度 20）")
+        same = "機番は伝票番号と同じ " if getattr(F, "machine_no", "") else "機番 "
+        F.did(f"機番・名前・温度を入れた（{same}{no}／名前 試験／温度 20）")
         txt, _i = F.press_next()
         F.did(f"「{txt}」を押した")
 
@@ -597,7 +623,7 @@ def run(settings, out, say, pump, inside, Poller):
 
     def post_handlers():
         return {
-            "axis_on": machine_h("操作盤の「軸取り外し」で、傾斜軸・回転軸の両方を有効の向きにした", detached=[]),
+            "axis_on": machine_h("操作盤の「軸取り外し」で、使う軸を有効の向きにした（練習の機械は、測らない軸も有効のままです。あとの頁で取り外します）", detached=[]),
             "fields": lambda F: fill_fields(F),
             "dial_mem": machine_h("つまみを「メモリ運転」に合わせた", aut=1),
             "prog_select": press_h("プログラムを①→②→③で呼び出した → "),
@@ -680,6 +706,47 @@ def run(settings, out, say, pump, inside, Poller):
             drive(F, post_handlers(), ("finish",))
             F.snap()
             register_and_show(F)
+        finally:
+            F.close()
+        return F
+
+    def flow3():
+        """仮モーター: 伝票番号から入り、社内の仮モーターを言って、リストから選ぶ（2026-12-13 利用者）。"""
+        import os
+        F = Flow("流れ3", "受注伝票番号あり・2軸の傾斜を測る・製品のモーターの代わりに社内の仮モーターを付けて回す（リストから選ぶ）")
+        made.append(F)
+        F.open()
+        try:
+            walk_front(F)
+            p = panel(F)
+            seiban_in(F, p, os.environ.get("FLOW3_SEIBAN", "50015213"))
+            F.snap()
+            if p.two_axis():
+                p._measure_pick(True)
+                pump(10)
+                F.did("「傾斜を測る」を押した")
+                F.snap()
+                p._connect_pick(True)
+                pump(10)
+                F.did("「両方つなぐ（2軸）」を押した")
+            F.snap()
+            F.did("「モーター」を押した（測る種類）")
+            p._cond_pick_kind("セミ・モーター")
+            pump(10)
+            F.snap()
+            F.did("「" + click(F, "測り方を決める") + "」を押した")
+            pump(20)
+            F.snap()
+            try:
+                F.did("「" + click(F, "今回だけ手で入れる") + "」を押した")
+            except Stuck:
+                say("　（「今回だけ手で入れる」は出ませんでした。この型式に登録があるのかもしれません）")
+            drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
+            no = os.environ.get("FLOW3_MOTOR", "293")
+            wizard_drive(F, temp={"傾斜": no, "回転": no} if not p.two_axis() else {"傾斜": no})
+            F.poller.set(aut=0, run=0, emergency=0, detached=[])
+            drive(F, post_handlers(), ("finish",))
+            F.snap()
         finally:
             F.close()
         return F
@@ -846,7 +913,7 @@ def run(settings, out, say, pump, inside, Poller):
     try:
         only = __import__("os").environ.get("FLOWS_ONLY", "")
         flows_done = []
-        for fn, key in ((flow1, "1"), (flow2, "2")):
+        for fn, key in ((flow1, "1"), (flow2, "2"), (flow3, "3")):
             if only and only != key:
                 continue
             try:

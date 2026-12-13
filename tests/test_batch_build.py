@@ -221,6 +221,12 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         from nd287_app import serial_suffix_ui as U
         self.assertEqual(self._check(lambda s: U.SuffixDialog(None, "123456")), [])
 
+    def test_temp_motor_dialog(self):
+        """仮モーターをリストから選ぶ窓（2026-12-13）。2軸（リスト2つ）でも収まる。"""
+        from nd287_app import temp_motor as TM, temp_motor_ui as U
+        items = TM.load()
+        self.assertEqual(self._check(lambda s: U.TempMotorDialog(None, items, ["273"], names=["傾斜", "回転"])), [])
+
     def test_product_pick_dialog(self):
         """型式で製品データを探して選ぶ一覧（伝票番号が無い修理品など）。行が入った状態でも収まる。"""
         from nd287_app import product_pick_ui as U

@@ -1386,7 +1386,7 @@ class TestDriveKindSkipsUnit(PanelBase):
         self.assertEqual(p.page, "how")
         self.assertIn("選ばれています", p._how_btns["drive"].text())
         self.assertNotIn("選ばれています", p._how_btns["unit"].text())
-        self.assertFalse(p.b_main.isEnabled())
+        self.assertTrue(p.b_main.isEnabled())               # 選ばれているものでよければ「次へ」で進める（2026-12-13）
         p._how_choose("other")
         self.assertEqual(skipped, [1])
         self.assertEqual(p.page, "how")                      # ここでは先へ進めない（飛ばすのは画面の側）

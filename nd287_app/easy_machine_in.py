@@ -300,9 +300,22 @@ def axes_summary(probe):
 
 
 # ------------------------------------------------------------------ 決める
-def decide_rows(products, probe, ctl):
+def decide_rows(products, probe, ctl, motors=None):
     """製品ごとの {"kind","axis","alternatives","why","motor","motor_id","pid"}。
-    軸は choose_axes（400V×2 もそこ）。モーターは「決めた軸の 2020 が製品の 2020 と同じなら製品、違えば仮（機械のいまの番号）」。"""
+    軸は choose_axes（400V×2 もそこ）。モーターは「決めた軸の 2020 が製品の 2020 と同じなら製品、違えば仮（機械のいまの番号）」。
+    motors（2026-12-13）: 製品と同じ順の、人が先に言った仮モーター（temp_motor.find の戻り。番号が分からないときは {}）か
+    None（製品のモーター）。仮モーターを言った製品は、軸を仮モーターの容量・番号で探し、機械の 2020 が何であっても仮モーター扱い。"""
+    motors = list(motors or [])
+    motors += [None] * (len(products) - len(motors))
+    said = [m is not None for m in motors]
+    orig = products
+    products = []
+    for p, m in zip(orig, motors):                         # 軸を探す元を、仮モーターの容量・電圧・番号にする（製品の値は pid に残す）
+        q = dict(p)
+        if m is not None:
+            q.update(cap=m.get("cap") or "", voltage=m.get("voltage") or "", motor_id=m.get("no") or "",
+                     _pid=p.get("motor_id") or "")
+        products.append(q)
     # マスタの電圧は「AC200V」、製品は「200V」。choose_axes は文字の一致で見るので、数字＋Vにそろえて渡す
     # （machine_decide のすき間。そろえないと、200V の製品でも読み替えを試して軸が決まらない）
     m = re.search(r"(\d+)\s*V", str(getattr(ctl, "voltage", "") or "").upper()) if ctl is not None else None
@@ -314,6 +327,9 @@ def decide_rows(products, probe, ctl):
     for p, c in zip(products, chosen):
         rows.append({"kind": p.get("kind") or "", "axis": c["axis"], "alternatives": list(c["alternatives"]),
                      "why": c["why"], "pid": str(p.get("motor_id") or "").strip()})
+    for r, m, p in zip(rows, motors, products):
+        if m is not None:                                  # pid は「機械の軸に入っているはずの番号」＝仮モーターの番号（軸を探すため）
+            r["said_temp"], r["temp"], r["product_pid"] = True, dict(m), str(p.get("_pid") or "").strip()
     # 容量で決めた軸でも、ギヤ比（2084/2085）が製品と違い、ほかの候補の軸と合うなら、合う方にする（2026-12-12 29号機の TWA-200:
     # Z・A とも 40A・モーター 273。容量だけだと傾斜→Z になるが、機械の A は 1/250 で製品の傾斜と同じ）。決めたことは人が確かめる
     gears = [_product_gear(p.get("values") or {}, p.get("gear")) for p in prods]
@@ -354,15 +370,15 @@ def decide_rows(products, probe, ctl):
         same0 = [a for a in free0 if r["pid"] and _machine_motor(probe, a) == r["pid"]]
         r["alternatives"] = same0 + [a for a in free0 if a not in same0]
         same = [a for a in same0 if a in free]
-        lead = ("製品の容量が分かりません（製品データにありません）" if not p["cap"]
-                else f"容量 {p['cap']} の軸が機械にありません")
+        lead = (("仮モーターの容量が分かりません" if r.get("said_temp") else "製品の容量が分かりません（製品データにありません）")
+                if not p["cap"] else f"容量 {p['cap']} の軸が機械にありません")
         if same:
             gear = _product_gear(p.get("values") or {}, p.get("gear"))
             by_gear = [a for a in same if gear and _machine_gear(probe, a) == gear]
             pick = (by_gear or same)[0]
             free.remove(pick)
             r["axis"], r["confirm"] = pick, True
-            r["why"] = (f"{lead}。機械のモーター番号が製品と同じ（{r['pid']}）"
+            r["why"] = (f"{lead}。機械のモーター番号が{'選んだ仮モーター' if r.get('said_temp') else '製品'}と同じ（{r['pid']}）"
                         + (f"・ギヤ比も同じ（{gear[0]}/{gear[1]}）" if pick in by_gear else "") + "の軸にしました。違えば変えてください")
         else:
             r["why"] = f"{lead}。モーター番号が同じ軸もありません。使う軸を選んでください（仮モーターなら、付けた軸）"
@@ -427,10 +443,15 @@ def set_motors(rows, probe):
     for r in rows:
         r["info"] = axis_label(probe, r["axis"])           # 画面に出す「機械: モーター 273・40A」
         mid = _machine_motor(probe, r["axis"])
-        if r["pid"] and mid and r["pid"] == mid:
+        if r.get("said_temp"):                             # 人が仮モーターと言った: 機械の番号が何でも仮（2020 は書かない）
+            want = str((r.get("temp") or {}).get("no") or "")
+            r.update(motor="temp", motor_id=mid, temp_differs=bool(want and mid and want != mid))
+        elif r["pid"] and mid and r["pid"] == mid:
             r.update(motor="product", motor_id=mid)
         else:
-            r.update(motor="temp", motor_id=mid)
+            # 番号が違う → 仮モーター。機械の番号が読めない／製品の番号が分からないときも 2020 は書かない（motor は "temp" のまま）が、
+            # 「仮モーター」とは言わない（motor_unread。機番の末尾を I にしない。2026-12-13 流れの写真 No.029・045）
+            r.update(motor="temp", motor_id=mid, motor_unread=bool(r["axis"]) and not (mid and r["pid"]))
     return rows
 
 
@@ -472,8 +493,16 @@ def card_text(idn, rows):
     for r in rows:
         parts.append((f"{r['kind']}→{r['axis']}軸" + (f"（{r['info']}）" if r.get("info") else "")) if r["axis"]
                      else f"{r['kind']}→（軸が決まりません）")
-    mot = "／".join(f"仮（{r['motor_id']}）" if r["motor"] == "temp" and r["motor_id"] else
-                    "仮" if r["motor"] == "temp" else "製品" for r in rows)
+    def mot_of(r):
+        if r.get("said_temp"):                             # 人が先に言った仮モーター: 選んだ型式を出す（無ければ機械の番号）
+            name = str((r.get("temp") or {}).get("model") or "")
+            return f"仮（{name or r['motor_id']}）" if (name or r["motor_id"]) else "仮"
+        if not r["axis"]:
+            return "軸を選ぶと出ます"                      # 軸が決まらないうちは、機械の番号と比べられない（「仮」と言わない）
+        if r.get("motor_unread"):
+            return "番号が読めません（機械のまま）"
+        return f"仮（{r['motor_id']}）" if r["motor"] == "temp" and r["motor_id"] else "仮" if r["motor"] == "temp" else "製品"
+    mot = "／".join(mot_of(r) for r in rows)
     parts.append(f"モーター：{mot}")
     return "　".join(parts)
 
@@ -683,7 +712,7 @@ def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
             if save:
                 save(settings)
         done += 1
-    return {"state": "ok", "n": done, "text": f"書けました（今と同じ値を {done} 件書いて、読み戻しも合いました）", "reasons": []}
+    return {"state": "ok", "n": done, "text": f"書けることを確かめました（今と同じ値を {done} 件書いて、読み戻しも合いました）。製品の値は、まだ書いていません。下の「書く」を押すと書きます。", "reasons": []}
 
 
 def run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None, cancel=None):

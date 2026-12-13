@@ -434,8 +434,8 @@ class ChapterBar(QtWidgets.QWidget):
                 p.setBrush(col)
                 p.drawRoundedRect(QtCore.QRectF(x, 0, w * (1.0 if done else self._p[k]), 6), 3, 3)
             p.setPen(QtGui.QColor("#16864C" if done else ("#17212B" if k == self._cur else "#5A6876")))
-            p.drawText(QtCore.QRectF(x, 12, w, 24), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
-                       f"{k + 1} {name}")
+            label = p.fontMetrics().elidedText(f"{k + 1} {name}", QtCore.Qt.ElideRight, int(w))   # 狭いときは「…」で略す（右が切れて読めなかった）
+            p.drawText(QtCore.QRectF(x, 12, w, 24), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, label)
 
 
 class _CountLabel(QtWidgets.QLabel):

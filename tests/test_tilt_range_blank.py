@@ -92,6 +92,17 @@ class TestTiltRangeBlank(unittest.TestCase):
         self.w.on_model_entered()
         self.assertTrue(self.w.tilt_range_unconfirmed())
 
+    def test_tilt_repeat_positions_inside_division_range(self):
+        """傾斜の再現性の位置は、分割の範囲の中（0〜90° なら 0・30・60・90°）。回転の 0・90・180・270° のままにしない（2026-12-13 流れの写真）。"""
+        self._enter_cond_div()
+        sp = self.d._cond_spins
+        sp["wstart"].setValue(0.0)
+        sp["wend"].setValue(90.0)
+        self.assertEqual(list(self.w.repeat_blocks()), [0.0, 30.0, 60.0, 90.0])
+        self.w.easy_cond_set("rend", 60.0)                   # 人が入れた位置は、分割の範囲で置き換えない
+        self.w._tilt_repeat_from_division()
+        self.assertEqual(self.w.e_rend.value(), 60.0)
+
 
 if __name__ == "__main__":
     unittest.main()

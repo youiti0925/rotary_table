@@ -2060,7 +2060,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
         # もう選んである（製品の頁などで）ときは、聞き直す言い方にしない（2026-12-13 流れの写真）
-        head = QtWidgets.QLabel("測定の種類（選んであります。変えるときだけ押します）" if (st.get("chosen") or st.get("kind"))
+        head = QtWidgets.QLabel("測定の種類:" if (st.get("chosen") or st.get("kind"))
                                 else "どの種類で測りますか？")
         head.setObjectName("kind_head_free")
         head.setToolTip("モーター・駆動装置はセミクロ、フルクロはスケール付きです。機械につながっていれば、"
@@ -2139,7 +2139,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         kinds = st.get("all") or st.get("kinds") or []
         chosen = st.get("chosen") or st.get("kind")
         head = QtWidgets.QLabel((f"【{axis_label}】" if axis_label else "") +
-                                ("測定の種類（選んであります。変えるときだけ押します）" if chosen else "どの種類で測りますか？"))
+                                ("測定の種類:" if chosen else "どの種類で測りますか？"))
         head.setObjectName("kind_head_" + axis)
         head.setWordWrap(True)
         head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
@@ -3244,7 +3244,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 if b:
                     label = b
         elif sid == "cond_done" and self.ctx.get("cond_return") is not None:
-            label, go, enabled = "測る手順へもどる ▶", True, True      # 先へ進む大きいボタンが「◀ もどる」だった（2026-12-13 流れの写真）
+            label, go, enabled = "測る手順へ ▶", True, True      # 先へ進む大きいボタンが「◀ もどる」だった（2026-12-13 流れの写真）
         elif sid == "alarm_look" and getattr(self, "_alarm_return", None):
             label, go, enabled = "もとの手順にもどる", True, True
         elif sid in ("output", "alarm_look", "prog_done", "cond_done"):
@@ -3278,12 +3278,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_back.setEnabled(bool(self.history))
         shown = [x for x in range(len(STEPS)) if x == self.i or (self.flow in STEPS[x]["fl"] and easy_flow.needed(STEPS[x]["id"], st, c))]
         # 済んだ手順が数から抜けて「2／5」の次が「2／4」になっていた（2026-12-13 流れの写真）。一度出した手順は数に残す
-        seen = getattr(self, "_count_seen", None)
-        if seen is None or seen[0] != self.flow or self.i == 0:
-            seen = (self.flow, set())
-        seen[1].update(x for x in shown if self.flow in STEPS[x]["fl"])
-        self._count_seen = seen
-        shown = sorted(set(shown) | seen[1])
+        if self.i == 0 or not hasattr(self, "_count_seen"):
+            self._count_seen = {}
+        seen = self._count_seen.setdefault(self.flow, set())
+        seen.update(x for x in shown if self.flow in STEPS[x]["fl"])
+        shown = sorted(set(shown) | seen)
         self.lbl_count.setText(easy_flow.chapter_count(self.i, self.flow, shown))     # 「測る準備　2 ／ 4」（全体の通し番号は数が変わるのでやめた）
         self._set_bar()
 
@@ -3293,12 +3292,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if f == "cond" and self.ctx.get("cond_once_flow"):
             chapters = tuple("今回だけ" if c == "登録" else c for c in chapters)   # 登録しないのに「登録」の段が進んでいた（洗い出し B10）
         cur = STEPS[self.i]["fl"].get(f, 0)
-        seen = getattr(self, "_bar_seen", None)
-        if seen is None or seen[0] != f or self.i == 0:
-            seen = self._bar_seen = (f, set())
-        seen[1].add(cur)
+        # 流れごとに覚える（測り方を決める流れへ寄り道してもどったとき、通った「用意」が灰色になっていた。2026-12-13）
+        if self.i == 0 or not hasattr(self, "_bar_seen"):
+            self._bar_seen = {}
+        seen = self._bar_seen.setdefault(f, set())
+        seen.add(cur)
         self.bar.set_progress(easy_flow.chapter_progress(self.i, f), cur, chapters,
-                              skipped={c for c in range(cur) if c not in seen[1]})
+                              skipped={c for c in range(cur) if c not in seen})
 
     def _update_strip(self):
         w = self._wiz

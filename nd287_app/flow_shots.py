@@ -698,7 +698,7 @@ def run(settings, out, say, pump, inside, Poller):
             register_only(F)                       # 傾斜の分割の測定条件を登録（ここで登録しておくと、再現性のあとで1組になる）
             F.snap()
             # 続けて再現性も測る（保存後の表の「▶ 次はこれ」）
-            F.did("「▶ 次はこれ」（傾斜再現性）を押した（同じ製品・同じ号機のまま、再現性のプログラムを送り直す）")
+            F.did("「▶ 次はこれ」（傾斜再現性）を押した（同じ製品で再現性へ。製品・号機は前回のものが選んであり、つないで確かめ直してから再現性のプログラムを送る）")
             click(F, "次はこれ")
             pump(30)
             F.poller.set(aut=0, run=0)
@@ -878,7 +878,7 @@ def run(settings, out, say, pump, inside, Poller):
             F.snap()
             register_only(F)
             F.snap()
-            F.did("「▶ 次はこれ」（回転）を押した（同じ製品・同じ号機のまま、回転のプログラムを送り直す）")
+            F.did("「▶ 次はこれ」（回転）を押した（同じ製品で回転へ。号機は前回のものが選んであり、つないで確かめ直してから回転のプログラムを送る）")
             click_acc(F, "次に回転を測る")
             pump(30)
             F.poller.set(aut=0, run=0)

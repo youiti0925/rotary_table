@@ -2451,7 +2451,8 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_text.setStyleSheet(f"font-size:{self._fs(20)}px; font-weight:bold; background:#FFFFFF; border:1px solid #D5DBE1; border-radius:12px; padding:14px;")
         bad = [r for r in self.rows if not r["axis"]]
         self.art.set_svg(easy_art.kinds([(r["kind"], f"{r['axis']}軸" if r["axis"] else "未定") for r in self.rows], ok=not bad))
-        self._lab(M.reason_line(self.rows), f"color:#5A6876; font-size:{self._fs(13)}px;")
+        if not any(not r["axis"] for r in self.rows):     # 軸が決まらないときは、下の黄色が同じ理由を言う（2回出していた。2026-12-13）
+            self._lab(M.reason_line(self.rows), f"color:#5A6876; font-size:{self._fs(13)}px;")
         self._semi_notes()
         probe = (self.rd or {}).get("probe") or {}
         table = "／".join(f"{a} {M.axis_label(probe, a)}" for a in [M.AXES[i - 1] for i in sorted((probe.get("axes") or {})) if 0 < i <= len(M.AXES)] if M.axis_label(probe, a))
@@ -2488,8 +2489,11 @@ class MachineInPanel(QtWidgets.QWidget):
                       "番号が違うので、仮モーターとして測ります（モーター番号は書きません。機番の末尾は I になります）。"
                       "製品のモーターが付いているときは、通常の画面のかんたん作成で書きます（この画面ではまだ書けません）。", AMBER)
         if bad:
-            why = bad[0].get("why") or "合う軸が、機械にありません"       # 同じ文を2回言わない（2026-12-13 写真の見直し）
-            self._lab(f"{bad[0]['kind']}: " + (why if "選んでください" in why else f"使う軸を選んでください（{why}）"), AMBER)
+            lines = []
+            for b in bad:                                    # 同じ文を2回言わない・決まらない製品ごとに1行（2026-12-13 写真の見直し）
+                why = b.get("why") or "合う軸が、機械にありません"
+                lines.append(f"{b['kind']}: " + (why if "選んでください" in why else f"使う軸を選んでください（{why}）"))
+            self._lab("\n".join(lines), AMBER)
             self._change(render=False)
         elif any(r.get("confirm") for r in self.rows):
             # 容量が分からず、モーター番号（とギヤ比）で軸を仮に決めた: これでいくかを人に聞く（2026-12-12 利用者）
@@ -2889,7 +2893,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._lab("非常停止が" + ("まだ押されていません。押すと、ここが緑になります。" if want == 1
                                         else "押されたままです。もどすと、ここが緑になります。"), RED)
         if not self.trial_ok:
-            tb = self._btn(f"書けるか確かめる（今と同じ値を{n}件書きます）", self._do_trial)
+            tb = self._btn(f"書けるか確かめる（同じ値を{n}件）", self._do_trial)      # 長くて頭が切れていた（2026-12-13）
             if tb is not None:
                 tb.setEnabled(ready)
             self.b_main.setText(f"書く（{len(job['items'])} 件）")

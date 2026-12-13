@@ -502,7 +502,8 @@ def card_text(idn, rows):
         if r.get("motor_unread"):
             return "番号が読めません（機械のまま）"
         return f"仮（{r['motor_id']}）" if r["motor"] == "temp" and r["motor_id"] else "仮" if r["motor"] == "temp" else "製品"
-    mot = "／".join(mot_of(r) for r in rows)
+    ms = [mot_of(r) for r in rows]
+    mot = ms[0] if ms and len(set(ms)) == 1 and len(ms) > 1 and not any(r.get("said_temp") for r in rows) else "／".join(ms)   # 同じ言葉を2回並べない
     parts.append(f"モーター：{mot}")
     return "　".join(parts)
 

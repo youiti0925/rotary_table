@@ -16043,7 +16043,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_rend.setValue(r["end"])
                 msgs.append(f"再現性 {r['blocks_n']}箇所×{r['repeats']}回")
             else:
-                msgs.append("この種類の再現性は登録されていません")
+                msgs.append("この種類の再現性は登録されていません" +
+                            ("（傾斜: 位置は分割の範囲の中にしました）" if self._tilt_repeat_from_division() else ""))
         self.statusBar().showMessage(f"{text} " + "・".join(msgs), 15000)
         return True
 
@@ -18140,6 +18141,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
         self._easy_range_set = set()               # 初めの値を入れ直しただけで、人の入力ではない
+        self._easy_rep_set = False
         self._tilt_range_ok = False
 
     def easy_cond_get(self):
@@ -18155,6 +18157,21 @@ class MainWindow(QtWidgets.QMainWindow):
             got.add(key)
             if {"wstart", "wend"} <= got:
                 self._tilt_range_ok = True
+                self._tilt_repeat_from_division()
+        if key in ("rstart", "rend"):                # 人が再現性の位置を入れた: 分割の範囲で置き換えない
+            self._easy_rep_set = True
+
+    def _tilt_repeat_from_division(self):
+        """傾斜の再現性の位置は、分割で測った範囲の中（2026-12-05 利用者「傾斜軸は分割で測った範囲」）。
+        登録も人の入力も無いのに、回転の初めの値 0・90・180・270° のまま出ていた（2026-12-13 流れの写真: 傾斜 0〜90° なのに 180°・270°）。"""
+        if not self.is_tilt() or getattr(self, "_easy_rep_set", False) or not getattr(self, "_tilt_range_ok", False):
+            return False
+        lo, hi = sorted((self.e_wstart.value(), self.e_wend.value()))
+        if hi <= lo:
+            return False
+        self.e_rstart.setValue(lo)
+        self.e_rend.setValue(hi)
+        return True
 
     def easy_tilt_range_pending(self):
         """傾斜の測る範囲がまだ決まっていない（登録も、人の入力も無い）か。はじめてモードの「分割の条件」が、仮の数字を見せず空欄にする。"""

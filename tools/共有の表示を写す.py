@@ -102,7 +102,7 @@ if mp.exists():
 st2 = make_settings(REAL + "_つながらない試し")
 t0 = time.time()
 rep2 = SU.startup(st2, app)
-say(f"② 起動時: つながり={rep2.connected}（{time.time() - t0:.1f} 秒であきらめた）最後に合わせた={rep2.last_ok}")
+say(f"② 起動時: つながり={rep2.connected}（{time.time() - t0:.1f} 秒で打ち切った）最後に合わせた={rep2.last_ok}")
 shot("2_つながっていない", st2, rep2)
 
 # ③ 新しい版がある（共有の代わりの一時フォルダ）

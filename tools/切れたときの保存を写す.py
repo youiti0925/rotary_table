@@ -71,7 +71,7 @@ def shot(win, tag):
 
 shutil.copytree(HERE.parent / "マスタ", TMP / "マスタ")    # 前に共有から写してあったマスタの代わり（切れていても、これで動く）
 rep = SU.startup(st, app)
-say(f"起動: 共有につながり={rep.connected}（切れている扱い）・検査表のフォルダ={CUT_K}")
+say(f"起動: 共有につながり={rep.connected}（切断状態として扱う）・検査表のフォルダ={CUT_K}")
 win = G.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
 win.sync_to_webapp = lambda *a, **k: None
 panel = SU.attach(win, st, rep)
@@ -95,7 +95,7 @@ say(f"測り終えた: {win.seq.done()}（{n} 点）")
 win._ask_overwrite = lambda existing, x_name: "cancel"
 t0 = time.time()
 win.save()
-say(f"セーブ: {time.time() - t0:.1f} 秒（切れた網で待たされていないか）")
+say(f"保存: {time.time() - t0:.1f} 秒（切断中のネットワークで待たされていないか）")
 csvs = list((TMP / "測定データ").rglob("*.csv"))
 say(f"このPCの測定データ: {[p.name for p in csvs]}")
 say(f"送り待ち: {OB.labels(TMP)}")

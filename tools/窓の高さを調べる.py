@@ -33,7 +33,7 @@ def snap(tag):
     lines.append(
         f"{tag}: 最大={win.isMaximized()} 中身=({g.x()},{g.y()},{g.width()}x{g.height()}) "
         f"枠込み=({f.x()},{f.y()},{f.width()}x{f.height()}) 画面={s.width()}x{s.height()} "
-        f"使える所=({a.x()},{a.y()},{a.width()}x{a.height()}) 倍率={scr.devicePixelRatio()} "
+        f"使える範囲=({a.x()},{a.y()},{a.width()}x{a.height()}) 倍率={scr.devicePixelRatio()} "
         f"最低(hint)={win.minimumSizeHint().width()}x{win.minimumSizeHint().height()} "
         f"最低(設定)={win.minimumSize().width()}x{win.minimumSize().height()} "
         f"下の帯の下端={sb_bottom} グラフ={win.plots_widget.height()} "
@@ -46,9 +46,9 @@ def snap(tag):
     lines.append(
         f"  幅: 窓の中身={g.width()} 左の列(グラフ)={win.plots_widget.width()} "
         f"測定条件の見える幅={cs.viewport().width()} 必要={win.cond_group.sizeHint().width()} 最低={win.cond_group.minimumSizeHint().width()} "
-        f"横バー={'出' if cs.horizontalScrollBar().isVisible() else '無'}(最大{cs.horizontalScrollBar().maximum()}) / "
+        f"横スクロールバー={'出' if cs.horizontalScrollBar().isVisible() else '無'}(最大{cs.horizontalScrollBar().maximum()}) / "
         f"操作の帯の見える幅={bs.viewport().width()} 必要={bs.widget().sizeHint().width()} "
-        f"横バー={'出' if bs.horizontalScrollBar().isVisible() else '無'}(最大{bs.horizontalScrollBar().maximum()}) / "
+        f"横スクロールバー={'出' if bs.horizontalScrollBar().isVisible() else '無'}(最大{bs.horizontalScrollBar().maximum()}) / "
         f"右の列={rs.width()} / 字={fnt.family()} {fnt.pointSizeF():g}pt 画面の点の数の倍率={scr.devicePixelRatio()} 論理DPI={scr.logicalDotsPerInch():g}")
 
 
@@ -66,7 +66,7 @@ def win32(w):
         u.SystemParametersInfoW(0x0030, 0, ctypes.byref(wa), 0)       # SPI_GETWORKAREA
         return (f"Win窓=({r.left},{r.top})-({r.right},{r.bottom}) Win中身の左上=({pt.x},{pt.y}) "
                 f"Win中身={c.right}x{c.bottom} Win中身の下端={pt.y + c.bottom} "
-                f"Win使える所=({wa.left},{wa.top})-({wa.right},{wa.bottom}) Win最大={bool(u.IsZoomed(hwnd))}")
+                f"Win使える範囲=({wa.left},{wa.top})-({wa.right},{wa.bottom}) Win最大={bool(u.IsZoomed(hwnd))}")
     except Exception as e:
         return f"Win=読めない({e})"
 

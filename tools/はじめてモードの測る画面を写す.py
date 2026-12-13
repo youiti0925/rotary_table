@@ -38,7 +38,7 @@ app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 G.apply_font(app, 7)
 G.apply_theme(app, "ネイビー・コーポレート")
 scr = app.primaryScreen()
-say(f"画面: 使える所 {scr.availableGeometry().width()}x{scr.availableGeometry().height()}　倍率 {scr.devicePixelRatio()}")
+say(f"画面: 使える範囲 {scr.availableGeometry().width()}x{scr.availableGeometry().height()}　倍率 {scr.devicePixelRatio()}")
 
 for cand in (ROOT / "写真" / "detach.jpg", HERE / "detach.jpg"):   # 軸取り外しの写真
     if cand.is_file():
@@ -131,7 +131,7 @@ def run(tag, model, mode, axes, steps, n):
     d._pending_next = False
     d._after_measuring()
     snap("summary")
-    say(f"　結果の画面: {d.v_summary.lbl_verdict.text()}　表のます {len(d.v_summary.cells)}　赤 {sum(1 for _t, r in d.v_summary.cells if r)}")
+    say(f"　結果の画面: {d.v_summary.lbl_verdict.text()}　表のセル {len(d.v_summary.cells)}　赤 {sum(1 for _t, r in d.v_summary.cells if r)}")
     d._next()
     snap("save")
     w.saved = True
@@ -150,4 +150,4 @@ run("1分割", "RNA-250R", "", [("回転", "Z")], ["cond_check", "fields", "axis
 run("2再現性_登録なし", "ABC-999", "回転再現性", [("回転", "Z")], ["cond_check"], 30)
 run("3分割と再現_2軸", "RNA-250R", "回転分割+再現", [("回転", "Z"), ("傾斜", "X")], ["axis_on"], 120)
 (OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
-say(f"出した所: {OUT}")
+say(f"出力先: {OUT}")

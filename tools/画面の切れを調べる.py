@@ -67,7 +67,7 @@ def audit(tag, root):
         if isinstance(w, QtWidgets.QAbstractScrollArea):
             hb = w.horizontalScrollBar()
             if hb.isVisible() and hb.maximum() > 0 and not isinstance(w, (QtWidgets.QTableWidget, QtWidgets.QTextEdit)):
-                say(f"  [{tag}] 横の動かし棒: {name(w)} {w.width()}x{w.height()} 余り{hb.maximum()}"); n += 1
+                say(f"  [{tag}] 横スクロールバー: {name(w)} {w.width()}x{w.height()} 余り{hb.maximum()}"); n += 1
         if isinstance(w, TYPES):
             if isinstance(w, QtWidgets.QLabel) and (w.wordWrap() or not w.text()):
                 continue
@@ -90,7 +90,7 @@ for _ in range(40):
     app.processEvents()
     QtCore.QThread.msleep(25)
 say(f"画面 {app.primaryScreen().size().width()}x{app.primaryScreen().size().height()} 倍率 {app.primaryScreen().devicePixelRatio()}"
-    f" 使える所 {app.primaryScreen().availableGeometry().width()}x{app.primaryScreen().availableGeometry().height()}")
+    f" 使える範囲 {app.primaryScreen().availableGeometry().width()}x{app.primaryScreen().availableGeometry().height()}")
 audit("main_00_empty", win)
 win.e_model.setText("TEST-1"); win.e_machine.setText("123456"); win.on_model_entered()
 audit("main_01_model", win)

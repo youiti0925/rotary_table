@@ -437,8 +437,32 @@ class ChapterBar(QtWidgets.QWidget):
                 p.setBrush(col)
                 p.drawRoundedRect(QtCore.QRectF(x, 0, w * (1.0 if done else self._p[k]), 6), 3, 3)
             p.setPen(QtGui.QColor("#16864C" if done else ("#17212B" if k == self._cur else "#5A6876")))
-            p.drawText(QtCore.QRectF(x, 12, w, 24), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
-                       f"{k + 1} {name}")
+            label = p.fontMetrics().elidedText(f"{k + 1} {name}", QtCore.Qt.ElideRight, int(w))   # 狭いときは「…」で略す（右が切れて読めなかった）
+            p.drawText(QtCore.QRectF(x, 12, w, 24), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, label)
+
+
+class _CountLabel(QtWidgets.QLabel):
+    """下の行の「測る準備　2 ／ 4」。窓が狭いときは章の名前をやめて「2 ／ 4」だけにする（切れて「2 ／ 」になるのを防ぐ）。"""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self._full = ""
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+
+    def set_full(self, text):
+        self._full = text
+        self._fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        t = self._full
+        if "\u3000" in t and self.fontMetrics().horizontalAdvance(t) + 4 > self.width():
+            t = t.rsplit("\u3000", 1)[-1]
+        if t != self.text():
+            self.setText(t)
 
 
 class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
@@ -688,10 +712,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_skip.clicked.connect(self._skip_machine)
         self.b_skip.setVisible(False)
         foot.addWidget(self.b_skip)
-        self.lbl_count = QtWidgets.QLabel("")
+        self.lbl_count = _CountLabel("")
         self.lbl_count.setStyleSheet("color:#5A6876; font-size:13px;")
-        foot.addWidget(self.lbl_count)
-        foot.addStretch(1)
+        # 下の行が横に伸びて窓の最小幅を押し上げないよう、狭いときはこの数の表示を縮める（会社PCの字では 1053>1024 だった）
+        self.lbl_count.setMinimumWidth(40)
+        foot.addWidget(self.lbl_count, 1)
         self.b_next = QtWidgets.QPushButton("次へ ▶")
         self.b_next.setObjectName("next")
         self.b_next.clicked.connect(self._next)
@@ -3283,7 +3308,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         seen = self._count_seen.setdefault(self.flow, set())
         seen.update(x for x in shown if self.flow in STEPS[x]["fl"])
         shown = sorted(set(shown) | seen)
-        self.lbl_count.setText(easy_flow.chapter_count(self.i, self.flow, shown))     # 「測る準備　2 ／ 4」（全体の通し番号は数が変わるのでやめた）
+        self.lbl_count.set_full(easy_flow.chapter_count(self.i, self.flow, shown))     # 「測る準備　2 ／ 4」（全体の通し番号は数が変わるのでやめた）
         self._set_bar()
 
     def _set_bar(self):

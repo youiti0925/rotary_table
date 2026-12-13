@@ -16699,7 +16699,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"{text} の傾斜条件を適用しました: {p['wheel_start']:g}〜{p['wheel_end']:g}°"
                     f"・刻み{p['wheel_pitch']:g}°")
             else:
-                self._tilt_range_ok = False
+                # はじめてモードで人が「どこから」「どこまで」を入れていたら、型式の再読み込み（受注伝票の頁など）で消さない
+                self._tilt_range_ok = {"wstart", "wend"} <= set(getattr(self, "_easy_range_set", None) or ())
                 self.statusBar().showMessage(
                     f"型式 {text} は傾斜条件マスタに未登録です（手で入れてください。「測定条件の登録」で登録できます）")
             return
@@ -18104,6 +18105,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.e_evald.setValue(0)
         except Exception:
             pass
+        self._easy_range_set = set()               # 初めの値を入れ直しただけで、人の入力ではない
         self._tilt_range_ok = False
 
     def easy_cond_get(self):

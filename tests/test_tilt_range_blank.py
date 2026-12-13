@@ -79,6 +79,19 @@ class TestTiltRangeBlank(unittest.TestCase):
         snap = self.w._now_snapshot()
         self.assertEqual(snap["cond_source"][True], "手(今回だけ)")
 
+    def test_manual_range_survives_model_reload(self):
+        """入れたあと、型式の読み直し（受注伝票の頁など）が起きても、測る直前の確かめ窓は出ない（2026-12-13 撮影で窓が残っていた）。"""
+        self._enter_cond_div()
+        sp = self.d._cond_spins
+        sp["wstart"].setValue(0.0)
+        sp["wend"].setValue(90.0)
+        self.w.on_model_entered()
+        self.assertFalse(self.w.tilt_range_unconfirmed())
+        self.assertEqual((self.w.e_wstart.value(), self.w.e_wend.value()), (0.0, 90.0))
+        self.w.easy_reset_conditions()                       # 型式が替われば、また未確定にもどる
+        self.w.on_model_entered()
+        self.assertTrue(self.w.tilt_range_unconfirmed())
+
 
 if __name__ == "__main__":
     unittest.main()

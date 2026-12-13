@@ -719,7 +719,7 @@ def run(settings, out, say, pump, inside, Poller):
         try:
             walk_front(F)
             p = panel(F)
-            seiban_in(F, p, os.environ.get("FLOW3_SEIBAN", "50015213"))
+            seiban_in(F, p, os.environ.get("FLOW3_SEIBAN", "50013149"))
             F.snap()
             if p.two_axis():
                 p._measure_pick(True)

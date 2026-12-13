@@ -31,8 +31,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
     G.apply_theme(app, settings.get("ui_theme", G.DEFAULT_THEME))
     scr = app.primaryScreen()
     a = scr.availableGeometry()
-    say(f"画面: 使える所 {a.width()}x{a.height()}　倍率 {scr.devicePixelRatio()}　字 {settings.get('ui_font_pt')}pt　色 {settings.get('ui_theme')}")
-    say(f"動かしているもの: {sys.executable}")
+    say(f"画面: 使える範囲 {a.width()}x{a.height()}　倍率 {scr.devicePixelRatio()}　字 {settings.get('ui_font_pt')}pt　色 {settings.get('ui_theme')}")
+    say(f"使っているPython: {sys.executable}")
     nd287.time.sleep = lambda s: None                               # にせ物の表示器の待ち時間を無くす
 
     class Poller:
@@ -93,10 +93,10 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
             try:
                 if d.lbl_plan.isVisible():
                     need, have = d.lbl_plan.heightForWidth(d.lbl_plan.width()), d.lbl_plan.height()
-                    say(f"　左の箱: 要る高さ {need}　ある高さ {have}" + ("　★ 切れています" if need > have else ""))
+                    say(f"　左の枠: 必要な高さ {need}　実際の高さ {have}" + ("　★ 切れています" if need > have else ""))
                 sb = d.right_scroll.verticalScrollBar()
                 if d.right_scroll.isVisible() and sb.maximum() > 0:
-                    say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+                    say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見えます） ★")
             except Exception as e:
                 say(f"　（切れの点検はできませんでした: {e}）")
 
@@ -142,7 +142,7 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         d._pending_next = False
         d._after_measuring()
         snap("summary")
-        say(f"　結果の画面: {d.v_summary.lbl_verdict.text()}　表のます {len(d.v_summary.cells)}　赤 {sum(1 for _t, r in d.v_summary.cells if r)}")
+        say(f"　結果の画面: {d.v_summary.lbl_verdict.text()}　表のセル {len(d.v_summary.cells)}　赤 {sum(1 for _t, r in d.v_summary.cells if r)}")
         d._next()
         snap("save")
         if tag.startswith("2") and hasattr(w, "_on_kind_button"):  # 種類を選ぶと、終わりの頁に「この測定条件で登録する」の長いボタンが出る
@@ -263,7 +263,7 @@ def kind_shots(settings, out, say, pump, inside, Poller):
             pass
         sb = d.right_scroll.verticalScrollBar()
         if sb.maximum() > 0:
-            say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+            say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見えます） ★")
         w.e_model.setText("RNA-250R")                       # 今までの登録（会社の一覧）はあるが、種類の登録は無い型式
         w.on_model_entered()
         d._enter(easy_flow.INDEX["cond_check"])
@@ -275,7 +275,7 @@ def kind_shots(settings, out, say, pump, inside, Poller):
             f"　登録ボタン {'あり' if 'kind_register' in d._extra_widgets else '★なし'}")
         sb = d.right_scroll.verticalScrollBar()
         if sb.maximum() > 0:
-            say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+            say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見えます） ★")
         say("おわり（最後まで写せました）")
     except Exception:
         say("★ 途中で止まりました:\n" + traceback.format_exc())
@@ -326,7 +326,7 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
         say(f"4型式_一覧.png: 窓 {dlg.width()}x{dlg.height()}　画面の中に{inside(dlg)}")
         hb = dlg.tbl.horizontalScrollBar()
         if hb.maximum() > 0:
-            say(f"　一覧: 横に {hb.maximum()} はみ出しています（動かせば見える） ★")
+            say(f"　一覧: 横に {hb.maximum()} はみ出しています（動かせば見えます） ★")
         pick = next((i for i, g in enumerate(dlg.groups) if g.get("fanuc", True)), None)
         if pick is not None:
             dlg.tbl.selectRow(pick)
@@ -383,7 +383,7 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
             say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}")
             sb = p.right_scroll.verticalScrollBar()
             if sb.maximum() > 0:
-                say(f"　右の札: 縦に {sb.maximum()} 動かせます（札が多いため。動かせば見える）")
+                say(f"　右の札: 縦に {sb.maximum()} 動かせます（札が多いためです。動かせば見えます）")
         snap("型式でさがした")
         cards = [b for b in p.findChildren(QtWidgets.QPushButton) if b.objectName().startswith("kata") and b.isEnabled()]
         if cards:
@@ -459,7 +459,7 @@ def tilt_art_shots(settings, out, say, pump, inside, Poller):
             w.on_model_entered()
             pump()
             if not w.is_two_axis():                    # 登録も標準も無いとき: 伝票番号で見つかった製品が傾斜と回転の2つだった、と同じにする
-                say(f"　{mode}: 登録・型式の標準からは2軸と分かりませんでした → 製品が傾斜と回転の2つ、として覚えさせます")
+                say(f"　{mode}: 登録にも型式の標準にも2軸の情報がありませんでした → 製品を傾斜と回転の2つとして扱います")
                 w.note_two_axis("TWA-160", ["傾斜", "回転"])
                 pump()
             f = out / f"通常_{mode}.png"
@@ -990,7 +990,7 @@ def scene_shots(settings, out, say, pump, inside, Poller):
                     moved.append(f"{sc.verticalScrollBar().value()}/{sc.verticalScrollBar().maximum()}")
             except Exception:
                 pass
-        say("　下まで動かした: " + ("、".join(moved) if moved else "動かす所がありません"))
+        say("　下まで動かした: " + ("、".join(moved) if moved else "動かせる箇所がありません"))
 
     def scene(name, fn):
         w = d = None

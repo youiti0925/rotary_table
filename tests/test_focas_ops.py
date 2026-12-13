@@ -355,7 +355,7 @@ class TestUserFacingWords(unittest.TestCase):
         with self.assertRaises(C.FocasError) as cm:
             C.FocasClient.decode_data({"data": "AAAA", "sha256": "x", "size": 3})
         self.assertNotIn("SHA", cm.exception.message)
-        self.assertIn("指紋", cm.exception.message)
+        self.assertIn("一致しません", cm.exception.message)
 
 
 if __name__ == "__main__":

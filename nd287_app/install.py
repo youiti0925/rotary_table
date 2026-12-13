@@ -285,9 +285,9 @@ def install(src, dst=None, *, roots=None, shortcuts=True, make_shortcut=None):
     src = Path(src)
     dst = Path(dst) if dst else default_dest()
     if not (src / EXE_NAME).is_file():
-        raise InstallError(f"入れるもの（{EXE_NAME}）が {src} にありません。配布セットのフォルダごとコピーしてください。")
+        raise InstallError(f"入れるファイル（{EXE_NAME}）が {src} にありません。配布セットのフォルダごとコピーしてください。")
     if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dst)):
-        raise InstallError("入れたあとのアプリからは入れられません。配布セットの「インストール.bat」を使ってください。")
+        raise InstallError("入れ終わったアプリのフォルダからは、入れ直せません。配布セットの「インストール.bat」を使ってください。")
     update = (dst / EXE_NAME).is_file()
     dst.mkdir(parents=True, exist_ok=True)
     lines = []
@@ -315,7 +315,7 @@ def install(src, dst=None, *, roots=None, shortcuts=True, make_shortcut=None):
             try:
                 mk(place / SHORTCUT_NAME, dst / EXE_NAME, dst, "ND287 分割測定アプリ")
                 mk(place / PRACTICE_SHORTCUT_NAME, dst / EXE_NAME, dst,
-                   "ND287 分割測定アプリ（練習モード。本番の設定・データ・機械を汚さない）", "--practice")
+                   "ND287 分割測定アプリ（練習モード。本番の設定・データ・機械は変えません）", "--practice")
                 made.append(str(place))
             except Exception as e:                       # ショートカットが作れなくてもアプリは入っている
                 lines.append(f"ショートカットを作れませんでした（{place}）: {e}")

@@ -23,7 +23,7 @@ from .masters import condition_params
 
 # ファイル名に使えない文字（パス区切り・予約文字・制御文字）
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
-LAYOUTS = (("型式ごとのフォルダに入れる（PC・共有サーバ向け）", "folder"),
+LAYOUTS = (("型式ごとのフォルダに入れる（PC・共有サーバー向け）", "folder"),
            ("1つのフォルダに並べる（メモリカード向け）", "flat"))
 
 

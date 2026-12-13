@@ -80,9 +80,9 @@ def detail(g):
     if g["state"] == OK:
         return "機械を読んで確かめました（有効な軸: " + ("・".join(f"{a}軸" for a in g["enabled"]) or "なし") + "）。"
     if g["state"] == LEFT_ON:
-        return ("有効な軸: " + "・".join(f"{a}軸" for a in g["enabled"]) + "。傾斜と回転を取り違えて動かすとケガになります。"
+        return ("有効な軸: " + "・".join(f"{a}軸" for a in g["enabled"]) + "。傾斜と回転を取り違えて動かすとケガをします。"
                 "取り外すと、ここが自動で変わります。")
-    return "機械から軸の取り外しの状態が読めません。目で確かめてください（傾斜と回転を取り違えて動かすとケガになります）。"
+    return "機械から軸の取り外しの状態が読めません。目で確かめてください（傾斜と回転を取り違えて動かすとケガをします）。"
 
 
 def check_label(g, verb="測る"):
@@ -103,7 +103,7 @@ class AxisGateDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, first, read=None, interval_ms=1500, big=False, go_text="測る", verb="測る", which=None):
         super().__init__(parent)
-        self.setWindowTitle("2軸テーブル: 測らない軸の確かめ")
+        self.setWindowTitle("2軸テーブル: 測らない軸の確認")
         self.setModal(True)
         self.read = read
         self.verb = verb                                 # チェックの文の動き（「測る」／プログラムを「送る」）

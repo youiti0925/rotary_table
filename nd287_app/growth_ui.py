@@ -88,7 +88,7 @@ class GrowthDialog(QtWidgets.QDialog):
         self.setFont(_f)
         self.host = host
         self.search = search
-        self.setWindowTitle("登録の育ち具合")
+        self.setWindowTitle("登録の状況")
         scr = self.screen() or QtWidgets.QApplication.primaryScreen()
         avail = scr.availableGeometry() if scr else QtCore.QRect(0, 0, 1280, 700)
         self.setMaximumSize(avail.width(), avail.height())
@@ -169,7 +169,7 @@ class GrowthDialog(QtWidgets.QDialog):
         card, v = self._card()
         if not s["model"]:
             v.addWidget(self._label("いまの型式", color=GREY))
-            v.addWidget(self._label("測定の画面の「型式」を入れると、その型式の育ち具合を出します。"))
+            v.addWidget(self._label("測定の画面の「型式」を入れると、その型式の登録の状況を出します。"))
             self.model_rows = []
         else:
             v.addWidget(self._label(f"いまの型式　{s['model']}", bold=True, delta=1))
@@ -216,7 +216,7 @@ class GrowthDialog(QtWidgets.QDialog):
         self.lay.addWidget(card)
 
         card, v = self._card()
-        v.addWidget(self._label("人ごとの、できること表", bold=True, delta=1))
+        v.addWidget(self._label("人ごとの測定回数", bold=True, delta=1))
         people = s.get("people") or []
         if not people:
             v.addWidget(self._label("まだ記録がありません。名前を入れて、最後まで測り終わると、その人の回数がここに出ます。", color=GREY))

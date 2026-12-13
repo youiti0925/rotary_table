@@ -72,7 +72,7 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
             step = 1 if residue < 0 else -1
             for k in range(abs(residue)):
                 incr[order[k % len(order)]] += step
-            notes.append(f"回転軸のため増分総和を0に補正（残差 {residue} 検出単位を配分）")
+            notes.append(f"回転軸なので、増分の合計が0になるように補正しました（残差 {residue} 検出単位を配分）")
 
     n = len(pts)
     neg_no = data_base
@@ -101,8 +101,8 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
         points.append((point_no, angles[k], cum[k], incr[k]))
 
     if any(abs(v) > 127 for v in incr):
-        notes.append("増分が±127検出単位を超える点があります（機種により1点の上限を"
-                      "超える可能性。補正倍率や間隔の見直しを）")
+        notes.append("増分が±127検出単位を超える点があります（機種によっては1点の上限を"
+                      "超えます。補正倍率や間隔を見直してください）")
     return {"config": config, "data": data, "points": points, "notes": notes}
 
 

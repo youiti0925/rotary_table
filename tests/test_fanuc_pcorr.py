@@ -36,7 +36,7 @@ class TestBuildPitchParams(unittest.TestCase):
         p = F.build_pitch_params(r, interval_deg=90, rotary=True)
         incr = [pt[3] for pt in p["points"]]
         self.assertEqual(sum(incr), 0)                    # 1回転で閉じる
-        self.assertTrue(any("総和を0" in n for n in p["notes"]))
+        self.assertTrue(any("合計が0" in n for n in p["notes"]))
 
     def test_config_numbers(self):
         r = rows([(0, 0.0), (90, 3.6), (180, 7.2), (270, 3.6)])

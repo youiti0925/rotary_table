@@ -108,7 +108,7 @@ class TestWrite(Base):
         log = self.log()
         self.assertLess(log.index("[型の確認]"), log.index("[書込] 1/3"))   # 型の確認が先
         self.assertIn("[書込] 3/3", log)
-        self.assertIn("3/3 件が、書けて読み戻しも合いました", log)
+        self.assertIn("3/3 件を書き、読み戻しも一致しました", log)
         m = self.client.machine
         self.assertEqual(self.client.call("param_read", {"no": 20, "label": ""})["value"], "4")
 

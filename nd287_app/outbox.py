@@ -221,7 +221,7 @@ def _send_file(d, m, shared_backup, app_dir, notes):
             _keep(old, dest.name, shared_backup, None, "上書きする前")
         else:
             kept = _keep(mine, dest.name, shared_backup, folder(app_dir) / CONFLICT_DIR, pc_name())
-            notes.append(f"{dest.name}: 切れているあいだに、ほかで同じ名前が保存されていました。上書きせず、"
+            notes.append(f"{dest.name}: 切れているあいだに、ほかのPCが同じ名前のファイルを保存していました。上書きせず、"
                          f"このPCのものは {kept[0] if kept else '送り待ち'} に残しました")
             return True
     if old != mine:

@@ -58,14 +58,14 @@ def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_uni
     if finished:
         if ng:
             return dict(stage=3, kind="stop", button="セーブ（保存する）", action="save", skip=False, text=(
-                f"測り終わりました。規格から外れた所が {ng} か所あります（右の表の赤い字）。"
+                f"測り終わりました。規格を超えた項目が {ng} 件あります（右の表の赤い字）。"
                 "測り直すときは『取込開始』（全部）か『部分再測定』（一部だけ）を押します。"
                 "この結果を残すときは『セーブ』を押します。"))
         if has_spec:
             return dict(stage=4, kind="do", button="セーブ（保存する）", action="save", skip=False, text=(
-                "測り終わりました。規格と比べた所に、外れ（赤い字）はありません。『セーブ』を押して保存してください。"))
+                "測り終わりました。規格と比べた項目は、すべて規格内です（赤い字なし）。『セーブ』を押して保存してください。"))
         return dict(stage=4, kind="do", button="セーブ（保存する）", action="save", skip=False, text=(
-            "測り終わりました。この測定には、合否の規格が画面に出ていません。右の表の値を確かめてから、"
+            "測り終わりました。この測定は、規格が未登録です。合否は出ません。右の表の値を確かめてから、"
             "『セーブ』を押して保存してください。"))
     if not machine_done and not driver:          # 駆動装置で測るときは、社内の号機（機械）につながない（12-12 19:35）
         if machine_host:
@@ -74,7 +74,7 @@ def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_uni
             where = "まず、機械の電源を入れて、PC と機械を LAN ケーブルでつないでください。"
         return dict(stage=0, kind="do", button="機械に入れる（受注伝票番号から）▶", action="open_wizard", skip=True,
                     text=where + "次に『機械に入れる』を押して、受注伝票番号を入れます"
-                    "（製品に合わせた設定と、測るための機械の動きを、順番に機械へ入れます）。")
+                    "（製品に合わせた設定と測定プログラムを、順番に機械へ入れます）。")
     if not nd_ok and not nd_dummy:
         return dict(stage=1, kind="stop", button="表示器につなぎ直す", action="reconnect", skip=False, text=(
             "角度を読む表示器（ND287）が、PC につながっていません。表示器の電源と、PC とのケーブルを確かめてから、"
@@ -114,11 +114,11 @@ def _short(g, kw):
         return "保存しました。この製品の測定は終わりです。"
     if act == "save":
         if kw.get("ng"):
-            return (f"測り終わりました。規格から外れた所が {kw['ng']} か所あります（右の表の赤い字）。"
-                    "残すなら『セーブ』、測り直すなら『取込開始』か『部分再測定』。")
+            return (f"測り終わりました。規格を超えた項目が {kw['ng']} 件あります（右の表の赤い字）。"
+                    "残すなら『セーブ』、測り直すなら『取込開始』か『部分再測定』を押します。")
         if kw.get("has_spec"):
-            return "測り終わりました。外れ（赤い字）はありません。『セーブ』を押して保存してください。"
-        return "測り終わりました。規格が画面に出ていません。右の表の値を確かめてから『セーブ』を押してください。"
+            return "測り終わりました。規格外（赤い字）はありません。『セーブ』を押して保存してください。"
+        return "測り終わりました。規格が未登録です。右の表の値を確かめてから『セーブ』を押してください。"
     if act == "open_wizard":
         if kw.get("machine_host"):
             return "機械が見えています。『機械に入れる』を押して、受注伝票番号を入れます。"
@@ -135,7 +135,7 @@ def _short(g, kw):
 # ------------------------------------------------------------------ かんたん作成 段③
 
 CONNECT_CHECKS = ("確かめること: ① 機械の電源が入っているか ② PC と機械が LAN ケーブルでつながっているか"
-                  "（PC 側の差し込みが抜けやすい）。直したら、下の『つなぐ』を押してください。")
+                  "（PC 側の差し込みが抜けやすいです）。直したら、下の『つなぐ』を押してください。")
 
 
 def writer_guide(*, connected=False, busy_mode="", state_err="", estop="", has_backup=False,
@@ -176,7 +176,7 @@ def writer_guide(*, connected=False, busy_mode="", state_err="", estop="", has_b
                            "機械の画面が出たら、右下の『続けてプログラムを送る』を押します。", True)
         if result_all_ok:
             return r("done", "機械に書けました（読み戻して確かめました）。右下の『続けてプログラムを送る』を押してください。", True)
-        return r("stop", "書けなかった所があります。下の「結果」に理由が出ています。"
+        return r("stop", "書けなかった項目があります。下の「結果」に理由が出ています。"
                          "元の値に戻すときは『書いた分を元に戻す』を押します。分からないときは、ここで止めて詳しい人を呼んでください。")
     if not has_backup:
         if backup_problem:
@@ -192,7 +192,7 @@ def writer_guide(*, connected=False, busy_mode="", state_err="", estop="", has_b
         return r("done", "機械には、もう同じ値が入っています。書くものはありません。"
                          "右下の『続けてプログラムを送る』を押してください。", True)
     if not rs:
-        return r("do", f"準備できました。下の一覧が、機械の今の値と違う所です（{n_items} 件）。"
+        return r("do", f"準備できました。下の一覧が、機械の今の値と違う項目です（{n_items} 件）。"
                        f"下の『この {n_items} 件を機械に書く』を押すと、機械に書きます"
                        + ("（今回は1回目。モーターの番号だけ先に書きます）。" if stage1 else "。"))
     text = "今は機械に書けません。理由: " + "　／　".join(others or rs)

@@ -134,14 +134,14 @@ def iso_stats(points, data) -> dict:
     skipped = [f'{p["angle"]:g}°' for p in positions
                if p["mean_up"] is None or p["mean_dn"] is None]
     if skipped:
-        notes.append("読みが片方向のみ／2回未満のため双方向評価から除外: "
+        notes.append("測定値が片方向だけ、または2回未満のため、双方向の評価から外した角度: "
                      + "、".join(skipped))
     if axis["n_min"] and axis["n_min"] < 5:
         notes.append(f"接近回数が {axis['n_min']} 回の位置があります"
                      "（JIS B 6190-2 の標準サイクルは各方向5回）")
     if 0 < len(points) < 8:
-        notes.append(f"目標位置 {len(points)} 点（JISは360°軸で 0/90/180/270°を含む"
-                     "8点以上を推奨）")
+        notes.append(f"目標位置が {len(points)} 点です（JISは360°軸で 0/90/180/270°を含む"
+                     "8点以上を推奨しています）")
     notes.append("方向の対応: ↑=CW、↓=CCW。単位は秒[\"]。")
     return {"positions": positions, "axis": axis, "notes": notes}
 

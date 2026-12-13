@@ -328,7 +328,7 @@ class TestNoProductData(PanelBase):
         p._main()
         self.assertEqual(p.page, "decide")
         self.assertIsNone(p.job)                                              # 書く内容は作らない
-        self.assertEqual(p.b_main.text(), "プログラムを送る頁へ ▶")
+        self.assertEqual(p.b_main.text(), "プログラムを送る画面へ ▶")
         p._main()
         self.assertEqual(p.page, "prog")
         self.assertTrue(p.params_skipped)

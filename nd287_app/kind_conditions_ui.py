@@ -86,8 +86,8 @@ class KindConditionDialog(QtWidgets.QDialog):
         vrow = QtWidgets.QHBoxLayout()
         vrow.addWidget(QtWidgets.QLabel("条件の名前"))
         self.cmb_variant = QtWidgets.QComboBox()
-        self.cmb_variant.setToolTip("ふだんは「標準」。同じ型式・同じ種類で、別の測り方（特殊な条件）を持つときは、名前を付けて足します。"
-                                    "測るときに、測定の画面で名前を選ぶと、その条件が入ります")
+        self.cmb_variant.setToolTip("ふだんは「標準」です。同じ型式・同じ種類で、別の測り方（特殊な条件）を持つときは、名前を付けて足します。"
+                                    "測るときに、測定の画面で名前を選ぶと、その条件が入ります。")
         self.cmb_variant.addItems([STANDARD, ADD_NEW])
         self.cmb_variant.activated.connect(self._variant_chosen)
         vrow.addWidget(self.cmb_variant, 1)
@@ -118,7 +118,7 @@ class KindConditionDialog(QtWidgets.QDialog):
             g.addWidget(sk, 3, 1)
             g.setColumnStretch(2, 1)
             if name == "傾斜":
-                g.addWidget(QtWidgets.QLabel("（傾斜の予定が空なら、回転と同じ）"), 4, 0, 1, 3)
+                g.addWidget(QtWidgets.QLabel("（傾斜の予定が空なら、回転と同じです）"), 4, 0, 1, 3)
             pl.addLayout(g)
             self.plan[name] = {"フルで測る": full, "セミで測る": semi, "セミの種類": sk}
             self.tabs.addTab(page, name)
@@ -178,7 +178,7 @@ class KindConditionDialog(QtWidgets.QDialog):
                 self.cmb_variant.setCurrentIndex(0)
                 return
             self._fill_variants(K.load(self.path()), self.e_model.text().strip(), keep=name)
-            self.lbl_msg.setText(f"「{name}」の条件を入れて『この型式をまとめて保存』を押してください。標準の条件はそのまま残ります。")
+            self.lbl_msg.setText(f"「{name}」の条件を入れて「この型式をまとめて保存」を押してください。標準の条件はそのまま残ります。")
         self._load_grids()
 
     def _load_grids(self):
@@ -210,7 +210,7 @@ class KindConditionDialog(QtWidgets.QDialog):
                 for key, cmb in self.plan[name].items():
                     cmb.setCurrentIndex(max(cmb.findText(plan.get(key, "")), 0))
         probs = t.get("problems", [])
-        msg = (f"この表の気になる所 {len(probs)} 件:\n" + "".join(f"・{x}\n" for x in probs)) if probs else ""
+        msg = (f"この表の気になる箇所 {len(probs)} 件:\n" + "".join(f"・{x}\n" for x in probs)) if probs else ""
         self.lbl_msg.setText(msg.strip())
 
     def _own_plan(self, table, model):

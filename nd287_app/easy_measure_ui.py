@@ -84,7 +84,7 @@ class LiveGraph(QtWidgets.QWidget):
         self.boxes, self.plots, self.legends, self.heads = {}, {}, {}, {}
         self.titles = {}            # グラフの見出し（長い, 短い）。3つ並ぶときは短い方（切れないように）
         for name, title, stretch in (("wheel", "ホイール（1周を大きな刻みで）", 7), ("worm", "ウォーム（短い範囲を細かく）", 4),
-                                     ("rep", "再現性（同じ所に何回も止める）", 7)):
+                                     ("rep", "再現性（同じ位置に何回も止める）", 7)):
             box = QtWidgets.QWidget()
             box.setObjectName("gbox")
             box.setAttribute(QtCore.Qt.WA_StyledBackground, True)
@@ -253,14 +253,14 @@ class MeasureView(QtWidgets.QWidget):
         # ---- 左: グラフ
         gcard, gv = _card()
         top = QtWidgets.QHBoxLayout()
-        self.lbl_gtitle = _label("測っているグラフ（1か所止まるたびに、点が1つ増えます）", "mid", wrap=False)
+        self.lbl_gtitle = _label("測定中のグラフ（1か所止まるたびに、点が1つ増えます）", "mid", wrap=False)
         top.addWidget(self.lbl_gtitle, 1)
         gv.addLayout(top)
         self.lbl_ghelp = _label("横が角度、縦がずれ（秒＝1度の 3600 分の1）。0 の線に近いほど、指令どおりに止まっています。黄色い丸が、いま入った点です。", "small")
         gv.addWidget(self.lbl_ghelp)
         self.graph = LiveGraph()
         gv.addWidget(self.graph, 1)
-        gv.addWidget(_label("向きごとの進み（▶ がいま測っている所。✓ は測り終わり）", "cap", wrap=False))
+        gv.addWidget(_label("向きごとの進み（▶ がいま測っている位置、✓ は測り終わりです）", "cap", wrap=False))
         self.rows = [_SeriesRow() for _ in range(6)]
         rg = QtWidgets.QGridLayout()
         rg.setContentsMargins(0, 0, 0, 0)
@@ -386,7 +386,7 @@ class MeasureView(QtWidgets.QWidget):
         if not cur:
             ok = "まだ値が入っていません。機械が1か所目に止まると、最初の値が入ります。"
         elif over:
-            ok = f"1歩の変化が、単一誤差の規格を超えた所が {over} か所あります。このまま最後まで測ってください。"
+            ok = f"1歩の変化で、単一誤差の規格を超えた点が {over} か所あります。このまま最後まで測ってください。"
         else:
             ok = "値は順に入っています。"
         self.lbl_ok.setText(ok)
@@ -453,7 +453,7 @@ class SummaryView(QtWidgets.QWidget):
         bv.addWidget(self.lbl_verdict)
         bv.addWidget(self.lbl_sub)
         bh.addLayout(bv, 1)
-        self.b_read = QtWidgets.QPushButton("グラフの上で、くわしく読む")
+        self.b_read = QtWidgets.QPushButton("グラフで、くわしく見る")
         self.b_read.setObjectName("second")
         self.b_read.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_read.clicked.connect(self.read_requested.emit)
@@ -473,7 +473,7 @@ class SummaryView(QtWidgets.QWidget):
         gv.addWidget(self.graph, 1)
         mid.addWidget(gcard, 5)
         tcard, tv = _card()
-        tv.addWidget(_label("項目ごとの値（赤い字が、規格から外れた所。「？」で、その項目の説明）", "cap"))
+        tv.addWidget(_label("項目ごとの値（赤い字が、規格を超えた項目です。「？」で、その項目の説明が出ます）", "cap"))
         self.table_w = QtWidgets.QWidget()
         self.grid = QtWidgets.QGridLayout(self.table_w)
         self.grid.setContentsMargins(0, 0, 0, 0)
@@ -624,5 +624,5 @@ class SummaryView(QtWidgets.QWidget):
             if color == EL.RED:
                 heads_bad.update(h for h in EL.HEAD_MEANING if h in txt)
         order = [h for h in EL.HEAD_MEANING if h in heads_bad]
-        self.lbl_mean.setText("外れた項目の意味\n" + "\n".join(f"・{h} … {EL.HEAD_MEANING[h]}" for h in order) if order else "")
+        self.lbl_mean.setText("規格を超えた項目の意味\n" + "\n".join(f"・{h} … {EL.HEAD_MEANING[h]}" for h in order) if order else "")
         self.lbl_mean.setVisible(bool(order))

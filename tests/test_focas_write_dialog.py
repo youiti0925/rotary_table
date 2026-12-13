@@ -434,7 +434,7 @@ class TestStopAndUndo(WriteDialogBase):
         res = d.txt_result.toPlainText()
         self.assertIn("PW0000", res)
         self.assertIn("電源を入れ直してください", res)
-        self.assertIn("書込が合っているかどうかとは別", res)       # アラームを書込の失敗とは言わない
+        self.assertIn("書込の照合結果とは別", res)       # アラームを書込の失敗とは言わない
         self.assertEqual(self.client.lib.called("cnc_wrparam"), 3)    # 3件とも書いた（途中の PW0000 は許す）
         self.assertFalse(d._timer.isActive() and d._busy)
 

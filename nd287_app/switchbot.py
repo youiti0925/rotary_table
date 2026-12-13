@@ -48,7 +48,7 @@ def fetch_temperature(token: str, secret: str, device_id: str,
     body = payload.get("body") or {}
     temperature = body.get("temperature")
     if temperature is None:
-        raise RuntimeError("このデバイスは温度を返しません（温湿度計のIDを指定）")
+        raise RuntimeError("このデバイスは温度を返しません（温湿度計のIDを指定してください）")
     return float(temperature)
 
 
@@ -84,7 +84,7 @@ def press_bot_cloud(token: str, secret: str, device_id: str,
                     timeout: float = 10.0) -> tuple:
     """SwitchBot API v1.1 で press コマンドを送る。(成功, メッセージ)"""
     if not (token and secret and device_id):
-        return False, "Token / Secret / DeviceID が未設定"
+        return False, "Token / Secret / DeviceID が未設定です"
     try:
         url = f"{API_BASE}/devices/{device_id}/commands"
         body = json.dumps({"command": "press", "parameter": "default",
@@ -153,27 +153,27 @@ def press_bot_ble(mac: str, password: str = "") -> tuple:
     """PCのBluetoothからBotへ直接 press を送る（ハブ不要）。(成功, メッセージ)"""
     mac = (mac or "").strip()
     if not mac:
-        return False, "BLE MACアドレスが未設定"
+        return False, "BLE MACアドレスが未設定です"
     try:
         from bleak import BleakClient
     except Exception as exc:
-        return False, f"bleak 未導入: {exc}（pip install bleak）"
+        return False, f"bleak が入っていません: {exc}（pip install bleak）"
     payload = ble_press_payload(password)
 
     async def _run():
         async with BleakClient(mac, timeout=15.0) as client:
             char = _find_write_char(client)
             if char is None:
-                raise RuntimeError("書込可能なSwitchBot特性が見つかりません"
-                                   "（選んだ機器がBotでない可能性）")
+                raise RuntimeError("SwitchBotに押す指示を書き込めません"
+                                   "（選んだ機器がBotでない可能性があります）")
             await client.write_gatt_char(char, payload, response=True)
             return char.uuid
 
     try:
         used = _run_async(_run())
-        return True, f"BLE press 送信OK ({mac} / {used})"
+        return True, f"BLEで押す指示を送りました ({mac} / {used})"
     except Exception as exc:
-        return False, f"BLE例外: {exc}"
+        return False, f"BLEのエラー: {exc}"
 
 
 def scan_switchbot_ble(timeout: float = 6.0) -> tuple:
@@ -186,7 +186,7 @@ def scan_switchbot_ble(timeout: float = 6.0) -> tuple:
     try:
         from bleak import BleakScanner
     except Exception as exc:
-        return False, [], f"bleak 未導入: {exc}（pip install bleak）"
+        return False, [], f"bleak が入っていません: {exc}（pip install bleak）"
 
     async def _run():
         out = []
@@ -211,9 +211,9 @@ def scan_switchbot_ble(timeout: float = 6.0) -> tuple:
     try:
         devices = _run_async(_run())
     except Exception as exc:
-        return False, [], f"スキャン失敗: {exc}"
+        return False, [], f"スキャンできませんでした: {exc}"
     devices.sort(key=lambda d: (not d["switchbot"], -d["rssi"]))
-    return True, devices, f"{len(devices)}台検出（SwitchBot優先・電波強い順）"
+    return True, devices, f"{len(devices)}台見つかりました（SwitchBot優先・電波の強い順）"
 
 
 def press_bot(settings: dict) -> tuple:

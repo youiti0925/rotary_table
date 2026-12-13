@@ -52,7 +52,7 @@ class TestLessons(unittest.TestCase):
         self.assertEqual(by["adjacent"]["value"], 13.0)
         self.assertIs(by["slope"]["over"], False)
         self.assertIsNone(by["pp"]["over"])                    # 規格が画面に無い項目は、合格とも外れとも言わない
-        self.assertFalse(any("規格の中" in x or "外れています" in x for x in by["pp"]["lines"]))
+        self.assertFalse(any("規格内" in x or "規格外" in x for x in by["pp"]["lines"]))
 
     def test_no_guess_words(self):
         """原因を言い切らない（事実と、言葉の意味だけ）。"""
@@ -66,7 +66,7 @@ class TestLessons(unittest.TestCase):
         le = RG.backlash_lesson(rows)
         self.assertIs(le["over"], True)
         self.assertEqual(le["value_text"], "-0.9 〜 15.1 秒")
-        self.assertTrue(any("-0.9 秒" in x and "外れ" in x for x in le["lines"]))
+        self.assertTrue(any("-0.9 秒" in x and "規格外" in x for x in le["lines"]))
         self.assertIsNone(RG.backlash_lesson([("総合バックラッシ MIN", '3.0"')])["over"])     # 規格なし
         self.assertIsNone(RG.backlash_lesson([("主点精度", '1.0"')]))
 

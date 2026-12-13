@@ -115,7 +115,7 @@ def check_destination(root, settings):
         if _inside(root, p):
             raise BackupError(
                 f"控えの置き場所が{LABELS[key]}（{p}）と同じか、その中です。"
-                "機械から取った控えを置くと『実機の番号の和集合』という前提が崩れるので、"
+                "機械から取った控えをここに置くと、実機にある番号の判定が狂うので、"
                 "別のフォルダを選んでください")
     return Path(root)
 
@@ -330,10 +330,10 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
             warnings.append(
                 f"登録本数 {reg} と、たどった数（プログラム {len(listed)} 本 + フォルダ "
                 f"{n_folders} 個 = {len(listed) + n_folders}）が合いません。"
-                "登録本数はプログラムとフォルダの数とみられます（目安で、不完全とはしていません）。"
+                "登録本数はプログラムとフォルダを合わせた数のようです（目安なので、控えは不完全とはしていません）。"
                 "読み漏れが無いか確かめてください")
         if not cancelled and saved != len(to_read):
-            problems.append(f"プログラムの本数が合いません（読む {len(to_read)} 本・保存 {saved} 本）")
+            problems.append(f"プログラムの本数が合いません（読む予定 {len(to_read)} 本・保存 {saved} 本）")
     except C.FocasError as e:
         problems.append(f"途中で止まりました: {e.message}")
         info["aborted"] = e.message
@@ -382,7 +382,7 @@ def table_text(info):
         lines += [f"  ・{p}" for p in info["problems"]]
         lines.append("")
     if info.get("warnings"):
-        lines.append("注意（不完全とはしていません）:")
+        lines.append("注意（控えは不完全とはしていません）:")
         lines += [f"  ・{p}" for p in info["warnings"]]
         lines.append("")
     if info.get("unread"):

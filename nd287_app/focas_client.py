@@ -56,7 +56,7 @@ RC_MEANING = {
     5: "値が範囲外などで受け付けられません",
     6: "その機械にはこの機能（オプション）がありません",
     7: "書込が禁止されています（機械のセッティングの『パラメータ書込』が 0 かもしれません）",
-    10: "機械が処理中です（少し待って同じ分をやり直す合図）",
+    10: "機械が処理中です（少し待って、同じ操作をやり直してください）",
     12: "機械のモードが合いません",
     13: "機械が受け付けません（運転中など）",
     15: "機械にアラームが出ています",
@@ -100,11 +100,11 @@ def describe(err):
                 "")
     if kind == "timeout":
         sec = err.get("seconds")
-        s = f"{sec:g}秒" if isinstance(sec, (int, float)) else "決めた時間"
+        s = f"{sec:g}秒" if isinstance(sec, (int, float)) else "決まった時間"
         return (f"機械から返事がありません。{s}待って打ち切りました。",
                 "機械の状態と LAN を確認して、もう一度つないでください")
     if kind == "refused":
-        return (err.get("message") or "この操作は断りました。", "")
+        return (err.get("message") or "この操作は受け付けませんでした。", "")
     if kind == "unsupported":
         return (err.get("message") or "この機種はまだ対応していません。", "")
     if kind == "not_connected":
@@ -113,7 +113,7 @@ def describe(err):
         return ("内部エラー（命令の引数が正しくありません）。" + (err.get("message") or ""),
                 "focas_helper.log を見てください")
     if kind == "internal":
-        return (f"内部エラー（{HELPER_NAME}で想定外の例外）。" + (err.get("message") or ""),
+        return (f"内部エラー（{HELPER_NAME}で想定外のエラーが起きました）。" + (err.get("message") or ""),
                 "focas_helper.log を見てください")
     if kind == "protocol":
         return (f"内部エラー（{HELPER_NAME}の返事が読めません）。" + (err.get("message") or ""),
@@ -511,7 +511,7 @@ class FocasClient:
         import hashlib
         data = base64.b64decode(result["data"])
         if hashlib.sha256(data).hexdigest() != result.get("sha256") or len(data) != result.get("size"):
-            raise _from_dict({"kind": "protocol", "message": "受け取った中身が壊れています（中身の指紋が合いません）"})
+            raise _from_dict({"kind": "protocol", "message": "受け取った中身が壊れています（中身が一致しません）"})
         return data
 
 

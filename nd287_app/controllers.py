@@ -320,7 +320,7 @@ def check_capacity_match(text, ctl, amp_map=None, param=AMP_CURRENT_PARAM) -> li
         if not cur or cap == cur:
             continue
         amr = fanuc_param.get_value(text, param, _label_of_axis(text, axis))
-        out.append(f"{axis}軸: マスタは{cur} だがファイルは {cap}"
+        out.append(f"{axis}軸: マスタは {cur} ですが、ファイルは {cap} です"
                    + (f"（N{fanuc_param._norm_num(param)}={amr}）" if amr else ""))
     # マスタにあるのにファイルに「軸そのものが無い」場合。「重なった軸が合って
     # いれば一致」にすると、2軸機のダンプを4軸の号機の名前で置いても気づけない。
@@ -515,7 +515,7 @@ def classify_duplicate_groups(groups, ctls) -> list:
         known = [by_unit.get(u) for u in units]
         if any(c is None for c in known):
             miss = [f"F{u}" for u, c in zip(units, known) if c is None]
-            out.append((g, "unknown", "号機マスタに無い: " + "、".join(miss)))
+            out.append((g, "unknown", "号機マスタにありません: " + "、".join(miss)))
             continue
         diffs = []
         for i in range(1, len(known)):
@@ -526,9 +526,9 @@ def classify_duplicate_groups(groups, ctls) -> list:
                     f"F{u}={(c.caps.get(d[:-2]) if d.endswith('容量') else getattr(c, {'CNCユニット':'cnc'}.get(d, d), ''))}"
                     for u, c in zip(units, known))
                 for d in diffs)
-            out.append((g, "diff_spec", f"仕様が違う（{detail}）"))
+            out.append((g, "diff_spec", f"仕様が違います（{detail}）"))
         else:
-            out.append((g, "same_spec", "仕様も同じ（BASICが同じなのは正常）"))
+            out.append((g, "same_spec", "仕様も同じです（BASICが同じなのは正常です）"))
     return out
 
 

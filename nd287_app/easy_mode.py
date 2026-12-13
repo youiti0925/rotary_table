@@ -24,7 +24,7 @@ from .easy_flow import STEPS, INDEX, CHAPTERS
 AUT_TO_DIAL = {0: 3, 1: 5, 3: 6, 4: 4, 5: 1, 9: 2}
 WATCH_COLORS = {"wait": ("#E9EEF5", "#5A6876"), "ok": ("#E3F4EA", "#16864C"), "done": ("#E3F4EA", "#16864C"),
                 "stop": ("#FBE9E7", "#C8362B")}
-MANUAL_TEXT = "機械から読めません。\nやったら、ここを押します"
+MANUAL_TEXT = "機械から読めません。\n終わったら、ここを押してください"
 OFFLINE_TEXT = "機械とつながっていません（電源と LAN ケーブル）。\nつながらないまま進む"
 FALLBACK_SEC = 25        # 機械から「できた」を読めないまま、これだけたったら、人が押す小さなボタンを出す
 FALLBACK_MISMATCH_SEC = 6   # つまみの位置を読めているのに「合っていない」と出つづけるとき、早めに「やりました」を出す（読みが違う機械でも進める）
@@ -750,7 +750,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             c["axis_used"] = []
         diff = self._plan_diff()
         if diff and self.ctx.get("plan_diff_ok") != tuple(diff):   # 登録と違う値: どちらで測るかを選ぶまで先へ進めない
-            c["missing"] = tuple(c.get("missing") or ()) + ("登録と違う条件の確かめ",)
+            c["missing"] = tuple(c.get("missing") or ()) + ("登録と違う条件の確認",)
         return self._rz_ctx(c)
 
     def _plan_diff(self):
@@ -1028,7 +1028,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             dlg = axis_gate.AxisGateDialog(self, g, self._axis_gate_state, interval_ms=1000, big=True,
                                            which=getattr(self, "_axis_which", lambda: None)())
             if dlg.exec() != QtWidgets.QDialog.Accepted:
-                self._notice = "やめました。測らない軸を操作盤で取り外してから、もう一度［次へ］を押してください"
+                self._notice = "やめました。測らない軸を操作盤で取り外してから、もう一度［次へ］を押してください。"
                 self._render()
                 return False
         h._axis_gate_pass_once = True                  # 取込開始で、もう一度機械へつながない（同じ機械へ2本つながない）
@@ -1211,7 +1211,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         axis = "傾斜" if r["tilt"] else "回転"
         head = f"{r['model']}・{r['label']}・{axis}（{r['what']}）"
         others = [a for a, on in (r.get("axes") or {}).items() if on and a != axis]
-        tail = f"　{'・'.join(others)}はもう登録があります（セットになります）" if others else ""
+        tail = f"　{'・'.join(others)}はもう登録があります（この登録と1組になります）" if others else ""
         if r.get("same"):
             lb = QtWidgets.QLabel(f"✓ この測定条件は登録済みです: {head}{tail}")
             lb.setWordWrap(True)
@@ -1450,9 +1450,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 title = f"{flow_guide._o(progs[:1])} を呼び出す"
         if sid == "result":
             ng, spec = c.get("ng", 0), c.get("has_spec", False)
-            lines = ([f"外れた所が {ng} か所あります（前の画面で見られます）。このまま保存することも、もどって測り直すこともできます。"] if ng else
-                     ["ぜんぶ規格の中です。"] if spec else
-                     ["規格は画面に出ていません。値を見て、保存します。"])
+            lines = ([f"規格を超えた項目が {ng} 件あります（前の画面で見られます）。このまま保存することも、もどって測り直すこともできます。"] if ng else
+                     ["全項目、規格内（合格）です。"] if spec else
+                     ["規格が未登録です。値を確かめてから、保存してください。"])
         if c.get("drive_unit") and sid in ("start1", "start2"):
             # 駆動装置: 起動するのは駆動装置の制御装置。手順は、まだ聞いていない（2026-12-12。知ったら入れる）
             lines = ["駆動装置の制御装置で、テーブルを回し始めます（社内の号機の緑のボタンではありません）。",
@@ -1469,24 +1469,24 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             other = self._axis_gate_other()
             if other:                                       # 2軸テーブル: 測らない軸は有効にしない（2026-12-05 写真で見つかった）
                 lines = list(lines) + ["2軸テーブル: 測らない " + "・".join(f"{a}軸" for a in other)
-                                       + " は、取り外しのまま（有効にしない）。傾斜と回転を取り違えて動かすとケガになります。"]
+                                       + " は、取り外しのままにします（有効にしません）。傾斜と回転を取り違えて動かすとケガをします。"]
         if sid == "axis_off":
             other, used = self._axis_gate_other(), self._axis_gate_used()
             if other:
                 title = "・".join(f"{a}軸" for a in other) + "を「取り外し」にする"
                 lines = ["操作盤の「軸取り外し」の列の " + "・".join(f"「{a}軸」" for a in other) + " のスイッチを、取り外しの向きにします。",
-                         "測る " + "・".join(f"{a}軸" for a in used) + " は、有効のままにします。傾斜と回転を取り違えて動かすとケガになります。"]
+                         "測る " + "・".join(f"{a}軸" for a in used) + " は、有効のままにします。傾斜と回転を取り違えて動かすとケガをします。"]
                 det = (self.st or {}).get("detached")
                 if det is None:
                     lines.append("機械から読めません。目で確かめてから押してください（起動の前に、もう一度確かめます）。")
                 else:
                     left = [a for a in other if a not in det]
-                    lines.append("機械を読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
+                    lines.append("機械から読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
                                                           else "取り外しになりました。"))
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
-            title = "規格から外れた所があります" if ng else ("ぜんぶ規格の中です" if spec else "結果")
-            lines = ([f"外れた所は {ng} か所です。"] + ["通常の画面で、くわしく見られます。"]) if ng else []
+            title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
+            lines = ([f"規格を超えた項目は {ng} 件です。"] + ["通常の画面で、くわしく見られます。"]) if ng else []
         if sid == "finish":
             path = c.get("saved_path") or ""
             lines = ["保存しました。"]
@@ -1495,7 +1495,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 folder = ntpath.basename(ntpath.dirname(path)) or ntpath.dirname(path)
                 lines = [f"保存先: {folder} フォルダ（{ntpath.basename(path)}）"]
             if c.get("next_mode"):
-                lines.append(f"つぎは「{c['next_mode']}」。")
+                lines.append(f"つぎは「{c['next_mode']}」です。")
         if sid == "rz_plan":
             plan = self._rz_plan() or {}
             lines = []                                    # 予定の一行は、下の札の中に出す（二重にしない）
@@ -1535,7 +1535,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 lines = list(self.ctx.get("cond_msgs") or []) + ["次から、この型式を入れると自動で入ります。"]
             self.lbl_lines.setText("\n".join(lines))
         elif sid == "params_manual":
-            self._extra_widgets["act"] = self._act_button("打つ一覧を見る…", self._param_list)
+            self._extra_widgets["act"] = self._act_button("打つ値の一覧を見る…", self._param_list)
             self._small_note("機械の操作は、まだ実機で確かめていません。")
         elif sid == "prog_manual":
             self._small_note("機械の操作は、まだ実機で確かめていません。")
@@ -1570,7 +1570,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 rb = QtWidgets.QPushButton("機械を元に戻す…")
                 rb.setObjectName("sub")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
-                rb.setToolTip("機械に書いたパラメータを、書く前の控えの値に戻します。一覧を見て確かめてから戻します")
+                rb.setToolTip("機械に書いたパラメータを、書く前の控えの値に戻します。一覧を見て確かめてから戻します。")
                 rb.clicked.connect(lambda _c=False: self.host.show_restore_machine())
                 small.addWidget(rb)
                 self._extra_widgets["restore"] = rb
@@ -1749,7 +1749,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 v.setObjectName("chip")
                 v.setCursor(QtCore.Qt.PointingHandCursor)
                 v.setFlat(True)
-                v.setToolTip("押すと、これがどこから来たか・変えるにはどうするかが出ます")
+                v.setToolTip("押すと、この値がどこで決まったかと、変え方が出ます")
                 v.setAccessibleName(f"札:{head}")
                 v.clicked.connect(lambda _c=False, hd=head, tx=text: self._chip_clicked(hd, tx))
             else:
@@ -1770,9 +1770,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if c.get("capturing") and not c.get("finished"):
             return None, "いま測っている途中なので、ここでは変えられません。"
         if self.i == ci:
-            return None, "いま、その頁にいます。右の「測り方を確かめる」で変えられます。"
+            return None, "いま、その画面にいます。右の「測り方を確かめる」で変えられます。"
         if ci not in self.history:
-            return None, "この流れには、測り方を変える頁がありません。"
+            return None, "この流れには、測り方を変える画面がありません。"
         k = len(self.history) - 1 - self.history[::-1].index(ci)
         if any(STEPS[x]["id"] in ("machine_in", "result", "finish") for x in self.history[k + 1:]) or STEPS[self.i]["id"] in ("result", "finish"):
             return None, ("機械にもう書いた（または保存した）あとなので、ここでは変えられません。"
@@ -1795,8 +1795,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         k, why = self._chip_back_target()
         box = QtWidgets.QMessageBox(self)
         box.setWindowTitle(f"{head}: {text}")
-        box.setText(src + "\n\n" + ("変えるには、「測り方を確かめる」の頁にもどります。" if k is not None else why))
-        go = box.addButton("測り方の頁にもどる", QtWidgets.QMessageBox.AcceptRole) if k is not None else None
+        box.setText(src + "\n\n" + ("変えるには、「測り方を確かめる」の画面にもどります。" if k is not None else why))
+        go = box.addButton("測り方の画面にもどる", QtWidgets.QMessageBox.AcceptRole) if k is not None else None
         box.addButton("閉じる", QtWidgets.QMessageBox.RejectRole)
         box.exec()
         if go is not None and box.clickedButton() is go:
@@ -2050,9 +2050,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         lay.setSpacing(4)                                   # 登録が無いときは下にボタンが2つ出る。札が縦にはみ出さないよう詰める（会社PCで2px）
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        head = QtWidgets.QLabel("どの種類で測る？")
+        head = QtWidgets.QLabel("どの種類で測りますか？")
         head.setObjectName("kind_head_free")
-        head.setToolTip("モーター・駆動装置はセミクロ、フルクロはスケール付き。機械につながっていれば、"
+        head.setToolTip("モーター・駆動装置はセミクロ、フルクロはスケール付きです。機械につながっていれば、"
                         "パラメータ 1815 の読みで先に選んであります。違えば押し直してください。選ばなくても測れます。")
         head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
         row.addWidget(head)
@@ -2159,11 +2159,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if cur is None:
             msg, col = "どれで測るか、選んでください。選ぶと「次へ」が押せます。", "#8A6A00"
         elif st.get("error"):
-            msg, col = st["error"] + "\nこのままでは測定プログラムを作りません。登録を直してください。", "#B02A20"
+            msg, col = st["error"] + "\nこのままでは測定プログラムを作れません。登録を直してください。", "#B02A20"
         else:
             msg, col = cur.get("hint", ""), "#16864C"
             if cur.get("semi") and not axis_label:
-                msg += "\nセミクロの結果も検査表・Webに出します。保存の機番の末尾でフルと名前を分けます。"
+                msg += "\nセミクロの結果も検査表・Webに出します。保存するときは、機番の末尾でフルクロと名前を分けます。"
         lb = QtWidgets.QLabel(msg)
         lb.setWordWrap(True)
         lb.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
@@ -2249,7 +2249,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             # 測るの流れの途中から来た: 何を測るか・回転か傾斜かは、もう決まっている。聞き直さず、決まったことだけ見せる（洗い出し B11）
             names = {"division": "分割だけ", "repeat": "再現性だけ", "one": "分割と再現性の両方"}
             lb = QtWidgets.QLabel(f"今回測るもの: {names.get(self.ctx.get('cond_kind'), '')}・"
-                                  f"{'傾斜' if self.ctx.get('cond_tilt') else '回転'}（前の頁で決めました）。"
+                                  f"{'傾斜' if self.ctx.get('cond_tilt') else '回転'}（前の画面で決めました）。"
                                   "このまま「次へ」で、測る刻みを入れます。")
             lb.setWordWrap(True)
             lb.setObjectName("cond_kind_fixed")
@@ -2271,8 +2271,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addLayout(row)
 
     _COND_FIELDS = {
-        "cond_div": (("wheel", "何度ごとに測るか（°）", "ホイールの刻みです。360 ÷ 刻み ＝ 測る場所の数。"),
-                     ("worm", "細かく測る刻み（°）", "ウォームを細かく見る所の刻みです。"),
+        "cond_div": (("wheel", "何度ごとに測るか（°）", "ホイールの刻みです。360 ÷ 刻み ＝ 測る箇所の数です。"),
+                     ("worm", "細かく測る刻み（°）", "ウォームを細かく見る位置の刻みです。"),
                      ("range", "細かく測る範囲（°）", "細かく測る範囲の広さです。"),
                      ("start", "細かく測り始める角度（°）", "")),
         "cond_div_tilt": (("wstart", "どこから（°）", "傾斜の開始角度です。"),
@@ -2281,10 +2281,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                           ("worm", "細かく測る刻み（°）", ""),
                           ("range", "細かく測る範囲（°）", ""),
                           ("start", "細かく測り始める角度（°）", "")),
-        "cond_rep": (("blocks", "何か所で測るか", "止まる所の数です。"),
-                     ("repeats", "何回ずつ測るか", "同じ所へ行って、くり返す回数です。"),
-                     ("rstart", "どこから（°）", "最初の止まる所です。"),
-                     ("rend", "どこまで（°）", "最後の止まる所です。")),
+        "cond_rep": (("blocks", "何か所で測るか", "止まる位置の数です。"),
+                     ("repeats", "何回ずつ測るか", "同じ位置へ行って、くり返す回数です。"),
+                     ("rstart", "どこから（°）", "最初の止まる位置です。"),
+                     ("rend", "どこまで（°）", "最後の止まる位置です。")),
     }
 
     def _build_cond_fields(self, sid):
@@ -2454,7 +2454,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             b = QtWidgets.QPushButton("▶ 次はこれ" if first else "まだ")
             b.setObjectName("act" if first else "sub")
             b.setCursor(QtCore.Qt.PointingHandCursor)
-            b.setToolTip("パラメータはそのまま・プログラムを送り直します")
+            b.setToolTip("パラメータはそのままで、プログラムを送り直します。")
             b.setAccessibleName(f"次に{label}を測る")
             b.clicked.connect(slot)
             grid.addWidget(b, r, 1)
@@ -2850,7 +2850,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if not online:
             self.lbl_alarm_head.setText("機械につながっていません（電源と LAN ケーブル）")
         elif unread:
-            self.lbl_alarm_head.setText("アラームを読めませんでした（もう一度読むを押してください）")
+            self.lbl_alarm_head.setText("アラームを読めませんでした（「もう一度読む」を押してください）")
         elif not now:
             self.lbl_alarm_head.setText("いま機械に出ているアラームは、ありません")
         else:
@@ -2917,7 +2917,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 lines.append(f"やること: {x.get('remedy', '')}")
                 self._al["remedy"] = x.get("remedy", "")
             else:
-                lines.append(f"{AW.UNKNOWN_NOTE}。上の機械の文字を見て、機械メーカーの資料で確かめてください。")
+                lines.append(f"{AW.UNKNOWN_NOTE}。上の「機械の画面の文字」を見て、機械メーカーの資料で確かめてください。")
                 for x in res["near"][:2]:
                     lines.append(f"{AW.NEAR_LABEL}: {x.get('code', '')}  {x.get('title', '')}（{x.get('remedy', '')}）")
             self._al["pic"] = AW.remedy_art(code, text)
@@ -2944,7 +2944,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.lbl_al_result.setVisible(True)
             return
         if self._alarm_unread():                          # 読めていない: 直ったとも、まだとも言わない
-            self.lbl_al_result.setText("アラームを読めませんでした（もう一度読むを押してください）。")
+            self.lbl_al_result.setText("アラームを読めませんでした（「もう一度読む」を押してください）。")
             self.lbl_al_result.setVisible(True)
             self.al_ask.setVisible(False)
             return
@@ -3134,10 +3134,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._meas_online = True
                 if (st or {}).get("alarm"):
                     wl = ("stop", f"{cur} ／ {total} か所。機械がアラームで止まりました。測ったところまでは画面に残っています（保存はまだです）。"
-                                  "上の「アラーム」で意味を見られます")
+                                  "上の「アラーム」で意味を見られます。")
             elif getattr(self, "_meas_online", False):
-                wl = ("stop", f"{cur} ／ {total} か所。機械が見えなくなりました（電源が切れたか、LAN が外れました）。"
-                              "測ったところまでは画面に残っています（保存はまだです）")
+                wl = ("stop", f"{cur} ／ {total} か所。機械とつながらなくなりました（電源が切れたか、LAN が外れました）。"
+                              "測ったところまでは画面に残っています（保存はまだです）。")
             if wide:
                 try:
                     self.v_measure.refresh(self.host, c)
@@ -3253,7 +3253,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         A = easy_art
         ph = (self._phase % 2) * 0.9
         pic = br["pic"]
-        label = "機械に入れています" if b["step"] == 3 else "測定の動きを入れます"
+        label = "機械に入れています" if b["step"] == 3 else "測定プログラムを入れます"
         if pic == "product":
             svg = A.product(not b["missing"])
         elif pic == "table":

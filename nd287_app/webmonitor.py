@@ -58,7 +58,7 @@ async function poll(){
     document.getElementById('results').innerHTML = html;
     document.getElementById('g').src = '/plot.png?token=' + token + '&ts=' + Date.now();
   }catch(e){
-    document.getElementById('state').textContent = '接続エラー（測定PCのアプリ停止中？）';
+    document.getElementById('state').textContent = '接続できません（測定PCのアプリが止まっていませんか？）';
   }
 }
 async function remeasure(){
@@ -66,7 +66,7 @@ async function remeasure(){
   try{
     const r = await fetch('/api/remeasure?token=' + token, {method:'POST'});
     document.getElementById('msg').textContent = await r.text();
-  }catch(e){ document.getElementById('msg').textContent = '送信失敗'; }
+  }catch(e){ document.getElementById('msg').textContent = '送信できませんでした'; }
 }
 setInterval(poll, 2000); poll();
 </script></body></html>"""

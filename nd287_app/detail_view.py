@@ -147,7 +147,7 @@ class DetailDialog(QtWidgets.QDialog):
         self.table2.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
         self.table2.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         lay.addWidget(self.table2, 0)
-        note = QtWidgets.QLabel("偏差は補正前の値。ロストモーション＝CCW−CW（再現は平均どうし）。読みのたびに自動で変わります。")
+        note = QtWidgets.QLabel("偏差は補正前の値です。ロストモーション＝CCW−CW（再現は平均どうし）。読みのたびに自動で変わります。")
         note.setWordWrap(True)
         note.setStyleSheet("color: gray;")
         lay.addWidget(note)
@@ -179,7 +179,7 @@ class DetailDialog(QtWidgets.QDialog):
         self._sync_pick(points)
         last = last_step(seq)
         nxt = seq.guide_text() if seq is not None and not seq.done() else None
-        self.sub.setText(("次に測る所: " + nxt) if nxt else ("測り終わっています" if last else "まだ読みがありません（測り始めると、ここに出ます）"))
+        self.sub.setText(("次に測る位置: " + nxt) if nxt else ("測り終わっています" if last else "まだ読みがありません（測り始めると、ここに出ます）"))
         chosen = self.pick.currentIndex() - 1               # -1 = 自動
         if chosen >= 0 and chosen < len(points):
             self._show_rep(points, rep_data, chosen, None)

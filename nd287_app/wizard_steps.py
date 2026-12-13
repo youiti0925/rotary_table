@@ -40,7 +40,7 @@ def step_state(step, *, found=False, selected=0, non_fanuc=False, motor="", seib
         if not ctrl_chosen:
             missing.append("制御装置（号機）を選んでください")
         elif not basic_ok:             # 止めない（BASIC が無くても進める）。注意として出す
-            warnings.append("その号機の BASIC が見つかりません。『使うBASIC』を指定するか、「取って登録する」で機械から取ってください")
+            warnings.append("その号機の BASIC が見つかりません。『使うBASIC』を指定するか、『取って登録する』で機械から取ってください")
     # 段③・④は「次へ」で進む段ではない（③は書き終えたあとの案内、④は最後の段）
     return {"can_next": not missing, "missing": missing, "warnings": warnings}
 

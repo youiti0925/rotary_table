@@ -332,7 +332,7 @@ class SettingsDialog(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout()
 
         self.e_port = QtWidgets.QLineEdit(str(settings.get("port", "auto")))
-        self.e_port.setToolTip("auto = 自動検出。COM3 のように明示指定も可")
+        self.e_port.setToolTip("auto = 自動で探します。COM3 のように直接指定もできます")
         self.e_baud = QtWidgets.QComboBox()
         self.e_baud.addItems(BAUDRATES)
         self.e_baud.setEditable(True)
@@ -344,15 +344,15 @@ class SettingsDialog(QtWidgets.QDialog):
         self.e_theme = QtWidgets.QComboBox()
         self.e_theme.addItems(THEME_NAMES)
         self.e_theme.setCurrentText(str(settings.get("ui_theme", DEFAULT_THEME)))
-        self.e_theme.setToolTip("画面の見た目。OKですぐ反映される")
+        self.e_theme.setToolTip("画面の見た目です。OKを押すとすぐ変わります")
         self.e_font = QtWidgets.QSpinBox()
         self.e_font.setRange(5, 22)
         self.e_font.setSuffix(" pt")
         self.e_font.setValue(int(settings.get("ui_font_pt", DEFAULT_FONT_PT)))
-        self.e_font.setToolTip("画面全体の文字サイズ。OKですぐ反映される")
+        self.e_font.setToolTip("画面全体の文字サイズです。OKを押すとすぐ変わります")
         self.c_comp_bl = QtWidgets.QCheckBox("ホイール/ウォーム単品のバックラッシも表示")
         self.c_comp_bl.setChecked(bool(settings.get("show_component_backlash", False)))
-        self.c_comp_bl.setToolTip("既定は総合バックラッシのみ。ONで単品も参考表示する")
+        self.c_comp_bl.setToolTip("ふだんは総合バックラッシだけ出します。ONにすると単品も参考として出します")
 
         root_row = QtWidgets.QHBoxLayout()
         self.e_root = QtWidgets.QLineEdit(str(settings.get("save_root", "測定データ")))
@@ -364,7 +364,7 @@ class SettingsDialog(QtWidgets.QDialog):
         bs_row = QtWidgets.QHBoxLayout()
         self.e_bs_root = QtWidgets.QLineEdit(str(settings.get("bs_save_root", "")))
         self.e_bs_root.setToolTip(
-            "旧形式(.BS/.KS)の保存先（検査表システムのデータフォルダ）。空にすると書かない"
+            "旧形式(.BS/.KS)の保存先（検査表システムのデータフォルダ）。空にすると書きません"
         )
         b_bs_browse = QtWidgets.QPushButton("参照...")
         b_bs_browse.clicked.connect(self.browse_bs_root)
@@ -389,10 +389,10 @@ class SettingsDialog(QtWidgets.QDialog):
 
         # SwitchBot Bot（BLE直結でNCの起動ボタンを物理押し）。クラウド/温度は使わない
         self.e_sb_mac = QtWidgets.QLineEdit(str(settings.get("switchbot_ble_mac", "")))
-        self.e_sb_mac.setToolTip("SwitchBot Bot本体のBLE MACアドレス。"
-                                 "「スキャン」で自動検出して選べる")
+        self.e_sb_mac.setToolTip("SwitchBot Bot本体のBLE MACアドレスです。"
+                                 "「スキャン」で探して選べます")
         self.b_sb_scan = QtWidgets.QPushButton("スキャン")
-        self.b_sb_scan.setToolTip("近くのSwitchBotをBLEスキャンして自動で見つける（手入力不要）")
+        self.b_sb_scan.setToolTip("近くのSwitchBotを自動で探します（手入力は要りません）")
         self.b_sb_scan.clicked.connect(self.scan_switchbot)
         mac_row = QtWidgets.QHBoxLayout()
         mac_row.setContentsMargins(0, 0, 0, 0)
@@ -400,34 +400,34 @@ class SettingsDialog(QtWidgets.QDialog):
         mac_row.addWidget(self.b_sb_scan)
         self.e_sb_pw = QtWidgets.QLineEdit(str(settings.get("switchbot_ble_password", "")))
         self.e_sb_pw.setEchoMode(QtWidgets.QLineEdit.Password)
-        self.e_sb_pw.setToolTip("Botにパスワードを設定している場合のみ")
+        self.e_sb_pw.setToolTip("Botにパスワードを設定している場合だけ入れます")
         self.cmb_sb_pattern = QtWidgets.QComboBox()
         patterns = list((settings.get("switchbot_patterns") or DEFAULT_PATTERNS).keys())
         self.cmb_sb_pattern.addItems(patterns)
         cur_pat = str(settings.get("switchbot_pattern_name") or "1回押し")
         if cur_pat in patterns:
             self.cmb_sb_pattern.setCurrentText(cur_pat)
-        self.cmb_sb_pattern.setToolTip("自動測定で機械を起動するときの押し回数・間隔")
+        self.cmb_sb_pattern.setToolTip("自動測定で機械を起動するときの押し回数・間隔です")
         self.sp_sb_retry = QtWidgets.QSpinBox()
         self.sp_sb_retry.setRange(0, 9)
         self.sp_sb_retry.setValue(int(settings.get("auto_max_retries", 2)))
         self.sp_sb_retry.setSuffix(" 回")
-        self.sp_sb_retry.setToolTip("自動測定で傾きNGのとき自動で測り直す上限回数")
+        self.sp_sb_retry.setToolTip("自動測定で傾きNGのとき、自動で測り直す上限回数です")
         self.sp_sb_prec = QtWidgets.QSpinBox()
         self.sp_sb_prec.setRange(0, 9)
         self.sp_sb_prec.setValue(int(settings.get("auto_max_precision_retries", 1)))
         self.sp_sb_prec.setSuffix(" 回")
-        self.sp_sb_prec.setToolTip("自動測定で精度NG（隣接>10。単一は参考なので見ない）のとき測り直す上限回数")
+        self.sp_sb_prec.setToolTip("自動測定で精度NG（隣接>10。単一は参考なので見ません）のとき、測り直す上限回数です")
         self.sp_sb_wait = QtWidgets.QDoubleSpinBox()
         self.sp_sb_wait.setRange(0.0, 60.0)
         self.sp_sb_wait.setDecimals(1)
         self.sp_sb_wait.setValue(float(settings.get("auto_wait_before_press", 1.0)))
         self.sp_sb_wait.setSuffix(" 秒")
-        self.sp_sb_wait.setToolTip("取込開始からSwitchBot押下までの待ち時間")
+        self.sp_sb_wait.setToolTip("取込開始からSwitchBotが押すまでの待ち時間です")
         self.c_sb_dry = QtWidgets.QCheckBox("空打ち（実際には押さずに動作確認）")
         self.c_sb_dry.setChecked(bool(settings.get("switchbot_dry_run", False)))
         self.b_sb_help = QtWidgets.QPushButton("接続方法（ヘルプ）")
-        self.b_sb_help.setToolTip("SwitchBotのつなぎ方・使い方を表示する")
+        self.b_sb_help.setToolTip("SwitchBotのつなぎ方・使い方を表示します")
         self.b_sb_help.clicked.connect(self.show_switchbot_help)
 
         sb_group = QtWidgets.QGroupBox("自動測定（SwitchBot Bot・BLE直結）")
@@ -449,7 +449,7 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow(self.c_comp_bl)
         form.addRow("測定データ保存先", root_row)
         form.addRow(".BS/.KS保存先（旧形式）", bs_row)
-        _cond_note = QtWidgets.QLabel("測定条件を引く順: ①種類別の登録（測定条件_種類別.xlsx。登録は「測定条件の登録」で）"
+        _cond_note = QtWidgets.QLabel("測定条件を探す順: ①種類別の登録（測定条件_種類別.xlsx。登録は「測定条件の登録」で）"
                                       " → ②今までのユーザー条件CSV（古い） → ③会社の一覧（測定条件CSV・読むだけ）")
         _cond_note.setWordWrap(True)
         _cond_note.setStyleSheet("color:#475569;")
@@ -460,8 +460,8 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow("ユーザー傾斜条件CSV（古い）", self.e_user_tilt.row)
 
         note = QtWidgets.QLabel(
-            "相対パスはアプリフォルダ基準。温度別の合否規格（ホイール/ウォーム/総合）は"
-            " settings.json の judgement_spec で編集"
+            "相対パスはアプリのフォルダが基準です。温度別の合否規格（ホイール/ウォーム/総合）は"
+            " settings.json の judgement_spec で編集します"
         )
         note.setStyleSheet("color:#666;")
         note.setWordWrap(True)
@@ -522,30 +522,30 @@ class SettingsDialog(QtWidgets.QDialog):
         "SwitchBot Bot をBLE直結（ハブ不要）で使う手順\n"
         "\n"
         "【準備】\n"
-        "1. SwitchBotアプリでBotを登録し、モードを「押す（Press）」にする。\n"
+        "1. SwitchBotアプリでBotを登録し、モードを「押す（Press）」にします。\n"
         "   （長押し/切替モードだと正しく起動できません）\n"
-        "2. Botを機械の「起動」ボタンの上に貼り付ける（アームが届く位置）。\n"
-        "3. このPCのBluetoothをONにする。\n"
+        "2. Botを機械の「起動」ボタンの上に貼り付けます（アームが届く位置）。\n"
+        "3. このPCのBluetoothをONにします。\n"
         "\n"
         "【接続（手入力は不要）】\n"
-        "4. この設定欄の「スキャン」を押す。近くのSwitchBotが電波の強い順に\n"
-        "   一覧表示される。自分のBotを選ぶと「Bot BLE MAC」が自動で入る。\n"
-        "5. Bot本体にパスワードを設定している場合のみ「BLEパスワード」を入力。\n"
-        "   設定していなければ空のままでOK。\n"
-        "6. 「押し方」を選ぶ（機械が1回押しで起動なら「1回押し」）。\n"
+        "4. この設定欄の「スキャン」を押します。近くのSwitchBotが電波の強い順に\n"
+        "   一覧に出ます。自分のBotを選ぶと「Bot BLE MAC」が自動で入ります。\n"
+        "5. Bot本体にパスワードを設定している場合だけ「BLEパスワード」を入れます。\n"
+        "   設定していなければ空のままでかまいません。\n"
+        "6. 「押し方」を選びます（機械が1回押しで起動するなら「1回押し」）。\n"
         "\n"
         "【使い方】\n"
         "7. 型式・機番・温度を入れて本画面の「自動測定」を押すと、\n"
         "   取込開始→Botが起動ボタンを押す→測定→傾き/精度判定→NGなら\n"
-        "   設定した回数まで自動で測り直す。\n"
-        "8. 「空打ち」をONにすると、実際には押さず動作確認できる。\n"
+        "   設定した回数まで自動で測り直します。\n"
+        "8. 「空打ち」をONにすると、実際には押さずに動作確認できます。\n"
         "\n"
         "【うまくいかないとき】\n"
-        "・スキャンに出ない：PCのBluetooth ON、Botの電池、距離（数m以内）を確認。\n"
-        "・「bleak 未導入」と出る：pip install bleak（exe版は同梱）。\n"
-        "・押せるが起動しない：Botの位置・アーム長・モード（押す）を見直す。\n"
-        "  SwitchBotアプリの押し込み量の調整も有効。\n"
-        "・ハブは不要（PCのBluetoothから直接つなぐ方式）。クラウドAPIは使いません。"
+        "・スキャンに出ない：PCのBluetooth ON、Botの電池、距離（数m以内）を確認してください。\n"
+        "・「bleak が入っていません」と出る：pip install bleak を実行してください（exe版には入っています）。\n"
+        "・押せるが起動しない：Botの位置・アーム長・モード（押す）を見直してください。\n"
+        "  SwitchBotアプリで押し込み量を調整するのも有効です。\n"
+        "・ハブは要りません（PCのBluetoothから直接つなぎます）。クラウドAPIは使いません。"
     )
 
     def show_switchbot_help(self):
@@ -587,7 +587,7 @@ class SettingsDialog(QtWidgets.QDialog):
                  f'RSSI{d["rssi"]}  {d["mac"]}' for d in candidates]
         choice, picked = QtWidgets.QInputDialog.getItem(
             self, "SwitchBotを選択",
-            "見つかった機器（SwitchBot優先・電波強い順）:", items, 0, False)
+            "見つかった機器（SwitchBot優先・電波の強い順）:", items, 0, False)
         if picked and choice:
             self.e_sb_mac.setText(choice.split()[-1])
 
@@ -742,7 +742,7 @@ class RawDataDialog(QtWidgets.QDialog):
         self.win.update_counts()
         self.win.statusBar().showMessage("生データを編集しました（管理者モード）")
         self.status.setText(
-            "適用しました" + (f"（{errors}件は数値でないため無視）" if errors else "")
+            "適用しました" + (f"（{errors}件は数値でないため無視しました）" if errors else "")
         )
         self.populate()
 
@@ -934,11 +934,11 @@ def make_soft_limit_combo(settings):
     cmb.addItem("入れない（BASICのまま）", "skip")
     cmb.addItem("無効化する（＋側 -1 / −側 1）", "disable")
     cmb.setToolTip(
-        f"客先パラメータのソフトリミット（{nums}）をどうするか。\n"
-        "・入れない … 客先値を書かず、BASICの値をそのまま残す（検査で範囲が邪魔なとき）\n"
-        "・無効化 … 作る軸だけ BASIC の出荷時の値（＋側 -1 / −側 +1）を書く\n"
-        "   ※手元のBASIC 31本すべてがこの値だった。完成品を元にするときに使う\n"
-        "変わる所は作成前プレビューに出る")
+        f"客先パラメータのソフトリミット（{nums}）をどうするかを選びます。\n"
+        "・入れない … 客先値を書かず、BASICの値をそのまま残します（検査で範囲が邪魔なとき）\n"
+        "・無効化 … 作る軸だけ BASIC の出荷時の値（＋側 -1 / −側 +1）を書きます\n"
+        "   ※手元のBASIC 31本すべてがこの値でした。完成品を元にするときに使います\n"
+        "変わる箇所は、作成前のプレビューに出ます")
     j = cmb.findData(soft_limit_for(settings))
     if j >= 0:
         cmb.setCurrentIndex(j)
@@ -1032,14 +1032,14 @@ class ProgramDialog(QtWidgets.QDialog):
         self.e_axis.addItems(nc_param.AXIS_NAMES + ["U", "V", "W"])
         self.e_axis.setCurrentText(str(settings.get("fanuc_axis", "Z")))
         self.e_axis.setMaximumWidth(80)
-        tip = ("割出軸のアドレス。機械ごとに違うので、実機のプログラムに合わせる。\n"
-               "うちの軸は X/Y/Z/A/B/C（制御装置側はパラメータ1020で決まる）。\n"
-               "X も正規の軸名で、G04 X…（ドゥエル）と同じ文字でも問題ない\n"
-               "（FANUCは G04 のブロック内の X を時間として読む。実物のサブプロも同じ形）")
+        tip = ("割出軸のアドレスです。機械ごとに違うので、実機のプログラムに合わせます。\n"
+               "うちの軸は X/Y/Z/A/B/C（制御装置側はパラメータ1020で決まります）。\n"
+               "X も正規の軸名で、G04 X…（ドゥエル）と同じ文字でも問題ありません\n"
+               "（FANUCは G04 のブロック内の X を時間として読みます。実物のサブプロも同じ形です）")
         # 「うちの軸は何か」を記憶ではなく制御装置のデータで示す（パラメータ1020）
         found = _axes_from_basics(settings)
         if found:
-            tip += "\n\nBASICの場所にある制御装置が持っている軸: " + "/".join(found)
+            tip += "\n\nBASICフォルダの制御装置にある軸: " + "/".join(found)
         self.e_axis.setToolTip(tip)
         self.e_pre = QtWidgets.QDoubleSpinBox()
         self.e_pre.setRange(0.0, 360.0)
@@ -1059,15 +1059,15 @@ class ProgramDialog(QtWidgets.QDialog):
         self.e_swing_dwell.setValue(float(settings.get("fanuc_swing_dwell_sec", 1.0)))
         self.e_swing_dwell.setSuffix(" 秒")
         self.e_swing_dwell.setToolTip(
-            "バックラッシュ消しの振り後のドゥエル。測定とは無関係なので小さい方が"
-            "プログラムが速い（0.5〜1.0目安）")
+            "バックラッシ消しで振ったあとのドゥエルです。測定には関係しないので、小さい方が"
+            "プログラムが速く終わります（0.5〜1.0が目安）")
         self.e_dwell = QtWidgets.QDoubleSpinBox()
         self.e_dwell.setRange(0.0, 60.0)
         self.e_dwell.setDecimals(2)
         self.e_dwell.setSingleStep(0.5)
         self.e_dwell.setValue(float(settings.get("fanuc_dwell_sec", 1.0)))
         self.e_dwell.setSuffix(" 秒")
-        self.e_dwell.setToolTip("測定点で静止・読取前のドゥエル。測定に効くので 1.0〜5.0 で調整")
+        self.e_dwell.setToolTip("測定点で止まってから読み取るまでのドゥエルです。測定に効くので 1.0〜5.0 で調整します")
         self.e_mcode = QtWidgets.QLineEdit(str(settings.get("fanuc_mcode", "M80")))
         self.e_mcode.setMaximumWidth(80)
         # クランプ分割: 測定点でクランプ→読取→アンクランプ
@@ -1076,14 +1076,14 @@ class ProgramDialog(QtWidgets.QDialog):
         self.c_clamp.setChecked(bool(settings.get("fanuc_clamp_enabled", False)))
         self.c_clamp.setToolTip(
             "ONにすると各測定点で軸をクランプしてから完了信号を出し、読取後に"
-            "アンクランプして次へ動く。クランプ/アンクランプの信号と待ち時間は下で設定")
+            "アンクランプして次へ動きます。クランプ/アンクランプの信号と待ち時間は下で設定します")
         self.e_clamp_m = QtWidgets.QLineEdit(str(settings.get("fanuc_clamp_mcode", "M10")))
         self.e_clamp_m.setMaximumWidth(80)
-        self.e_clamp_m.setToolTip("クランプ信号のMコード（軸ごとに決まる。例 4軸 M10）")
+        self.e_clamp_m.setToolTip("クランプ信号のMコードです（軸ごとに決まります。例 4軸 M10）")
         self.e_unclamp_m = QtWidgets.QLineEdit(
             str(settings.get("fanuc_unclamp_mcode", "M11")))
         self.e_unclamp_m.setMaximumWidth(80)
-        self.e_unclamp_m.setToolTip("アンクランプ信号のMコード（例 4軸 M11）")
+        self.e_unclamp_m.setToolTip("アンクランプ信号のMコードです（例 4軸 M11）")
         self.e_clamp_dwell = QtWidgets.QDoubleSpinBox()
         self.e_clamp_dwell.setRange(0.0, 30.0)
         self.e_clamp_dwell.setDecimals(2)
@@ -1091,19 +1091,19 @@ class ProgramDialog(QtWidgets.QDialog):
         self.e_clamp_dwell.setValue(float(settings.get("fanuc_clamp_dwell_sec", 1.0)))
         self.e_clamp_dwell.setSuffix(" 秒")
         self.e_clamp_dwell.setToolTip(
-            "クランプ信号後のドゥエル。信号を出してもすぐ締まらないので締まり待ち")
+            "クランプ信号後のドゥエルです。信号を出してもすぐには締まらないので、締まるのを待ちます")
         self.e_unclamp_dwell = QtWidgets.QDoubleSpinBox()
         self.e_unclamp_dwell.setRange(0.0, 30.0)
         self.e_unclamp_dwell.setDecimals(2)
         self.e_unclamp_dwell.setSingleStep(0.5)
         self.e_unclamp_dwell.setValue(float(settings.get("fanuc_unclamp_dwell_sec", 1.0)))
         self.e_unclamp_dwell.setSuffix(" 秒")
-        self.e_unclamp_dwell.setToolTip("アンクランプ信号後のドゥエル（次の動き前の緩み待ち）")
+        self.e_unclamp_dwell.setToolTip("アンクランプ信号後のドゥエルです（次に動く前に、緩むのを待ちます）")
         self.c_sub = QtWidgets.QCheckBox("再現をサブプロにする")
-        self.c_sub.setToolTip("外すと M98 を使わず1本に展開する")
+        self.c_sub.setToolTip("チェックを外すと、M98 を使わず1本のプログラムにします")
         self.c_sub.setChecked(bool(settings.get("fanuc_use_subprogram", True)))
         self.c_reset = QtWidgets.QCheckBox("先頭にカウンターリセットを入れる")
-        self.c_reset.setToolTip("バックラッシュ消し→M00で止まるので、そこでカウンターを0にする")
+        self.c_reset.setToolTip("バックラッシ消しのあとM00で止まるので、そこでカウンターを0にします")
         self.c_reset.setChecked(bool(settings.get("fanuc_counter_reset", True)))
         self.c_return = QtWidgets.QCheckBox("測定後に0°（基準）へ戻す")
         self.c_return.setChecked(bool(settings.get("fanuc_return_to_start", True)))
@@ -1118,8 +1118,8 @@ class ProgramDialog(QtWidgets.QDialog):
         self.e_sub.setRange(1, 9999)
         self.e_sub.setValue(int(settings.get("fanuc_rep_sub_number", 7910)))
         self.e_sub.setToolTip(
-            "再現サブプロのO番号。O8000〜O9999は保護領域（パラメータ3202 NE8/NE9）で、\n"
-            "書込禁止だと転送そのものが弾かれるので 1000番台にしてある")
+            "再現サブプロのO番号です。O8000〜O9999は保護領域（パラメータ3202 NE8/NE9）で、\n"
+            "書込禁止だと転送そのものが断られるので、1000番台にしてあります")
 
         # ブロックの区切り（EOB）。既定は実機が出力したファイルと同じ形式。
         self.cmb_eob = QtWidgets.QComboBox()
@@ -1128,9 +1128,9 @@ class ProgramDialog(QtWidgets.QDialog):
         ei = self.cmb_eob.findData(settings.get("nc_eob") or fanuc.DEFAULT_EOB)
         self.cmb_eob.setCurrentIndex(ei if ei >= 0 else 0)
         self.cmb_eob.setToolTip(
-            "ファイルに書く改行の形式。画面の \";\" は文字ではなく改行そのものなので、\n"
-            "ファイルには書き込まない（書くと制御装置が読めない）。\n"
-            "既定は実機が出力したファイルと同じ LF CR CR。読めないときだけ変える")
+            "ファイルに書く改行の形式です。画面の \";\" は文字ではなく改行そのものなので、\n"
+            "ファイルには書き込みません（書くと制御装置が読めません）。\n"
+            "既定は実機が出力したファイルと同じ LF CR CR です。読めないときだけ変えます")
 
         # 機械へ送信の設定ウィジェット（LAN＝共有フォルダ/FTP、またはメモリカード）
         self.cmb_send = QtWidgets.QComboBox()
@@ -1153,14 +1153,14 @@ class ProgramDialog(QtWidgets.QDialog):
         self.e_ftp_pw = QtWidgets.QLineEdit(str(settings.get("nc_ftp_password", "")))
         self.e_ftp_pw.setEchoMode(QtWidgets.QLineEdit.Password)
         self.e_ftp_dir = QtWidgets.QLineEdit(str(settings.get("nc_ftp_dir", "")))
-        self.e_ftp_dir.setPlaceholderText("空=ルート")
+        self.e_ftp_dir.setPlaceholderText("空欄＝一番上のフォルダ")
         self.c_ftp_passive = QtWidgets.QCheckBox("パッシブ")
         self.c_ftp_passive.setChecked(bool(settings.get("nc_ftp_passive", True)))
 
         form.addRow("割出軸", self.e_axis)
-        self.e_pre.setToolTip("測定点でバックラッシュを消すための行き過ぎ量")
+        self.e_pre.setToolTip("測定点でバックラッシを消すための行き過ぎ量です")
         form.addRow("前振り量", self.e_pre)
-        self.e_reset_sw.setToolTip("先頭のカウンター0設定で振る量（測定の前振りとは別）")
+        self.e_reset_sw.setToolTip("先頭のカウンター0設定で振る量です（測定の前振りとは別）")
         form.addRow("リセット振り量", self.e_reset_sw)
         form.addRow("振りドゥエル", self.e_swing_dwell)
         form.addRow("測定ドゥエル", self.e_dwell)
@@ -1233,11 +1233,11 @@ class ProgramDialog(QtWidgets.QDialog):
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
         self.b_edit = QtWidgets.QPushButton("編集")
         self.b_edit.setCheckable(True)
-        self.b_edit.setToolTip("プレビューを手で編集できるようにする"
-                               "（編集中は設定変更で上書きしない。保存は編集後の内容）")
+        self.b_edit.setToolTip("プレビューを手で編集できるようにします"
+                               "（編集中は、設定を変えても上書きしません。保存されるのは編集後の内容です）")
         b_save = QtWidgets.QPushButton("保存(.NC)")
         self.b_send = QtWidgets.QPushButton("機械へ送信")
-        self.b_send.setToolTip("生成したプログラムをLAN経由で機械へ送る（カード不要）")
+        self.b_send.setToolTip("作ったプログラムをLAN経由で機械へ送ります（カードは要りません）")
         b_sendhelp = QtWidgets.QPushButton("送信の使い方")
         b_close = QtWidgets.QPushButton("閉じる")
         b_refresh.clicked.connect(self.regenerate)
@@ -1366,7 +1366,7 @@ class ProgramDialog(QtWidgets.QDialog):
         try:
             self.preview.setPlainText(self._generate())
         except Exception as e:
-            self.preview.setPlainText(f"生成エラー: {e}")
+            self.preview.setPlainText(f"プログラムを作れませんでした: {e}")
 
     def regenerate(self):
         """設定から作り直す（手編集は破棄）。「プレビュー更新」用。"""
@@ -1375,7 +1375,7 @@ class ProgramDialog(QtWidgets.QDialog):
         try:
             self.preview.setPlainText(self._generate())
         except Exception as e:
-            self.preview.setPlainText(f"生成エラー: {e}")
+            self.preview.setPlainText(f"プログラムを作れませんでした: {e}")
 
     def toggle_edit(self, on):
         self.preview.setReadOnly(not on)
@@ -1471,7 +1471,7 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def _browse_send_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(
-            self, "送信先（機械が見えるフォルダ）を選択", self.e_send_folder.text())
+            self, "送信先（機械から見えるフォルダ）を選択", self.e_send_folder.text())
         if path:
             self.e_send_folder.setText(path)
 
@@ -1538,23 +1538,23 @@ class ProgramDialog(QtWidgets.QDialog):
         "方式1: フォルダ／メモリカード（おすすめ・簡単）\n"
         "────────────────────────\n"
         "● LAN（内蔵イーサネット）で渡す場合:\n"
-        "  ・機械から見える共有フォルダを用意（このPCの共有 or 機械側の共有）。\n"
-        "  ・「方式＝フォルダ／メモリカード」を選び、そのパスを入れる。\n"
+        "  ・機械から見える共有フォルダを用意します（このPCの共有 または 機械側の共有）。\n"
+        "  ・「方式＝フォルダ／メモリカード」を選び、そのパスを入れます。\n"
         "    例 \\\\192.168.0.10\\nc または \\\\<このPCのIP>\\NC\n"
         "● メモリカード（CF/USB）で渡す場合:\n"
-        "  ・カードをこのPCに挿し、そのドライブ/フォルダのパスを入れる。例 E:\\\n"
-        "  ・「機械へ送信」で <機番>.NC をカードに書き出す → カードを機械へ挿す。\n"
-        "→ いずれも機械側でそのファイルを選び、取り込んで運転する。\n"
+        "  ・カードをこのPCに挿し、そのドライブ/フォルダのパスを入れます。例 E:\\\n"
+        "  ・「機械へ送信」で <機番>.NC をカードに書き出す → カードを機械へ挿します。\n"
+        "→ どちらも、機械側でそのファイルを選び、取り込んで運転します。\n"
         "\n"
         "<<FTP>>"
         "────────────────────────\n"
         "方式2: FTP（機械がFTPサーバのとき）\n"
         "────────────────────────\n"
-        "1. 「方式＝FTP」を選ぶ。\n"
-        "2. ホストに機械のIPアドレス、必要ならユーザ／パスワード、\n"
-        "   送信先フォルダを入れる。繋がらないときは「パッシブ」を切り替える。\n"
-        "3. 「機械へ送信」を押す → FTPで <機番>.NC を送る。\n"
-        "4. 機械側でそのファイルを選んで運転する。\n"
+        "1. 「方式＝FTP」を選びます。\n"
+        "2. ホストに機械のIPアドレス、必要ならユーザー名／パスワード、\n"
+        "   送信先フォルダを入れます。つながらないときは「パッシブ」を切り替えます。\n"
+        "3. 「機械へ送信」を押す → FTPで <機番>.NC を送ります。\n"
+        "4. 機械側でそのファイルを選んで運転します。\n"
         "\n"
         "<</FTP>>"
         "【注意】\n"
@@ -1564,9 +1564,9 @@ class ProgramDialog(QtWidgets.QDialog):
         "\n"
         "【うまくいかないとき】\n"
         "・「フォルダが見つかりません」→ そのパス（共有/カードのドライブ）を\n"
-        "  このPCのエクスプローラで開けるか確認。\n"
-        "<<FTP>>・FTPで失敗 → IP・ユーザ／パス・送信先フォルダ・パッシブ設定を確認。\n<</FTP>>"
-        "・ファイル名は <機番>.NC（機番が無ければ Oxxxx.NC）。"
+        "  このPCのエクスプローラで開けるか確認してください。\n"
+        "<<FTP>>・FTPで失敗 → IP・ユーザー名／パスワード・送信先フォルダ・パッシブ設定を確認してください。\n<</FTP>>"
+        "・ファイル名は <機番>.NC です（機番が無ければ Oxxxx.NC）。"
     )
 
     def show_send_help(self):
@@ -1763,7 +1763,7 @@ def check_basic(parent, settings, master_path):
         text, ctl, (settings or {}).get("amp_current_map"))
     if cap_ng:
         problems.append("号機マスタの容量と合いません（" + " ／ ".join(cap_ng)
-                        + "）。実機のファイルが正ならマスタが古いので、"
+                        + "）。実機のファイルが正しければマスタが古いので、"
                           "制御装置マスタの「BASICに合わせる…」で直せます")
     # 個体データ（原点・グリッドシフト）。作成時に0にする設定なら、
     # そちらで直るものは警告しない（自動で直すものを毎回聞かない）。
@@ -1827,7 +1827,7 @@ def confirm_prm(parent, settings, text, fmt, fname, master_path=""):
     if not problems:
         return text
     extra = fanuc_param.unknown_numbers(text, ref) if ref else []
-    msg = (f"{fname} に、制御装置が取り込めない可能性のある点があります:\n\n・"
+    msg = (f"{fname} に、制御装置が取り込めないおそれのある点があります:\n\n・"
            + "\n・".join(problems[:6]))
     box = QtWidgets.QMessageBox(parent)
     box.setWindowTitle("パラメータの点検")
@@ -1958,7 +1958,7 @@ class FtpServerDialog(QtWidgets.QDialog):
         v = QtWidgets.QVBoxLayout(self)
 
         lead = QtWidgets.QLabel(
-            "このPCを<b>ファイルを渡す係</b>にして、<b>機械が取りに来る</b>ようにします"
+            "このPCを<b>ファイルを渡す係</b>にして、<b>機械から取り込める</b>ようにします"
             "（メモリカードを持ち歩かなくてよくなります）。<br>"
             "<b>上から順に ① → ② → ③ とやれば終わりです。</b><br>"
             "社内LAN・機械と1対1の配線での利用を想定しています"
@@ -1972,7 +1972,7 @@ class FtpServerDialog(QtWidgets.QDialog):
         self.e_root = QtWidgets.QLineEdit(str(
             settings.get("ftp_root") or settings.get("param_out_folder")
             or settings.get("nc_send_folder") or ""))
-        self.e_root.setPlaceholderText("機械に見せるフォルダ（ここに .NC / .DAT を出す）")
+        self.e_root.setPlaceholderText("機械に見せるフォルダ（ここに .NC / .DAT を置きます）")
         f.addRow("公開フォルダ", self._browse_row(self.e_root))
         self.e_user = QtWidgets.QLineEdit(str(settings.get("ftp_user",
                                                            ftpserver.DEFAULT_USER)))
@@ -1986,7 +1986,7 @@ class FtpServerDialog(QtWidgets.QDialog):
         self.sp_port = QtWidgets.QSpinBox()
         self.sp_port.setRange(1, 65535)
         self.sp_port.setValue(int(settings.get("ftp_port", ftpserver.DEFAULT_PORT)))
-        self.sp_port.setToolTip("FTPの決まりの番号は21。制御装置にも同じ番号を入れる")
+        self.sp_port.setToolTip("FTPの決まりの番号は21です。制御装置にも同じ番号を入れます")
         self.cmb_style = QtWidgets.QComboBox()
         self.cmb_style.addItem("UNIX形式（ふつうはこちら）", "unix")
         self.cmb_style.addItem("MS-DOS形式（一覧が出ないとき）", "dos")
@@ -2013,7 +2013,7 @@ class FtpServerDialog(QtWidgets.QDialog):
         self.b_test.setEnabled(False)
         self.b_test.setToolTip(
             "このPCが自分のFTPサーバーにつないで、ファイルを渡せるか確かめます。\n"
-            "※ここでOKでも「機械から届くか」は別（配線・IP・ファイアウォール）")
+            "※ここでOKでも「機械からつながるか」は別です（配線・IP・ファイアウォール）")
         self.b_test.clicked.connect(self.self_test)
         self.b_why = QtWidgets.QPushButton("いまどこで止まっている？")
         self.b_why.setEnabled(False)
@@ -2052,7 +2052,7 @@ class FtpServerDialog(QtWidgets.QDialog):
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(400)
-        self.log.setPlaceholderText("機械がつないでくると、ここに出ます")
+        self.log.setPlaceholderText("機械から接続があると、ここに出ます")
         v.addWidget(self.log, 1)
 
         bb = QtWidgets.QDialogButtonBox()
@@ -2153,7 +2153,7 @@ class FtpServerDialog(QtWidgets.QDialog):
                 "アプリ側は正常です。\n\n" + "\n".join(lines)
                 + "\n\n次は機械側です。③の値を制御装置に入れて、"
                   "機械の画面でファイル一覧を出してください。\n"
-                  "出てこない場合は ①ファイアウォールの許可 ②IPが同じ町内か"
+                  "出てこない場合は ①ファイアウォールの許可 ②機械と同じネットワーク内か"
                   "（ping）③ポート番号が21か を順に見てください。")
         else:
             QtWidgets.QMessageBox.warning(
@@ -2262,12 +2262,12 @@ class FtpServerDialog(QtWidgets.QDialog):
             # 「つないできた」だけでは成功とは言えない。ログインまで通って初めて
             # ファイルが見える（つないだ直後に断られている例が実機であった）
             self.lbl_wait.setText(
-                f"機械がログインできました（{self.server.logged_in}回・最後 "
+                f"機械からログインできました（{self.server.logged_in}回・最後 "
                 f"{getattr(self, '_last_hit', '')}）。うまくいっています")
             self.lbl_wait.setStyleSheet(green)
         elif self.server.login_ng:
             self.lbl_wait.setText(
-                "機械は届いていますが、<b>ログインで断られています</b>。"
+                "機械からの接続は届いていますが、<b>ログインで断られています</b>。"
                 "ユーザー名とパスワードを確かめてください"
                 "（制御装置は小文字を送れないので、打った文字に関わらず"
                 "大文字で届きます。大文字小文字は区別していないので、"
@@ -2276,12 +2276,12 @@ class FtpServerDialog(QtWidgets.QDialog):
             self.lbl_wait.setStyleSheet(red)
         elif not hits:
             self.lbl_wait.setText(
-                "まだ機械からつないできていません（③を入れて、機械の画面で"
+                "まだ機械から接続がありません（③を入れて、機械の画面で"
                 "ファイル一覧を出してください）")
             self.lbl_wait.setStyleSheet(amber)
         else:
             self.lbl_wait.setText(
-                f"機械からつないできました（{hits}回）。ログインの返事を待っています")
+                f"機械から接続がありました（{hits}回）。ログインの返事を待っています")
             self.lbl_wait.setStyleSheet(amber)
 
     def _persist(self):
@@ -2326,7 +2326,7 @@ def _focas_pick_host(settings, host, port, progress, *, auto):
         raise focas_client.FocasError(
             "connect",
             f"{host} に機械が見つかりません。同じ LAN の中も探しましたが、"
-            f"FOCAS の窓口（ポート {port}）が開いている機械はありませんでした",
+            f"FOCAS のポート（{port}）が開いている機械はありませんでした",
             hint="LAN ケーブル・機械の電源・PC の IP アドレス（機械と同じ 192.168.1.x か）を確かめてください")
     return found[0]
 
@@ -2427,7 +2427,7 @@ class FocasDialog(QtWidgets.QDialog):
         lead = QtWidgets.QLabel(
             "<b>FOCAS</b>（フォーカス）は、PC から機械（制御装置）をネットワークで直接読む FANUC の仕組みです。"
             "この画面は<b>読むだけ</b>で、機械には何も書きません。<br>"
-            "<b>上から順に ① → ② → ③ とやってください。</b>"
+            "<b>上から ① → ② → ③ の順に進めてください。</b>"
             "社内LAN・機械と1対1の配線での利用を想定しています。")
         lead.setWordWrap(True)
         lead.setTextFormat(QtCore.Qt.RichText)
@@ -2441,7 +2441,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.sp_port = QtWidgets.QSpinBox()
         self.sp_port.setRange(1, 65535)
         self.sp_port.setValue(int(settings.get("focas_port", 8193)))
-        self.sp_port.setToolTip("FOCAS の決まりの番号は 8193")
+        self.sp_port.setToolTip("FOCAS の決まりの番号は 8193 です")
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.e_host, 1)
@@ -2467,7 +2467,7 @@ class FocasDialog(QtWidgets.QDialog):
         v.addWidget(box)
 
         # 機械の今
-        now = QtWidgets.QGroupBox("機械の今")
+        now = QtWidgets.QGroupBox("機械のいまの状態")
         nv = QtWidgets.QVBoxLayout(now)
         self.lbl_machine = QtWidgets.QLabel("（つなぐと出ます）")
         self.lbl_unit = QtWidgets.QLabel("")
@@ -2501,7 +2501,7 @@ class FocasDialog(QtWidgets.QDialog):
         bk = QtWidgets.QGroupBox("② 控え（バックアップ）を取る")
         bf = QtWidgets.QFormLayout(bk)
         self.e_backup = QtWidgets.QLineEdit(str(settings.get("focas_backup_dir", "機械バックアップ")))
-        self.e_backup.setPlaceholderText("控えを置くフォルダ（BASIC・製品データのフォルダの中は不可）")
+        self.e_backup.setPlaceholderText("控えを置くフォルダ（BASIC・製品データのフォルダの中には置けません）")
         brow = QtWidgets.QHBoxLayout()
         brow.setContentsMargins(0, 0, 0, 0)
         brow.addWidget(self.e_backup, 1)
@@ -2512,8 +2512,8 @@ class FocasDialog(QtWidgets.QDialog):
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
         self.cmb_unit.setToolTip(
-            "号機番号は機械から読めません。号機マスタの候補から、人が選びます（黙って決めません）")
-        bf.addRow("号機（フォルダ名に付く）", self.cmb_unit)
+            "号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
+        bf.addRow("号機（フォルダ名に付きます）", self.cmb_unit)
         self.cmb_unit.activated.connect(self._unit_chosen)
         bb = QtWidgets.QHBoxLayout()
         self.b_backup = QtWidgets.QPushButton("控えを取る")
@@ -2540,14 +2540,14 @@ class FocasDialog(QtWidgets.QDialog):
         v.addWidget(bk)
 
         # ③ すること
-        st = QtWidgets.QGroupBox("③ すること")
+        st = QtWidgets.QGroupBox("③ 控えを見る")
         sh = QtWidgets.QHBoxLayout()
         self.b_view = QtWidgets.QPushButton("パラメータを見る")
-        self.b_view.setToolTip("取った控えのパラメータを、既存の『パラメータを見る／比較』で開きます")
+        self.b_view.setToolTip("取った控えのパラメータを、『パラメータを見る／比較』の画面で開きます")
         self.b_view.clicked.connect(self.view_params)
         self.b_progs = QtWidgets.QPushButton("プログラム一覧…")
         self.b_progs.setEnabled(False)
-        self.b_progs.setToolTip("あとで追加します（今は控えにプログラムが入っています）")
+        self.b_progs.setToolTip("この機能はまだありません（プログラムは控えの中に入っています）")
         self.b_write = QtWidgets.QPushButton("パラメータを書く…")
         self.b_write.setEnabled(False)
         self.b_write.setToolTip("この画面は読むだけです。パラメータを書くのは、パラメータ作成画面の『機械へ直接書く…』からです")
@@ -2582,7 +2582,7 @@ class FocasDialog(QtWidgets.QDialog):
         v.addWidget(dg)
 
         # やり取りの記録（折りたたみ）
-        lg = QtWidgets.QGroupBox("やり取りの記録（命令の名前と戻り値だけ）")
+        lg = QtWidgets.QGroupBox("やり取りの記録（命令の名前と結果の番号だけ）")
         lg.setCheckable(True)
         lg.setChecked(False)
         ll = QtWidgets.QVBoxLayout(lg)
@@ -2982,13 +2982,13 @@ class FocasDialog(QtWidgets.QDialog):
         warn = list(getattr(res, "warnings", []) or [])
         if res.complete:
             self.lbl_check.setText(f"点検 OK ― 控えは完全です。{res.folder}"
-                                   + ("<br>注意（不完全とはしていません）:<br>・" + "<br>・".join(warn[:4])
+                                   + ("<br>注意（控えは不完全とはしていません）:<br>・" + "<br>・".join(warn[:4])
                                       if warn else ""))
             self.lbl_check.setTextFormat(QtCore.Qt.RichText)
             self.lbl_check.setStyleSheet("color:#166534; font-weight:bold;"
                                          if not warn else "color:#92400e; font-weight:bold;")
         else:
-            self.lbl_check.setText("点検の指摘があります（控えは不完全です）:<br>・"
+            self.lbl_check.setText("控えの点検で問題が見つかりました（控えは不完全です）:<br>・"
                                    + "<br>・".join(res.problems[:8])
                                    + ("<br>注意:<br>・" + "<br>・".join(warn[:4]) if warn else ""))
             self.lbl_check.setTextFormat(QtCore.Qt.RichText)
@@ -3191,8 +3191,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
         lead = QtWidgets.QLabel(
             "<b>FOCAS</b>（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
-            "この画面は、作成した内容のうち<b>機械の今と違う所だけ</b>を、1件ずつ機械へ書きます。<br>"
-            "<b>上から順に ① → ② → ③ とやってください。</b>書く前に必ず控え（バックアップ）を取り、"
+            "この画面は、作成した内容のうち<b>機械の今の値と違う項目だけ</b>を、1件ずつ機械へ書きます。<br>"
+            "<b>上から ① → ② → ③ の順に進めてください。</b>書く前に必ず控え（バックアップ）を取り、"
             "書いたあと1件ずつ読み戻して確かめます。"
             + (f"<br>{subtitle}" if subtitle else ""))
         lead.setWordWrap(True)
@@ -3257,10 +3257,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         bf.addRow("機械の IP アドレス", row)
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
-        self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（黙って決めません）")
+        self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
         self.cmb_unit.currentIndexChanged.connect(lambda _i: self._show_target())
         self.cmb_unit.activated.connect(self._unit_chosen)
-        bf.addRow("号機（記録に付く）", self.cmb_unit)
+        bf.addRow("号機（記録に残ります）", self.cmb_unit)
         brow = QtWidgets.QHBoxLayout()
         self.b_connect = QtWidgets.QPushButton("つなぐ")
         self.b_connect.setObjectName("primary")
@@ -3327,7 +3327,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         # 確認
         cf = QtWidgets.QGroupBox("③ 元に戻す" if self._undo_only else "③ 確認 → 書く")
         cl = QtWidgets.QVBoxLayout(cf)
-        self.lbl_summary = QtWidgets.QLabel("控えを取ると、機械と違う所の一覧がここに出ます")
+        self.lbl_summary = QtWidgets.QLabel("控えを取ると、機械と違う項目の一覧がここに出ます")
         self.lbl_summary.setWordWrap(True)
         self.lbl_summary.setTextFormat(QtCore.Qt.RichText)
         cl.addWidget(self.lbl_summary)
@@ -3352,7 +3352,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.chk_zero_all = QtWidgets.QCheckBox(
             "個体データ（1850・1851・1852）を全軸 0 にする（既定は製品の軸だけ）")
         self.chk_zero_all.setToolTip(
-            "土台が『いまの機械』なので、既定では製品の軸だけ 0 にします。\n"
+            "元にするのが『いまの機械』なので、既定では製品の軸だけ 0 にします。\n"
             "製品でない軸の実測値まで 0 にしたいときだけチェックします")
         self.chk_zero_all.toggled.connect(self._zero_scope_changed)
         cl.addWidget(self.chk_zero_all)
@@ -3694,7 +3694,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self.lbl_alert.setVisible(False)
             self.lbl_backup.setText("控え: まだ取っていません（機械は読むだけです）")
             self.tbl.setRowCount(0)
-            self.lbl_summary.setText("控えを取ると、機械と違う所の一覧がここに出ます")
+            self.lbl_summary.setText("控えを取ると、機械と違う項目の一覧がここに出ます")
             self.lbl_missing.setText("")
         self._show_target(cands)
         self._show_state(status, alarms)
@@ -3781,7 +3781,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             pass
         if reasons:
             self.lbl_estop.setText("今は書けません。\n" + "\n".join(reasons)
-                                   + "\n（LAN ケーブルはつないだままにします）")
+                                   + "\n（LAN ケーブルは、つないだままでかまいません）")
             self.lbl_estop.setVisible(True)
         else:
             self.lbl_estop.setText("")
@@ -3851,7 +3851,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         else:
             self.txt_result.clear()
         if not res.complete:
-            self.lbl_backup.setText("点検の指摘があります（控えは不完全です。この控えでは書けません）:<br>・"
+            self.lbl_backup.setText("控えの点検で問題が見つかりました（控えは不完全です。この控えでは書けません）:<br>・"
                                     + "<br>・".join(res.problems[:8]))
             self.lbl_backup.setTextFormat(QtCore.Qt.RichText)
             self.lbl_backup.setStyleSheet("color:#b91c1c;")
@@ -3926,8 +3926,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         if self._keep_motor:
             txt = "モーター番号（N02020）は書きません。機械のモーターのままです。"
             if self._axis_by_motor is not None:
-                txt += (f"\n使う軸は、機械の 2020 が {self._motor_id} の {nc_param.axis_name(self._axis_by_motor)} 軸に"
-                        "決めました。")
+                txt += (f"\n使う軸は、機械の 2020 が {self._motor_id} になっている {nc_param.axis_name(self._axis_by_motor)} 軸に"
+                        "しました。")
             if self._motor_id and mach is not None and str(mach).strip() != self._motor_id:
                 txt += (f"\n⚠ 入力した仮モーターの番号 {self._motor_id} と、機械の今の 2020（{mach}）が違います。"
                         "付いているモーターを確かめてください。")
@@ -4039,12 +4039,12 @@ class FocasWriteDialog(QtWidgets.QDialog):
             "<b>1段目です（2段で書きます）。</b>製品のモーター番号（2020）が機械の今の値と違うので、"
             f"今回は <b>2020 と DGPR（{st['zero_param']} の #{st['zero_bit']} を 0）だけ</b>を書きます。"
             "DGPR を使うと、機械がサーボの値（2021〜）を標準値で上書きするので、製品に合わせたサーボの値は"
-            "まだ書きません。<br>書いたあとに<b>電源を入れ直して</b>（この画面は電源に触りません）、"
+            "まだ書きません。<br>書いたあとに<b>電源を入れ直して</b>（この画面では電源を操作しません）、"
             "［つなぎ直して続ける］を押すと、控えを取り直して残りの差（サーボの値など）が一覧に出ます（2段目）。")
         self.lbl_stage1.setTextFormat(QtCore.Qt.RichText)
         self.lbl_stage1.setVisible(True)
         if st["cant"]:
-            self.lbl_motor.setText("機械に無い場所があり、1段目を書けません: " + "、".join(st["cant"]))
+            self.lbl_motor.setText("機械に無い番号があり、1段目を書けません: " + "、".join(st["cant"]))
             self.lbl_motor.setVisible(True)
 
     def continue_after_power(self):
@@ -4125,9 +4125,9 @@ class FocasWriteDialog(QtWidgets.QDialog):
         n_missing = len(wp["missing"])
         self.lbl_summary.setText(
             f"<b>{self._machine_name()}</b><br>控え: {info.get('taken_at')}　{folder}<br>"
-            f"機械と違う所: <b>{len(items)} 件</b>を書きます。"
+            f"機械と違う項目: <b>{len(items)} 件</b>を書きます。"
             f"機械にその番号が無いので一覧から外した件数: {n_missing} 件。"
-            "（土台は、いま取った機械の控えです）")
+            "（元にするのは、いま取った機械の控えです）")
         if n_missing:
             ex = "、".join(str(r[0]) for r in wp["missing"][:8])
             self.lbl_missing.setText(f"機械に無い番号（書けません。一覧から外しました）: {ex}"
@@ -4162,8 +4162,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.leftover_box.setVisible(bool(n))
         if n:
             self.lbl_leftover.setText(
-                f"注意: 前の製品の値が残っている可能性があります：{n} 件。製品の軸で、機械の値と BASIC の値が違うのに、"
-                "製品の値が BASIC と同じなので今回は書かない番号です（書く内容は変えません。土台は今の機械です）。")
+                f"注意: 前の製品の値が残っているかもしれない番号が {n} 件あります。製品の軸で、機械の値と BASIC の値が違うのに、"
+                "製品の値が BASIC と同じなので今回は書かない番号です（書く内容は変えません。元にするのは今の機械です）。")
 
     def _show_leftover(self):
         rows = [f"N{no:05d} {lab}　機械 {m}　BASIC {b}" for no, lab, m, b in self._leftover[:200]]
@@ -4460,7 +4460,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self._stage1_done = True
             self.lbl_power.setText(
                 "1段目が書けました。電源を入れ直してください。入れ直したら『つなぎ直して続ける』を押してください。"
-                "（このアプリは電源に触りません。サーボの値は、入れ直したあと2段目で書きます）")
+                "（このアプリは電源は操作しません。サーボの値は、入れ直したあと2段目で書きます）")
             self.lbl_power.setVisible(True)
         self._refresh_enabled()
         self._after_stopped_for_close(res)
@@ -4485,8 +4485,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         if isinstance(err, focas_ops.WriteRefused):
             self.txt_result.setPlainText(
                 "元に戻しませんでした。**機械には、書いた値が残っています**（元の値には戻っていません）。\n"
-                "断った理由:\n・" + "\n・".join(err.reasons)
-                + "\n理由をなくしてから、もう一度［元に戻す］を押してください。")
+                "戻さなかった理由:\n・" + "\n・".join(err.reasons)
+                + "\n原因を取り除いてから、もう一度［元に戻す］を押してください。")
             self.txt_result.setPlainText(self.txt_result.toPlainText().replace("**", ""))
         else:
             self.txt_result.setPlainText(
@@ -4552,7 +4552,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         return QtWidgets.QMessageBox.question(
             self, "古い記録を元に戻します",
             f"{res.job_time} に書いた {n} 件（{res.job_age_days} 日以上前）を、元の値に戻します。\n"
-            "そのあとに、機械の値が変わっているかもしれません。\n"
+            "書いたあとに、機械の値が変わっているかもしれません。\n"
             "（今の値が書いた値でも元の値でもない番号は、止めて戻しません）\n\n元に戻しますか？",
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.No) == QtWidgets.QMessageBox.Yes
@@ -4939,7 +4939,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         lead = QtWidgets.QLabel(
             "<b>FOCAS</b>（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
             "この画面は、作った測定プログラムを機械のメモリへ直接書きます。<br>"
-            "<b>上から順に ① 機械につなぐ → ② 確認して書く、とやってください。</b>"
+            "<b>① 機械につなぐ → ② 確認して書く の順に進めてください。</b>"
             "書く前に機械のプログラム一覧ごと控え（バックアップ）を取り、書いたあと読み戻して確かめます。"
             "<b>起動（スタート）は機械側で押してください。</b>")
         lead.setWordWrap(True)
@@ -4971,9 +4971,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         bf.addRow("機械の IP アドレス", row)
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
-        self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（黙って決めません）")
+        self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
         self.cmb_unit.activated.connect(self._unit_chosen)
-        bf.addRow("号機（記録に付く）", self.cmb_unit)
+        bf.addRow("号機（記録に残ります）", self.cmb_unit)
         brow = QtWidgets.QHBoxLayout()
         self.b_connect = QtWidgets.QPushButton("つなぐ")
         self.b_connect.setObjectName("primary")
@@ -5320,7 +5320,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
 
         def done(_):
             self._set_connected(False)
-            self.lbl_state.setText("切りました")
+            self.lbl_state.setText("接続を切りました")
             self.lbl_state.setStyleSheet("")
         self._run(work, done)
 
@@ -5357,7 +5357,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             pass
         if reasons:
             self.lbl_estop.setText("今は書けません。\n" + "\n".join(reasons)
-                                   + "\n（LAN ケーブルはつないだままにします）")
+                                   + "\n（LAN ケーブルは、つないだままでかまいません）")
             self.lbl_estop.setVisible(True)
         else:
             self.lbl_estop.setText("")
@@ -5407,7 +5407,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             self.lbl_backup.setStyleSheet("color:#166534;")
             QtCore.QTimer.singleShot(0, self.start_inspect)
         else:
-            self.lbl_backup.setText("点検の指摘があります（控えは不完全です。この控えでは書けません）:<br>・"
+            self.lbl_backup.setText("控えの点検で問題が見つかりました（控えは不完全です。この控えでは書けません）:<br>・"
                                     + "<br>・".join(res.problems[:8]))
             self.lbl_backup.setTextFormat(QtCore.Qt.RichText)
             self.lbl_backup.setStyleSheet("color:#b91c1c;")
@@ -5481,7 +5481,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             return (f"動かす軸: <b>{used}</b>。<span style='color:#b91c1c'><b>"
                     + "・".join(f"{a}軸" for a in left)
                     + " が取り外されていません。2軸テーブルなら、測らない方の軸を必ず取り外してから書いてください"
-                    "（傾斜と回転を取り違えて動かすとケガになります）。</b></span>")
+                    "（傾斜と回転を取り違えて動かすとケガをします）。</b></span>")
         return f"動かす軸: <b>{used}</b>。ほかの軸は操作盤で取り外されています（機械を読んで確かめました）。"
 
     def _axis_safety_ok(self, ask_unread=True):
@@ -5496,13 +5496,13 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             msg = ("機械から軸の取り外しの状態が読めませんでした。<br>"
                    f"このプログラムで動かすのは <b>{used_t}</b> だけです。<br>"
                    "2軸テーブルなら、<b>測らない方の軸を操作盤で取り外した</b>ことを目で確かめてください"
-                   "（傾斜と回転を取り違えて動かすとケガになります）。")
+                   "（傾斜と回転を取り違えて動かすとケガをします）。")
         else:
             left_t = "・".join(f"{a}軸" for a in left)
             msg = (f"<span style='color:#b91c1c'><b>{left_t} が取り外されていません（有効のまま）。</b></span><br>"
                    f"このプログラムで動かすのは <b>{used_t}</b> だけです。<br>"
                    "2軸テーブルなら、測らない方の軸を操作盤で<b>必ず取り外して</b>から書いてください"
-                   "（傾斜と回転を取り違えて動かすとケガになります）。<br>"
+                   "（傾斜と回転を取り違えて動かすとケガをします）。<br>"
                    "何もつながっていない軸だと確かめた場合だけ、先へ進めます。")
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Warning)
@@ -5589,10 +5589,10 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     def _written(self, res):
         self._result = res
         if self._wizard:
-            head = ("送り終わりました。" if res["ok"] else "書けていない、または読み戻しが一致しません。")
+            head = ("送り終わりました。" if res["ok"] else "書けていないか、読み戻しが一致しません。")
         else:
             head = ("書けました。読み戻しも一致しました。機械でこのプログラムを選んで、スタートは機械で押してください。"
-                    if res["ok"] else "書けていない、または読み戻しが一致しません。下の結果を確認してください。")
+                    if res["ok"] else "書けていないか、読み戻しが一致しません。下の結果を確認してください。")
         self.txt_result.setPlainText(head + "\n" + "\n".join(focas_ops.describe_program_send(res)))
         self.bar.setFormat("終わりました")
         self.sent.emit(res)
@@ -5653,7 +5653,7 @@ class ControllerEditDialog(QtWidgets.QDialog):
         if controller:
             i = self.cmb_volt.findText(controller.voltage)
             self.cmb_volt.setCurrentIndex(i if i >= 0 else 0)
-        self.cmb_volt.setToolTip("AC200V か AV400V。400V(HV)機なら AV400V")
+        self.cmb_volt.setToolTip("AC200V か AV400V を選びます。400V(HV)機なら AV400V です")
         form.addRow("制御電圧", self.cmb_volt)
         self.e_servo = QtWidgets.QLineEdit(controller.servo if controller else "")
         form.addRow("SERVO版（任意）", self.e_servo)
@@ -5678,8 +5678,8 @@ class ControllerEditDialog(QtWidgets.QDialog):
         for cmb, val in ((self.cmb_bcorr, controller.b_corr if controller else ""),
                          (self.cmb_dd, controller.d_drive if controller else "")):
             j = cmb.findText(val); cmb.setCurrentIndex(j if j >= 0 else 0)
-        self.cmb_bcorr.setToolTip("この制御装置で -Bなめらか補正 が使えるなら ○")
-        self.cmb_dd.setToolTip("この制御装置が末尾 -D（-D駆動）のモーターを動かせるなら ○")
+        self.cmb_bcorr.setToolTip("この制御装置で -Bなめらか補正 が使えるなら ○ にします")
+        self.cmb_dd.setToolTip("この制御装置が末尾 -D（-D駆動）のモーターを動かせるなら ○ にします")
         form.addRow("-Bなめらか補正", self.cmb_bcorr)
         form.addRow("-D駆動", self.cmb_dd)
         holder = QtWidgets.QWidget(); holder.setLayout(form)         # 項目が多いので、縦に収まらないときは中だけ動かす
@@ -5689,7 +5689,7 @@ class ControllerEditDialog(QtWidgets.QDialog):
         v.addWidget(sc, 1)
         v.addWidget(QtWidgets.QLabel(
             "※ 容量を入れた軸だけ『その号機にある軸』として扱います。\n"
-            "　 アンプ型式は空でOK（必要ならマスタCSVで記入）。"))
+            "　 アンプ型式は空でかまいません（必要ならマスタCSVに書きます）。"))
 
         bb = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
@@ -5729,9 +5729,9 @@ class BasicScanDialog(QtWidgets.QDialog):
         self.master_path = master_path
         v = QtWidgets.QVBoxLayout(self)
         v.addWidget(QtWidgets.QLabel(
-            "BASICから各号機の軸数・容量を自動抽出しました（これは正確）。\n"
-            "BASICに無い『電圧』だけ各行で選んでください（既定200V。400V(HV)機は400Vに）。\n"
-            "未登録(新規)の号機にチェックを入れて「マスタへ登録」を押します。"))
+            "BASICから各号機の軸数・容量を自動で読み取りました（この値は正確です）。\n"
+            "BASICに無い『電圧』だけ各行で選んでください（既定は200V。400V(HV)機は400Vにしてください）。\n"
+            "未登録(新規)の号機にチェックを入れて「マスタへ登録」を押してください。"))
         self._scanned = controllers.scan_basic_folder(basic_dir)
         existing = controllers.load_controllers(master_path)
         self._by_unit = {c.unit: c for c, _ in self._scanned}
@@ -5773,7 +5773,7 @@ class BasicScanDialog(QtWidgets.QDialog):
 
         n_new = sum(1 for d in diff if d["status"] == "new")
         self.lbl = QtWidgets.QLabel(
-            f"スキャン {len(diff)} 号機　新規 {n_new}　"
+            f"読み取り {len(diff)} 号機　新規 {n_new}　"
             f"差異 {sum(1 for d in diff if d['status']=='diff')}")
         v.addWidget(self.lbl)
 
@@ -5812,13 +5812,13 @@ class BasicScanDialog(QtWidgets.QDialog):
                 bak.write_bytes(p.read_bytes())
             n = controllers.append_units_to_master(self.master_path, add)
         except Exception as e:
-            QtWidgets.QMessageBox.warning(self, "登録に失敗", str(e))
+            QtWidgets.QMessageBox.warning(self, "登録できませんでした", str(e))
             return
         QtWidgets.QMessageBox.information(
             self, "登録しました",
             f"{n} 号機をマスタへ登録しました（号機 {', '.join(c.unit for c in add)}）。\n"
-            "軸数・容量はBASICから、電圧は選択値で登録しました。"
-            "CNC機種名は空欄です（必要なら『編集』で記入）。")
+            "軸数・容量はBASICから、電圧は選んだ値で登録しました。"
+            "CNC機種名は空欄です（必要なら『編集』で記入してください）。")
         self._registered = True
         self.accept()
 
@@ -5932,9 +5932,9 @@ class ControllerMasterDialog(QtWidgets.QDialog):
 
         row = QtWidgets.QHBoxLayout()
         for label, slot, tip in (
-            ("手入力で追加…", self.add, "号機・電圧・各軸容量を入れて登録"),
-            ("編集…", self.edit, "選択した号機を編集"),
-            ("削除", self.delete, "選択した号機を削除"),
+            ("手入力で追加…", self.add, "号機・電圧・各軸容量を入れて登録します"),
+            ("編集…", self.edit, "選択した号機を編集します"),
+            ("削除", self.delete, "選択した号機を削除します"),
         ):
             b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
             row.addWidget(b)
@@ -5942,9 +5942,9 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         v.addLayout(row)
         row = QtWidgets.QHBoxLayout()            # 字を大きくしても窓に収まるよう段を分ける
         for label, slot, tip in (
-            ("BASICから取り込む…", self.import_basic, "BASICフォルダから軸数・容量を自動登録"),
+            ("BASICから取り込む…", self.import_basic, "BASICフォルダから軸数・容量を自動で登録します"),
             ("Webから取り込む…", self.import_web,
-             "product-inspection（Webアプリ/Firestore）の制御装置データを取り込む"),
+             "product-inspection（Webアプリ/Firestore）の制御装置データを取り込みます"),
         ):
             b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
             row.addWidget(b)
@@ -5953,9 +5953,9 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()            # 2段目: モーターの表（号機の表とは別のファイル）
         for label, slot, tip in (
             ("モーターのアンプ容量…", self.edit_motor_caps,
-             "モーターの番号(2020)ごとのアンプ容量の表（根拠つき）を見る・直す・足す"),
+             "モーターの番号(2020)ごとのアンプ容量の表（根拠つき）を見たり、直したり、足したりできます"),
             ("モーター末尾の規則…", self.edit_rules,
-             "モーター型式の末尾（-D・-B など）と、使える制御装置の対応を編集"),
+             "モーター型式の末尾（-D・-B など）と、使える制御装置の対応を編集します"),
         ):
             b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
             row.addWidget(b)
@@ -6044,7 +6044,7 @@ class ControllerMasterDialog(QtWidgets.QDialog):
     def import_basic(self):
         if not self.basic_dir or not Path(self.basic_dir).is_dir():
             QtWidgets.QMessageBox.warning(
-                self, "BASIC取り込み", "BASICの場所が未設定です（詳細設定で指定）。")
+                self, "BASIC取り込み", "BASICの場所が未設定です（詳細設定で指定してください）。")
             return
         BasicScanDialog(self, self.basic_dir, self.master_path).exec()
         self.reload()
@@ -6139,7 +6139,7 @@ class WebControllerImportDialog(QtWidgets.QDialog):
             ids = self.sync.list_collection_ids()
         except Exception as e:
             self._busy(False)
-            self.note.setText(f"コレクション一覧の取得に失敗: {e}")
+            self.note.setText(f"コレクション一覧を取得できませんでした: {e}")
             return
         self._busy(False)
         cur = self.cmb.currentText()
@@ -6152,7 +6152,7 @@ class WebControllerImportDialog(QtWidgets.QDialog):
             if any(k in name.lower() for k in ("control", "seigyo", "machine", "unit",
                                                "制御", "号機")):
                 self.cmb.setCurrentIndex(i); break
-        self.note.setText(f"コレクション {len(ids)} 件。制御装置が入っているものを選んで「読み込み」。")
+        self.note.setText(f"コレクション {len(ids)} 件。制御装置が入っているものを選んで「読み込み」を押してください。")
 
     def load_docs(self):
         col = self.cmb.currentText().strip()
@@ -6164,7 +6164,7 @@ class WebControllerImportDialog(QtWidgets.QDialog):
             docs = self.sync.list_documents(col)
         except Exception as e:
             self._busy(False)
-            self.note.setText(f"読み込みに失敗: {e}")
+            self.note.setText(f"読み込めませんでした: {e}")
             return
         self._busy(False)
         self._ctls, unmapped = controller_import.map_controllers(docs)
@@ -6176,14 +6176,14 @@ class WebControllerImportDialog(QtWidgets.QDialog):
         self.tbl.resizeColumnsToContents()
         self.tbl.horizontalHeader().setStretchLastSection(True)
         self.b_import.setEnabled(bool(self._ctls))
-        msg = f"{len(docs)} 件読み込み → {len(self._ctls)} 号機に変換。"
+        msg = f"{len(docs)} 件を読み込み、{len(self._ctls)} 号機に変換しました。"
         if unmapped:
             msg += "　未対応フィールド（マスタに写せなかった項目）: " + "、".join(unmapped[:20])
         self.note.setText(msg)
         # 先頭ドキュメントの生フィールドを見せる（構造確認用）
         if docs:
             import json as _json
-            self.raw.setPlainText("先頭ドキュメントの中身:\n" +
+            self.raw.setPlainText("先頭の1件の中身:\n" +
                                   _json.dumps(docs[0][1], ensure_ascii=False, indent=1))
         # 選んだコレクション名を覚える
         self.settings["webapp_controllers_collection"] = col
@@ -6201,8 +6201,8 @@ class WebControllerImportDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(
                 self, "取り込み",
                 "軸容量が読めた号機がありません。フィールド名の対応が合っていない可能性が"
-                "あります（下の『未対応フィールド』を教えてください＝別名を足して確実に"
-                "合わせます）。")
+                "あります（下の『未対応フィールド』を、このアプリの担当者に"
+                "伝えてください）。")
             return
         if QtWidgets.QMessageBox.question(
                 self, "取り込みの確認",
@@ -6223,7 +6223,7 @@ class WebControllerImportDialog(QtWidgets.QDialog):
                     updated += 1
             except Exception:
                 pass
-        self.note.setText(f"取り込み完了: 追加 {added} 件 / 更新 {updated} 件")
+        self.note.setText(f"取り込みました: 追加 {added} 件 / 更新 {updated} 件")
         QtWidgets.QMessageBox.information(
             self, "取り込み完了", f"追加 {added} 件 / 更新 {updated} 件")
 
@@ -6263,7 +6263,7 @@ class ParamViewerDialog(QtWidgets.QDialog):
             b.clicked.connect(lambda _=False, a=lo, z=hi: self._set_range(a, z))
             filt.addWidget(b)
         self.chk_diff = QtWidgets.QCheckBox("差分のみ")
-        self.chk_diff.setToolTip("AとBで値が違う番地だけ表示（Bを指定したとき）")
+        self.chk_diff.setToolTip("AとBで値が違う番号だけ表示します（Bを指定したとき）")
         self.chk_diff.stateChanged.connect(self.refresh)
         filt.addWidget(self.chk_diff)
         b_show = QtWidgets.QPushButton("表示更新")
@@ -6559,7 +6559,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         hrow = QtWidgets.QHBoxLayout()
         hrow.addWidget(title, 1)
         self.b_mode = QtWidgets.QPushButton("全部表示")
-        self.b_mode.setToolTip("今の全部の項目が見える画面に切り替えます（もう一度押すと、1つずつ進む画面に戻ります）")
+        self.b_mode.setToolTip("全部の項目が見える画面に切り替えます（もう一度押すと、1つずつ進む画面に戻ります）")
         self.b_mode.clicked.connect(self._toggle_mode)
         hrow.addWidget(self.b_mode)
         v.addLayout(hrow)
@@ -6601,7 +6601,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         v.addWidget(self.lbl_guide)
 
         # --- 場所（最初に一度だけ。設定済みなら折りたためる） ---
-        box0 = self.box0 = QtWidgets.QGroupBox("場所（共有サーバ・最初に一度だけ／クリックで開閉）")
+        box0 = self.box0 = QtWidgets.QGroupBox("場所（共有サーバー・最初に一度だけ／クリックで開閉）")
         box0.setCheckable(True)
         b0v = QtWidgets.QVBoxLayout(box0)
         inner0 = QtWidgets.QWidget(); b0v.addWidget(inner0)
@@ -6618,14 +6618,14 @@ class ParamWizardDialog(QtWidgets.QDialog):
         crow = QtWidgets.QWidget(); ch = QtWidgets.QHBoxLayout(crow)
         ch.setContentsMargins(0, 0, 0, 0)
         self.e_cdir = QtWidgets.QLineEdit(str(settings.get("param_custom_dir", "")))
-        self.e_cdir.setPlaceholderText(r"特注パラ(Excel)の場所＝MKPRMで作れない/DD等（任意）")
+        self.e_cdir.setPlaceholderText(r"特注パラ(Excel)の場所（MKPRMで作れない製品・DDなど。任意）")
         self.e_cdir.editingFinished.connect(self._save_dirs)
         ch.addWidget(self.e_cdir, 1)
         b_cb = QtWidgets.QPushButton("参照..."); b_cb.clicked.connect(
             lambda: self._browse_dir(self.e_cdir, "param_custom_dir"))
         ch.addWidget(b_cb)
         b_reidx = QtWidgets.QPushButton("索引を更新")
-        b_reidx.setToolTip("特注パラ(Excel)を全件読み込んで索引に登録。フォルダ更新時に押す（少し時間がかかる）")
+        b_reidx.setToolTip("特注パラ(Excel)を全件読み込んで索引に登録します。フォルダの中身が変わったときに押してください（少し時間がかかります）")
         b_reidx.clicked.connect(self._reindex_custom)
         ch.addWidget(b_reidx)
         f0.addRow("特注パラの場所", crow)
@@ -6692,7 +6692,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         col_left.addWidget(self.box_motor)
 
         # --- ② 制御装置 ---
-        box2 = self.box2 = QtWidgets.QGroupBox("② 作れる制御装置（号機）を選ぶ")
+        box2 = self.box2 = QtWidgets.QGroupBox("② 使える制御装置（号機）を選ぶ")
         f2 = QtWidgets.QFormLayout(box2)
         self.cmb_cap = QtWidgets.QComboBox()
         self.cmb_cap.addItem("（自動：製品データから判定）", "")
@@ -6722,7 +6722,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         f2.addRow("使う機械・軸", self.row_pick)
         self._f2 = f2
         self.cmb_ctrl = QtWidgets.QComboBox()
-        self.cmb_ctrl.setToolTip("製品の必要容量を満たす制御装置だけ出します。選ぶと使う軸を自動割当。"
+        self.cmb_ctrl.setToolTip("製品の必要容量を満たす制御装置だけ出します。選ぶと、使う軸を自動で割り当てます。"
                                  "傾斜＋回転を両方選ぶと2軸とも載る号機、片方なら1軸でよい号機が出ます")
         self.cmb_ctrl.currentIndexChanged.connect(self._on_ctrl_changed)
         self.cmb_ctrl.activated.connect(self._remember_ctrl)        # 人が選んだ号機は覚える（次に開いたとき初めから選ぶ）
@@ -6732,7 +6732,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_assign.setStyleSheet("color:#374151;")
         f2.addRow("軸の割当", self.lbl_assign)
         b_scan = QtWidgets.QPushButton("制御装置マスタ（登録/編集）…")
-        b_scan.setToolTip("号機の一覧を管理。手入力で追加・編集・削除、BASICから自動取り込みもできる")
+        b_scan.setToolTip("号機の一覧を管理します。手入力で追加・編集・削除ができます。BASICから自動で取り込むこともできます")
         b_scan.clicked.connect(self._scan_basics)
         f2.addRow("", b_scan)
         col_right.addWidget(box2)
@@ -6784,8 +6784,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.chk_zero = QtWidgets.QCheckBox(
             f"DGPR（{zp} #{zb}）を0にする（モーター番号変更時のサーボ再初期化）")
         self.chk_zero.setToolTip(
-            f"チェックすると作成する軸の {zp} #{zb}(DGPR) を 0 にします（他ビットは保持）。"
-            "FANUC: DGPR=0 → 電源再投入で自動的に1へ。モーターを変えたときに使用")
+            f"チェックすると作成する軸の {zp} #{zb}(DGPR) を 0 にします（ほかのビットは変えません）。"
+            "FANUC: DGPR を 0 にすると、電源を入れ直したときに自動で 1 に戻ります。モーターを変えたときに使います")
         f3.addRow("オプション", self.chk_zero)
         self.cmb_motor = QtWidgets.QComboBox()
         self.cmb_motor.addItem("選んでください（機械へ直接書くときに必要）", "")
@@ -6824,7 +6824,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.fm.addRow("仮モーターの番号（2つ目）", self.e_motor_id2)
         self._set_row_visible(self.e_motor_id2, False)
         self.cmb_motor_suggest = QtWidgets.QComboBox()
-        self.cmb_motor_suggest.setToolTip("仮モーターが決まっていないとき、この製品と同じ容量のモーターの候補です。選ぶと番号が入ります")
+        self.cmb_motor_suggest.setToolTip("仮モーターが決まっていないときは、この製品と同じ容量のモーターの候補から選べます。選ぶと番号が入ります")
         self.cmb_motor_suggest.activated.connect(self._pick_suggested_motor)
         self.fm.addRow("どれを付ける？", self.cmb_motor_suggest)
         self.cmb_axis_pick = QtWidgets.QComboBox()      # 製品の軸が機械から決まらないとき、人が1回だけ選ぶ
@@ -6874,7 +6874,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.cmb_origin.addItem(f"原点を確立する（{op} #{ob} = ON）", "on")
         self.cmb_origin.addItem(f"原点を確立しない（{op} #{ob} = OFF）", "off")
         self.cmb_origin.setToolTip("レファレンス点復帰/原点確立のビットをON/OFFします。"
-                                   "既定は1815 #5(APZ)。違うビットなら設定で変更可")
+                                   "既定は1815 #5(APZ)です。違うビットなら設定で変えられます")
         f3.addRow("原点確立", self.cmb_origin)
         zp = "・".join(str(x) for x in settings.get(
             "zero_individual_params", ["1850", "1851", "1852"]))
@@ -6882,9 +6882,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
             f"グリッドシフト・バックラッシ補正（{zp}）を0にする")
         self.chk_zero_indiv.setChecked(bool(settings.get("zero_individual", True)))
         self.chk_zero_indiv.setToolTip(
-            "機械個体の実測値なので、出荷するファイルには前の機械の値を残さない。\n"
-            "作る軸だけでなく全軸を0にする（他軸に値が残ったまま出荷されるのを防ぐ）。\n"
-            "0にする箇所は作成前プレビューに出る")
+            "機械個体の実測値なので、出荷するファイルには前の機械の値を残しません。\n"
+            "作る軸だけでなく全軸を0にします（他軸に値が残ったまま出荷されるのを防ぎます）。\n"
+            "0にする箇所は、作成前のプレビューに出ます")
         f3.addRow("", self.chk_zero_indiv)
         self.cmb_soft = make_soft_limit_combo(settings)
         f3.addRow("ソフトリミット", self.cmb_soft)
@@ -6898,18 +6898,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
         row = QtWidgets.QHBoxLayout()
         b_adv = self.b_adv = QtWidgets.QPushButton("詳細設定（フォルダ/CSV/手動）…")
-        b_adv.setToolTip("BASICや製品データの場所、変更表CSV、軸の手動指定などの従来画面を開く")
+        b_adv.setToolTip("BASICや製品データの場所、変更表CSV、軸の手動指定などの従来の画面を開きます")
         b_adv.clicked.connect(self._open_advanced)
         b_view = self.b_view = QtWidgets.QPushButton("パラメータを見る/比較…")
-        b_view.setToolTip("BASIC・製品・作成した.prm の中身を番地ごとに一覧。2つ選んで差分比較も")
+        b_view.setToolTip("BASIC・製品・作成した.prm の中身を、番号ごとに一覧で見ます。2つ選んで違いを比べることもできます。")
         b_view.clicked.connect(self._open_viewer)
         b_make = self.b_make = QtWidgets.QPushButton("作成 → 出力先")
         b_make.setObjectName("primary"); b_make.clicked.connect(self.create)
         self.b_machine = QtWidgets.QPushButton("機械へ直接書く…")
         self.b_machine.setToolTip(
-            "ファイルを出さずに、LANでつないだ機械へ直接書く（FOCAS）。\n"
-            "つなぐ → 全部の控え（バックアップ）→ 機械の今の値と違う所の一覧 → 確認して書く → 読み戻し の順。\n"
-            "上の ①②③ は「作成 → 出力先」と同じ（出力先は使いません）")
+            "ファイルを出さずに、LANでつないだ機械へ直接書きます（FOCAS）。\n"
+            "つなぐ → 全部の控え（バックアップ）→ 機械の今の値と違う項目の一覧 → 確認して書く → 読み戻し の順に進みます。\n"
+            "上の ①②③ は「作成 → 出力先」と同じです（出力先は使いません）")
         self.b_machine.clicked.connect(self.write_to_machine)
         b_close = self.b_close = QtWidgets.QPushButton("閉じる"); b_close.clicked.connect(self.accept)
         self.b_back = QtWidgets.QPushButton("← 戻る")
@@ -7013,7 +7013,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         g.setHorizontalSpacing(6)
         g.setVerticalSpacing(4)
         self.lbl_which = QtWidgets.QLabel("今回使うもの")
-        self.lbl_which.setToolTip("2軸の製品（傾斜＋回転）のとき、今回どちらを機械に入れて測るか。初めはどれも選んでいません")
+        self.lbl_which.setToolTip("2軸の製品（傾斜＋回転）のとき、今回どちらを機械に入れて測るかを選びます。最初はどれも選ばれていません")
         g.addWidget(self.lbl_which, 0, 0)
         wrow = QtWidgets.QHBoxLayout()
         wrow.setSpacing(4)
@@ -7032,7 +7032,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         wrow.setContentsMargins(0, 0, 0, 0)
         g.addWidget(self.row_which, 0, 1)
         self.lbl_wkind = QtWidgets.QLabel("測定の種類")
-        self.lbl_wkind.setToolTip("モーター／駆動装置／フルクロ。登録が無い種類でも選べます（● は測り方の登録があるもの）")
+        self.lbl_wkind.setToolTip("モーター／駆動装置／フルクロから選びます。登録が無い種類でも選べます（● は測り方の登録があるもの）")
         g.addWidget(self.lbl_wkind, 1, 0)
         krow = QtWidgets.QHBoxLayout()
         krow.setContentsMargins(0, 0, 0, 0)
@@ -7648,7 +7648,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             ref = hit["semi_ref"]
             c = semi_convert.compare_reference(r, ref["values"])
             line = (f"同じ型式のセミクロ実物があります: {ref['name']}（参考。フルクロの実物が無く組にできませんでした）。"
-                    f"計算した値と {c['matched']}/{c['total']} 番号が一致")
+                    f"計算した値と {c['matched']}/{c['total']} 番号が一致しています")
             if c["mismatch"]:
                 line += "。違う番号: " + "、".join(f"{n}（計算 {m} ／ 実物 {a}）" for n, m, a in c["mismatch"])
             lines.append(f"{f['kind']}：{line}")
@@ -7719,7 +7719,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 why.append(info["note"] + f" → 機械の 2165 が {info['cap']} の軸は "
                            + "・".join(self._axis_letter(k) for k in by_amr) + "軸")
             else:
-                why.append(info["note"] + "（機械の 2165 から容量では軸を絞れませんでした）")
+                why.append(info["note"] + "（機械の 2165 から容量を調べても、軸を1つに絞れませんでした）")
         if by_amr:
             cands = by_amr
         cands, narrowed = wizard_probe.narrow_by_motor_id(cands, axes, typed_id)
@@ -8110,7 +8110,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 ax = "・".join(self._axis_letter(k) for k in dec["axes"])
                 notes.append(f"{ax}軸の 2020 が製品と同じ（{pid}）なので「製品のモーター」にしました")
             else:
-                notes.append(f"機械のどの軸にも製品の 2020（{pid}）は付いていないので「社内の仮モーター」にしました")
+                notes.append(f"機械のどの軸の 2020 も製品の番号（{pid}）と違うので「社内の仮モーター」にしました")
         if dec["kind"] == "temp" and dec["temp_id"] and not self._motor_id_by_user \
                 and self.cmb_motor.currentData() == "temp":
             self.e_motor_id.setText(dec["temp_id"])
@@ -8185,7 +8185,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             miss.append("BASICの場所")
         if miss:
             self.lbl_basic_dir.setText(
-                "※ " + "・".join(miss) + " が未設定/存在しません。上の「場所」欄で指定してください。")
+                "※ " + "・".join(miss) + " が未設定か、見つかりません。上の「場所」欄で指定してください。")
         else:
             self.lbl_basic_dir.setText(f"製品データ: {pd}　／　BASIC: {bd}")
 
@@ -8195,23 +8195,23 @@ class ParamWizardDialog(QtWidgets.QDialog):
         sel = self._selected_files()
         ok = False
         if not (pd and Path(pd).is_dir()):
-            msg = "まず『場所』で製品データのフォルダを指定（右上の▶で開く）"
+            msg = "まず『場所』で製品データのフォルダを指定してください（右上の▶で開きます）"
         elif not self._files:
-            msg = "受注番号を入れて『探す』（特注/DDは『型式で探す』）"
+            msg = "受注番号を入れて『探す』を押してください（特注/DDは『型式で探す』）"
         elif not sel:
-            msg = "見つかった中から、作るもの（傾斜／回転）にチェック"
+            msg = "見つかった中から、作るもの（傾斜／回転）にチェックを入れてください"
         elif any(f["meta"].get("system", "FANUC") != "FANUC" for f in sel):
             msg = "⚠ FANUC以外が選ばれています。FANUC製品だけにチェックしてください"
         elif self.cmb_ctrl.currentData() in (None, -1):
             msg = "② 制御装置（号機）を選んでください"
         elif not self.e_basic.text().strip():
-            msg = "③ 使うBASIC を指定してください（号機選択で自動で入ります）"
+            msg = "③ 使うBASIC を指定してください（号機を選ぶと自動で入ります）"
         elif not self.e_out.text().strip():
             msg = "③ 出力先 を指定してください（機械へ直接書くなら、出力先は要りません）"
         elif not self.e_seiban.text().strip():
-            msg = "③ Seiban（出力ファイル名用）を入れてください"
+            msg = "③ 受注伝票番号（出力ファイル名用）を入れてください"
         else:
-            msg, ok = ("準備OK。右下の『作成 → 出力先』（ファイルを作る）か、"
+            msg, ok = ("準備ができました。右下の『作成 → 出力先』（ファイルを作る）か、"
                        "『機械へ直接書く…』（LANでつないだ機械へ書く）を押してください"), True
         self.lbl_guide.setText(("✓ " if ok else "▶ ") + "次にやること： " + msg)
         self.lbl_guide.setStyleSheet(
@@ -8310,7 +8310,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return
         self._clear_found()
         if not seiban:
-            self.lbl_found.setText("Seiban を入力してください（型式だけで探すなら下の『型式で探す』）。")
+            self.lbl_found.setText("受注伝票番号を入力してください（型式だけで探すなら下の『型式で探す』）。")
             self._update_candidates(); return
         pd = self._abs_dir("param_product_dir")
         items = []
@@ -8339,8 +8339,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if models and recs:
             extra.append(f"特注は型式 {('・'.join(sorted(models)))} で照合")
         if db_hits:
-            extra.append("DB＝登録済みの変更点（実機吸い取り等）")
-        note = ("見つかったものにチェック（両方／必要な方）"
+            extra.append("DB＝登録済みの変更点（実機から読み取った値など）")
+        note = ("見つかったものにチェックを入れてください（両方／必要な方）"
                 + (f"　※{' / '.join(extra)}" if extra else ""))
         self._show_items(items, note)
 
@@ -8378,7 +8378,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             models = {str((f.get("meta") or {}).get("model") or "").strip().upper() for f in self._files}
             if self._which_pref and self._which_model and self._which_model in models:
                 self._on_which(self._which_pref)
-                self.lbl_which.setToolTip(f"主画面の測り方（{'傾斜' if self._which_pref == 'tilt' else '回転'}）に合わせました。変えるときは押し直してください")
+                self.lbl_which.setToolTip(f"測定の画面の測り方（{'傾斜' if self._which_pref == 'tilt' else '回転'}）に合わせました。変えるときは押し直してください")
                 return
         self._update_candidates()
         self._apply_probe()
@@ -8441,7 +8441,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.use_product_group(g, standard=rec)
             return True
         if rec is not None:
-            self.lbl_found.setText(f"{model_standard.label(rec)} のデータが見つかりません（消された・場所が変わった）。一覧から選び直してください。")
+            self.lbl_found.setText(f"{model_standard.label(rec)} のデータが見つかりません（消されたか、場所が変わりました）。一覧から選び直してください。")
         self.search_by_model()
         return False
 
@@ -8464,10 +8464,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.e_seiban.setText(str(g.get("seiban") or ""))
             more = f"（同じ中身 {g['count']}件のうち、いちばん新しいもの）" if g.get("count", 1) > 1 else ""
             note = (f"型式から選んだ製品データ: もとの受注伝票 {g.get('seiban')}{more}。"
-                    "見つかったものにチェック（両方／必要な方）")
+                    "見つかったものにチェックを入れてください（両方／必要な方）")
         if standard:
-            note = (f"{model_standard.label(standard)} を入れました。選び直すときは『型式で探す』。"
-                    "見つかったものにチェック（両方／必要な方）")
+            note = (f"{model_standard.label(standard)} を入れました。選び直すときは『型式で探す』を押してください。"
+                    "見つかったものにチェックを入れてください（両方／必要な方）")
         if g.get("model"):
             self.e_model.setText(g["model"])
         self._picked_group = g
@@ -8505,9 +8505,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if not pd or not Path(pd).is_dir():
             return ("製品データの場所が未設定です。上の「場所」欄で指定してください。"
                     "（特注パラだけ探すなら『型式で探す』）")
-        base = f"Seiban『{seiban}』の製品データ・登録(DB)が見つかりませんでした。"
+        base = f"受注伝票番号『{seiban}』の製品データ・登録(DB)が見つかりませんでした。"
         if not self._custom_index:
-            return base + "\n特注パラを使うなら『索引を更新』を押してから『型式で探す』。"
+            return base + "\n特注パラを使うなら『索引を更新』を押してから『型式で探す』を押してください。"
         return base + "\n特注パラ・登録(DB)は『型式で探す』で型式から探せます。"
 
     def _custom_item(self, rec):
@@ -8604,7 +8604,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
     def _refresh_cidx_note(self):
         n = len(self._custom_index)
         self.lbl_cidx.setText(f"特注パラ索引: {n}件" + ("（『索引を更新』で再作成）" if n
-                              else "　← まだ空。『索引を更新』を押して登録してください"))
+                              else "　← まだ空です。『索引を更新』を押して登録してください"))
 
     def _make_found_checkbox(self, fdict):
         meta = fdict["meta"]
@@ -8625,7 +8625,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             if meta.get("voltage"):
                 parts.append(meta["voltage"])
         else:
-            parts.append("⚠ 今はFANUCのみ作成可")
+            parts.append("⚠ 今は FANUC の製品だけ作れます")
         chk = QtWidgets.QCheckBox(" / ".join(parts) + f"　（{fdict['name']}）")
         # 同じ種別（傾斜/回転）が既にチェック済みなら2件目以降は外して出す。
         # 製品ファイル＋同型式のDB登録などの重複を「2軸ぶん必要」と誤解釈しないため
@@ -9018,7 +9018,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             # 型式検索から来ると未入力のことがある。空のまま作ると「R.prm」の
             # ような名無しファイル・Seiban無しの履歴ができてしまうので必須にする
             QtWidgets.QMessageBox.warning(
-                self, title, "Seiban（受注伝票番号）を入力してください（出力ファイル名になります）")
+                self, title, "受注伝票番号を入力してください（出力ファイル名になります）")
             return None
         if not master or not Path(master).is_file():
             QtWidgets.QMessageBox.warning(self, title, "使うBASIC（.prm）を指定してください")
@@ -9133,7 +9133,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(
                 self, "機械へ直接書く",
                 "モーターを選んでください（『製品のモーター』か『社内の仮モーター』）。\n"
-                "仮モーターのときは、モーター番号（2020）を機械の値のまま書きません。")
+                "仮モーターのときは、モーター番号（2020）は書かず、機械の値のままにします。")
             return None
         shown = "＋".join(nc_param.axis_name(ax) for ax in sorted(axis_values))
         kw = dict(
@@ -9146,7 +9146,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                        if g.get("semi") else ""),
             subtitle=f"{self.e_model.text().strip() or '—'}（{'＋'.join(f['kind'] for f in sel)}・"
                      f"{ctl.label()}・{shown} 軸）／ BASIC {Path(master).name}"
-                     " の製品値のうち、機械の今と違う所だけを書きます。")
+                     " の製品値のうち、機械の今の値と違う項目だけを書きます。")
         return (self.settings, plan_fn), kw
 
     def _rule_context(self, motor, g):
@@ -9594,7 +9594,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         lay.addWidget(self.lbl_p_done)
         self.b_p_lf = QtWidgets.QPushButton("うまく入らなかったとき: 区切りを LF のみにして送り直す…")
         self.b_p_lf.setToolTip("読み戻しが違った番号だけを、行の区切りを LF（改行だけ）に変えて、もう一度書きます。"
-                               "自動ではやりません。押したときだけです")
+                               "自動ではやりません。押したときだけ書きます。")
         self.b_p_lf.setVisible(False)
         self.b_p_lf.clicked.connect(self._p_resend_lf)
         lay.addWidget(self.b_p_lf)
@@ -9824,7 +9824,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
                 # 2軸で両方を書いたとき: どちらのプログラムかを黙って回転にしない（2026-12-12 利用者・設計 B3/E5）
                 plan = dict(plan, programs=[], need_tilt=True,
-                            problems=["測るのは回転か傾斜かを、右の欄で選んでください（2軸の製品。初めはどちらも選んでいません）"])
+                            problems=["測るのは回転か傾斜かを、右の欄で選んでください（2軸の製品です。初めはどちらも選ばれていません）"])
             self._p_plan = plan
             ax = plan.get("axis") if not any("軸" in x and "決" in x for x in plan.get("problems") or []) else ""
             self.lbl_p_kind.setText(plan["kind_note"] + (f"　<b>動かす軸: {ax}軸</b>（パラメータを書く軸と同じ）" if ax else ""))
@@ -9888,7 +9888,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             ck = QtWidgets.QCheckBox("入れ替える")
             ck.setToolTip("機械に同じ番号があって中身が違うとき、消して入れ替えます。ふつうはチェックしません"
                           "（チェックが無ければ書かずに飛ばします）。入れ替える前の古い方は、つないだときに取った控え"
-                          "（機械のプログラム一覧ごと）に入っています")
+                          "（機械のプログラム一覧ごと）に入っています。")
             self.tbl_p.setCellWidget(i, 2, ck)
             self._p_over.append((s, ck))
             self.tbl_p.setItem(i, 3, QtWidgets.QTableWidgetItem(""))
@@ -10058,7 +10058,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 for (num, ax, old, new, kind, chg) in plan["rows"]]
         sub = ("＋".join(f["kind"] for f in sel)
                + f" → {fname}（{ctl.label()}）"
-               + ("\n※ フルクロの製品を、セミクロに変換して作ります（名前に SEMI。客先へ出すものではありません）" if semi else ""))
+               + ("\n※ フルクロの製品を、セミクロに変換して作ります（名前に SEMI が付きます。客先へ出すものではありません）" if semi else ""))
         if not ParamPreviewDialog(self, rows, subtitle=sub,
                                   out_dir=out, need=plan["need"]).exec():
             return
@@ -10130,7 +10130,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             msg += f"\n⚠ BASICに無い番号（未反映）: {miss}"
         if reg:
             msg += "\nデータベース履歴:\n" + "\n".join(reg)
-        msg += "\n\n機械側での入力は人が実施（PWE/電源再投入に注意）。"
+        msg += "\n\n機械への入力は人が行います（PWE と電源の入れ直しに注意）。"
         if _log_ng:
             msg += "\n⚠ " + _log_ng
 
@@ -10247,7 +10247,7 @@ class BasicOriginDialog(QtWidgets.QDialog):
         b_fix = QtWidgets.QPushButton("マスタをBASICに合わせる...")
         b_fix.setToolTip(
             "実機が出したBASICのアンプ最大電流(N2165)から軸ごとの容量を読み取り、\n"
-            "号機マスタの容量を実機に合わせる。PC製のファイルは根拠にしない")
+            "号機マスタの容量を実機に合わせます。PCで作ったファイルは根拠にしません。")
         b_fix.clicked.connect(self.fix_master)
         b_csv = QtWidgets.QPushButton("CSV出力")
         b_csv.clicked.connect(self.save_csv)
@@ -10271,7 +10271,7 @@ class BasicOriginDialog(QtWidgets.QDialog):
         if not ctls or not path:
             QtWidgets.QMessageBox.information(
                 self, "マスタをBASICに合わせる",
-                "制御装置マスタが読み込まれていません（設定の「制御装置マスタ」を確認）")
+                "制御装置マスタが読み込まれていません（設定の「制御装置マスタ」を確認してください）")
             return
         folder = str(Path(self.rows[0][2]).parent) if self.rows else ""
         fixes = controllers.master_fix_rows(
@@ -10362,9 +10362,9 @@ class ParamDialog(QtWidgets.QDialog):
     機械への入力（PWE=1）は安全のため人が機械側で行う。
     """
 
-    WARN = ("⚠ 機械側で PWE=1（パラメータ書込許可）にして、該当番号だけ入力してください。"
-            "一部は電源再投入が必要です。差分ファイルの厳密な書式は機種で異なるため、"
-            "実機バックアップ1個で必ず確認してから投入してください（未確認のまま投入しない）。")
+    WARN = ("⚠ 機械側で PWE=1（パラメータ書込許可）にして、該当する番号だけ入力してください。"
+            "一部は電源の入れ直しが必要です。差分ファイルの書式は機種で異なるため、"
+            "実機のバックアップ1個で必ず確認してから入れてください（確認前には入れないでください）。")
 
     def __init__(self, parent, settings, *, model="", machine=""):
         super().__init__(parent)
@@ -10388,7 +10388,7 @@ class ParamDialog(QtWidgets.QDialog):
         outer.addWidget(scroll, 1)
         v = QtWidgets.QVBoxLayout(inner)
         intro = QtWidgets.QLabel(
-            "詳細設定／手動作成の画面です。<b>普段は『かんたん作成』でOK</b>。"
+            "詳細設定／手動作成の画面です。<b>普段は『かんたん作成』で足ります</b>。"
             "ここはフォルダ設定・手動の軸指定・変更表CSV運用など細かい操作をするときに使います。")
         intro.setTextFormat(QtCore.Qt.RichText)
         intro.setWordWrap(True)
@@ -10404,37 +10404,37 @@ class ParamDialog(QtWidgets.QDialog):
         # --- ① 共有サーバの場所（最初に一度だけ設定すればOK） ---
         self.e_basic_dir = QtWidgets.QLineEdit(str(settings.get("param_basic_dir", "")))
         self.e_basic_dir.setPlaceholderText(r"BASIC(.prm)を置く共有フォルダ 例 \\server\param\BASIC")
-        self.e_basic_dir.setToolTip("制御装置の基本パラメータ(BASIC)を置くフォルダ。"
-                                    "一度入れれば下の「使うBASIC」選択の起点になる")
+        self.e_basic_dir.setToolTip("制御装置の基本パラメータ(BASIC)を置くフォルダです。"
+                                    "一度入れれば、下の「使うBASIC」を選ぶときの出発点になります。")
         basic_row = self._with_browse(self.e_basic_dir, self._browse_basic_dir)
         b_origin = QtWidgets.QPushButton("出どころ判定...")
         b_origin.setToolTip(
             "フォルダ内のBASICを1つずつ中身で調べ、実機（制御装置）が出したものか\n"
-            "PCで作られたものかを判定する。拡張子は当てにならないので中身で見る。\n"
-            "製品ファイルは実機のものを元に作るのが確実（PC側は実機に無い番号が\n"
-            "入っていることがあり、制御装置が読み込めない）")
+            "PCで作られたものかを判定します。拡張子は当てにならないので中身で見ます。\n"
+            "製品ファイルは実機のものを元に作るのが確実です（PC側のものには、実機に無い番号が\n"
+            "入っていることがあり、制御装置が読み込めません）")
         b_origin.clicked.connect(self._show_basic_origin)
         basic_row.layout().addWidget(b_origin)
         form_place.addRow("BASICの場所(フォルダ)", basic_row)
 
         self.e_product_dir = QtWidgets.QLineEdit(str(settings.get("param_product_dir", "")))
-        self.e_product_dir.setPlaceholderText(r"Seibanごとの製品データを置く共有フォルダ 例 \\server\param\製品")
-        self.e_product_dir.setToolTip("受注伝票番号(Seiban)ごとの製品データを置くフォルダ。"
-                                      "「Seibanで探す」がここから探す")
+        self.e_product_dir.setPlaceholderText(r"受注伝票番号ごとの製品データを置く共有フォルダ 例 \\server\param\製品")
+        self.e_product_dir.setToolTip("受注伝票番号ごとの製品データを置くフォルダです。"
+                                      "「受注伝票番号で探す」はここから探します。")
         form_place.addRow("製品データの場所(フォルダ)",
                           self._with_browse(self.e_product_dir, self._browse_product_dir))
 
         # --- ② 今回の作業（受注ごとに入れる） ---
         self.e_seiban = QtWidgets.QLineEdit()
-        self.e_seiban.setPlaceholderText("受注伝票番号（ファイル名 <頭文字><Seiban>.prm に使用）")
-        form_job.addRow("Seiban", self.e_seiban)
+        self.e_seiban.setPlaceholderText("受注伝票番号（ファイル名 <頭文字><受注伝票番号>.prm に使います）")
+        form_job.addRow("受注伝票番号", self.e_seiban)
 
         self.e_master_prm = QtWidgets.QLineEdit(str(settings.get("param_master_prm", "")))
         self.e_master_prm.setPlaceholderText("今回使う制御装置のBASIC .prm（例 F30BASIC.PRM）")
-        self.e_master_prm.setToolTip("容量・空き軸で決まった制御装置の BASIC ファイル。これを元に作る")
+        self.e_master_prm.setToolTip("容量と空き軸で決まった、制御装置の BASIC ファイルです。これを元に作ります。")
         # 必要容量で制御装置を絞り込む（製品の容量に合う軸を持つ号機だけ表示）
         self.cmb_cap = QtWidgets.QComboBox()
-        self.cmb_cap.setToolTip("製品の必要容量。選ぶと、その容量の軸を持つ制御装置だけ一覧に出る")
+        self.cmb_cap.setToolTip("製品に必要な容量です。選ぶと、その容量の軸を持つ制御装置だけが一覧に出ます")
         self.cmb_cap.addItem("（指定なし）", "")
         for c in controllers.all_capacities(self._controllers):
             self.cmb_cap.addItem(c, c)
@@ -10445,12 +10445,12 @@ class ParamDialog(QtWidgets.QDialog):
         brow = QtWidgets.QHBoxLayout()
         brow.setContentsMargins(0, 0, 0, 0)
         self.cmb_basic = QtWidgets.QComboBox()
-        self.cmb_basic.setToolTip("制御装置マスタ（号機・容量）または BASICの場所のファイルから一覧表示。"
-                                  "選ぶと『使うBASIC』に自動で入り、必要容量に合う軸を提案する")
+        self.cmb_basic.setToolTip("制御装置マスタ（号機・容量）または BASICの場所のファイルから一覧を出します。"
+                                  "選ぶと『使うBASIC』に自動で入り、必要容量に合う軸を提案します。")
         self.cmb_basic.currentIndexChanged.connect(self._on_basic_selected)
         brow.addWidget(self.cmb_basic, 1)
         b_rescan = QtWidgets.QPushButton("更新")
-        b_rescan.setToolTip("制御装置マスタ／BASICの場所を読み直して一覧を更新")
+        b_rescan.setToolTip("制御装置マスタとBASICの場所を読み直して、一覧を更新します")
         b_rescan.clicked.connect(self._scan_basic_controllers)
         brow.addWidget(b_rescan)
         form_job.addRow("制御装置（一覧）", brow)
@@ -10467,10 +10467,10 @@ class ParamDialog(QtWidgets.QDialog):
         prod_h = QtWidgets.QHBoxLayout(prod_w)
         prod_h.setContentsMargins(0, 0, 0, 0)
         self.e_product = QtWidgets.QLineEdit()
-        self.e_product.setPlaceholderText("Seibanに対応する製品データ（空＝変更表CSVを使用）")
+        self.e_product.setPlaceholderText("受注伝票番号に対応する製品データ（空＝変更表CSVを使います）")
         prod_h.addWidget(self.e_product, 1)
-        b_find = QtWidgets.QPushButton("Seibanで探す")
-        b_find.setToolTip("製品データの場所から、Seiban を名前に含むファイルを探す")
+        b_find = QtWidgets.QPushButton("受注伝票番号で探す")
+        b_find.setToolTip("製品データの場所から、名前に受注伝票番号を含むファイルを探します。")
         b_find.clicked.connect(self.find_product)
         prod_h.addWidget(b_find)
         b_pp = QtWidgets.QPushButton("参照...")
@@ -10484,7 +10484,7 @@ class ParamDialog(QtWidgets.QDialog):
         for n in range(1, 7):
             self.cmb_axis.addItem(f"{nc_param.axis_name(n)}（第{n}軸）", n)
         self.cmb_axis.setCurrentIndex(3)  # 既定 第4軸＝A
-        self.cmb_axis.setToolTip("容量(20A/40A…)で決まった、その制御装置で使う軸（X/Y/Z/A/B/C）")
+        self.cmb_axis.setToolTip("容量(20A/40A…)で決まる、その制御装置で使う軸（X/Y/Z/A/B/C）です")
         axis_row.addWidget(self.cmb_axis, 1)
         axis_row.addWidget(QtWidgets.QLabel("頭文字"))
         self.cmb_prefix = QtWidgets.QComboBox()
@@ -10507,7 +10507,7 @@ class ParamDialog(QtWidgets.QDialog):
         form_csv.addRow("型式", self.e_model)
 
         self.cmb_ctrl = QtWidgets.QComboBox()
-        self.cmb_ctrl.setToolTip("MELDAS/FANUC など制御ごとに番号が違うため切替える")
+        self.cmb_ctrl.setToolTip("MELDAS/FANUC など制御ごとに番号が違うため、ここで切り替えます")
         self.cmb_ctrl.currentIndexChanged.connect(self._on_ctrl_changed)
         form_csv.addRow("制御", self.cmb_ctrl)
 
@@ -10516,14 +10516,14 @@ class ParamDialog(QtWidgets.QDialog):
         form_csv.addRow("変更表CSV", self._with_browse(self.e_csv, self._browse_csv))
 
         self.e_master = QtWidgets.QLineEdit(str(settings.get("param_master_backup", "")))
-        self.e_master.setPlaceholderText("任意: 確認表に『旧値』を出すための実機バックアップ。空でOK")
-        self.e_master.setToolTip("確認表で『旧値→新値』を見せたいときだけ指定する任意項目。"
-                                 ".prm の作成には不要")
+        self.e_master.setPlaceholderText("任意: 確認表に『旧値』を出すための実機バックアップ。空でもかまいません")
+        self.e_master.setToolTip("確認表に『旧値→新値』を出したいときだけ指定します（任意）。"
+                                 ".prm の作成には要りません。")
         form_csv.addRow("旧値バックアップ(任意)",
                         self._with_browse(self.e_master, self._browse_master))
 
         for title, inner in (
-            ("① 共有サーバの場所（最初に一度だけ設定すればOK）", form_place),
+            ("① 共有サーバーの場所（最初に一度だけ設定すればOK）", form_place),
             ("② 今回の作業（受注ごとに入れる）", form_job),
             ("③ 任意・変更表CSV運用（製品データが無いときに使う）", form_csv),
         ):
@@ -10532,14 +10532,14 @@ class ParamDialog(QtWidgets.QDialog):
             v.addWidget(box)
 
         hint = QtWidgets.QLabel(
-            "流れ:  Seiban を入れて「Seibanで探す」→ 使うBASIC を選ぶ → 対象軸と頭文字"
+            "流れ:  受注伝票番号を入れて「受注伝票番号で探す」→ 使うBASIC を選ぶ → 対象軸と頭文字"
             "（傾斜T／回転R）を選ぶ → 出力先を確認 →「FANUC .prm 作成」。\n"
-            "・製品データ（完成済み.prm）があれば、それと BASIC の差分を自動で当てます。"
+            "・製品データ（完成済み.prm）があれば、それと BASIC の差分を自動で反映します。"
             "無いときだけ ③ の変更表CSV（列: 型式, 制御, 番号, 軸, 変更値, メモ）を使います。\n"
             "・2軸テーブル: 完成済み.prm が傾斜軸と回転軸の両方を変えていれば自動で検知し、"
-            "両軸を1つのBASICへ入れて1ファイル（TR<Seiban>.prm）にします。"
-            "登録済みエントリから作る場合は「パラメータDB…」→「2軸で作成」。\n"
-            "・実機への入力は人が行います（PWE=1。番号により電源再投入が必要）。")
+            "両軸を1つのBASICへ入れて1ファイル（TR<受注伝票番号>.prm）にします。"
+            "登録済みエントリから作る場合は「パラメータDB…」→「2軸で作成」を使います。\n"
+            "・実機への入力は人が行います（PWE=1 にします。番号によっては電源の入れ直しが必要です）。")
         hint.setWordWrap(True)
         hint.setStyleSheet("color:#374151;")
         v.addWidget(hint)
@@ -10571,20 +10571,20 @@ class ParamDialog(QtWidgets.QDialog):
         b_both.clicked.connect(self.export_both)
         b_prm = QtWidgets.QPushButton("FANUC .prm 作成→出力先")
         b_prm.setObjectName("primary")
-        b_prm.setToolTip("マスタ.prm を元に Seiban と一部の値を差し替えて "
-                         "<軸><Seiban>.prm を出力先へ作成（FANUC）")
+        b_prm.setToolTip("マスタ.prm を元に受注伝票番号と一部の値を差し替えて "
+                         "<軸><受注伝票番号>.prm を出力先へ作ります（FANUC）。")
         b_prm.clicked.connect(self.make_prm)
         b_focas = QtWidgets.QPushButton("機械へ直接書く…")
         b_focas.setToolTip(
-            "FOCAS（PCから機械を直接読み書きするFANUCの仕組み）で、製品値のうち機械の今と違う所だけを書きます。\n"
-            "書く前に必ず控え（バックアップ）を取り、確認ボタンを押すと1件ずつ書いて読み戻します")
+            "FOCAS（PCから機械を直接読み書きするFANUCの仕組み）で、製品値のうち機械の今の値と違う項目だけを書きます。\n"
+            "書く前に必ず控え（バックアップ）を取り、確認ボタンを押すと1件ずつ書いて読み戻します。")
         b_focas.clicked.connect(self.write_to_machine)
         b_db = QtWidgets.QPushButton("パラメータDB…")
-        b_db.setToolTip("登録済みの変更を検索・フィルタし、リピート品を瞬時に作成"
-                        "（制御/軸の変更可）。セミ/フルも表示")
+        b_db.setToolTip("登録済みの変更を検索・絞り込みして、リピート品をすぐ作ります"
+                        "（制御装置・軸は変更できます）。セミ/フルも表示します。")
         b_db.clicked.connect(self.open_db)
         b_view = QtWidgets.QPushButton("パラメータを見る/比較…")
-        b_view.setToolTip("BASIC・製品・作成した.prm の中身を番地ごとに一覧。2つ選んで差分比較も")
+        b_view.setToolTip("BASIC・製品・作成した.prm の中身を、番号ごとに一覧で見ます。2つ選んで違いを比べることもできます。")
         b_view.clicked.connect(self._open_viewer)
         b_close = QtWidgets.QPushButton("閉じる")
         b_close.clicked.connect(self.accept)
@@ -10765,7 +10765,7 @@ class ParamDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "製品データ", "製品データの場所（フォルダ）を指定してください")
             return
         if not seiban:
-            QtWidgets.QMessageBox.warning(self, "製品データ", "Seiban を入力してください")
+            QtWidgets.QMessageBox.warning(self, "製品データ", "受注伝票番号を入力してください")
             return
         hits = [p for p in Path(folder).iterdir()
                 if p.is_file() and seiban in p.name]
@@ -10777,7 +10777,7 @@ class ParamDialog(QtWidgets.QDialog):
         if len(hits) > 1:
             QtWidgets.QMessageBox.information(
                 self, "製品データ",
-                f"{len(hits)}件見つかりました。先頭を使用:\n{hits[0].name}")
+                f"{len(hits)}件見つかりました。先頭を使います:\n{hits[0].name}")
 
     def _with_browse(self, edit, slot):
         w = QtWidgets.QWidget()
@@ -10931,7 +10931,7 @@ class ParamDialog(QtWidgets.QDialog):
         d = Path(out)
         if not d.is_dir():
             QtWidgets.QMessageBox.warning(
-                self, "出力", f"出力先が見つかりません（カード/共有が見えていない可能性）:\n{d}")
+                self, "出力", f"出力先が見つかりません（カードか共有フォルダが見えていないかもしれません）:\n{d}")
             return
         base = self._basename()
         try:
@@ -10948,7 +10948,7 @@ class ParamDialog(QtWidgets.QDialog):
             self, "出力しました",
             f"出力先に置きました:\n・{chk.name}\n・{prm.name}\n\n"
             "機械側で PWE=1 にして、確認表を見ながら入力してください"
-            "（差分ファイルは書式確認後に使用）。")
+            "（差分ファイルは書式を確かめてから使ってください）。")
 
     def make_prm(self):
         """FANUC: マスタ.prm を元に Seiban と一部の値を差し替えて出力先へ作成する。
@@ -10969,7 +10969,7 @@ class ParamDialog(QtWidgets.QDialog):
                 self, "FANUC .prm", "出力先フォルダ/カードを指定してください（存在する場所）")
             return
         if not seiban:
-            QtWidgets.QMessageBox.warning(self, "FANUC .prm", "Seiban（受注伝票番号）を入力してください")
+            QtWidgets.QMessageBox.warning(self, "FANUC .prm", "受注伝票番号を入力してください")
             return
         try:
             raw = param_build.read_master(master_path)  # CRLFを保持して読む（バイト一致）
@@ -10994,7 +10994,7 @@ class ParamDialog(QtWidgets.QDialog):
         if not values:
             QtWidgets.QMessageBox.warning(
                 self, "FANUC .prm",
-                "適用する製品データがありません（製品データ または 型式・制御・変更表CSV を確認）。")
+                "適用する製品データがありません（製品データ または 型式・制御・変更表CSV を確認してください）。")
             return
         prefix = self.cmb_prefix.currentData() or "T"
         axis = int(self.cmb_axis.currentData() or 4)
@@ -11021,7 +11021,7 @@ class ParamDialog(QtWidgets.QDialog):
             out_path = d / fname
             param_build.write_text(out_path, newtext, fmt, self._param_eob())
         except Exception as e:
-            QtWidgets.QMessageBox.warning(self, "FANUC .prm", f"保存に失敗:\n{e}")
+            QtWidgets.QMessageBox.warning(self, "FANUC .prm", f"保存に失敗しました:\n{e}")
             return
         note = (f"BASIC {Path(master_path).name} の {nc_param.axis_name(axis)} 軸を製品値に変更"
                 if fmt == "fanuc" else f"{Path(master_path).name} を元に差替え")
@@ -11063,7 +11063,7 @@ class ParamDialog(QtWidgets.QDialog):
             if len(missing) > 12:
                 msg += f" 他{len(missing) - 12}件"
         msg += reg_msg
-        msg += "\n\n機械側での入力は人が実施（PWE/電源再投入に注意）。"
+        msg += "\n\n機械への入力は人が行います（PWE と電源の入れ直しに注意）。"
         if _log_ng:
             msg += "\n⚠ " + _log_ng
 
@@ -11100,7 +11100,7 @@ class ParamDialog(QtWidgets.QDialog):
             if not values:
                 QtWidgets.QMessageBox.warning(
                     self, "機械へ直接書く",
-                    "適用する製品データがありません（製品データ または 型式・制御・変更表CSV を確認）。")
+                    "適用する製品データがありません（製品データ または 型式・制御・変更表CSV を確認してください）。")
                 return
             axis = int(self.cmb_axis.currentData() or 4)
             inputs = dict(values=values, axis=axis)
@@ -11123,7 +11123,7 @@ class ParamDialog(QtWidgets.QDialog):
             self, self.settings, plan_fn, seiban=seiban, basic_text=raw, product_axes=axes_shown,
             auto=True,
             subtitle=f"{self.e_model.text().strip() or '—'}（{what}）／ BASIC {Path(master_path).name}"
-                     " の製品値のうち、機械の今と違う所だけを書きます。").exec()
+                     " の製品値のうち、機械の今の値と違う項目だけを書きます。").exec()
 
     def _product_axis_split(self, raw):
         """製品データが完成 .prm(FANUC N形式) のとき、BASICとの差分を軸ごとに分けて返す。
@@ -11181,7 +11181,7 @@ class ParamDialog(QtWidgets.QDialog):
             out_path = Path(out_dir) / fname
             param_build.write_text(out_path, text_multi, fmt, self._param_eob())
         except Exception as e:
-            QtWidgets.QMessageBox.warning(self, "FANUC .prm", f"保存に失敗:\n{e}")
+            QtWidgets.QMessageBox.warning(self, "FANUC .prm", f"保存に失敗しました:\n{e}")
             return
         self._persist()
         controller = nc_param.controller_from_basic(master_path)
@@ -11227,8 +11227,8 @@ class ParamDialog(QtWidgets.QDialog):
         if reg_lines:
             msg += "\nデータベース履歴:\n" + "\n".join(reg_lines)
         msg += ("\n\n※ ファイル名の頭文字は『TR』(傾斜+回転)にしています。"
-                "運用名が違う場合は出力後にリネームしてください。"
-                "\n機械側での入力は人が実施（PWE/電源再投入に注意）。")
+                "運用名が違う場合は、出力後に名前を変えてください。"
+                "\n機械への入力は人が行います（PWE と電源の入れ直しに注意）。")
         self.reload()
         if _log_ng:
             msg += "\n⚠ " + _log_ng
@@ -11253,9 +11253,9 @@ class ParamDialog(QtWidgets.QDialog):
         model = self.e_model.text().strip()
         csv_path = self.e_csv.text().strip()
         if not model:
-            return "\n（型式が空のため、データベースへの登録はスキップしました）"
+            return "\n（型式が空のため、データベースへは登録しませんでした）"
         if not csv_path:
-            return "\n（変更表CSVが未指定のため、登録はスキップしました）"
+            return "\n（変更表CSVが未指定のため、登録しませんでした）"
         controller = (nc_param.controller_from_basic(basic) if basic
                       else self._selected_controller())
         h = header or {}
@@ -11269,7 +11269,7 @@ class ParamDialog(QtWidgets.QDialog):
         try:
             eid, action = nc_param.upsert_entry(csv_path, entry)
         except Exception as e:
-            return f"\n⚠ データベースへの登録に失敗: {e}"
+            return f"\n⚠ データベースへの登録に失敗しました: {e}"
         self.reload()
         modestr = f"／{mode}クロ" if mode else ""
         verb = {"added": "新規登録", "updated": "更新", "unchanged": "変更なし"}.get(action, action)
@@ -11314,7 +11314,7 @@ class ParamDialog(QtWidgets.QDialog):
     def _ensure_changes(self):
         if not self._changes:
             QtWidgets.QMessageBox.warning(
-                self, "パラメータ", "出力する変更がありません（型式・CSVを確認）。")
+                self, "パラメータ", "出力する変更がありません（型式・CSVを確認してください）。")
             return False
         return True
 
@@ -11456,7 +11456,7 @@ class ParamEntryEditDialog(QtWidgets.QDialog):
         mr.addWidget(QtWidgets.QLabel("ギア比")); mr.addWidget(self.e_gear, 1)
         form.addRow("モーター番号", mr)
         form.addRow("制御装置", self.e_ctrl)
-        form.addRow("Seiban", self.e_seiban)
+        form.addRow("受注伝票番号", self.e_seiban)
         form.addRow("使用BASIC", self.e_basic)
         v.addLayout(form)
 
@@ -11539,7 +11539,7 @@ class ParamEntryEditDialog(QtWidgets.QDialog):
             if not re.fullmatch(r"\d{1,5}", num):
                 bad.append(f"番号『{num}』は数字ではありません")
             elif val and not self._looks_value(val):
-                bad.append(f"番号 {num} の値『{val}』が数値/ビット列に見えません")
+                bad.append(f"番号 {num} の値『{val}』が数値/ビット列ではありません")
         if bad:
             msg = "次の入力を確認してください:\n・" + "\n・".join(bad[:8])
             if len(bad) > 8:
@@ -11565,7 +11565,7 @@ class ParamEntryEditDialog(QtWidgets.QDialog):
                     self, "重複の確認",
                     f"同じ構成（型式『{entry.model}』{('／'+entry.mode+'クロ') if entry.mode else ''}"
                     f"／制御 {entry.controller or '—'}／{entry.axis or '—'} 軸"
-                    f"／Seiban {entry.seiban or '—'}）が既に登録されています（ID {dup.id}）。\n"
+                    f"／受注伝票番号 {entry.seiban or '—'}）が既に登録されています（ID {dup.id}）。\n"
                     "上書き更新しますか？") != QtWidgets.QMessageBox.Yes:
                 return
         self.result_entry = entry
@@ -11641,7 +11641,7 @@ class TwoAxisCreateDialog(QtWidgets.QDialog):
         if e.axis:
             bits.append(e.axis + "軸")
         if e.seiban:
-            bits.append("Seiban " + e.seiban)
+            bits.append("受注伝票番号 " + e.seiban)
         return f"ID {e.id}: " + " / ".join(bits) + f"（{e.count()}件）"
 
     @staticmethod
@@ -11691,7 +11691,7 @@ class ParamDBDialog(QtWidgets.QDialog):
     """
 
     COLS = ["ID", "型式", "種別", "モード", "モーター", "モーター番号", "方向",
-            "ギア比", "制御", "軸", "Seiban", "登録日", "件数", "使用BASIC"]
+            "ギア比", "制御", "軸", "受注伝票番号", "登録日", "件数", "使用BASIC"]
 
     def _param_ext(self):
         return param_out_ext(self.settings)
@@ -11741,7 +11741,7 @@ class ParamDBDialog(QtWidgets.QDialog):
         v = QtWidgets.QVBoxLayout(self)
         intro = QtWidgets.QLabel(
             "登録済みの作成履歴から<b>リピート作成</b>する画面です。"
-            "上で<b>検索／絞り込み</b> → 下の表で<b>1件選ぶ</b> → 下部のボタンで作成。"
+            "上で<b>検索／絞り込み</b> → 下の表で<b>1件選ぶ</b> → 下のボタンで作成します。"
             "（同じ制御装置なら『前回と同じ…』、別号機なら『制御装置を選んで…』、2軸は『2軸で作成』）")
         intro.setTextFormat(QtCore.Qt.RichText); intro.setWordWrap(True)
         intro.setStyleSheet("background:#eff6ff; color:#1d4ed8; padding:6px; border-radius:4px;")
@@ -11750,7 +11750,7 @@ class ParamDBDialog(QtWidgets.QDialog):
         # --- 検索・フィルタ ---
         filt = QtWidgets.QHBoxLayout()
         self.e_search = QtWidgets.QLineEdit()
-        self.e_search.setPlaceholderText("検索（型式・制御・モーター・Seiban・番号などを横断）")
+        self.e_search.setPlaceholderText("検索（型式・制御・モーター・受注伝票番号・番号などをまとめて探します）")
         self.e_search.textChanged.connect(self._refresh_table)
         filt.addWidget(self.e_search, 1)
         filt.addWidget(QtWidgets.QLabel("制御"))
@@ -11803,13 +11803,13 @@ class ParamDBDialog(QtWidgets.QDialog):
         v.addLayout(erow)
 
         # --- リピート作成（制御＝BASIC・軸を変更可。作成すると履歴に登録） ---
-        box = QtWidgets.QGroupBox("選択エントリでリピート作成（制御＝BASIC・軸の変更可。作成＝履歴登録）")
+        box = QtWidgets.QGroupBox("選択エントリでリピート作成（制御装置(BASIC)・軸は変更可。作成すると履歴に登録）")
         f = QtWidgets.QFormLayout(box)
         self.e_basic = QtWidgets.QLineEdit(str(owner.e_master_prm.text()))
-        self.e_basic.setPlaceholderText("使うBASIC .prm（別の制御装置にするなら差し替える）")
+        self.e_basic.setPlaceholderText("使うBASIC .prm（別の制御装置にするときは差し替えてください）")
         # 制御装置を BASICの場所 から一覧化して選ぶ（別の制御装置に変えて作成しやすく）
         self.cmb_basic = QtWidgets.QComboBox()
-        self.cmb_basic.setToolTip("BASICの場所フォルダの制御装置一覧。選ぶと使うBASICが変わる")
+        self.cmb_basic.setToolTip("BASICの場所フォルダにある制御装置の一覧です。選ぶと使うBASICが変わります。")
         self.cmb_basic.currentIndexChanged.connect(self._on_db_basic_selected)
         f.addRow("制御装置（一覧）", self.cmb_basic)
         f.addRow("使うBASIC", owner._with_browse(self.e_basic, self._browse_basic))
@@ -11830,15 +11830,15 @@ class ParamDBDialog(QtWidgets.QDialog):
         self.cmb_soft.setCurrentIndex(owner.cmb_soft.currentIndex())   # 親画面の選択を引き継ぐ
         f.addRow("ソフトリミット", self.cmb_soft)
         self.e_seiban = QtWidgets.QLineEdit()
-        self.e_seiban.setPlaceholderText("新しい受注伝票番号（出力名 <頭文字><Seiban>.prm）")
-        f.addRow("Seiban", self.e_seiban)
+        self.e_seiban.setPlaceholderText("新しい受注伝票番号（出力名 <頭文字><受注伝票番号>.prm）")
+        f.addRow("受注伝票番号", self.e_seiban)
         self.e_out = QtWidgets.QLineEdit(str(owner.e_out.text()))
         self.e_out.setPlaceholderText(r"出力先（カード E:\ や LAN共有）")
         f.addRow("出力先", owner._with_browse(self.e_out, self._browse_out))
         v.addWidget(box)
 
         # --- 制御装置から吸い出して差分登録（セミ等で製品データ無し） ---
-        dbox = QtWidgets.QGroupBox("制御装置から吸い出して差分だけ登録（上の『使うBASIC』と比較）")
+        dbox = QtWidgets.QGroupBox("制御装置から吸い出して、違う分だけ登録（上の『使うBASIC』と比べます）")
         df = QtWidgets.QFormLayout(dbox)
         self.e_dump = QtWidgets.QLineEdit()
         self.e_dump.setPlaceholderText("機械から吸い出したパラメータファイル（.prm/.txt）")
@@ -11846,9 +11846,9 @@ class ParamDBDialog(QtWidgets.QDialog):
         drow = QtWidgets.QHBoxLayout(); drow.setContentsMargins(0, 0, 0, 0)
         self.e_dmodel = QtWidgets.QLineEdit(str(owner.e_model.text()))
         self.e_dmodel.setPlaceholderText("型式")
-        self.e_dseiban = QtWidgets.QLineEdit(); self.e_dseiban.setPlaceholderText("Seiban（任意）")
+        self.e_dseiban = QtWidgets.QLineEdit(); self.e_dseiban.setPlaceholderText("受注伝票番号（任意）")
         drow.addWidget(QtWidgets.QLabel("型式")); drow.addWidget(self.e_dmodel, 1)
-        drow.addWidget(QtWidgets.QLabel("Seiban")); drow.addWidget(self.e_dseiban, 1)
+        drow.addWidget(QtWidgets.QLabel("受注伝票番号")); drow.addWidget(self.e_dseiban, 1)
         df.addRow("登録先", drow)
         v.addWidget(dbox)
 
@@ -11858,13 +11858,13 @@ class ParamDBDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         b_repeat = QtWidgets.QPushButton("前回と同じで作成")
         b_repeat.setToolTip("選択エントリに登録された制御装置(BASIC)・軸をそのまま使い、"
-                            "Seibanだけ変えて即作成（リピート品の最短手順）")
+                            "受注伝票番号だけ変えてすぐ作ります（リピート品のいちばん早い手順です）。")
         b_repeat.clicked.connect(self.repeat_same_controller)
         b_make = QtWidgets.QPushButton("制御装置を選んで作成")
         b_make.setObjectName("primary"); b_make.clicked.connect(self.make_from_entry)
         b_make2 = QtWidgets.QPushButton("2軸で作成…")
-        b_make2.setToolTip("2軸テーブル用。選択中エントリ＋相手エントリの2軸を、"
-                           "1つのBASICへ入れて1ファイルにまとめて作成します")
+        b_make2.setToolTip("2軸テーブル用です。選択中エントリ＋相手エントリの2軸を、"
+                           "1つのBASICへ入れて1ファイルにまとめて作成します。")
         b_make2.clicked.connect(self.make_two_axis)
         b_dump = QtWidgets.QPushButton("吸い出し差分を登録")
         b_dump.clicked.connect(self.register_dump)
@@ -12138,7 +12138,7 @@ class ParamDBDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "作成", "出力先（存在するフォルダ）を指定してください")
             return
         if not seiban:
-            QtWidgets.QMessageBox.warning(self, "作成", "Seiban（受注伝票番号）を入力してください")
+            QtWidgets.QMessageBox.warning(self, "作成", "受注伝票番号を入力してください")
             return
         values = e.values()
         if not values:
@@ -12205,7 +12205,7 @@ class ParamDBDialog(QtWidgets.QDialog):
                f"値の反映: {plan['applied']} / {plan['total']} 件{reg}")
         if missing:
             msg += f"\n⚠ BASICに無い番号（未反映）: {', '.join(missing[:12])}"
-        msg += "\n\n機械側での入力は人が実施（PWE/電源再投入に注意）。"
+        msg += "\n\n機械への入力は人が行います（PWE と電源の入れ直しに注意）。"
         if _log_ng:
             msg += "\n⚠ " + _log_ng
 
@@ -12235,7 +12235,7 @@ class ParamDBDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "2軸作成", "出力先（存在するフォルダ）を指定してください")
             return
         if not seiban:
-            QtWidgets.QMessageBox.warning(self, "2軸作成", "Seiban（受注伝票番号）を入力してください")
+            QtWidgets.QMessageBox.warning(self, "2軸作成", "受注伝票番号を入力してください")
             return
         dlg = TwoAxisCreateDialog(self, e, partners)
         if not dlg.exec():
@@ -12310,7 +12310,7 @@ class ParamDBDialog(QtWidgets.QDialog):
             msg += f"\n⚠ BASICに無い番号（未反映）: {miss}"
         if reg:
             msg += "\nデータベース履歴:\n" + "\n".join(reg)
-        msg += "\n\n機械側での入力は人が実施（PWE/電源再投入に注意）。"
+        msg += "\n\n機械への入力は人が行います（PWE と電源の入れ直しに注意）。"
         if _log_ng:
             msg += "\n⚠ " + _log_ng
 
@@ -12337,12 +12337,12 @@ class ParamDBDialog(QtWidgets.QDialog):
             basic = param_build.read_master(master)
             dumptext = Path(dump).read_bytes().decode("cp932", errors="replace")
         except Exception as e:
-            QtWidgets.QMessageBox.warning(self, "登録", f"読み込みに失敗:\n{e}")
+            QtWidgets.QMessageBox.warning(self, "登録", f"読み込みに失敗しました:\n{e}")
             return
         if not fanuc_param.looks_like_fanuc_prm(dumptext) or \
                 not fanuc_param.looks_like_fanuc_prm(basic):
             QtWidgets.QMessageBox.warning(
-                self, "登録", "N形式（実機ネイティブ）の吸い出し＋BASICで差分を取ります。"
+                self, "登録", "実機そのままの形式（N形式）の吸い出しと BASIC を比べて、違う分を取り出します。"
                 "形式が一致しているか確認してください。")
             return
         changed = [(num, newv) for (num, _lab, _old, newv)
@@ -12362,7 +12362,7 @@ class ParamDBDialog(QtWidgets.QDialog):
         try:
             eid, action = nc_param.upsert_entry(self._csv_path(), entry)
         except Exception as e:
-            QtWidgets.QMessageBox.warning(self, "登録に失敗", str(e))
+            QtWidgets.QMessageBox.warning(self, "登録できませんでした", str(e))
             return
         self.reload()
         QtWidgets.QMessageBox.information(
@@ -12393,18 +12393,18 @@ def condition_targets():
     return {
         "回転分割": dict(key="user_rotary_csv", default="マスタ/ユーザー回転条件.csv",
                          fields=ROTARY_USER_FIELDS, tilt=False, repeat=False,
-                         note="回転分割の測定条件を型式ごとに登録（提供CSVより優先）。"),
+                         note="回転分割の測定条件を型式ごとに登録します（提供CSVより優先）。"),
         "傾斜分割": dict(key="user_tilt_csv", default="マスタ/ユーザー傾斜条件.csv",
                          fields=TILT_USER_FIELDS, tilt=True, repeat=False,
-                         note="傾斜分割の測定条件を型式ごとに登録（回転とは別ファイル）。"),
+                         note="傾斜分割の測定条件を型式ごとに登録します（回転とは別ファイル）。"),
         "回転再現": dict(key="user_rotary_repeat_csv",
                          default="マスタ/ユーザー回転再現条件.csv",
                          fields=REPEAT_USER_FIELDS, tilt=False, repeat=True,
-                         note="回転再現性のブロック数・回数・再現範囲を型式ごとに登録。"),
+                         note="回転再現性のブロック数・回数・再現範囲を型式ごとに登録します。"),
         "傾斜再現": dict(key="user_tilt_repeat_csv",
                          default="マスタ/ユーザー傾斜再現条件.csv",
                          fields=REPEAT_USER_FIELDS, tilt=True, repeat=True,
-                         note="傾斜再現性のブロック数・回数・再現範囲を型式ごとに登録。"),
+                         note="傾斜再現性のブロック数・回数・再現範囲を型式ごとに登録します。"),
     }
 
 
@@ -12637,7 +12637,7 @@ class PastDataDialog(QtWidgets.QDialog):
 
         buttons = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV出力")
-        b_csv.setToolTip("検索結果の一覧表をCSV(Excelで開ける)で保存する")
+        b_csv.setToolTip("検索結果の一覧表をCSV(Excelで開ける)で保存します")
         b_load = QtWidgets.QPushButton("選択をロード")
         b_close = QtWidgets.QPushButton("閉じる")
         b_csv.clicked.connect(self.export_csv)
@@ -13351,7 +13351,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
 
     def export_csv(self):
         if not self._rows:
-            self.win.statusBar().showMessage("補正表がありません（分割データが必要）")
+            self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
             return
         from datetime import datetime
         machine = self.win.e_machine.text().strip() or "pcorr"
@@ -13399,7 +13399,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
 
     def print_table(self):
         if not self._rows:
-            self.win.statusBar().showMessage("補正表がありません（分割データが必要）")
+            self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
             return
         from PySide6.QtPrintSupport import QPrintDialog, QPrinter
         printer = QPrinter(QPrinter.HighResolution)
@@ -13421,7 +13421,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
     def open_fanuc_params(self):
         """この補正表からFANUCピッチエラー補正パラメータを生成するダイアログを開く。"""
         if not self._rows:
-            self.win.statusBar().showMessage("補正表がありません（分割データが必要）")
+            self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
             return
         FanucPitchParamDialog(self, self._rows, self.sp_interval.value()).exec()
 
@@ -13683,8 +13683,8 @@ class BatchProgramDialog(QtWidgets.QDialog):
         note, warns = param_build.folder_status(out, need=len(entries) * 8 * 1024)
         axis = str(self.settings.get("fanuc_axis") or "Z").upper()
         head = (f"{len(entries)}型式ぶんの測定プログラムを作ります。\n出力先: {out}\n"
-                f"⚠ 動かす軸: {axis}軸（設定の軸。全部の型式が同じ軸になります）。製品ごとの軸は見ていません。\n"
-                "　機械に入れる前に、その製品の軸と同じか確かめてください（違う軸が回るとケガになります）。\n"
+                f"⚠ 動かす軸: {axis}軸（設定の軸です。全部の型式が同じ軸になります）。製品ごとの軸は見ていません。\n"
+                "　機械に入れる前に、その製品の軸と同じか確かめてください（違う軸が回るとケガをします）。\n"
                 + (note + "\n" if note else "")
                 + ("\n⚠ " + "\n⚠ ".join(warns) + "\n" if warns else "")
                 + "よろしいですか？")
@@ -13718,7 +13718,7 @@ class BatchProgramDialog(QtWidgets.QDialog):
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
         axis = str(self.settings.get("fanuc_axis") or "Z").upper()
-        self.lbl.setText(batch_build.summarize(rep) + f"　／　動かす軸: {axis}軸（設定の軸。製品の軸と同じか、入れる前に確かめる）")
+        self.lbl.setText(batch_build.summarize(rep) + f"　／　動かす軸: {axis}軸（設定の軸です。製品の軸と同じか、入れる前に確かめてください）")
 
 
 class GraphZoomDialog(QtWidgets.QDialog):
@@ -13893,7 +13893,7 @@ class Iso230Dialog(QtWidgets.QDialog):
 
         bottom = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSVで保存…")
-        b_csv.setToolTip("この評価表をCSVに保存（Excelで開いて成績書に貼れる）")
+        b_csv.setToolTip("この評価表をCSVに保存します（Excelで開いて成績書に貼れます）")
         b_csv.clicked.connect(self._save_csv)
         bottom.addWidget(b_csv)
         bottom.addStretch(1)
@@ -14070,7 +14070,7 @@ class AlarmHelpDialog(QtWidgets.QDialog):
                 if isinstance(e, focas_client.FocasError) and str(e):
                     msg = str(e)
                 else:                                    # 英語の文だけを出さない
-                    msg = f"機械と話せませんでした（{e.__class__.__name__}）"
+                    msg = f"機械と通信できませんでした（{e.__class__.__name__}）"
                 self._read_res = ("err", msg)
             finally:
                 if client is not None:                    # 読んだら必ず切る（つないだままにしない）
@@ -14108,10 +14108,10 @@ class AlarmHelpDialog(QtWidgets.QDialog):
             axis = f"（軸 {html.escape(str(a['axis']))}）" if a.get("axis") else ""
             if alarm_watch.is_normal(a, allowed):
                 rows.append(dict(code=a["code"], group="機械から読んだ", title=alarm_watch.NORMAL_NOTE,
-                                 cause=f"機械の文字: {html.escape(a['text'])}{axis}", remedy="何もしなくてかまいません。"))
+                                 cause=f"機械の表示: {html.escape(a['text'])}{axis}", remedy="何もしなくてかまいません。"))
                 continue
             res = alarm_watch.lookup(self.alarms, a["code"], a["text"])
-            mt = f"機械の文字: {html.escape(a['text'])}{axis}"
+            mt = f"機械の表示: {html.escape(a['text'])}{axis}"
             if res["known"]:
                 x = dict(res["exact"][0])
                 x["group"] = "機械から読んだ／" + str(x.get("group", ""))
@@ -14459,8 +14459,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_evald.setSpecialValueText("なし")
         self.e_evald.setSuffix(" 等分")
         self.e_evald.setToolTip(
-            "主点（1/N）の等分数。型式を選ぶとマスタの分割数（1/N）から自動で入る。"
-            "値を変えると、グラフの主点マーカーと主点精度が即更新される")
+            "主点（1/N）の等分数です。型式を選ぶとマスタの分割数（1/N）から自動で入ります。"
+            "値を変えると、グラフの主点マーカーと主点精度がすぐ更新されます。")
         self.e_evald.valueChanged.connect(self.refresh_results)
         self.box_evald, self.l_evald = field_box("主点評価", self.e_evald)
         self.e_blcorr = QtWidgets.QDoubleSpinBox()
@@ -14468,10 +14468,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_blcorr.setDecimals(2)
         self.e_blcorr.setSuffix(' "')
         self.e_blcorr.setToolTip(
-            "0°位置のバックラッシ量を実測に合わせる補正（CCWを上下に平行移動）。\n"
-            "回転: 0°位置の実測値を入力（例 今10\"・実測15\"→「15」と入力）。0=補正なし。\n"
-            "傾斜: 減らす量を入力（例 今20\"・実測12\"→「8」と入力＝8\"減）。\n"
-            "入力後『補正適用』。判定・保存も補正後の値になります。"
+            "0°位置のバックラッシ量を実測に合わせる補正です（CCWを上下に平行移動します）。\n"
+            "回転: 0°位置の実測値を入れます（例 今10\"・実測15\"→「15」と入力）。0 は補正なしです。\n"
+            "傾斜: 減らす量を入れます（例 今20\"・実測12\"→「8」と入力＝8\"減）。\n"
+            "入れたあと『補正適用』を押します。判定・保存も補正後の値になります。"
         )
         self.b_corr = QtWidgets.QPushButton("補正適用")
         self.b_corr.setEnabled(False)
@@ -14533,7 +14533,7 @@ class MainWindow(QtWidgets.QMainWindow):
             spin.valueChanged.connect(self.refresh_results)
 
         self.e_comment = QtWidgets.QLineEdit()
-        self.e_comment.setPlaceholderText("コメント（任意。セーブ時に保存される）")
+        self.e_comment.setPlaceholderText("コメント（任意。セーブ時に保存されます）")
 
         # 入力欄は幅をそろえてサイドをコンパクトに保つ
         for sp in (self.e_wstart, self.e_wend, self.e_wheel, self.e_worm,
@@ -14554,7 +14554,7 @@ class MainWindow(QtWidgets.QMainWindow):
         mode_row.addWidget(self.mode_combo, 2)
         # 同じ型式・同じ種類で名前を付けて登録した特殊な条件（2026-12-12 利用者）。名前つきの登録があるときだけ出る（初めは標準）
         self.cmb_variant = QtWidgets.QComboBox()
-        self.cmb_variant.setToolTip("同じ型式・同じ種類で、名前を付けて登録した特殊な条件。選ぶと、その条件が入ります（ふだんは標準）")
+        self.cmb_variant.setToolTip("同じ型式・同じ種類で、名前を付けて登録した特殊な条件です。選ぶと、その条件が入ります（ふだんは標準です）。")
         self.cmb_variant.activated.connect(lambda _i: self._on_variant(self.cmb_variant.currentData() or ""))
         self.cmb_variant.setVisible(False)
         mode_row.addSpacing(6)
@@ -14624,7 +14624,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.c_iso_offset.setChecked(True)
         self.c_iso_offset.setToolTip(
             "周期的な誤差成分と目標位置が一致するのを避けるため、内側の目標を少し"
-            "ずらします（両端は範囲を保つため固定）。同じ設定なら常に同じ位置。")
+            "ずらします（両端は範囲を保つため固定）。同じ設定なら、いつも同じ位置になります。")
         self.c_iso_offset.setVisible(False)
         self._rg_iso = self.c_iso_offset
         self._arrange_repeat(False, force=True)
@@ -14640,17 +14640,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.order_list = QtWidgets.QListWidget()
         self.order_list.setToolTip(
             "上から順に測定します。チェックを外すとその系列は測りません。\n"
-            "↑↓で並べ替え。型式マスタに測定順があれば初期値に入ります。")
+            "↑↓で並べ替えます。型式マスタに測定順があれば初期値に入ります。")
         self.order_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.order_list.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         # 4行ぶんの高さは _populate_order_list が実フォントに合わせて確定させる。
         # 行スパンは使わない（余った行に高さを吸われて末尾が切れるのを避ける）。
         og.addWidget(self.order_list, 1, 0, 2, 1)
         b_up = QtWidgets.QToolButton(); b_up.setText("↑")
-        b_up.setToolTip("選んだ系列を上へ（先に測る）")
+        b_up.setToolTip("選んだ系列を上へ動かします（先に測ります）")
         b_up.clicked.connect(lambda: self._move_order(-1))
         b_dn = QtWidgets.QToolButton(); b_dn.setText("↓")
-        b_dn.setToolTip("選んだ系列を下へ（後で測る）")
+        b_dn.setToolTip("選んだ系列を下へ動かします（後で測ります）")
         b_dn.clicked.connect(lambda: self._move_order(1))
         og.addWidget(b_up, 1, 1, QtCore.Qt.AlignBottom)
         og.addWidget(b_dn, 2, 1, QtCore.Qt.AlignTop)
@@ -14707,7 +14707,7 @@ class MainWindow(QtWidgets.QMainWindow):
         _abh.setSpacing(8)
         self.axis_pic = QtWidgets.QLabel()             # 2軸テーブルの絵: いま動かす軸だけ橙の矢印（もう一方は灰色と ✕）
         self.axis_pic.setStyleSheet("background:transparent; border:none;")
-        self.axis_pic.setToolTip("2軸テーブル: 橙の矢印が、いま測る（動かす）軸。灰色の ✕ の軸は取り外す")
+        self.axis_pic.setToolTip("2軸テーブル: 橙の矢印が、いま測る（動かす）軸です。灰色の ✕ の軸は取り外してください")
         _abh.addWidget(self.axis_pic, 0, QtCore.Qt.AlignVCenter)
         self.axis_pic_cap = QtWidgets.QLabel()         # 絵の横に「傾斜を測る」（絵が小さくても字で分かる）
         self.axis_pic_cap.setStyleSheet("color:#7A5600; background:#FFF3CF; border:2px solid #F0A400; border-radius:5px; padding:1px 6px;")
@@ -14735,7 +14735,7 @@ class MainWindow(QtWidgets.QMainWindow):
         _abr.addWidget(self.lbl_axis_state, 1)
         self.chk_axis_both = QtWidgets.QCheckBox("やむを得ず、両軸有効のまま測る")
         self.chk_axis_both.setStyleSheet("background:transparent;")
-        self.chk_axis_both.setToolTip("両軸を有効にしないと測れないときだけ入れます。入れると、機械を読まずに始めます")
+        self.chk_axis_both.setToolTip("両軸を有効にしないと測れないときだけチェックを入れます。入れると、機械を読まずに始めます。")
         _abr.addWidget(self.chk_axis_both, 0)
         _ab.addLayout(_abr)
         self.axis_box.setVisible(False)
@@ -14749,7 +14749,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_auto = QtWidgets.QPushButton("自動測定")
         self.b_auto.setObjectName("primary")
         self.b_auto.setToolTip(
-            "取込開始→SwitchBotで機械を起動→完了後に傾き判定→NGなら自動で再測定"
+            "取込開始 → SwitchBotで機械を起動 → 終わったら傾きを判定 → NGなら自動で測り直します。"
         )
         self.b_cancel = QtWidgets.QPushButton("中止")
         self.b_cancel.setEnabled(False)
@@ -14758,7 +14758,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_undo = QtWidgets.QPushButton("1点戻る")
         self.b_undo.setEnabled(False)
         self.b_partial = QtWidgets.QPushButton("部分再測定")
-        self.b_partial.setToolTip("選んだ系列（例 ホイールCWだけ）を測り直す。他のデータはそのまま")
+        self.b_partial.setToolTip("選んだ系列（例 ホイールCWだけ）を測り直します。他のデータはそのままです")
         # 取込中は同じボタンが「中止」になる。中止のあとは「取込開始」に戻り、押すと前のデータを消して測り直す（2026-12-05 利用者）
         self.b_start.clicked.connect(self._on_start_clicked)
         self.b_auto.clicked.connect(self.auto_start)
@@ -14796,14 +14796,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_cond.setToolTip("型式ごと・種類（モーター／駆動装置／フルクロ）ごとの測り方を登録します（測定条件_種類別.xlsx）")
         self.b_cond.clicked.connect(lambda _c=False: self.show_kind_conditions())
         self.b_pcorr = QtWidgets.QPushButton("ピッチエラー補正")
-        self.b_pcorr.setToolTip("提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷")
+        self.b_pcorr.setToolTip("提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します")
         self.b_pcorr.clicked.connect(self.show_pitch_correction)
         # 分析・プログラム作成・パラメータ・アラームは「ツール ▾」メニューへまとめる
         # （下のツールバー組み立てで作る）
         b_load = QtWidgets.QPushButton("ロード")
         b_settings = QtWidgets.QPushButton("設定")
         b_help = QtWidgets.QPushButton("ヘルプ")
-        b_help.setToolTip("アプリ全体と新機能（クランプ分割・機械へ送信など）の詳細ヘルプ")
+        b_help.setToolTip("アプリ全体と新機能（クランプ分割・機械へ送信など）の詳細ヘルプを開きます。")
         self.b_save.clicked.connect(self.save)
         self.b_print.clicked.connect(self.print_report)
         b_load.clicked.connect(self.load)
@@ -14826,7 +14826,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_auto.setObjectName("")
         self.b_load = b_load
         self.b_analysis = QtWidgets.QPushButton("分析")
-        self.b_analysis.setToolTip("過去データの横断比較・1件詳細をグラフ/表で見てCSV・Excel・印刷")
+        self.b_analysis.setToolTip("過去データの横断比較・1件詳細をグラフ/表で見て、CSV・Excel出力や印刷ができます")
         self.b_analysis.clicked.connect(self.show_analysis)
         self.b_read = QtWidgets.QPushButton("結果を読む")       # 中身は better_app.py / result_guide_ui.py
         self.b_read.clicked.connect(lambda: __import__("nd287_app.better_app", fromlist=["x"]).open_result(self))
@@ -14834,11 +14834,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_to_machine.setToolTip("受注伝票番号から、製品に合わせた設定と測定プログラムを機械へ入れます")
         self.b_to_machine.clicked.connect(self.show_param_dialog)
         self.b_restore = QtWidgets.QPushButton("元に戻す")
-        self.b_restore.setToolTip("測り終えたら押す: 機械に書いたパラメータを、書く前の値（控え）に戻します。"
-                                  "つないで控えを取り、一覧を見て確かめてから戻します")
+        self.b_restore.setToolTip("測り終えたら押します: 機械に書いたパラメータを、書く前の値（控え）に戻します。"
+                                  "つないで控えを取り、一覧を見て確かめてから戻します。")
         self.b_restore.clicked.connect(self.show_restore_machine)
         self.b_alarm = QtWidgets.QPushButton("アラーム")
-        self.b_alarm.setToolTip("FANUCのアラーム番号・メッセージから意味と対処の目安を調べる")
+        self.b_alarm.setToolTip("FANUCのアラーム番号・メッセージから意味と対処の目安を調べます")
         self.b_alarm.clicked.connect(self.show_alarm_help)
         # 2026-12-12 利用者「はじめてモードのボタンを、もっと分かりやすく」: 色を付け、何ができるかを一言そえる
         self.b_easy = QtWidgets.QPushButton("▶ はじめてモード（絵で1つずつ案内）")
@@ -14869,22 +14869,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self._top_overflow_sep.setVisible(False)
         for text, slot, tip in (
             ("測定条件の登録（種類別）…", self.show_kind_conditions,
-             "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録（測定条件_種類別.xlsx。登録はここ）"),
+             "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録します（測定条件_種類別.xlsx。登録はここで行います）"),
             ("型式ごとの登録を1枚で見る…", self.show_model_overview,
              "型式を1つ入れると、回転・傾斜 × モーター・駆動装置・フルクロの登録の有無と、測る予定を1枚で見られます（「まだ」を押すと登録へ）"),
             ("今までの登録（ユーザー条件CSV・古い）…", self.show_condition_editor,
-             "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見る・直す。種類別の登録が無い型式だけ、こちらの値が入ります"),
+             "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見たり直したりします。種類別の登録が無い型式だけ、こちらの値が入ります"),
             ("ピッチエラー補正…", self.show_pitch_correction,
-             "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷"),
+             "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
-             "現在の測定条件からFANUC測定プログラム(Gコード)を作成"),
+             "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
             ("型式ごとに一括作成…", self.show_batch_dialog,
-             "測定条件マスタの型式ぶんの測定プログラムをまとめて作る"
-             "（フォルダ分け／カード向けの平置きを選べる）"),
+             "測定条件マスタの型式ぶんの測定プログラムをまとめて作ります"
+             "（フォルダ分け／1つのフォルダに並べる を選べます）"),
             ("FTPサーバー…", self.show_ftp_server,
-             "このPCをFTPサーバーにして、カード無しで制御装置にファイルを取りに来させる"),
+             "このPCをFTPサーバーにして、カードを使わずに、制御装置からこのPCのファイルを読めるようにします"),
             ("機械と直接つなぐ（FOCAS）…", self.show_focas,
-             "PCから機械を直接読み、控え（バックアップ）を取る。読むだけで、機械には何も書かない"),
+             "PCから機械を直接読み、控え（バックアップ）を取ります。読むだけで、機械には何も書きません"),
         ):
             # FTP は既定で隠す（settings の show_ftp=true で出る）。機能は残してある。
             if slot == self.show_ftp_server and not self.settings.get("show_ftp", False):
@@ -15009,10 +15009,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # 補正前（生の偏差）／補正後（ホイールのピッチエラー補正を当てた偏差）の切替
         self.show_corrected = False
         self.b_before = QtWidgets.QPushButton("補正前")
-        self.b_before.setToolTip("生データ（補正なし）の偏差・精度を表示")
+        self.b_before.setToolTip("生データ（補正なし）の偏差・精度を表示します")
         self.b_after = QtWidgets.QPushButton("補正後")
         self.b_after.setToolTip("傾き補正：始点と終点の偏差を一致させた（傾き成分を除いた）"
-                                "偏差・精度を表示。ピッチエラー補正は含まない")
+                                "偏差・精度を表示します。ピッチエラー補正は含みません")
         for b in (self.b_before, self.b_after):
             b.setCheckable(True)
         self.b_before.setChecked(True)
@@ -15030,13 +15030,13 @@ class MainWindow(QtWidgets.QMainWindow):
         corr_row.addWidget(self.b_after)
         corr_row.addStretch(1)
         self.b_zoom = QtWidgets.QPushButton("グラフ拡大")
-        self.b_zoom.setToolTip("グラフを画面いっぱいに拡大表示する")
+        self.b_zoom.setToolTip("グラフを画面いっぱいに拡大表示します")
         self.b_zoom.clicked.connect(self.show_graph_zoom)
         # 隣接誤差が最大の位置をグラフ上にマーク（◆）するトグル
         self.b_adjmark = QtWidgets.QPushButton("隣接位置")
         self.b_adjmark.setCheckable(True)
         self.b_adjmark.setChecked(True)
-        self.b_adjmark.setToolTip("各系列の隣接誤差が最大の点をグラフ上に◆で示す")
+        self.b_adjmark.setToolTip("各系列の隣接誤差が最大の点をグラフ上に◆で示します")
         self.b_adjmark.toggled.connect(lambda _: self.redraw())
         self._adj_items = []
         # グラフ拡大は corr_bar に入れず、下のバーへ（全モードで常に表示）
@@ -15087,14 +15087,14 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.setSpacing(10)
         self.b_jis = QtWidgets.QPushButton("JIS評価")
         self.b_jis.setToolTip(
-            "再現性データを JIS B 6190-2（ISO 230-2）の A/R/E/M/B で評価して表示"
+            "再現性データを JIS B 6190-2（ISO 230-2）の A/R/E/M/B で評価して表示します"
             "（再現性・分割+再現の測定後／ロード後に使えます）")
         self.b_jis.clicked.connect(self.show_iso230)
         bar.addWidget(ops_group)
         bar.addWidget(self.corr_bar)        # 補正前/後（分割系のみ表示）
         bar.addWidget(self.b_zoom)          # グラフ拡大（全モードで常に表示）
         self.b_detail = QtWidgets.QPushButton("詳細表示")
-        self.b_detail.setToolTip("いま測っている位置の読み・再現・ロストモーションを、測っている途中でも見る")
+        self.b_detail.setToolTip("いま測っている位置の読み・再現・ロストモーションを、測っている途中でも見られます")
         self.b_detail.clicked.connect(self.show_detail)
         bar.addWidget(self.b_detail)
         bar.addWidget(self.b_jis)           # JIS B 6190-2 評価（再現データがあるとき）
@@ -15258,7 +15258,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as ex:
             # except を抜けると e は消えるので、先に文字列にしてから遅延表示する
             # （lambda の中で e を参照すると発火時に必ず NameError になる）
-            msg = f"型式マスタの読み込みに失敗: {ex}"
+            msg = f"型式マスタの読み込みに失敗しました: {ex}"
             self.masters = None
             QtCore.QTimer.singleShot(0, lambda: self.statusBar().showMessage(msg))
         self.lbl_kind_problem = QtWidgets.QLabel("")
@@ -15291,11 +15291,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.web.start()
                 self.statusBar().showMessage(
                     f"Webモニタ起動: http://<このPCのIP>:{port}/ "
-                    f"{'（token必須）' if self.settings.get('web_token') else ''}"
+                    f"{'（合言葉（token）が要ります）' if self.settings.get('web_token') else ''}"
                 )
             except Exception as e:
                 self.web = None
-                self.statusBar().showMessage(f"Webモニタ起動失敗: {e}")
+                self.statusBar().showMessage(f"Webモニタの起動に失敗しました: {e}")
         self.update_web_snapshot()
 
         # Webアプリ連動（時間取り→測定→時間取り終了）の指令監視
@@ -15389,9 +15389,9 @@ class MainWindow(QtWidgets.QMainWindow):
         missing = self.missing_required_fields()
         if missing:
             self.push_event(work_id, "error",
-                            message="必須項目不足: " + "、".join(missing))
+                            message="入っていない必須項目: " + "、".join(missing))
             self.statusBar().showMessage(
-                "Webアプリ連動: 測定開始できず（" + "、".join(missing) + "）")
+                "Webアプリ連動: 測定を開始できません（" + "、".join(missing) + "）")
             return
         self.auto_start()
         self.push_event(work_id, "capturing")
@@ -15454,7 +15454,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             self.masters = load_masters(self.settings)
         except Exception as e:
-            self.statusBar().showMessage(f"マスタ再読込に失敗: {e}")
+            self.statusBar().showMessage(f"マスタの再読込に失敗しました: {e}")
             return
         self.reload_kind_table()
         if warn:
@@ -15849,9 +15849,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.cmb_variant.setVisible(False)
             return
         loop = getattr(self, "machine_closed_loop", None)
-        head = QtWidgets.QLabel("測定の種類" + (f"（機械の読み: {loop}クロ）" if loop in ("フル", "セミ") else ""))
-        head.setToolTip("機械につながっていれば、パラメータ 1815 でフルクロ／セミクロを先に選びます。違えば押し直してください。"
-                        "● はこの型式・種類の測り方が登録されているもの。")
+        head = QtWidgets.QLabel("測定の種類" + (f"（機械の今の設定: {loop}クロ）" if loop in ("フル", "セミ") else ""))
+        head.setToolTip("機械につながっていれば、パラメータ 1815 を読んで、フルクロ／セミクロを先に選んでおきます。違えば押し直してください。"
+                        "● はこの型式・種類の測り方が登録されているものです。")
         lay.addWidget(head, 0, 0, 1, 2)
         # 「今まで」では何のことか分からない→「今の値のまま」（種類を選ばず、画面の今の値・会社の一覧などで測る）
         for key, text in [("", "今の値のまま")] + [(k, ("●" if k in registered else "") + KR.label(k)) for k in kinds]:
@@ -15980,12 +15980,12 @@ class MainWindow(QtWidgets.QMainWindow):
         jr = KR.K.resolve_judgement(self.kind_table, text, tilt, kind, self.measure_scale, base_j)
         self.master_judge = jr["judge"]
         self._kind_source_text(kind, jr, tilt)
-        msgs = [f"{KR.label(kind)}の測り方を適用"]
+        msgs = [f"{KR.label(kind)}の測り方を適用しました"]
         if jr["via"]:
             msgs.append(jr["via"])
         msgs += jr["problems"]
         if tilt and not self.master_judge:
-            msgs.append("傾斜の規格が未登録（傾斜の合否は出しません）")
+            msgs.append("傾斜の規格が未登録です（傾斜の合否は出しません）")
         elif not tilt and not self.master_judge:
             msgs.append("規格が登録されていません（合否は出しません）")
         if not self.is_repeat():
@@ -16058,7 +16058,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self, "型式マスタが見つかりません",
             "次の型式マスタが指定の場所にありません。\n"
             "このままだと型式の自動適用・合否判定ができません。\n"
-            "「設定」でCSVの場所（または設置）を確認してください。\n\n" + lines,
+            "「設定」でCSVの場所を確認してください。\n\n" + lines,
         )
 
     def show_kind_conditions(self, model=None):
@@ -16102,7 +16102,7 @@ class MainWindow(QtWidgets.QMainWindow):
         had = kind in KR.kinds_for(self.kind_table, model, tilt)
         if ask:
             q = (f"{model}（{'傾斜' if tilt else '回転'}）の {KR.label(kind)} の測り方として、いまの条件を登録します。\n\n{lines}\n\n"
-                 + ("この型式・種類はもう登録があります。上の欄だけ書き換えます（規格の欄は変えません）。よいですか？" if had else
+                 + ("この型式・種類はもう登録があります。上の項目だけ書き換えます（規格の欄は変えません）。よいですか？" if had else
                     "次から、この型式でこの種類を選ぶだけで、この条件が入ります。よいですか？"))
             r = QtWidgets.QMessageBox.question(self, "この型式・種類で登録", q,
                                                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
@@ -16498,7 +16498,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._pick_pending():
             # 種類ごとの登録があるのに、種類を選ばないまま「今までの登録」の値が入っている。どの種類で測るかを聞く
             regs = [k for k in getattr(self, "_kind_registered", []) if k in getattr(self, "_kind_btns", {})]
-            self._note_show(f"{model} は、測定の種類ごとに測り方の登録があります。今は、種類を選ばない値が入っています。"
+            self._note_show(f"{model} は、測定の種類ごとに測り方の登録があります。今は、種類を選ばないときの値が入っています。"
                             "どの種類で測るか選んでください。",
                             "warn", [(f"{KR.label(k)}で測る", (lambda kk=k: self._on_kind_button(kk))) for k in regs[:2]]
                             + [("今の値で測る", self._note_pick_ok)])
@@ -16558,7 +16558,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reg_ack = self._note_key
         self._note_hide()
         (self.e_wstart if self.is_tilt() and not self.is_repeat() else self.e_blocks if self.is_repeat() else self.e_wheel).setFocus()
-        self.statusBar().showMessage("今回だけ手で入れます（登録しません）。保存したあとで「この測定条件で登録」もできます", 15000)
+        self.statusBar().showMessage("今回だけ手で入れます（登録しません）。保存したあとで「この測定条件で登録」もできます。", 15000)
 
     def _note_revert(self):
         for k, v in (self._reg_snap or {}).items():
@@ -16639,7 +16639,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.set_measure_kind("セミ・モーター")
         self._flow_saved = False
         self.statusBar().showMessage("測定の種類をセミクロ（モーター）にしました。機械をセミクロにするときは『機械に入れる』の"
-                                     "「位置を読む検出器」で『セミクロにする』を選んで書いてください（駆動装置なら種類を選び直す）", 20000)
+                                     "「位置を読む検出器」で『セミクロにする』を選んで書いてください（駆動装置なら種類を選び直してください）。", 20000)
         self._refresh_note()
 
     def _apply_repeat_conditions(self, key):
@@ -16649,7 +16649,7 @@ class MainWindow(QtWidgets.QMainWindow):
         rec = master.get(key)
         if not rec:
             self.statusBar().showMessage(
-                f"型式 {key} の再現条件は未登録（「測定条件の登録」で登録できます）")
+                f"型式 {key} の再現条件は未登録です（「測定条件の登録」で登録できます）")
             return
 
         def num(field, default):
@@ -16663,7 +16663,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_rstart.setValue(num("再現開始", self.e_rstart.value()))
         self.e_rend.setValue(num("再現終了", self.e_rend.value()))
         self.statusBar().showMessage(
-            f"{key} 再現条件を適用: {self.e_blocks.value()}箇所×{self.e_repeats.value()}回")
+            f"{key} の再現条件を適用しました: {self.e_blocks.value()}箇所×{self.e_repeats.value()}回")
 
     def _apply_division_conditions(self, key, text):
         """分割の測定条件・合否判定を適用する（傾斜は傾斜専用マスタのみ参照）。"""
@@ -16696,12 +16696,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_range.setValue(p["worm_range"])
                 self.e_start.setValue(p["worm_start"])
                 self.statusBar().showMessage(
-                    f"{text} 傾斜条件を適用: {p['wheel_start']:g}〜{p['wheel_end']:g}°"
+                    f"{text} の傾斜条件を適用しました: {p['wheel_start']:g}〜{p['wheel_end']:g}°"
                     f"・刻み{p['wheel_pitch']:g}°")
             else:
                 self._tilt_range_ok = False
                 self.statusBar().showMessage(
-                    f"型式 {text} は傾斜条件マスタに未登録（手入力。「測定条件の登録」で登録できます）")
+                    f"型式 {text} は傾斜条件マスタに未登録です（手で入れてください。「測定条件の登録」で登録できます）")
             return
 
         # 回転系・合体：ユーザー回転条件を優先、無ければ提供の測定条件CSV
@@ -16716,7 +16716,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.master_cond = None  # ユーザー登録は測定順なし＝既定順
             self.master_judge = find_entry(self.masters["judgement"], text)
             self._populate_order_list()   # 測定順は既定（画面で変更可）
-            self.statusBar().showMessage(f"{text} ユーザー回転条件を適用")
+            self.statusBar().showMessage(f"{text} のユーザー回転条件を適用しました")
             return
 
         cond = find_entry(self.masters["conditions"], text)
@@ -16729,9 +16729,9 @@ class MainWindow(QtWidgets.QMainWindow):
             [SECTION_TO_SERIES[s] for s in sections if s in SECTION_TO_SERIES] or None)
         if cond is None and judge is None:
             if [k for k in (getattr(self, "_kind_registered", None) or []) if k]:
-                self.statusBar().showMessage(f"型式 {text} は、測定の種類ごとに測り方の登録があります。種類を選ぶと入ります")
+                self.statusBar().showMessage(f"型式 {text} は、測定の種類ごとに測り方の登録があります。種類を選ぶと入ります。")
             else:
-                self.statusBar().showMessage(f"型式 {text} はマスタに見つかりません（手入力で測定可）")
+                self.statusBar().showMessage(f"型式 {text} はマスタに見つかりません（手で入れれば測れます）")
             return
         if cond:
             self._reg_applied = True
@@ -16759,7 +16759,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if cond and int(cond.get("div1") or 0) > 0:
             self.e_evald.setValue(int(cond["div1"]))
             message.append(f"主点 1/N={int(cond['div1'])}等分")
-        self.statusBar().showMessage(f"{text} 会社の一覧を適用: " + "　".join(message))
+        self.statusBar().showMessage(f"{text} に会社の一覧を適用しました: " + "　".join(message))
 
     # ----- モード -----
 
@@ -16834,8 +16834,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _axis_state_first(self):
         if self.chosen_kind() == "セミ・駆動装置":
-            return ("駆動装置で測るので、機械は読みません。測らない方の軸を外したのを目で確かめてから測ってください"
-                    "（取込開始のときに確かめを聞きます）。")
+            return ("駆動装置で測るので、機械は読みません。測らない方の軸を外したことを目で確かめてから測ってください"
+                    "（取込開始のときに、確かめたかを聞きます）。")
         return "取込開始のときに機械を読んで確かめます。測らない軸が有効のままなら、始めません。"
 
     _axis_reader = None        # 試験用。None のとき機械を読む（axis_gate.read_machine）
@@ -16878,7 +16878,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._axis_gate_pass_once = False
             return True
         if self.chk_axis_both.isChecked():
-            self.statusBar().showMessage("2軸テーブル: チェックにより、測らない軸を確かめずに始めます")
+            self.statusBar().showMessage("2軸テーブル: チェックが入っているので、測らない軸を確かめずに始めます")
             return True
         read = self._axis_read_fn()
         g = {"state": axis_gate.UNKNOWN, "left": [], "enabled": []}
@@ -17051,10 +17051,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.is_capturing():
             b.setText("中止")
-            b.setToolTip("取込を中止します（取り込んだ点は捨てます）。もう一度［取込開始］で最初から測り直せます")
+            b.setToolTip("取込を中止します（取り込んだ点は捨てます）。もう一度［取込開始］で最初から測り直せます。")
         else:
             b.setText("取込開始")
-            b.setToolTip("測定を始めます。前のデータが画面にあるときは、それを消して最初から測ります")
+            b.setToolTip("測定を始めます。前のデータが画面にあるときは、それを消して最初から測ります。")
 
     def cancel(self):
         """取込中の測定を中止する（取込済みデータは破棄。自動測定も停止）"""
@@ -17063,7 +17063,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.auto_mode = False
         taken = self.seq.idx
         self.discard_measurement()
-        self.statusBar().showMessage(f"取込を中止しました（{taken}点破棄）")
+        self.statusBar().showMessage(f"取込を中止しました（{taken}点を捨てました）")
 
     # ----- Webモニタ -----
 
@@ -17137,7 +17137,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_remote_command(self, command):
         """Webモニタからの指示（GUIスレッドで実行）"""
         if command == "remeasure":
-            self.statusBar().showMessage("Webモニタから再測定指示を受信")
+            self.statusBar().showMessage("Webモニタから再測定の指示を受けました")
             if self.seq is not None and not self.seq.done():
                 self.cancel()
             self.auto_start()
@@ -17153,7 +17153,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "部分再測定は、回転/傾斜分割の測定データがあるときに使えます")
             return
         if self.seq is not None and not self.seq.done():
-            self.statusBar().showMessage("取込中は部分再測定できません（先に完了か中止を）")
+            self.statusBar().showMessage("取込中は部分再測定できません（終わるのを待つか、先に中止してください）")
             return
         present = [k for k in SERIES_KEYS if self.data.get(k) and self.data[k][0]]
         dlg = QtWidgets.QDialog(self)
@@ -17243,7 +17243,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage("自動測定（空打ち: 実際には押しません）")
         elif not bot_configured(self.settings):
             self.statusBar().showMessage(
-                "自動測定（SwitchBot未設定のため物理押下はスキップ。"
+                "自動測定（SwitchBot未設定のためボタンは押しません。"
                 "機械は手動で起動してください）"
             )
         self.trigger_bot()
@@ -17264,9 +17264,9 @@ class MainWindow(QtWidgets.QMainWindow):
             total = len(pattern)
             for i, wait_after in enumerate(pattern, start=1):
                 if dry_run:
-                    self._bot_msg.emit(f"空打ち（リハーサル）: 押下スキップ {i}/{total}")
+                    self._bot_msg.emit(f"空打ち（リハーサル）: 押さずに進みます {i}/{total}")
                 elif not configured:
-                    self._bot_msg.emit(f"SwitchBot未設定: 押下スキップ {i}/{total}")
+                    self._bot_msg.emit(f"SwitchBot未設定: 押さずに進みます {i}/{total}")
                 else:
                     ok, message = press_bot(settings)
                     self._bot_msg.emit(
@@ -17317,7 +17317,7 @@ class MainWindow(QtWidgets.QMainWindow):
         prec_ok = self.auto_precision_ok()
         if tilt_ok and prec_ok:
             self.auto_mode = False
-            self.statusBar().showMessage("自動測定完了: 傾き・精度OK")
+            self.statusBar().showMessage("自動測定が終わりました: 傾き・精度OK")
             return
         max_tilt = int(self.settings.get("auto_max_retries") or 0)
         max_prec = int(self.settings.get("auto_max_precision_retries") or 0)
@@ -17331,7 +17331,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.auto_mode = False
             ng = "傾き" if not tilt_ok else "精度"
             self.statusBar().showMessage(
-                f"自動測定終了: {ng}NGのまま再測定上限に到達")
+                f"自動測定終了: {ng}NGのまま、再測定の上限回数になりました")
             return
         self.auto_retries += 1
         self.statusBar().showMessage(reason)
@@ -17452,7 +17452,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._connecting = True
         self.b_conn.setEnabled(False)
-        self.statusBar().showMessage("ND287を検索中...（画面はそのまま操作できます）")
+        self.statusBar().showMessage("ND287を探しています...（画面はそのまま操作できます）")
         dev = self.dev
         self._conn_dev = dev
 
@@ -17462,7 +17462,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 dev.open()
                 self._conn_done.emit(True, f"接続: {dev.port}")
             except Exception as e:
-                self._conn_done.emit(False, f"接続失敗: {e}")
+                self._conn_done.emit(False, f"接続に失敗しました: {e}")
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -17516,7 +17516,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._connecting = False
         self.b_diag.setEnabled(True)
         self.b_conn.setEnabled(True)
-        self.statusBar().showMessage("通信診断が完了しました（接続するには再接続を押す）")
+        self.statusBar().showMessage("通信診断が完了しました（接続するには再接続を押してください）")
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle("通信診断結果")
         dlg.resize(720, 480)
@@ -17548,7 +17548,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             save_settings(self.settings)
         except Exception as e:
-            self.statusBar().showMessage(f"設定の保存に失敗: {e}")
+            self.statusBar().showMessage(f"設定の保存に失敗しました: {e}")
         if not self.dev.dummy:
             self.dev.close()
             self.dev = ND287Device(
@@ -17557,7 +17557,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.connect_device()
         else:
             self.statusBar().showMessage(
-                f"接続先を {PROFILE_LABELS[key]} に切替（ダミーモード中）"
+                f"接続先を {PROFILE_LABELS[key]} に切り替えました（ダミーモード中）"
             )
 
     def show_help(self):
@@ -17613,7 +17613,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_flow_skip = QtWidgets.QPushButton("もう入っている（飛ばす）")
         self.b_flow_skip.setObjectName("flowSkip")
         self.b_flow_skip.setCursor(QtCore.Qt.PointingHandCursor)
-        self.b_flow_skip.setToolTip("パラメータと測定プログラムが、もう機械に入っているとき。測定の準備へ進みます")
+        self.b_flow_skip.setToolTip("パラメータと測定プログラムが、もう機械に入っているときに押します。測定の準備へ進みます。")
         self.b_flow_skip.clicked.connect(self._flow_skip)
         acts.addWidget(self.b_flow_skip, 0, QtCore.Qt.AlignHCenter)
         row.addLayout(acts)
@@ -17622,10 +17622,10 @@ class MainWindow(QtWidgets.QMainWindow):
         chips.setContentsMargins(0, 0, 0, 0)
         chips.setSpacing(2)
         self.chip_machine = main_top.Chip()
-        self.chip_machine.setToolTip("機械（制御装置）が LAN で見えているか。押すと「機械と直接つなぐ」を開きます")
+        self.chip_machine.setToolTip("機械（制御装置）が LAN で見えているかを表します。押すと「機械と直接つなぐ」を開きます。")
         self.chip_machine.clicked.connect(self.show_focas)
         self.chip_nd = main_top.Chip()
-        self.chip_nd.setToolTip("角度を読む表示器（ND287）が PC につながっているか。押すとつなぎ直します")
+        self.chip_nd.setToolTip("角度を読む表示器（ND287）が PC につながっているかを表します。押すとつなぎ直します。")
         self.chip_nd.clicked.connect(self.connect_device)
         chips.addWidget(self.chip_machine)
         chips.addWidget(self.chip_nd)
@@ -17893,7 +17893,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for _round in range(10):
             d = FocasWriteDialog(self, self.settings, None, undo_only=True, auto=True, auto_backup=True,
                                  subtitle="測り終えたら: 機械に書いたパラメータを、書く前の値に戻します（一覧を見て確かめてから戻します）。"
-                                          "1回で戻すのは、いちばん新しい書込の1回分です")
+                                          "1回で戻すのは、いちばん新しい書込の1回分です。")
             d.setWindowTitle("機械を元に戻す（書く前の値に）")
             d.exec()
             more = self._restore_more(d)
@@ -18442,7 +18442,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_machine.setVisible(True)
         self._read_machine_loop(host)
         self.statusBar().showMessage(
-            f"LAN に機械が見えました（{host}）。右下のボタンで FOCAS につなげます", 8000)
+            f"LAN に機械が見えました（{host}）。右下のボタンで FOCAS につなげます。", 8000)
 
     def _read_machine_loop(self, host):
         """機械が見えたら、1815（セミ／フル）を読むだけ読む（書かない・アラームも触らない）。
@@ -18512,7 +18512,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             save_settings(self.settings)
         except Exception as e:
-            self.statusBar().showMessage(f"設定の保存に失敗: {e}")
+            self.statusBar().showMessage(f"設定の保存に失敗しました: {e}")
             return
         # 条件CSVの場所が変わった可能性があるので読み直す（欠落は警告）
         self.reload_masters(warn=True)
@@ -18693,16 +18693,16 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if self.is_tilt() and self.e_wend.value() <= self.e_wstart.value():
             self._start_refused = (f"傾斜の終了角度（{self.e_wend.value():g}°）が開始角度（{self.e_wstart.value():g}°）より大きくありません。"
-                                   "主画面の開始・終了角度を直してから、もう一度")
+                                   "主画面の開始・終了角度を直してから、もう一度やり直してください")
             QtWidgets.QMessageBox.warning(
                 self, "取込開始", "終了角度は開始角度より大きくしてください"
             )
             return
         if not self._confirm_tilt_range():
-            self._start_refused = "傾斜の測る範囲を［いいえ］にしました。主画面の開始・終了角度を直してから、もう一度"
+            self._start_refused = "傾斜の測る範囲の確認で［いいえ］を押しました。主画面の開始・終了角度を直してから、もう一度やり直してください"
             return
         if not self._axis_gate_ok():                      # 2軸テーブル: 測らない軸が有効のままなら始めない
-            self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度"
+            self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度やり直してください"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
         self.seq = self.build_sequence()
@@ -18776,13 +18776,13 @@ class MainWindow(QtWidgets.QMainWindow):
             except Exception:
                 return
             if angles:
-                self.live.setText(f"受信（取込外・記録なし）: {deg_to_dms(angles[-1])}")
+                self.live.setText(f"受信しました（取込中ではないので記録しません）: {deg_to_dms(angles[-1])}")
             return
         try:
             angles = self.dev.poll_received()
         except Exception as e:
             # 取込中の受信エラーは見えるようにする（USB抜け・ポート消失など）
-            self.statusBar().showMessage(f"受信エラー: {e} → ケーブル/ポートを確認して再接続")
+            self.statusBar().showMessage(f"受信エラー: {e} → ケーブルとポートを確認して、再接続してください")
             return
         for angle in angles:
             if self.seq.done():
@@ -18805,7 +18805,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage(f"読取エラー: {e}")
             return
         if angle is None:
-            self.statusBar().showMessage("応答パース不可（本体出力設定を確認）")
+            self.statusBar().showMessage("受信した内容を読み取れません（本体の出力設定を確認してください）")
             return
         self.accept_point(angle)
 
@@ -18816,7 +18816,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.update_counts()
         self.redraw()
         if self.seq.done():
-            self.guide.setText("測定完了 → セーブで保存")
+            self.guide.setText("測定が完了しました。セーブで保存してください。")
             self.finish()
             self._sync_start_button()   # 測り終わったら「中止」から「取込開始」に戻す
             self._flow_measured = True
@@ -18868,7 +18868,7 @@ class MainWindow(QtWidgets.QMainWindow):
             mode = "傾斜（減算）" if self.is_tilt() else "回転（0°位置を実測値に）"
             self.statusBar().showMessage(
                 f"バックラッシ補正 {mode}: 入力{field:+.2f}\" → "
-                f"シフト{self.applied_blcorr:+.2f}\" を適用"
+                f"シフト{self.applied_blcorr:+.2f}\" を適用しました"
             )
         else:
             self.statusBar().showMessage("バックラッシ補正を解除しました（補正0）")
@@ -19122,7 +19122,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                 # 単一誤差は参考（2026-12-05 利用者: 傾斜は偏荷重で波形が乱れる。回転も単一外れで出すことが多い。
                                 # NG にするのは隣接誤差）。赤（#dc2626）にしないので、外れた所の数・NG の一覧にも入らない
                                 item.setForeground(QtGui.QBrush(QtGui.QColor("#b45309")))
-                                item.setToolTip("単一誤差は参考です（NG にはしません）。合否は隣接誤差で見ます")
+                                item.setToolTip("単一誤差は参考です（NG にはしません）。合否は隣接誤差で見ます。")
                             else:
                                 item.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
                     except ValueError:
@@ -19356,8 +19356,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fill_misc_table(rows)
         if self.is_iso():
             self.statusBar().showMessage(
-                "測定完了：ISO 230-2 の主要値を表示中。「JIS評価」で位置別の詳細と"
-                "CSV保存（成績書提出値）ができます")
+                "測定完了：ISO 230-2 の主要値を表示しています。「JIS評価」で位置別の詳細と"
+                "CSV保存（成績書提出値）ができます。")
 
     def _fit_table_height(self, table):
         """全行が確実に見える高さに固定する（空でもヘッダ分だけ＝場所を食わない）。
@@ -19723,7 +19723,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 path = build_save_path(root, self.e_model.text(), file_no)
                 continue
             if choice != "overwrite":
-                self.statusBar().showMessage("セーブを中止しました（上書きせず。機番か末尾を変えて、もう一度セーブしてください）")
+                self.statusBar().showMessage("セーブを中止しました（上書きしていません。機番か末尾を変えて、もう一度セーブしてください）")
                 return
             self._save_overwrite = True                  # 人が上書きを選んだ（送り待ちで送るときも上書きしてよい）
             break
@@ -19750,7 +19750,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if getattr(self, "_shared_panel", None) is not None:      # 共有サーバーへも写す（つながっていなければ、つながったとき）
                 self._shared_panel.soon()
         except Exception as e:
-            self.statusBar().showMessage(f"保存失敗: {e}")
+            self.statusBar().showMessage(f"保存できませんでした: {e}")
             return
         if self.view_kind in ("indexing", "combined"):
             if self.is_tilt():
@@ -19824,7 +19824,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                  overwrite=bool(getattr(self, "_save_overwrite", False)),
                                  shared_backup=shared_ui.shared_backup(self.settings), label=Path(path).name)
         if ok:
-            self.statusBar().showMessage(f"{self.statusBar().currentMessage()} ／ {ext}も保存: {path}")
+            self.statusBar().showMessage(f"{self.statusBar().currentMessage()} ／ {ext}も保存しました: {path}")
         else:
             self.statusBar().showMessage(                     # 短く（右の札に隠れないように。場所は札の吹き出しに出る）
                 f"保存しました（{ext}は検査表のフォルダにつながらないので、このPCに預けました。つながったら自動で送ります）")
@@ -20206,7 +20206,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """再現性データを JIS B 6190-2（ISO 230-2）で評価して表示する"""
         if not self.has_repeat_data():
             self.statusBar().showMessage(
-                "JIS評価には再現性データが必要です（回転/傾斜再現性、または分割+再現の測定・ロード後）")
+                "JIS評価には再現性データが必要です（回転/傾斜再現性、または分割+再現を測るか読み込んだあとで使えます）")
             return
         stats = iso230.iso_stats(self.rep_points, self.rep_data)
         meta = {"型式": self.e_model.text().strip(),
@@ -20293,7 +20293,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.kind_by_axis[other] = k
         self.set_measure_kind(k)
         if getattr(dlg, "handoff", None) and dlg.handoff.get("driver"):
-            self.statusBar().showMessage("駆動装置で測ります（社内の号機には何も書いていません）。測定の種類を「駆動装置」にしました", 15000)
+            self.statusBar().showMessage("駆動装置で測ります（社内の号機には何も書いていません）。測定の種類を「駆動装置」にしました。", 15000)
 
     # ----- 印刷 -----
 
@@ -20330,7 +20330,7 @@ class MainWindow(QtWidgets.QMainWindow):
         document = self.build_report_document(printer)
         document.print_(printer)
         self.statusBar().showMessage(
-            f"{printer.printerName()} へ送りました（横）。プリンタ側で失敗と出たときは、Windows の印刷待ちを見てください")
+            f"{printer.printerName()} へ送りました（横）。プリンタ側で失敗と出たときは、Windows の印刷待ちを見てください。")
 
     def save_report_pdf(self):
         """検査記録（印刷と同じ内容）を検査成績書PDFとして保存する。
@@ -20521,7 +20521,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<h3 style='margin:2px;'>ピッチエラー補正表"
             f"（間隔 {interval:g}°・単位 {unit:g}°）</h3>"
             "<p style='font-size:7pt; margin:2px;'>補正値はCW/CCW平均偏差を"
-            "打ち消す向き。客先フォーマットは見本に合わせて要確認。</p>"
+            "打ち消す向きです。客先の書式は、見本と合わせて確認してください。</p>"
             f"<table style='font-size:7pt;' cellspacing='0'>"
             f"<tr>{head}</tr>{body}</table>"
             "<p><img src='pcorr.png' width='900'></p>"

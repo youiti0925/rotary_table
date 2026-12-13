@@ -105,7 +105,7 @@ def send_in(settings, app_dir, src):
         raise CarryError(f"持ち出しのフォルダではありません（{SUMMARY} がありません）: {src}")
     root = SS.root_of(settings)
     if not SS.enabled(settings) or not SS.reachable(root):
-        raise CarryError("このPCも共有サーバーにつながっていません。つながるPCで送ってください")
+        raise CarryError("このPCも共有サーバーにつながっていません。つながるPCで送ってください。")
     res = {"送った": 0, "同じ": 0, "残した": [], "知らせ": []}
     # 1. 送り待ち（検査表・Web）: このPCの送り待ちに入れて送る
     ob = src / OB.OUTBOX_DIR
@@ -146,7 +146,7 @@ def send_in(settings, app_dir, src):
         server = root / SS.MASTER_DIR
         lock = SS.Lock(server)
         if not lock.acquire():
-            raise CarryError(f"ほかのPCが共有のマスタを書いています（{lock.holder()}）。少し待ってから、もう一度送ってください")
+            raise CarryError(f"ほかのPCが共有のマスタを書いています（{lock.holder()}）。少し待ってから、もう一度送ってください。")
         try:
             for n in names:
                 L, B, S = (md / n).read_bytes(), SS._read(md / SS.BASE_DIR_NAME / n), SS._read(server / n)

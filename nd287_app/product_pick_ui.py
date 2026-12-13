@@ -47,7 +47,7 @@ def progress_text(n, total):
     if n >= 0:
         eta = PS.eta_text(PS.STATE["done"], PS.STATE["total"], PS.STATE["started"]) if PS.STATE["busy"] else ""
         return (f"製品データの見出しを読んでいます {n:,} / {total:,} 件" + (f"（{eta}）" if eta else "")
-                + "。初めての時だけ時間がかかります（読むだけです）。2回目からは数秒です")
+                + "。初めての時だけ時間がかかります（読むだけです）。2回目からは数秒です。")
     return f"型式が合ったものの中身を読んでいます {(-1 - n):,} / {total:,} 件"
 
 
@@ -66,7 +66,7 @@ class ProductPickDialog(QtWidgets.QDialog):
         self._gen = 0
         v = QtWidgets.QVBoxLayout(self)
         lead = QtWidgets.QLabel(
-            "修理品など受注伝票番号が無いときに使います。型式で共有の製品データを探し、使える可能性のあるものを並べます。"
+            "修理品など受注伝票番号が無いときに使います。型式で共有の製品データを探し、使えそうなものを並べます。"
             "中身（パラメータ）が同じものは1行にまとめ、いちばん新しい伝票のデータを使います。")
         lead.setWordWrap(True)
         v.addWidget(lead)
@@ -221,8 +221,8 @@ class ProductPickDialog(QtWidgets.QDialog):
         else:
             parts = [f"型式『{q}』: 製品データ {res.get('n_files', 0)} 件 → 中身の違うもの {n_prod} 行"]
             if len(groups) > n_prod:
-                parts.append(f"特注パラ・登録 {len(groups) - n_prod} 行")
-            msg = "／".join(parts) + "。上ほど型式が近く、件数の多いものです。1行選んで「これを使う」。"
+                parts.append(f"特注パラメータ・登録 {len(groups) - n_prod} 行")
+            msg = "／".join(parts) + "。上ほど型式が近く、件数の多いものです。1行選んで「これを使う」を押してください。"
             if res.get("too_many"):
                 msg += f"　※ 合うものが多いので、新しい伝票から {PS.MAX_DETAIL} 件だけ中身を読みました。型式をもう少し詳しく入れると全部出ます。"
             self.lbl.setText(msg)

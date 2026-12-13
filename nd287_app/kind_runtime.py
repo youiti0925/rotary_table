@@ -198,4 +198,4 @@ def resolve(table, model, tilt, kind, scale=""):
     return rec, p, ""
 
 
-NAME_NOTE = "名前の区別は仮です（検査表のシステムでの読み方は確かめ中）"
+NAME_NOTE = "名前の区別は仮です（検査表のシステムでの読み方は確認中です）"

@@ -174,7 +174,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
         tabs = QtWidgets.QHBoxLayout()
         tabs.setSpacing(6)
         self.tab_buttons = []
-        for i, text in enumerate(("① 自分のグラフで見る", "② いつもの値と比べる", "③ 次にやること")):
+        for i, text in enumerate(("① この結果のグラフで見る", "② いつもの値と比べる", "③ 次にやること")):
             b = QtWidgets.QPushButton(text)
             b.setCheckable(True)
             b.setAutoExclusive(True)
@@ -311,7 +311,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
         sc.setWidget(self.next_host)
         lay.addWidget(sc, 1)
         row = QtWidgets.QHBoxLayout()
-        self.b_remeasure = QtWidgets.QPushButton("外れた所だけ測り直す（部分再測定）…")
+        self.b_remeasure = QtWidgets.QPushButton("規格外の箇所だけ測り直す（部分再測定）…")
         self.b_remeasure.clicked.connect(self._remeasure)
         row.addWidget(self.b_remeasure)
         row.addStretch(1)
@@ -333,18 +333,18 @@ class ResultGuideDialog(QtWidgets.QDialog):
         machine = self.host.e_machine.text().strip()
         who = f"{model}　機番 {machine}　" if model or machine else ""
         if not self._lessons:
-            self.lbl_head.setText(who + "読める結果がありません（分割の結果を測るか、開いてください）。")
+            self.lbl_head.setText(who + "読める結果がありません（分割を測るか、結果を開いてください）。")
             self.lbl_head.setStyleSheet("")
             return
         if self._ng_items:
-            self.lbl_head.setText(who + f"規格から外れた所が {len(self._ng_items)} か所（{len(self._kinds)} 項目）あります。"
+            self.lbl_head.setText(who + f"規格外が {len(self._ng_items)} か所（{len(self._kinds)} 項目）あります。"
                                   "①で場所を見て、③で次にやることを見ます。")
             self.lbl_head.setStyleSheet(f"color:{RED};")
         elif any(le["over"] is not None for le in self._lessons):
-            self.lbl_head.setText(who + "規格から外れた所はありません。①で、それぞれの値の意味を見られます。")
+            self.lbl_head.setText(who + "規格外の項目はありません。①で、それぞれの値の意味を見られます。")
             self.lbl_head.setStyleSheet(f"color:{GREEN};")
         else:
-            self.lbl_head.setText(who + "規格が画面に出ていないので、合格とも外れとも言えません。①で値の意味を見られます。")
+            self.lbl_head.setText(who + "規格が未登録なので、合否は出せません。①で値の意味を見られます。")
             self.lbl_head.setStyleSheet("")
 
     def show_page(self, n):
@@ -377,15 +377,15 @@ class ResultGuideDialog(QtWidgets.QDialog):
             sign = "+" if le["metric"] == "slope" and le["value"] > 0 else ""
             self.lbl_value.setText(f"{sign}{le['value']:.1f} 秒")
         if le["over"] is None:
-            self.chip.setText("規格なし")
+            self.chip.setText("規格が未登録")
             self.chip.setStyleSheet(f"background:{GREY};")
             self.lbl_value.setStyleSheet("")
         elif le["over"]:
-            self.chip.setText(f"規格 {le['limit']:g} 秒まで → 外れ" if le["limit"] else "外れ")
+            self.chip.setText(f"規格 {le['limit']:g} 秒まで → 規格外" if le["limit"] else "規格外")
             self.chip.setStyleSheet(f"background:{RED};")
             self.lbl_value.setStyleSheet(f"color:{RED};")
         else:
-            self.chip.setText(f"規格 {le['limit']:g} 秒まで → 中" if le["limit"] else "規格の中")
+            self.chip.setText(f"規格 {le['limit']:g} 秒まで → 規格内" if le["limit"] else "規格内")
             self.chip.setStyleSheet(f"background:{GREEN};")
             self.lbl_value.setStyleSheet("")
         self.chip.show()
@@ -396,7 +396,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
                 lines.append(extra)
         self.lbl_lines.setText("".join(f"<p style='margin:0 0 8px 0; line-height:135%'>{_esc(x)}</p>" for x in lines))
         if le.get("others"):
-            parts = [f"{n} {v:.1f} 秒" + ("（外れ）" if o else "") for n, v, o in le["others"]]
+            parts = [f"{n} {v:.1f} 秒" + ("（規格外）" if o else "") for n, v, o in le["others"]]
             self.lbl_others.setText("もう片方: " + "、".join(parts))
         else:
             self.lbl_others.setText("")
@@ -510,10 +510,10 @@ class ResultGuideDialog(QtWidgets.QDialog):
         if self._fixed_kinds:
             self.next_lay.addWidget(self._fixed_card(self._fixed_kinds))
         if not self._kinds:
-            self.lbl_next.setText("規格から外れた所はありません。このまま保存に進めます。" if self._lessons else "読める結果がありません。")
+            self.lbl_next.setText("規格外の項目はありません。このまま保存に進めます。" if self._lessons else "読める結果がありません。")
             self.b_remeasure.hide()
         else:
-            self.lbl_next.setText(f"外れた {len(self._ng_items)} か所は、{len(self._kinds)} 項目にまとまります。上から順に見てください。")
+            self.lbl_next.setText(f"規格外の {len(self._ng_items)} か所は、{len(self._kinds)} 項目にまとまります。上から順に見てください。")
             self.b_remeasure.setVisible(hasattr(self.host, "show_partial_remeasure"))
             for step in RG.next_steps(self._kinds, fixes, tips, self._lessons):
                 self.next_lay.addWidget(self._step_card(step))
@@ -531,7 +531,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
         head.addWidget(t)
         head.addStretch(1)
         b = QtWidgets.QPushButton("手引きを足す…")
-        b.setToolTip("この外れ方のとき、見ること・やることを1行で登録します。次から、だれの画面にも出ます。")
+        b.setToolTip("この項目が規格外のとき、見ること・やることを1行で登録します。次から、だれの画面にも出ます。")
         b.clicked.connect(lambda _=False, k=step["kind"]: self._add_tip(k))
         head.addWidget(b)
         lay.addLayout(head)
@@ -540,7 +540,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
             lb.setWordWrap(True)
             if line.startswith("前はこれで"):
                 lb.setStyleSheet("font-weight:bold;")
-            elif line.startswith("この外れ方の"):
+            elif line.startswith("この項目の記録と手引き"):
                 lb.setStyleSheet(f"color:{GREY};")
             lay.addWidget(lb)
         return card
@@ -550,11 +550,11 @@ class ResultGuideDialog(QtWidgets.QDialog):
         card.setObjectName("rgCard")
         lay = QtWidgets.QVBoxLayout(card)
         lay.setContentsMargins(14, 10, 14, 10)
-        t = _bigger(QtWidgets.QLabel("前は外れていた「" + "」「".join(kinds) + "」が、今回は規格に入りました。何をしましたか？"), 1, True)
+        t = _bigger(QtWidgets.QLabel("前は外れていた「" + "」「".join(kinds) + "」が、今回は規格内になりました。何をしましたか？"), 1, True)
         t.setWordWrap(True)
         t.setStyleSheet(f"color:{GREEN};")
         lay.addWidget(t)
-        note = QtWidgets.QLabel("1回押すだけです。次に同じ外れ方が出たとき、「前はこれで直りました」と一番上に出します。")
+        note = QtWidgets.QLabel("1回押すだけです。次に同じ項目が規格外になったとき、「前はこれで直りました」と一番上に出します。")
         note.setWordWrap(True)
         note.setStyleSheet(f"color:{GREY};")
         lay.addWidget(note)
@@ -591,7 +591,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
             return
         self._fixed_kinds = []
         self._fill_next()
-        self.lbl_next.setText("残しました。次に同じ外れ方が出たとき、最初に出します。")
+        self.lbl_next.setText("残しました。次に同じ項目が規格外になったとき、最初に出します。")
 
     def _skip_fix(self):
         self._fixed_kinds = []
@@ -599,7 +599,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
 
     def _add_tip(self, kind):
         text, ok = QtWidgets.QInputDialog.getText(
-            self, "手引きを足す", f"「{kind}」が外れたとき、見ること・やること（1行）:")
+            self, "手引きを足す", f"「{kind}」が規格外のとき、見ること・やること（1行）:")
         if not ok or not text.strip():
             return
         who = ""

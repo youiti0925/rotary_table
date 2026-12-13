@@ -240,7 +240,7 @@ class TestMachineRead(unittest.TestCase):
         dlg._client_factory = lambda st: Bad()
         dlg._read_from_machine()
         self.wait(dlg)
-        self.assertIn("機械と話せませんでした（OSError）", dlg.lbl_machine.text())
+        self.assertIn("機械と通信できませんでした（OSError）", dlg.lbl_machine.text())
 
     def test_cannot_connect_shows_one_line_reason(self):
         from nd287_app import focas_client as C

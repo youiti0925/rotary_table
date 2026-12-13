@@ -39,7 +39,7 @@ HELP_LINES = [
     "精度の合否（回転のみ）: MINA・MINB・MAXA・MAXB（温度で変わる精度の上限下限の式）と傾きH・傾きW（傾きの規格）。合否判定.csv と同じ意味です。種類ごとに別の値にできます。空欄なら、今までの合否判定.csv の型式の値を使います。",
     "傾斜シートの合否の欄は 傾きH・傾きW（傾きの規格）だけです。傾斜と回転の規格は全く違うので、回転の値・合否判定.csv は傾斜に引き継ぎません。空欄なら傾斜の傾きの合否は出さず「傾斜の規格が未登録」と出ます。傾斜のバックラッシ・割出精度・再現性の合否は出しません。",
     "規格の引き継ぎは、欄ごとではなくまとまりごとです（バックラッシの4つ＝MINA・MINB・MAXA・MAXB、傾きの2つ＝傾きH・傾きW）。まとまりが全部空のときだけ、種類なしの行 → （回転だけ）合否判定.csv の順に使います。数字でない字が入っているまとまりは使いません。",
-    "はじめてモードの初期の行は、今までの登録（ユーザー条件CSV・測定条件.csv）を、種類を空にして写したものです。",
+    "この表を最初に作ったときの行は、今までの登録（ユーザー条件CSV・測定条件.csv）を、種類を空にして写したものです。",
 ]
 
 
@@ -539,7 +539,7 @@ def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, c
     try:
         _backup(p)
     except PermissionError:
-        raise RuntimeError("Excel で開いています。閉じてからもう一度保存してください")
+        raise RuntimeError("Excel で開いています。閉じてからもう一度保存してください。")
     wb = openpyxl.load_workbook(str(p))
     m = norm_model(model)
     written = 0
@@ -634,7 +634,7 @@ def save_model(path, model, rotary_by_kind=None, tilt_by_kind=None, plan=None, c
     try:
         wb.save(str(p))
     except PermissionError:
-        raise RuntimeError("Excel で開いています。閉じてからもう一度保存してください")
+        raise RuntimeError("Excel で開いています。閉じてからもう一度保存してください。")
     return written
 
 

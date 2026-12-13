@@ -53,7 +53,7 @@ class TestChecks(unittest.TestCase):
         times = [{"型式": "RWE-200", "測り方": "回転分割", "点数": "96", "秒": "700"}]
         rows = PC.checks(**dict(BASE, fix_rows=fixes, time_rows=times, mode="回転分割"))
         notes = texts(rows, "note")
-        self.assertTrue(any("「ホイール 単一誤差」が外れました" in t and "2 回のうち 2 回" in t for t in notes))
+        self.assertTrue(any("「ホイール 単一誤差」が規格外でした" in t and "2 回のうち 2 回" in t for t in notes))
         self.assertTrue(any("約 12 分" in t and "1 回の記録" in t for t in notes))
         rows = PC.checks(**dict(BASE, time_rows=times, mode="回転再現性"))                        # 測り方が違えば言わない
         self.assertFalse(any("見込み" in t for t in texts(rows)))

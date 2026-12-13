@@ -128,7 +128,7 @@ def set_static(fix, run=None, ports=None):
     if "err=" in out:
         return False, ("住所を入れられませんでした（管理者で動かせませんでした: " + out.split("err=", 1)[1][:120] + "）。"
                        "PC の管理をしている人に、この口へ " + fix["ip"] + " を入れてもらってください。")
-    return False, (f"住所を入れられませんでした（{out or '答えなし'}）。"
+    return False, (f"住所を入れられませんでした（{out or '応答なし'}）。"
                    f"PC の管理をしている人に、「{alias}」へ {fix['ip']}（255.255.255.0）を入れてもらってください。")
 
 

@@ -33,8 +33,8 @@ class Better(QtCore.QObject):
         self.pre = precheck_ui.PreWatch(win)           # 測る前の点検（同じ場所。まだ測っていないときだけ）
         menu = win.b_tools.menu() if getattr(win, "b_tools", None) is not None else None
         if menu is not None:                           # 登録の育ち具合（数えて見せるだけ）
-            self.act_growth = menu.addAction("登録の育ち具合…")
-            self.act_growth.setToolTip("何が何件登録されていて、それで何が自動になっているか・次に何を登録すると楽になるか")
+            self.act_growth = menu.addAction("登録の状況…")
+            self.act_growth.setToolTip("何が何件登録されていて、何が自動になっているか、次に何を登録すると楽になるかを表示します")
             self.act_growth.triggered.connect(self.open_growth)
             from . import practice
             if not practice.active():                  # 練習モード（本番を汚さない別の窓）を開く
@@ -108,11 +108,11 @@ class Better(QtCore.QObject):
         if bool(b.property("now")) != on:
             main_top.set_now(b, on)
         if self.fixed:
-            tip = "前に外れていた所が、今回は入りました。何をしたかを残せます（次の人に出ます）"
+            tip = "前に規格を超えていた項目が、今回は規格内になりました。何をしたかを残せます（次に測る人に表示されます）"
         elif self.kinds:
-            tip = "規格から外れた所があります。どこが・どれだけ・次に何をするかを見られます"
+            tip = "規格を超えた項目があります。どこが・どれだけ・次に何をするかを見られます"
         else:
-            tip = "いまの結果を、自分のグラフで説明します（精度・単一誤差・隣接誤差・傾き）。いつもの値とも比べます"
+            tip = "いまの結果を、この結果のグラフで説明します（精度・単一誤差・隣接誤差・傾き）。いつもの値とも比べます"
         b.setToolTip(tip)
 
     def open_result(self):

@@ -64,7 +64,7 @@ def send_to_folder(text: str, dest_dir, filename: str, eob: str = None) -> str:
     d = Path(dest)
     if not d.exists():
         raise FileNotFoundError(
-            f"送信先フォルダが見つかりません（共有が見えていない可能性）: {d}")
+            f"送信先フォルダが見つかりません（共有フォルダが見えていない可能性があります）: {d}")
     if not d.is_dir():
         raise NotADirectoryError(f"送信先がフォルダではありません: {d}")
     path = d / filename

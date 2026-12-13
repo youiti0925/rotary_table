@@ -391,7 +391,7 @@ def validate(text: str, cfg: FanucConfig = None) -> list:
         code, sep, rest = line.partition("(")
         if sep and "(" in rest.rstrip().rstrip(")"):
             problems.append(f"{i}行目: コメントのカッコが入れ子です"
-                            "（最初の ) でコメントが終わってしまう）")
+                            "（最初の ) でコメントが終わってしまいます）")
         if sep and ")" not in rest:
             problems.append(f"{i}行目: コメントの ) がありません")
     for l in stripped:

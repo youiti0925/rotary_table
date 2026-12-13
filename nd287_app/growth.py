@@ -39,17 +39,17 @@ def items(counts):
              "同じ型式で同じ中身なら「前回と同じ」と出ます。",
              "「機械に入れる」で測定プログラムを送ると残ります。"),
         item("times", "かかった時間", g("times"), "回",
-             "測り始める前から、全部で何分かかるかを出します。",
+             "測り始める前に、全部で何分かかるかを出します。",
              "最後まで測り終わるたびに、自動で残ります。"),
-        item("fixes", "直ったやり方", g("fixes"), "件",
-             "同じ外れ方のとき、「結果を読む」が、前に直ったやり方を最初に出します。",
-             "外れた所が次の測定で入ったとき、「結果を読む」で聞かれるので、やったことを押します。"),
+        item("fixes", "直ったときの対処", g("fixes"), "件",
+             "同じ項目が規格外になったとき、「結果を読む」に、前に直ったときの対処が最初に出ます。",
+             "規格外の項目が次の測定で規格内に入ると、「結果を読む」で聞かれます。やったことを押してください。"),
         item("tips", "結果の手引き", g("tips"), "件",
-             "外れた項目ごとに、まず見る所を出します。",
+             "規格外の項目ごとに、まず見る箇所を出します。",
              "「結果を読む」の ③ →「手引きを足す…」"),
         item("alarms", "アラームの記録", g("alarms"), "件",
              "同じアラームが出たとき、「前はこれで直りました」と出ます。",
-             "アラームが消えたとき、やったことを聞かれるので押します。"),
+             "アラームが消えたとき、やったことを聞かれます。押してください。"),
     ]
 
 
@@ -62,16 +62,16 @@ def for_model(model, *, has_conditions, saved, times, fixes):
                      state="登録あり（型式を入れるだけで条件が入ります）" if has_conditions else "まだ登録がありません",
                      next="" if has_conditions else "測定条件を登録すると、次から型式を入れるだけで、刻み・順番・規格が入ります。"))
     if saved is None:
-        rows.append(dict(name="保存した結果", ok=False, state="数えられませんでした（保存先を見られません）", next=""))
+        rows.append(dict(name="保存した結果", ok=False, state="数えられませんでした（保存先を開けません）", next=""))
     elif saved >= USUAL_MIN:
         rows.append(dict(name="保存した結果", ok=True, state=f"{saved} 件（いつもの値と比べられます）", next=""))
     else:
         rows.append(dict(name="保存した結果", ok=False, state=f"{saved} 件",
                          next=f"あと {USUAL_MIN - saved} 件 保存すると、「結果を読む」で、この型式のいつもの値と比べられます。"))
     rows.append(dict(name="かかった時間", ok=times > 0,
-                     state=f"{times} 回の記録（測る前から、何分かかるかを出せます）" if times else "まだ記録がありません",
+                     state=f"{times} 回の記録（測る前に、何分かかるかを出せます）" if times else "まだ記録がありません",
                      next="" if times else "最後まで1回測ると、次から、測る前に何分かかるかを出します。"))
-    rows.append(dict(name="直ったやり方", ok=fixes > 0,
+    rows.append(dict(name="直ったときの対処", ok=fixes > 0,
                      state=f"{fixes} 件の記録" if fixes else "まだ記録がありません",
                      next=""))                       # 外れなければ増えないので、「次にやること」には出さない
     return rows

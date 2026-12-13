@@ -244,7 +244,7 @@ class MotorCapacityDialog(QtWidgets.QDialog):
     def reject(self):
         if self.changed:
             ans = QtWidgets.QMessageBox.question(
-                self, "閉じる", "直した所を保存していません。保存しますか？",
+                self, "閉じる", "直した内容を保存していません。保存しますか？",
                 QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard | QtWidgets.QMessageBox.Cancel)
             if ans == QtWidgets.QMessageBox.Save:
                 self.save()

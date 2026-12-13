@@ -28,7 +28,7 @@ class LivePanel(QtWidgets.QFrame):
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(4)
-        self.lbl_cap = QtWidgets.QLabel("いま測っている所")
+        self.lbl_cap = QtWidgets.QLabel("いま測っている項目")
         self.lbl_cap.setStyleSheet("color:#64748b;")
         self.lbl_name = QtWidgets.QLabel("")
         f = self.lbl_name.font()
@@ -140,7 +140,7 @@ class LiveWatch(QtCore.QObject):
         over = self._count_over(seq)
         ok = ("値は順に入っています。" if idx else "まだ値が入っていません。機械の前で測定プログラムを起動してください。")
         if over:
-            ok = f"ここまでで、1歩の変化が単一誤差の規格を超えた所が {over} か所あります。このまま最後まで測ってください。"
+            ok = f"ここまでで、1歩の変化が単一誤差の規格を超えた箇所が {over} か所あります。このまま最後まで測ってください。"
         self.panel.show_state(lines, idx, len(seq), ok, self._warn, stall)
         self.panel.show()
 

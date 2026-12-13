@@ -179,7 +179,7 @@ def ensure_table(path=None) -> str:
     merged = merge(rows, cur_rows)
     write(p, merged, ver, backup=False)
     kept = sum(1 for r in cur_rows if is_user_row(r))
-    return (f"モーターのアンプ容量の表を新しい版（{ver}）にしました。前の表は番手から推定した容量が入っていたため、"
+    return (f"モーターのアンプ容量の表を新しい版（{ver}）にしました。前の表には番手から推定した容量が入っていたため、"
             f"根拠のある値だけにしています" + (f"（このPCで入れた {kept} 行はそのまま）" if kept else "") + "。")
 
 

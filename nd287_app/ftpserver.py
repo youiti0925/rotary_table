@@ -688,23 +688,23 @@ def self_test(host: str, port: int, user: str = "", password: str = "",
             probe.write_bytes(b"ND287 FTP TEST\n\r\r")
         ftp = ftplib.FTP()
         ftp.connect(host, int(port), timeout=timeout)
-        lines.append(f"① つながった（{host}:{port}）")
+        lines.append(f"① つながりました（{host}:{port}）")
         ftp.login(user or "anonymous", password or "")
-        lines.append(f"② ログインできた（ユーザー名 {user or '（空欄）'}）")
+        lines.append(f"② ログインできました（ユーザー名 {user or '（空欄）'}）")
         names = ftp.nlst()
-        lines.append(f"③ フォルダが見えた（ファイル {len(names)}個）")
+        lines.append(f"③ フォルダが見えました（ファイル {len(names)}個）")
         if probe is not None:
             got = []
             ftp.retrbinary(f"RETR {probe.name}", got.append)
             data = b"".join(got)
             if data != probe.read_bytes():
                 ftp.quit()
-                return False, lines + ["④ ★中身が変わってしまった（要連絡）"]
-            lines.append("④ ファイルを1本読めた。中身も1バイトも変わっていない")
+                return False, lines + ["④ ★中身が変わってしまいました（要連絡）"]
+            lines.append("④ ファイルを1本読めました。中身は1バイトも変わっていません")
         ftp.quit()
         return True, lines
     except Exception as e:
-        lines.append(f"★ ここで止まった: {type(e).__name__}: {e}")
+        lines.append(f"★ ここで止まりました: {type(e).__name__}: {e}")
         return False, lines
     finally:
         if probe is not None:
@@ -726,14 +726,14 @@ def diagnose(server) -> tuple:
     hits = sum(1 for l in server.lines if "接続 " in l
                and not l.split()[-1].startswith("127."))
     if not hits:
-        return "機械から1度も届いていません", [
+        return "機械からの接続が、1度も届いていません", [
             "Windowsのファイアウォールで許可したか",
-            "PCと機械のIPが同じ仲間か（コマンドプロンプトで ping）",
-            "③のポート番号が機械側と同じか（既定 21。0 のままでは繋がりません）",
+            "PCと機械のIPが同じネットワークか（コマンドプロンプトで ping）",
+            "③のポート番号が機械側と同じか（既定 21。0 のままではつながりません）",
             "制御装置の設定が [内蔵ポート] の画面か（[PCMCIA] 側では効きません）",
         ]
     if not server.logged_in:
-        return "届いていますが、ログインで断られています", [
+        return "接続は届いていますが、ログインで断られています", [
             "ユーザー名とパスワードの<b>文字</b>が合っているか",
             "（大文字小文字は区別していないので、文字そのものを見てください）",
         ]
@@ -742,7 +742,7 @@ def diagnose(server) -> tuple:
             "制御装置の<b>読み込み元がメモリカードのまま</b>になっていませんか",
             "　場所: <b>パラメータ No.0020（入出力チャネル）</b>。"
             "うちの31台は全部 <b>4＝メモリカード</b> です",
-            "　新しめの機種は、プログラム画面や全データ入出力の画面にある"
+            "　新しい機種は、プログラム画面や全データ入出力の画面にある"
             "<b>機器選択</b>のソフトキーで一覧から選べます"
             "（番号は機種で違うので、名前で選ぶ方が確実）",
             "機械の画面でファイル一覧を出す操作をしたか",

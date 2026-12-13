@@ -27,7 +27,7 @@ POWER_TYPE_BIT = 0x40            # 型コードのこの印があれば、書い
 ORIGIN_NO = 1815                 # 原点の設定（APZ＝bit4。「位置を決めた」印。機械が決めるビット）
 APZ_BIT = 4
 
-WRITE_REFUSED_TEXT = ("機械がパラメータ書込を断りました。機械のセッティング画面で『パラメータ書込』を 1 にしてください")
+WRITE_REFUSED_TEXT = ("機械がパラメータ書込を受け付けませんでした。機械のセッティング画面で『パラメータ書込』を 1 にしてください")
 
 
 class EasyError(Exception):
@@ -236,7 +236,7 @@ def read_loop_state(settings, client_factory, *, port_open=None):
                 vals[it.get("label")] = wizard_probe._clean(it.get("value"))
                 modes.add(fanuc_param.closed_loop_mode(it.get("value"), 1, 1))
         state = next(iter(modes)) if len(modes) == 1 else ""
-        return {"ok": True, "state": state, "error": "" if state else "1815 を読めないか、軸で違います", "values": vals}
+        return {"ok": True, "state": state, "error": "" if state else "1815 を読めないか、軸ごとに違います", "values": vals}
     except Exception as e:
         return {"ok": False, "state": "", "error": f"機械を読めませんでした（{getattr(e, 'message', None) or e}）", "values": {}}
     finally:
@@ -354,7 +354,7 @@ def decide_rows(products, probe, ctl):
         same0 = [a for a in free0 if r["pid"] and _machine_motor(probe, a) == r["pid"]]
         r["alternatives"] = same0 + [a for a in free0 if a not in same0]
         same = [a for a in same0 if a in free]
-        lead = ("製品の容量が分かりません（製品データに書いていません）" if not p["cap"]
+        lead = ("製品の容量が分かりません（製品データにありません）" if not p["cap"]
                 else f"容量 {p['cap']} の軸が機械にありません")
         if same:
             gear = _product_gear(p.get("values") or {}, p.get("gear"))
@@ -676,8 +676,8 @@ def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
         if out.get("protected"):
             return {"state": "protected", "text": WRITE_REFUSED_TEXT, "reasons": []}
         if not out["ok"]:
-            extra = "（確認の1件の値が変わったかもしれません。通常の画面で確かめてください）" if out.get("touched") and out.get("changed") else ""
-            return {"state": "failed", "text": f"書き試しが通りませんでした: {out['note']}{extra}", "reasons": []}
+            extra = "（試し書きした1件の値が変わったかもしれません。通常の画面で確かめてください）" if out.get("touched") and out.get("changed") else ""
+            return {"state": "failed", "text": f"試し書きが通りませんでした: {out['note']}{extra}", "reasons": []}
         if it.get("key"):
             focas_ops.add_verified_kind(settings, job["family"], it["key"])
             if save:
@@ -732,7 +732,7 @@ def check_readback(client, job):
         note = ""
         if not ok and apz_tolerant_same(it, now):
             ok = True
-            note = "原点を決め直したので、機械が原点のビットを 1 に戻しています（これで正しい）"
+            note = "原点を決め直したので、機械が原点のビットを 1 に戻しています（これで正しいです）"
         out.append({"no": it["no"], "label": it.get("label") or "", "want": it["new"], "now": now, "ok": ok, "note": note})
     return out
 
@@ -916,7 +916,7 @@ def prog_all_in(plan, states, results):
 # ------------------------------------------------------------------ 範囲（1320/1321）と、書く項目の選び（2026-12-12 利用者）
 # 29号機で TWA-200 の客先の範囲（+111／-31）を、選びも無く書いてしまい、測る範囲（-180〜+180）が入らなくなった。
 # 範囲は画面で選ぶ（初めは「範囲なし」）。書く項目は 1 件ずつ外せる。外した項目は機械の今の値のまま。
-SOFT_CHOICES = (("disable", "範囲なしにする（1320＝-1／1321＝+1。測るときはこれ）"),
+SOFT_CHOICES = (("disable", "範囲なしにする（1320＝-1／1321＝+1。測るときはこれを選びます）"),
                 ("skip", "範囲は書かない（機械の今の値のまま）"),
                 ("apply", "製品データどおり（客先の範囲を入れる）"))
 SOFT_DEFAULT = "disable"

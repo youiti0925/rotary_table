@@ -375,7 +375,7 @@ def loop_text(a) -> str:
 def encoder_text(a) -> str:
     if a.get("mode") != "フル":
         return "—"
-    return a.get("encoder") or "（データに書いてない）"
+    return a.get("encoder") or "（データに記載なし）"
 
 
 def capacity_text(a) -> str:

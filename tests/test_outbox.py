@@ -154,7 +154,7 @@ class TestOffline(Base):
         self.assertTrue(OB.web_retry("送信失敗: <urlopen error [Errno 11001] getaddrinfo failed>"))
         self.assertTrue(OB.web_retry("送信失敗 HTTP 503: unavailable"))
         self.assertFalse(OB.web_retry("送信失敗 HTTP 403: denied"))
-        self.assertFalse(OB.web_retry("Web連携が未設定（webapp_api_key等）"))
+        self.assertFalse(OB.web_retry("Web連携が未設定です（webapp_api_key など）"))
 
     def test_web_item_is_kept_and_counted(self):
         OB.put_web(self.app, "50012345C_20261213", {"model": "RWE-200"}, label="Web 50012345C")

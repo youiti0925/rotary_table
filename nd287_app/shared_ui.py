@@ -280,7 +280,7 @@ class CarryDialog(QtWidgets.QDialog):
             "このPCのものは消していません（つながれば、このPCからも送ります）。")
 
     def send_in(self):
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "USB など（ND287_持ち出し_… の入っている所）を選んでください")
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "USB など（ND287_持ち出し_… の入っている場所）を選んでください")
         if not d:
             return
         found = self.carry.find_carried(d)

@@ -85,7 +85,7 @@ def panel(part, mode_index, phase=0.0):
   <rect x="284" y="346" width="32" height="32" rx="6" fill="{GREEN}" stroke="{INK}"/><rect x="336" y="346" width="32" height="32" rx="6" fill="#E57B1E" stroke="{INK}"/>{_t(300, 342, 9, "起動")}{_t(352, 342, 9, "一時停止")}
   <circle cx="452" cy="300" r="34" fill="{YELLOW}" stroke="{INK}"/><circle cx="452" cy="300" r="23" fill="{RED}" stroke="#7E1A14" stroke-width="2"/>{_t(452, 356, 10, "非常停止")}
   {_ring(*spot, phase) if spot else ""}"""
-    return _svg(520, 400, body, "操作盤の全体。光っている所が、いまさわる場所")
+    return _svg(520, 400, body, "操作盤の全体。光っている部分が、いまさわる場所です")
 
 
 # ------------------------------------------------------------------ 拡大の絵（300x300）
@@ -359,7 +359,7 @@ def measure(n, total):
             f'<line x1="40" y1="150" x2="480" y2="150" stroke="{PANEL_EDGE}" stroke-dasharray="4 6"/>'
             '<line x1="40" y1="96" x2="480" y2="96" stroke="#C8362B" stroke-width="2" stroke-dasharray="8 6"/>'
             '<line x1="40" y1="204" x2="480" y2="204" stroke="#C8362B" stroke-width="2" stroke-dasharray="8 6"/>'
-            + _t(476, 88, 12, "この線の中が合格", "end", "#C8362B") + line + dot
+            + _t(476, 88, 12, "この線の中が規格内", "end", "#C8362B") + line + dot
             + _t(260, 290, 14, f"{n} ／ {total} か所", fill=FG))
     return _wide(body, "測っているところ")
 
@@ -371,7 +371,7 @@ def verdict(ok, saved=False):
     elif ok is True:
         col, mark, msg = GREEN, "M214 132 L246 166 L310 96", "合格"
     elif ok is False:
-        col, mark, msg = "#C8362B", "M222 90 L298 166 M298 90 L222 166", "外れた所があります"
+        col, mark, msg = "#C8362B", "M222 90 L298 166 M298 90 L222 166", "規格外の項目があります"
     else:
         col, mark, msg = "#5A6876", "M260 84 L260 140 M260 164 L260 168", "値を見て確かめてください"
     body = (f'<circle cx="260" cy="130" r="96" fill="{col}"/><path d="{mark}" fill="none" stroke="#fff" stroke-width="20" '
@@ -649,7 +649,7 @@ def cond_dial(pitch=10.0, marks=None, hot=None):
             x, y = _pol(cx, cy, r - 24, a)
             body += f'<circle cx="{x:.1f}" cy="{y:.1f}" r="12" fill="{HERE}" stroke="{INK}" stroke-width="2"/>' + _t(*_pol(cx, cy, r + 22, a), 14, f"{a:g}°", fill=FG)
         body += _t(cx, cy + 10, 26, f"{len(marks)} か所", fill=FG)
-    return _wide(body.replace('font-size="14"', 'font-size="13"'), "測る所")
+    return _wide(body.replace('font-size="14"', 'font-size="13"'), "測る位置")
 
 
 def cond_drawer(model="RWE-200"):
@@ -681,7 +681,7 @@ def repeat():
     pts = ((248, 80), (270, 110), (255, 140), (266, 170), (252, 200), (262, 225))
     for x, y in pts:
         body += f'<circle cx="{x}" cy="{y}" r="9" fill="{HERE}" stroke="{INK}" stroke-width="2"/>'
-    body += _t(380, 150, 16, "止まった所の", fill=FG) + _t(380, 174, 16, "ばらつき", fill=FG) + f'<path d="M320 160 L290 160" stroke="{HERE}" stroke-width="5" stroke-linecap="round"/>'
+    body += _t(380, 150, 16, "止まった位置の", fill=FG) + _t(380, 174, 16, "ばらつき", fill=FG) + f'<path d="M320 160 L290 160" stroke="{HERE}" stroke-width="5" stroke-linecap="round"/>'
     return _wide(body, "再現性")
 
 

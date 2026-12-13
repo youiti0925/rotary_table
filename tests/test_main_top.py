@@ -46,7 +46,7 @@ class TestShortText(unittest.TestCase):
         self.assertIn("3／96", g["short"])
         self.assertIn("O0100", g["short"])
         g = flow_guide.main_flow(finished=True, ng=5, has_spec=True)
-        self.assertIn("5 か所", g["short"])
+        self.assertIn("5 件", g["short"])
 
 
 class TestTopRows(unittest.TestCase):

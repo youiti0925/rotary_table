@@ -41,7 +41,7 @@ FIXED = "直った"
 # 選ぶだけで答えられる「やったこと」。専門の中身を増やしすぎない（一言は自由に書ける）
 FIX_CHOICES = ("何も変えずに、もう一度測った", "測定器を付け直した", "製品を調整した")
 # はじめから入れておく手引き（利用者が教えてくれたことだけ。docs/FOCAS_実機確認と要件 §6 ②）
-DEFAULT_TIPS = (("傾き", "一周しても、元の所にもどっていません。まず、測定器の取り付けを見てください。"),)
+DEFAULT_TIPS = (("傾き", "一周しても、元の位置にもどっていません。まず、測定器の取り付けを見てください。"),)
 
 
 def _f(v):
@@ -81,15 +81,15 @@ def _limit(limits, key, metric):
 
 def _spec_line(over, limit):
     if over is None:
-        return "この項目の規格は、画面に出ていません（合格とも外れとも言えません）。"
-    return f"規格は {limit:g} 秒までなので、" + ("外れています。" if over else "規格の中です。")
+        return "この項目は、規格が未登録です（合否は出せません）。"
+    return f"規格は {limit:g} 秒までなので、" + ("規格外です。" if over else "規格内（合格）です。")
 
 
 def _lesson_pp(key, t, d, limit):
     i_max, i_min = int(np.argmax(d)), int(np.argmin(d))
     v = float(d[i_max] - d[i_min])
     over = is_over(v, limit)
-    lines = [f"ずれが一番大きい所は {_ang(t[i_max])} の {_sg(d[i_max])} 秒、一番小さい所は {_ang(t[i_min])} の {_sg(d[i_min])} 秒です。",
+    lines = [f"ずれが一番大きい箇所は {_ang(t[i_max])} の {_sg(d[i_max])} 秒、一番小さい箇所は {_ang(t[i_min])} の {_sg(d[i_min])} 秒です。",
              f"その差 {_f(v)} 秒が「精度」です。全体のばらつきの大きさを表します。"]
     if over is not None:
         lines.append(_spec_line(over, limit))
@@ -104,7 +104,7 @@ def _lesson_single(key, t, d, limit):
     a, b, v = sp
     over = is_over(v, limit)
     lines = [f"{_ang(t[a])} から {_ang(t[b])} へ動いたとき、ずれが {_sg(d[a])} 秒から {_sg(d[b])} 秒に変わりました。",
-             f"この1歩ぶんの変化 {_f(v)} 秒が、「単一誤差」の一番大きい所です。", _spec_line(over, limit)]
+             f"この1歩ぶんの変化 {_f(v)} 秒が、「単一誤差」の一番大きい箇所です。", _spec_line(over, limit)]
     n_over = int(np.sum(np.abs(np.diff(d)) > limit)) if limit else 0
     if over:
         lines.append(f"規格を超えた1歩は、{len(d) - 1} 歩のうち {n_over} 歩です。")
@@ -124,7 +124,7 @@ def _lesson_adjacent(key, t, d, limit):
     s1, s2 = float(d[i] - d[i - 1]), float(d[i + 1] - d[i])
     over = is_over(v, limit)
     lines = [f"{_ang(t[i - 1])}→{_ang(t[i])} の1歩で {_sg(s1)} 秒、次の {_ang(t[i])}→{_ang(t[i + 1])} の1歩で {_sg(s2)} 秒、ずれが変わりました。",
-             f"この2歩の差 {_f(v)} 秒が「隣接誤差」です。{_ang(t[i])} の所が、でっぱり（または、へこみ）になっています。",
+             f"この2歩の差 {_f(v)} 秒が「隣接誤差」です。{_ang(t[i])} の箇所が、でっぱり（または、へこみ）になっています。",
              _spec_line(over, limit)]
     pts = [(float(t[j]), float(d[j])) for j in (i - 1, i, i + 1)]
     n_over = int(np.sum(np.abs(np.diff(np.diff(d))) > limit)) if limit else 0
@@ -136,7 +136,7 @@ def _lesson_slope(key, t, d, limit, corrected):
     v = float(d[-1] - d[0])
     over = is_over(v, limit)
     lines = [f"最初（{_ang(t[0])}）のずれは {_sg(d[0])} 秒、最後（{_ang(t[-1])}）のずれは {_sg(d[-1])} 秒です。",
-             f"最後 − 最初 ＝ {_sg(v)} 秒が「傾き」です。もどるはずの所に、どれだけもどらなかったかを表します。"]
+             f"最後 − 最初 ＝ {_sg(v)} 秒が「傾き」です。もどるはずの位置に、どれだけもどらなかったかを表します。"]
     if corrected:
         lines.append("いまは「補正後」の表示なので、傾きは 0 になっています。「補正前」にすると、もとの値が見られます。")
     elif over is not None:
@@ -152,7 +152,7 @@ def plain_value(text):
     s = str(text or "")
     s = re.sub(r'≧\s*(-?[\d.]+)"?', r"\1 秒以上", s)
     s = re.sub(r'≦\s*(-?[\d.]+)"?', r"\1 秒以下", s)
-    s = s.replace('"', " 秒").replace("NG", "→ 外れ").replace("OK", "→ 規格の中")
+    s = s.replace('"', " 秒").replace("NG", "→ 規格外").replace("OK", "→ 規格内")
     return " ".join(s.split())
 
 
@@ -169,7 +169,7 @@ def backlash_lesson(rows):
     for n, v in rows:
         lines.append(f"{n.replace('総合バックラッシ', '').strip() or n}: {plain_value(v)}")
     if not has_spec:
-        lines.append("この項目の規格は、画面に出ていません（合格とも外れとも言えません）。")
+        lines.append("この項目は、規格が未登録です（合否は出せません）。")
     import re
     num = {}
     for n, v in rows:                    # 大きい字は MIN〜MAX（表の数字そのまま）。読めなければ出さない
@@ -294,8 +294,8 @@ def same_place(devs, metric, pitch_tol=1.01):
         return ""
     pitch = abs(float(cw[0][1]) - float(cw[0][0])) or 1.0
     if abs(a - b) <= pitch * pitch_tol:
-        return f"時計回りと反時計回りで、ほぼ同じ所（{_ang(a)} と {_ang(b)}）が一番大きくなっています。"
-    return f"時計回り（{_ang(a)}）と反時計回り（{_ang(b)}）で、一番大きい所が違います。"
+        return f"時計回りと反時計回りで、ほぼ同じ箇所（{_ang(a)} と {_ang(b)}）が一番大きくなっています。"
+    return f"時計回り（{_ang(a)}）と反時計回り（{_ang(b)}）で、一番大きい箇所が違います。"
 
 
 # ------------------------------------------------------------------ 2. いつもの値と比べる
@@ -325,7 +325,7 @@ def compare(value, u, name="値"):
                        if n else "同じ型式の保存した結果が、まだありません。保存するほど、いつもの値と比べられるようになります。")
     v = abs(float(value))
     span = f"{_f(u['lo'])}〜{_f(u['hi'])} 秒"
-    head = f"この型式のいつもの{name}は {span}（保存した {n} 件のうち、8割がこの中）。今回は {_f(v)} 秒で、"
+    head = f"この型式のいつもの{name}は {span}（保存した {n} 件のうち、8割がこの範囲）。今回は {_f(v)} 秒で、"
     if v > u["vmax"]:
         return "highest", head + f"これまでで一番大きいです（これまでの最大 {_f(u['vmax'])} 秒）。"
     if v > u["hi"]:
@@ -484,7 +484,7 @@ def step_lines(step):
     for t in step["tips"]:
         lines.append(f"手引き: {t}")
     if not step["before"] and not step["tips"]:
-        lines.append("この外れ方の記録と手引きは、まだありません。直ったら、やったことを残すと、次の人に出ます。")
+        lines.append("この項目の記録と手引きは、まだありません。直ったら、やったことを残すと、次の人に出ます。")
     return lines
 
 

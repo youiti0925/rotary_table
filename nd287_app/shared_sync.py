@@ -251,7 +251,7 @@ def _decode(data):
             return text, enc
         except UnicodeDecodeError:
             continue
-    raise MergeError("字の形（文字コード）が読めません")
+    raise MergeError("文字コードが合わないので読めません")
 
 
 def _pick_key(tables, width):

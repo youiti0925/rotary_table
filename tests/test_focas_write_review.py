@@ -627,7 +627,7 @@ class TestLeftoversDialog(WriteDialogBase):
         d = self.dialog(basic_text=basic, product_axes=[4])
         self.go(d)
         self.assertFalse(d.leftover_box.isHidden())
-        self.assertIn("前の製品の値が残っている可能性があります：1 件", d.lbl_leftover.text())
+        self.assertIn("前の製品の値が残っているかもしれない番号が 1 件あります", d.lbl_leftover.text())
         shown = []
         d._info = lambda title, text: shown.append(text)
         d.b_leftover.click()

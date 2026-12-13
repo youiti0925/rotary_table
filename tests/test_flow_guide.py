@@ -64,11 +64,11 @@ class TestMainFlow(unittest.TestCase):
     def test_finished_says_how_many_are_out_and_offers_save(self):
         g = F.main_flow(machine_done=True, nd_ok=True, finished=True, ng=5, has_spec=True)
         self.assertEqual((g["kind"], g["action"]), ("stop", "save"))
-        self.assertIn("5 か所", g["text"])
+        self.assertIn("5 件", g["text"])
         g = F.main_flow(machine_done=True, nd_ok=True, finished=True, ng=0, has_spec=True)
         self.assertEqual((g["kind"], g["action"]), ("do", "save"))
         g = F.main_flow(machine_done=True, nd_ok=True, finished=True, ng=0, has_spec=False)
-        self.assertIn("規格が画面に出ていません", g["text"])            # 規格が無いのに「合格」と言わない
+        self.assertIn("規格が未登録です", g["text"])            # 規格が無いのに「合格」と言わない
 
     def test_saved_then_next_measurement_or_done(self):
         g = F.main_flow(finished=True, saved=True, saved_path="X.csv")

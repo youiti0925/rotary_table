@@ -203,7 +203,7 @@ class TestWizardBrief(unittest.TestCase):
             (dict(connected=True), "「控えを取る」を押す"),
             (dict(busy_mode="connect"), "機械につないでいます…"),
             (dict(busy_mode="backup"), "機械の中身を写しています…"),
-            (dict(busy_mode="write"), "機械に書いています。さわらない"),
+            (dict(busy_mode="write"), "機械に書いています。さわらないでください"),
             (dict(connected=True, estop="非常停止中です"), "非常停止がかかっています。もどす"),
             (dict(connected=True, has_backup=True, plan_ready=True, n_items=12), "「機械に書く」を押す"),
             (dict(connected=True, has_backup=True, plan_ready=True, result_state="done", result_all_ok=True),
@@ -845,7 +845,7 @@ class TestDialog(unittest.TestCase):
             for cid in ids:
                 self.assertIn(cid, easy_words.CARDS)
         self.assertEqual(easy_words.cards_for("home"), easy_words.ALL)
-        self.assertIn("規格が画面に無いときは", "".join(easy_words.CARDS["verdict"]["lines"]))
+        self.assertIn("規格が未登録のときは", "".join(easy_words.CARDS["verdict"]["lines"]))
         d = WordsDialog(None, easy_words.cards_for("result"))
         d.show_card("graph")
         self.assertEqual(d.lbl_t.text(), "グラフの見方")
@@ -875,7 +875,7 @@ class TestDialog(unittest.TestCase):
         dlg._enter(F.INDEX["summary"])
         self.assertFalse(dlg.wide.isHidden())
         self.assertTrue(dlg.right_scroll.isHidden())
-        self.assertIn("2 か所", dlg.v_summary.lbl_verdict.text())
+        self.assertIn("2 件", dlg.v_summary.lbl_verdict.text())
         texts = [t for t, red in dlg.v_summary.cells if red]
         self.assertTrue(any("ホイール CW 精度PP" in t and "12.3" in t for t in texts))
         dlg._enter(F.INDEX["result"])
@@ -904,7 +904,7 @@ class TestDialog(unittest.TestCase):
         host.ng, host.ng_items = 0, []
         dlg._enter(F.INDEX["summary"])
         dlg._refresh()
-        self.assertEqual(dlg.v_summary.b_read.text(), "グラフの上で、くわしく読む")   # 外れが無くても読める（赤くはしない）
+        self.assertEqual(dlg.v_summary.b_read.text(), "グラフで、くわしく見る")   # 外れが無くても読める（赤くはしない）
         host.saved = True
         dlg.close()
 

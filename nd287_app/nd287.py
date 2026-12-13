@@ -137,13 +137,13 @@ class ND287Device:
             if not ports:
                 raise RuntimeError(
                     "シリアルポートが1つもありません"
-                    "（USB-シリアル変換器の接続とドライバを確認）"
+                    "（USB-シリアル変換器の接続とドライバを確認してください）"
                 )
             found = find_nd287_port(self.baudrate, self.parity, ports)
             if found is None:
                 raise RuntimeError(
                     f"ND287が見つかりません（探索: {', '.join(ports)}）。"
-                    "ボーレート不一致の可能性 →「通信診断」で確認"
+                    "ボーレートが合っていない可能性があります。「通信診断」で確認してください"
                 )
             self.port = found
 
@@ -268,7 +268,7 @@ def _describe(raw, label, lines):
     if raw == REQUEST_CMD:
         lines.append(
             f"  {label}: 送信したCTRL B(02)がそのまま返ってきました"
-            " ＝ ループバック接続（2-3ピン短絡）を検出。PC〜ここまでの経路はOK"
+            " ＝ ループバック接続（2-3ピン短絡）です。PCからここまでの経路は正常です"
         )
         return False
     hexs = " ".join(f"{b:02X}" for b in raw[:32])
@@ -276,10 +276,10 @@ def _describe(raw, label, lines):
     angle = parse_angle(raw)
     if angle is not None:
         lines.append(f"  {label}: 受信 {len(raw)}bytes [{hexs}] \"{text}\""
-                     f" → 角度として解釈OK: {angle:.6f}°")
+                     f" → 角度として読めました: {angle:.6f}°")
         lines.append(f"  ★ この設定（{label}）で通信できます。「設定」画面に入力してください")
         return True
-    lines.append(f"  {label}: 受信 {len(raw)}bytes [{hexs}] \"{text}\" → 角度として解釈不可")
+    lines.append(f"  {label}: 受信 {len(raw)}bytes [{hexs}] \"{text}\" → 角度として読めません")
     return False
 
 
@@ -297,7 +297,7 @@ def _scan_one_port(device_name, bauds, parities):
     if raw:
         got_bytes = True
         lines.append("  【送信なしで受信あり】こちらから要求していないのにデータが来ています")
-        lines.append("  （ND287の連続出力モード、または別のPC/機器の通信が混ざっている可能性）")
+        lines.append("  （ND287の連続出力モード、または別のPC/機器の通信が混ざっている可能性があります）")
         _describe(raw, f"{bauds[0]} 8{parities[0]}1 受信のみ", lines)
 
     # 通常スキャン（8ビット × 指定ボーレート × パリティ）
@@ -319,7 +319,7 @@ def _scan_one_port(device_name, bauds, parities):
 
     # 何か受信しているのに解釈できない → 全設定の総当たり（7ビット・低ボーレート・奇数パリティ込み）
     if got_bytes:
-        lines.append("  → 受信はあるが解釈不可のため、全設定を総当たりします（最大30秒ほど）")
+        lines.append("  → 受信はありますが角度として読めないため、全設定を順に試します（最大30秒ほど）")
         for baud in ALL_BAUDS:
             for par in ("E", "N", "O"):
                 for bits in (8, 7):
@@ -331,9 +331,9 @@ def _scan_one_port(device_name, bauds, parities):
                         continue
                     if raw and _describe(raw, f"{baud} {bits}{par}1", lines):
                         return lines
-        lines.append("  総当たりでも解釈できる応答はありませんでした。")
+        lines.append("  全設定を試しても、角度として読める応答はありませんでした。")
         lines.append("  → ND287本体のインターフェイス設定画面の値（ボーレート/データビット/")
-        lines.append("    パリティ）を直接確認して教えてください。信号レベル（RS-232C用で")
+        lines.append("    パリティ）を直接確認してください。信号レベル（RS-232C用で")
         lines.append("    ない TTL変換器の使用）が原因の場合もあります")
     return lines
 
@@ -345,11 +345,11 @@ def scan_report(preferred_baud=None, preferred_parity=None):
     レポート文字列で返す。
     """
     lines = ["=== ND287 通信診断 ===",
-             "ND287の電源を入れ、ケーブルを接続した状態で実行すること。", ""]
+             "ND287の電源を入れ、ケーブルを接続した状態で実行してください。", ""]
     ports = _sorted_port_infos()
     if not ports:
         lines.append("シリアルポートが1つも見つかりません。")
-        lines.append("・USB-シリアル変換器がPCに刺さっているか")
+        lines.append("・USB-シリアル変換器がPCに挿さっているか")
         lines.append("・デバイスマネージャーの「ポート(COMとLPT)」にCOMが出ているか")
         lines.append("　（出ていなければ変換器のドライバを入れる）")
         return "\n".join(lines)

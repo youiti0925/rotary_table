@@ -81,7 +81,7 @@ class TestSearch(unittest.TestCase):
         write(self.d, "R50000040.prm", prm(seiban="50000040", full=True, sep=""))
         g = P.search(self.d, "RTV-231", index_path=self.idx)["groups"][0]
         self.assertEqual(P.loop_text(g["axes"][0]), "フルクロ")
-        self.assertEqual(P.encoder_text(g["axes"][0]), "（データに書いてない）")
+        self.assertEqual(P.encoder_text(g["axes"][0]), "（データに記載なし）")
 
     def test_non_fanuc_last(self):
         write(self.d, "R50000050.prm", prm(seiban="50000050", motor="HG104", amp="MDS-D-V1-20"))

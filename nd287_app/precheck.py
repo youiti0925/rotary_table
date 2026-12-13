@@ -34,7 +34,7 @@ def checks(*, nd_ok, nd_dummy, missing, model, has_conditions, same_saved=None, 
         if has_conditions == "choose":
             out.append(dict(level="todo", text="この型式は、測定の種類ごとに測り方の登録があります。どの種類で測るか選んでください。"))
         elif isinstance(has_conditions, str) and has_conditions.startswith("partial:"):
-            out.append(dict(level="note", text="測定条件は登録から入りましたが、登録に空欄の所（" + has_conditions[8:] +
+            out.append(dict(level="note", text="測定条件は登録から入りましたが、登録で空欄の項目（" + has_conditions[8:] +
                                                "）は初めの値です。"))
         elif has_conditions == "list":
             out.append(dict(level="note", text="選んだ種類の測り方は、まだ登録がありません。今は会社の一覧（今まで）の値で測ります"
@@ -70,7 +70,7 @@ def _fix_notes(fix_rows, limit=2):
         if not stats:
             continue
         did, cnt = stats[0]
-        notes.append(dict(level="note", text=f"この型式は、前に「{kind}」が外れました。そのときは「{did}」で直りました"
+        notes.append(dict(level="note", text=f"この型式は、前に「{kind}」が規格外でした。そのときは「{did}」で直りました"
                                              f"（{total} 回のうち {cnt} 回）。"))
     return notes
 

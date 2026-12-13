@@ -352,7 +352,7 @@ class TestKindVsList(MainBase):
         self.assertTrue(isinstance(v, str) and v.startswith("partial:"), v)        # ウォームは登録が空欄
         self.assertIn("ウォーム刻み", v)
         txt = " ".join(r["text"] for r in precheck.checks(nd_ok=True, nd_dummy=False, missing=[], model="REG-9", has_conditions=v))
-        self.assertIn("空欄の所", txt)
+        self.assertIn("空欄の項目", txt)
         self.assertNotIn("この型式の登録から入りました", txt)
         w.e_model.setText("REG-8")
         w._on_model_typed()

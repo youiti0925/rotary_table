@@ -136,7 +136,7 @@ def plan_job(client, settings, plan_fn, *, seiban, axis, keep_motor, unit, host,
     if not ident.get("cnc_id"):
         raise CliError("機械ごとの番号（CNC ID）が読めないので、この機械には書きません")
     root = root or focas_backup.resolve_root({"focas_backup_dir": settings.get("focas_backup_dir", "")})
-    emit("控え", "機械の全部の設定を読んでいます（読むだけ。1分ほど）")
+    emit("控え", "機械の全部の設定を読んでいます（読むだけです。1分ほどかかります）")
     res = focas_backup.take_backup(ro, root, settings, purpose="書込前", unit=str(unit or ""), host=host, port=port)
     if not res.complete:
         raise CliError("控えが不完全です（この控えでは書けません）: " + "／".join(res.problems[:4]))
@@ -153,7 +153,7 @@ def plan_job(client, settings, plan_fn, *, seiban, axis, keep_motor, unit, host,
     if not items:
         raise CliError("書くものがありません（機械はすでに同じ値です）")
     if not keep_motor and any(it["no"] == 2020 for it in items):
-        raise CliError("モーター番号（2020）が機械と違います。2段階の書込（DGPR）は、まだこの入口ではできません。"
+        raise CliError("モーター番号（2020）が機械と違います。2段階の書込（DGPR）は、まだこのコマンドではできません。"
                        "画面のかんたん作成でやってください（仮モーターなら --motor temp）")
     verify_keys = sorted(wplan["unverified"])
     problems = [b for b in wplan["blockers"]
@@ -220,7 +220,7 @@ def write_job(client, settings, job, approve, emit, *, wait=0, save=None, sleep=
         raise CliError("一覧の中身がコードと合いません。1件も書きません。plan をやり直してください")
     ident = client.call("identify")
     if ident.get("cnc_id") != job["cnc_id"]:
-        raise CliError("別の機械につながっています（CNC ID が違う）。1件も書きません")
+        raise CliError("別の機械につながっています（CNC ID が違います）。1件も書きません")
     family = job["family"] or ident.get("family") or ""
     info = job["backup_info"]
     ctx = {"unit": job.get("unit") or "", "seiban": job.get("seiban") or ""}
@@ -236,7 +236,7 @@ def write_job(client, settings, job, approve, emit, *, wait=0, save=None, sleep=
         if not out["ok"]:
             raise CliError(f"型の確認が通りませんでした（{out['result']}）: {out['note']}。"
                            "本番の値は1件も書いていません"
-                           + ("（確認の1件の値が変わったかもしれません。画面で確かめてください）" if out.get("touched") else ""))
+                           + ("（試し書きした1件の値が変わったかもしれません。画面で確かめてください）" if out.get("touched") else ""))
         focas_ops.add_verified_kind(settings, family, key)
         if save:
             save(settings)
@@ -256,7 +256,7 @@ def write_job(client, settings, job, approve, emit, *, wait=0, save=None, sleep=
         on_item=on_item, log_path=log, job_path=str(Path(job["backup_folder"]) / focas_ops.JOB_NAME),
         expected=job["expected"], unwritable=[tuple(x) for x in job["unwritable"]])
     done = [it for it in res.items if it["status"] == "ok"]
-    emit("結果", f"{len(done)}/{len(items)} 件が、書けて読み戻しも合いました")
+    emit("結果", f"{len(done)}/{len(items)} 件を書き、読み戻しも一致しました")
     if res.power_cycle:
         emit("結果", "電源を入れ直してください（PW0000）。そのあと check で読み戻します")
     for line in focas_ops.describe_result(res)[:6]:
@@ -271,7 +271,7 @@ def check_job(client, settings, job, host, port, emit):
     ro = ReadOnlyClient(client)
     ident, _s, alarms = connect(ro, settings, host, port, emit)
     if ident.get("cnc_id") != job["cnc_id"]:
-        raise CliError("別の機械につながっています（CNC ID が違う）")
+        raise CliError("別の機械につながっています（CNC ID が違います）")
     bad = 0
     for it in job["items"]:
         r = ro.call("param_read", {"no": it["no"], "label": it.get("label") or ""})
@@ -340,7 +340,7 @@ def main(argv=None):
     p = sub.add_parser("plan", help="読むだけ。一覧と承認コードを出す")
     p.add_argument("seiban")
     p.add_argument("--unit", required=True)
-    p.add_argument("--axis", required=True, help="書く軸（X/Y/Z/A/B/C）。推測しない")
+    p.add_argument("--axis", required=True, help="書く軸（X/Y/Z/A/B/C）。自動では決めません")
     p.add_argument("--motor", choices=("product", "temp"), required=True)
     p.add_argument("--motor-id", default="")
     p.add_argument("--host", default=None)

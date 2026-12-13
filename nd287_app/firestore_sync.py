@@ -155,7 +155,7 @@ class FirestoreSync:
                       collection: str = None, timeout: float = 20.0):
         """ドキュメントを作成/上書きする。(成功, メッセージ)"""
         if not self.configured():
-            return False, "Web連携が未設定（webapp_api_key等）"
+            return False, "Web連携が未設定です（webapp_api_key など）"
         try:
             self._ensure_token()
             body = json.dumps({"fields": to_firestore_fields(data)}).encode("utf-8")

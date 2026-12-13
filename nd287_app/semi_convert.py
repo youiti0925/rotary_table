@@ -657,7 +657,7 @@ def convert(values, *, rules=None, **kw):
             a, b = _find_key(ed.new, n), _find_key(calc_vals, n)
             if not _same_value(ed.new[a] if a is not None else None, calc_vals[b] if b is not None else None):
                 diff.append(n)
-        out["compare"] = (f"計算式でも作って比べました: {len(nums) - len(diff)}/{len(nums)} 番号が一致"
+        out["compare"] = (f"計算式でも作って比べました: {len(nums) - len(diff)}/{len(nums)} 番号が一致しました"
                           + (f"。計算と実物で違う: {'、'.join(str(n) for n in diff)}" if diff else ""))
     return out
 

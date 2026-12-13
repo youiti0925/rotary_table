@@ -98,7 +98,7 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
     if backup_info is None:
         reasons.append("この回の控えがありません。先に『控えを取る』を押してください")
     elif not backup_info.get("complete"):
-        reasons.append("控えが不完全です（点検の指摘があります）")
+        reasons.append("控えが不完全です（点検で問題が見つかりました）")
     elif not cnc_id:
         reasons.append("機械ごとの番号（CNC ID）が読めていません。どの機械か確かめられないので、この機械には書きません")
     elif not backup_info.get("cnc_id"):
@@ -197,7 +197,7 @@ def self_check(client, backup_folder=None, *, full=False, progress=None):
 
     if not backup_folder:
         out.append(_line("warn", "パラメータの値の確認（A1）をしていません",
-                         "控えが無いので比べる相手がありません。先に『控えを取る』を押してください"))
+                         "控えが無いので比べるものがありません。先に『控えを取る』を押してください"))
         return out
     vm, bt = _backup_values(backup_folder)
     dat_nums = {no for no, _ in vm}
@@ -301,18 +301,18 @@ def diagnose(client, settings, last_error=None):
     helper = C.resolve_helper(str(settings.get("focas_helper_path") or ""))
     if not py:
         return ("FOCAS 用の Python（32bit）が見つかりません。",
-                ["『はじめての設定』で 32bit の python.exe を選ぶ"])
+                ["『はじめての設定』で 32bit の python.exe を選んでください"])
     if not helper:
         return (f"{C.HELPER_NAME}（focas_helper.py）が見つかりません。",
-                ["アプリのフォルダ（exe の隣）に focas_helper.py があるか確認する"])
+                ["アプリのフォルダ（exe の隣）に focas_helper.py があるか確認してください"])
     if client is None or not client.alive:
         head = "機械と話す小さなプログラムは、まだ起動していません。"
-        todo.append("『つなぐ』を押す")
+        todo.append("『つなぐ』を押してください")
     elif not client.connected:
         head = "機械と話す小さなプログラムは起動していますが、機械にはつながっていません。"
-        todo += ["IP アドレスとポート番号を確かめる（既定 8193）",
-                 "LAN ケーブル・機械の電源を確かめる",
-                 "SERVO GUIDE など別の FOCAS ソフトが同時につないでいないか確かめる（同時接続の動きは未確認）"]
+        todo += ["IP アドレスとポート番号を確かめてください（既定 8193）",
+                 "LAN ケーブル・機械の電源を確かめてください",
+                 "SERVO GUIDE など別の FOCAS ソフトが同時につないでいないか確かめてください（同時接続の動きは未確認です）"]
     else:
         head = "機械につながっています。"
     if last_error is not None:
@@ -659,7 +659,7 @@ def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, b
     cur, kind = _read_value(client, it)
     it["before"] = cur
     if not _same(kind, cur, expect_before):
-        return "stale", (f"書く前の機械の値が土台と違います（機械 {cur}・控え {expect_before}）。"
+        return "stale", (f"書く前の機械の値が控えと違います（機械 {cur}・控え {expect_before}）。"
                          "控えを取ったあとで機械の値が変わっています"), []
     try:
         res = client.call("param_write", {"no": it["no"], "label": it["label"], "value": value,
@@ -971,7 +971,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
         note = (f"書く前に読んだ機械の値（{cur}）が、控えの値（{it['old']}）と違います。"
                 "控えのあとで機械の値が変わっています。何も書かずに止めました。控えを取り直してください")
         probe["before"] = cur
-        _log_item(log_path, ctx, cnc_id, probe, f"同値書込の確認 {key}: 通らない(stale)")
+        _log_item(log_path, ctx, cnc_id, probe, f"同値書込の確認 {key}: 通らない(控えと違う)")
         return dict(base, ok=False, result="stale", note=note)
     result, note, _new = _safe_write_one(
         client, probe, cur, verified=verified_list(settings, family) + [key], expect_before=cur,
@@ -1124,13 +1124,13 @@ def describe_pending_job(res):
     if res.job_kind == "completed":
         return (f"前回（{when}）に {n} 件を書きました。最後まで書けています。"
                 "そのあとの機械の値は確かめていません。"
-                "元の値に戻すときは［前回書いた分を元の値に戻す］（一覧を見て確かめてから戻します）。")
+                "元の値に戻すときは［前回書いた分を元の値に戻す］を押します（一覧を見て確かめてから戻します）。")
     if res.job_kind == "undo_unreadable":
         text = (f"前回（{when}）の書込 {n} 件について、元に戻したかどうかは分かりません"
                 "（元に戻した記録が読めません）。機械の今の値も確かめていません。"
                 "［書いた分を元に戻す］で戻せます（今の値が書いた値でも元の値でもない番号は、止めて戻しません）。")
     elif _verify_failed(res):
-        text = (f"前回（{when}）の書込 {n} 件は、書いたあとの全行の照合で合わない所がありました"
+        text = (f"前回（{when}）の書込 {n} 件は、書いたあとの全行の照合で合わない項目がありました"
                 "（最後まで成功とは言えません）。機械に書いたままかもしれません。［書いた分を元に戻す］で戻せます。")
     else:
         text = (f"前回（{when}）の書込のうち {n} 件が、機械に書いたままです（途中で止まったため、元の値には戻っていません）。"
@@ -1214,7 +1214,7 @@ def describe_result(res, *, undo=False):
     if unknown:
         lines.append("書けたかどうかが不明な番号があります: "
                      + "、".join(f"N{it['no']:05d} {it['label'] or '-'}" for it in unknown)
-                     + "。『つなぎ直して確かめる』を押すと、読み戻した値で決めます（自動ではやり直しません）")
+                     + "。『つなぎ直して確かめる』を押すと、読み戻した値で判定します（自動ではやり直しません）")
     pending = sum(1 for it in res.items if it["status"] == "pending")
     if pending and res.state != "done":
         lines.append(f"書いていない番号が {pending} 件残っています（途中で止めたため）。")
@@ -1223,14 +1223,14 @@ def describe_result(res, *, undo=False):
         if v.get("error"):
             lines.append(f"全行の照合ができませんでした: {v['error']}")
         else:
-            lines.append(f"パラメータを丸ごと読み直して {v['checked']} 番号を照合: 書いた {v['written_ok']} 件は"
-                         + ("すべて合っています。" if v["ok"] else
-                            f" {len(v['written_ng'])} 件が合っていません（NG）。"))
+            lines.append(f"パラメータを丸ごと読み直して {v['checked']} 番号を照合: 書いた {v['written_ok']} 件"
+                         + ("はすべて合っています。" if v["ok"] else
+                            f"のうち {len(v['written_ng'])} 件が合っていません（NG）。"))
             for no, lab, want, got in v["written_ng"][:20]:
                 lines.append(f"  NG N{no} {lab or '-'}: 予定 {want}・機械 {got}")
             if v["unexpected"]:
                 lines.append(f"書いていないのに変わっていた番号: {len(v['unexpected'])} 件"
-                             "（積算カウンタのように動いて当然の番号もあります。隠さず出しています）")
+                             "（積算カウンタのように、変わって当然の番号も含みます）")
                 for no, lab, want, got in v["unexpected"][:30]:
                     lines.append(f"  N{no} {lab or '-'}: 控え {want}・機械 {got}")
                 if len(v["unexpected"]) > 30:
@@ -1239,7 +1239,7 @@ def describe_result(res, *, undo=False):
                 lines.append("書いていないのに変わった番号は、ありませんでした。")
     if res.new_alarms:
         lines.append(f"{what}のあとに増えたアラームが {len(res.new_alarms)} 件あります"
-                     "（書込が合っているかどうかとは別の話です）:")
+                     "（書込の照合結果とは別です）:")
         for a in res.new_alarms:
             lines.append(f"  {a.get('code')}（種類 {a.get('type')}・番号 {a.get('no')}）{a.get('text', '')}")
     elif res.alarms_after is not None and not res.note:
@@ -1247,7 +1247,7 @@ def describe_result(res, *, undo=False):
     if res.note:
         lines.append(res.note)
     if res.power_cycle:
-        lines.append("PW0000 が出ています。機械の電源を入れ直してください。 入れ直したあとは、"
+        lines.append("PW0000 が出ています。機械の電源を入れ直してください。入れ直したあとは、"
                      "控えを取り直して確かめてください（電源を待って自動で確かめる機能は、まだありません）。")
     # 書いたあとの「PWE を 0 に戻してください」は出さない（2026-11-24 利用者の決定:
     # 現場ではパラメータ書込は ON のままがふつうで、毎回出ると邪魔）。
@@ -1376,7 +1376,7 @@ def compare_readback(sent, got):
     b = [x.rstrip(b" ") for x in sb]
     if a == b:
         n = sum(1 for x, y in zip(sa, sb) if x != y)
-        return "padded", f"空白の詰め物を除いて一致（{n}か所）"
+        return "padded", f"空白を除いて一致（{n}か所）"
     for i, (x, y) in enumerate(zip(a, b), 1):
         if x != y:
             return "differs", f"違います（最初の違いは {i} 行目）"

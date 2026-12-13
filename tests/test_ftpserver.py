@@ -290,10 +290,10 @@ class TestSelfTest(_Base):
                                 root=self.dir)
         self.assertTrue(ok, lines)
         self.assertEqual(len(lines), 4)          # つながる/ログイン/一覧/1本読む
-        self.assertIn("つながった", lines[0])
-        self.assertIn("ログインできた", lines[1])
-        self.assertIn("フォルダが見えた", lines[2])
-        self.assertIn("1バイトも変わっていない", lines[3])
+        self.assertIn("つながりました", lines[0])
+        self.assertIn("ログインできました", lines[1])
+        self.assertIn("フォルダが見えました", lines[2])
+        self.assertIn("1バイトも変わっていません", lines[3])
 
     def test_cleans_up_its_own_test_file(self):
         before = sorted(p.name for p in self.dir.iterdir())
@@ -304,7 +304,7 @@ class TestSelfTest(_Base):
         ok, lines = F.self_test("127.0.0.1", self.srv.port, "cnc", "chigau",
                                 root=self.dir)
         self.assertFalse(ok)
-        self.assertIn("つながった", lines[0])      # ①は通る
+        self.assertIn("つながりました", lines[0])      # ①は通る
         self.assertTrue(lines[-1].startswith("★"))  # どこで止まったか分かる
 
     def test_nothing_listening_stops_at_the_first_step(self):

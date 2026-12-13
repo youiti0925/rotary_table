@@ -89,5 +89,5 @@ def choose_axes(products, probe, machine_voltage=""):
             used.add(pick)
             out.append({"axis": pick, "alternatives": alt, "why": why})
         else:
-            out.append({"axis": "", "alternatives": alt, "why": why + "が決まりません"})
+            out.append({"axis": "", "alternatives": alt, "why": (f"機械の容量が {eq} の軸に、使える軸がありません" if eq else why)})
     return out

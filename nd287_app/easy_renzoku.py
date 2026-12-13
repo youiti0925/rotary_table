@@ -84,7 +84,7 @@ class RenzokuMixin:
         row = QtWidgets.QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
-        head = QtWidgets.QLabel("フルクロのあと、続けてセミクロも測る？")
+        head = QtWidgets.QLabel("フルクロのあと、続けてセミクロも測りますか？")
         head.setObjectName("rz_once_head")
         head.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
         lay.addWidget(head)                                 # 見出しは上の行に（横にはみ出していた。2026-12-12 本物の画面）
@@ -167,9 +167,9 @@ class RenzokuMixin:
                 if self.poller is not None:
                     self.poller.resume()
             machine = r.get("stage")
-            note = "" if machine else ("機械の検出器の状態を読めませんでした" + (f"（{r.get('error')}）" if r.get("error") else ""))
+            note = "" if machine else ("機械の検出器の状態を読めませんでした" + (f"（{r.get('error')}）。" if r.get("error") else "。"))
         else:
-            note = "機械が見えないので、検出器の状態は読んでいません"
+            note = "機械とつながっていないので、検出器の状態は読んでいません。"
         self.ctx["rz_machine"], self.ctx["rz_machine_note"] = machine, note
         if not self.ctx.get("rz_first_user"):
             self.ctx["rz_first"] = RZ.default_first(plan["stages"], machine or self.rz_last_machine)
@@ -215,7 +215,7 @@ class RenzokuMixin:
             line = f"機械はいま「{RZ.STAGE_JA[m]}」の状態です。"
             col = "#17212B"
         else:
-            line = (self.ctx.get("rz_machine_note") or "機械の状態は、まだ読んでいません。") + "　フルクロから測るのを、はじめの選びにしてあります。"
+            line = (self.ctx.get("rz_machine_note") or "機械の状態は、まだ読んでいません。") + "　はじめは、フルクロから測るほうを選んであります。"
             col = "#8A6A00"
         lb = QtWidgets.QLabel(line)
         lb.setObjectName("rz_machine")
@@ -226,15 +226,15 @@ class RenzokuMixin:
             rel = RZ.relation(m, first["stage"])
             same_model = bool(unit >= 2 and model and model == self.ctx.get("rz_prev_model"))
             if unit >= 2 and rel == "same" and same_model:
-                msg, col = "このまま測れます。機械に書く・プログラムを送るは、飛ばします。", "#16864C"
+                msg, col = "このまま測れます。機械に書く・プログラムを送る手順は、飛ばします。", "#16864C"
             elif unit >= 2 and rel == "same":
-                msg, col = "型式が前の1台と違うので、機械に入れる所から進みます。", "#8A6A00"
+                msg, col = "型式が前の1台と違うので、機械に入れる手順から進みます。", "#8A6A00"
             elif unit >= 2 and rel == "switch":
                 msg, col = f"{RZ.STAGE_JA[first['stage']]}に切り替えます（{SWITCH_TEXT}）。", "#8A6A00"
             elif unit >= 2:
-                msg, col = "機械の状態を読めないので、飛ばさずに、機械に入れる所から進みます。", "#8A6A00"
+                msg, col = "機械の状態を読めないので、飛ばさずに、機械に入れる手順から進みます。", "#8A6A00"
             else:
-                msg, col = "最初の1台は、機械に入れる所から進みます。", "#5A6876"
+                msg, col = "最初の1台は、機械に入れる手順から進みます。", "#5A6876"
             n = QtWidgets.QLabel(msg)
             n.setObjectName("rz_note")
             n.setWordWrap(True)
@@ -347,7 +347,7 @@ class RenzokuMixin:
         if not rz.is_last:
             nx = rz.upcoming
             return (f"{cur['label']}が終わりました",
-                    [f"つぎは {nx['label']}（{RZ.STAGE_JA[nx['stage']]}）。", f"機械を切り替えます（{SWITCH_TEXT}）。",
+                    [f"つぎは {nx['label']}（{RZ.STAGE_JA[nx['stage']]}）です。", f"機械を切り替えます（{SWITCH_TEXT}）。",
                      "保存した結果は、そのまま残ります。"], f"つぎは{RZ.STAGE_JA[nx['stage']]} ▶")
         lines = [f"{cur['label']}が終わりました。", "ぜんぶ測り終わりました。"]
         if self.ctx.get("rz_return_answered") and not self.ctx.get("rz_return_mode"):

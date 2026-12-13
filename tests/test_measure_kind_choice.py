@@ -337,7 +337,7 @@ class TestPlanDiff(TestEasyMode):
         w.e_wheel.setValue(10.0)                                   # 登録は 5
         diff = w.easy_plan_diff()
         self.assertEqual([d[0] for d in diff], ["ホイール刻み"])
-        self.assertIn("登録と違う条件の確かめ", dlg._all_ctx()["missing"])
+        self.assertIn("登録と違う条件の確認", dlg._all_ctx()["missing"])
         dlg._enter(easy_mode.INDEX["fields"])
         self.assertIn("plan_diff", dlg._extra_widgets)
         dlg._extra_widgets["plan_reset"].click()
@@ -346,7 +346,7 @@ class TestPlanDiff(TestEasyMode):
         w.e_wheel.setValue(10.0)
         dlg._enter(easy_mode.INDEX["fields"])
         dlg._extra_widgets["plan_keep"].click()
-        self.assertNotIn("登録と違う条件の確かめ", dlg._all_ctx().get("missing") or ())
+        self.assertNotIn("登録と違う条件の確認", dlg._all_ctx().get("missing") or ())
 
 
 class TestEasyModelChangeClears(_Host):

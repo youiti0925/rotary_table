@@ -962,7 +962,7 @@ class Helper:
         if not data or len(data) > 4 * 1024 * 1024:
             raise FocasError("bad_args", message="書く中身が空か大きすぎます")
         if a.get("sha256") and hashlib.sha256(data).hexdigest() != a["sha256"]:
-            raise FocasError("bad_args", message="中身の指紋が合いません（送る途中で壊れました）")
+            raise FocasError("bad_args", message="中身が送る前と一致しません（送る途中で壊れました）")
         overwrite = a.get("overwrite") is True
         name = f"O{number}"
         # 状態の最終確認（アプリ側の確認とは別に、ヘルパーでも見る）
@@ -1008,7 +1008,7 @@ class Helper:
         data, _last, _end = fam.upload(self, 0, folder + exist["name"], float(PROG_READ_LIMIT), emit, exist["name"])
         head = app_head_comment(data)
         if not is_app_comment(head) or head != want:
-            raise FocasError("refused", message=f"O{number} はこのアプリが作ったものと確かめられないので消しません（頭: {head or 'なし'}）")
+            raise FocasError("refused", message=f"O{number} はこのアプリが作ったものと確かめられないので消しません（先頭のコメント: {head or 'なし'}）")
         fam.prog_delete(self, folder, exist["name"])
         return {"deleted": True, "name": exist["name"], "comment": head}
 

@@ -1582,7 +1582,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             small.addStretch(1)
             self.extra.addLayout(small)
             if c.get("saved_path"):
-                self._act_button("保存した場所を開く", self._open_folder)
+                ob = self._act_button("保存した場所を開く", self._open_folder)
+                ob.setObjectName("fallback")              # オレンジ（次にやること）が3つ並んでいた。開くだけのボタンは白（2026-12-13 流れの写真）
             if self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
                 self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":

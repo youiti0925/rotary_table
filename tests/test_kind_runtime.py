@@ -309,7 +309,10 @@ class TestHost(unittest.TestCase):
         w.sync_to_webapp = lambda *a, **k: None
         w.save_bs_file = lambda *a, **k: None
         w.save()
-        self.assertTrue((self.t / "save" / "NO" / "900.csv").exists())
+        # 上の繰り返しの最後が「傾斜再現性」。傾斜の CSV は末尾に _傾斜（回転と同じ名前にしない。2026-12-13 934d1dd）。
+        # 機番（社内の末尾の記号）はそのまま 900。
+        self.assertTrue((self.t / "save" / "NO" / "900_傾斜.csv").exists())
+        self.assertFalse((self.t / "save" / "NO" / "900.csv").exists())
 
     def fill_data_with(self, w):
         from nd287_app.export import SERIES_KEYS

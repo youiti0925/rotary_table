@@ -266,8 +266,10 @@ class TestHost(unittest.TestCase):
             w.on_model_entered()
             self.fill_data()
             w.easy_set_kind("セミ・モーター")
-            w._save_overwrite = True
-            w.save()
+            bs = self.t / "bs" / "TK"
+            bs.mkdir(parents=True, exist_ok=True)
+            (bs / "M100.BS").write_text("OLD", encoding="cp932")         # 上書きで「前のもの」を残す場面
+            w._ask_overwrite = lambda existing, x_name: "overwrite"
             w.save()
         finally:
             G.OB.save_file = real

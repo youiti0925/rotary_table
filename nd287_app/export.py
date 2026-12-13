@@ -39,9 +39,15 @@ def model_folder(model: str) -> str:
     return sanitize_filename(head or m or "その他")
 
 
-def build_save_path(root, model: str, machine_no: str) -> Path:
-    """保存先ルート＋型式＋機番 → 保存ファイルパス"""
-    return Path(root) / model_folder(model) / f"{sanitize_filename(machine_no)}.csv"
+TILT_MARK = "_傾斜"
+
+
+def build_save_path(root, model: str, machine_no: str, tilt: bool = False) -> Path:
+    """保存先ルート＋型式＋機番 → 保存ファイルパス。
+    傾斜の結果は名前の最後に「_傾斜」を付ける（2軸で傾斜と回転を両方測ったとき、同じ名前のCSVが
+    もう一方を上書きしないため。社内の機番末尾の記号は変えない。回転の名前は今までどおり。
+    今までの傾斜CSV（印なし）もそのまま読める＝読む側は中身（モード）で見分けていて、名前は使っていない）。"""
+    return Path(root) / model_folder(model) / f"{sanitize_filename(machine_no)}{TILT_MARK if tilt else ''}.csv"
 
 
 def judgement_texts(summary, temp_c, spec_map):

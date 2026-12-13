@@ -131,6 +131,15 @@ class TestSavePathRules(unittest.TestCase):
         path = build_save_path("/data", "RWE-200", "12345")
         self.assertEqual(path, Path("/data/RWE/12345.csv"))
 
+    def test_tilt_and_rotary_csv_do_not_share_a_name(self):
+        """2軸で傾斜と回転を両方測っても、CSVが同じ名前にならない（上書きしない）。社内の末尾の記号は変えない。"""
+        rot = build_save_path("/data", "TWA-200", "50015213I")
+        tilt = build_save_path("/data", "TWA-200", "50015213I", tilt=True)
+        self.assertNotEqual(rot, tilt)
+        self.assertEqual(rot.name, "50015213I.csv")
+        self.assertEqual(tilt.name, "50015213I_傾斜.csv")
+        self.assertEqual(tilt.with_name(f"{tilt.stem}_再現{tilt.suffix}").name, "50015213I_傾斜_再現.csv")
+
 
 class TestLoadCsv(unittest.TestCase):
     def test_save_load_roundtrip_with_meta(self):

@@ -19702,7 +19702,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except ValueError as e:
             QtWidgets.QMessageBox.warning(self, "セーブ", f"機番の末尾が作れません: {e}")
             return
-        path = build_save_path(root, self.e_model.text(), file_no)
+        path = build_save_path(root, self.e_model.text(), file_no, tilt=self.is_tilt())
         if self.view_kind == "repeat" and path.exists():
             # 同じ機番の分割を先に保存してある（分割→続けて再現性）: 再現性の結果で分割のCSVを上書きしない。
             # 合体測定と同じ名前（機番_再現.csv）に保存する（2026-12-13 流れの写真で見つかった行き止まり）
@@ -19721,7 +19721,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 break
             n = self.suffix_sel.ng + 1
             while n < 99 and self.save_existing_files(
-                    build_save_path(root, self.e_model.text(), machine_no + self._suffix_with_ng(n)),
+                    build_save_path(root, self.e_model.text(), machine_no + self._suffix_with_ng(n), tilt=self.is_tilt()),
                     machine_no + self._suffix_with_ng(n)):
                 n += 1
             x_name = machine_no + self._suffix_with_ng(n)
@@ -19730,7 +19730,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.suffix_sel.ng = n
                 self._suffix_sync_panels()
                 file_no = self.save_file_no()
-                path = build_save_path(root, self.e_model.text(), file_no)
+                path = build_save_path(root, self.e_model.text(), file_no, tilt=self.is_tilt())
                 continue
             if choice != "overwrite":
                 self.statusBar().showMessage("セーブを中止しました（上書きしていません。機番か末尾を変えて、もう一度セーブしてください）")

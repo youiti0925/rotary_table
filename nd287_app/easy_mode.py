@@ -687,6 +687,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         foot.addWidget(self.b_skip)
         self.lbl_count = QtWidgets.QLabel("")
         self.lbl_count.setStyleSheet("color:#5A6876; font-size:13px;")
+        # 下の行が横に伸びて窓の最小幅を押し上げないよう、狭いときはこの数の表示を縮める（会社PCの字では 1053>1024 だった）
+        self.lbl_count.setMinimumWidth(60)
         foot.addWidget(self.lbl_count)
         foot.addStretch(1)
         self.b_next = QtWidgets.QPushButton("次へ ▶")

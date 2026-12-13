@@ -2444,6 +2444,7 @@ class MachineInPanel(QtWidgets.QWidget):
         if not self.rows:
             ctl = M.controller_of(self.planner.controllers(), self.unit)
             self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors())
+            self._keep_last_axes()
             self._refresh_semi()
         self._set_bands([])
         self.lbl_title.setText("決まったこと")
@@ -2555,6 +2556,23 @@ class MachineInPanel(QtWidgets.QWidget):
         self._btn("決める", self._render, "back")
         if render is False:
             return
+
+    def _keep_last_axes(self):
+        """同じ号機で続けて測るとき（再現性・もう片方）、前の回に決めた軸をそのまま使う。
+        2回目に軸が決まらず、1回目と違う軸（傾斜も回転も Z軸など）を選べてしまっていた（2026-12-13 流れ2の写真）。"""
+        last = self.env.get("last_axes") or {}
+        if not last or str(last.get("unit") or "") != str(self.unit or ""):
+            return
+        want = {str(k): str(a) for k, a in (last.get("axes") or []) if a}
+        for k, r in enumerate(list(self.rows or [])):
+            a = want.get(str(r.get("kind") or ""))
+            if a and r.get("axis") != a:
+                try:
+                    self.rows = M.change_axis(self.rows, k, a, self.rd["probe"])
+                except Exception:
+                    continue
+                self.rows[k]["why"] = f"前の回と同じ {a}軸（同じ号機で続けて測るため）"
+                self.rows[k]["confirm"] = False
 
     def _apply_axis(self, k, axis):
         if not axis:

@@ -229,3 +229,25 @@ class TestNormalWizard(PanelBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestKeepLastAxes(unittest.TestCase):
+    """同じ号機で続けて測るとき、前の回に決めた軸を使う（2026-12-13 流れ2: 2回目に傾斜も回転も Z軸を選べた）。"""
+
+    def test_keeps_previous_axes_on_same_unit(self):
+        from types import SimpleNamespace
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        probe = {"axes": {1: {"motor_id": "", "amr": "25"}, 2: {"motor_id": "", "amr": "25"},
+                          3: {"motor_id": "", "amr": "45"}, 4: {"motor_id": "", "amr": "85"}}}
+        prods = [{"kind": "傾斜", "cap": "", "voltage": "200V", "motor_id": "", "values": {}},
+                 {"kind": "回転", "cap": "", "voltage": "200V", "motor_id": "", "values": {}}]
+        rows = M.decide_rows(prods, probe, None)
+        self.assertEqual([r["axis"] for r in rows], ["", ""])             # 容量が分からない: 決まらない
+        fake = SimpleNamespace(env={"last_axes": {"unit": "31", "axes": [["傾斜", "Z"], ["回転", "A"]]}},
+                               unit="31", rows=rows, rd={"probe": probe})
+        MachineInPanel._keep_last_axes(fake)
+        self.assertEqual([r["axis"] for r in fake.rows], ["Z", "A"])
+        fake2 = SimpleNamespace(env={"last_axes": {"unit": "23", "axes": [["傾斜", "Z"]]}},
+                                unit="31", rows=M.decide_rows(prods, probe, None), rd={"probe": probe})
+        MachineInPanel._keep_last_axes(fake2)                              # 号機が違えば使わない
+        self.assertEqual([r["axis"] for r in fake2.rows], ["", ""])

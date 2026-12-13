@@ -3769,6 +3769,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"))
             if self.ctx.get("other_preset"):               # 2軸のもう片方: 同じ製品・測る方を入れて始める
                 env = dict(env, preset=self.ctx.pop("other_preset"))
+                if self.ctx.get("last_axes"):
+                    env["last_axes"] = self.ctx["last_axes"]
             else:
                 try:                                       # 型式を先に入れて測り方（回転／傾斜）を決めてきた: 製品の頁で聞き直さない
                     if self.host.e_model.text().strip():
@@ -3843,6 +3845,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
         self.ctx["connect_both"] = bool(res.get("connect_both"))   # 続けて再現性・もう片方を測るとき、同じつなぎ方で始める
+        if res.get("axes") and res.get("unit"):            # 決めた軸も覚える（2回目で、1回目と違う軸を選べてしまっていた。2026-12-13 流れ2の写真）
+            self.ctx["last_axes"] = {"unit": str(res["unit"]), "axes": [list(x) for x in res["axes"]]}
         if res.get("measure_kind"):                        # 2軸: 測った方を覚える（おつかれさまで「次にもう片方を測る」を出す）
             done = list(self.ctx.get("two_axis_done") or [])
             if res["measure_kind"] not in done:

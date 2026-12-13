@@ -2331,6 +2331,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addWidget(sp)
             self._cond_spins[name] = sp
         self.lbl_cond = QtWidgets.QLabel("")
+        self.lbl_cond.setWordWrap(True)
         self.lbl_cond.setStyleSheet("background:#FFF3CF; color:#7A5200; padding:6px; font-size:15px; font-weight:700;")
         self.extra.addWidget(self.lbl_cond)
         self._cond_summary(sid)
@@ -2354,6 +2355,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.host.easy_cond_set(name, v)
         except Exception as e:
             self._notice = f"入れられませんでした: {e}"
+        else:
+            if self.ctx.get("cond_once_flow") and not self._range_pending():
+                self._tell_now_cond_once()                   # 今回だけの条件: 入れた直後に、上の帯の「条件」を「手で入れた（登録なし）」にする
         self._cond_summary(STEPS[self.i]["id"])
         self._refresh()
 

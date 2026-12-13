@@ -2322,6 +2322,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addWidget(sp)
             self._cond_spins[name] = sp
         self.lbl_cond = QtWidgets.QLabel("")
+        self.lbl_cond.setWordWrap(True)
         self.lbl_cond.setStyleSheet("background:#FFF3CF; color:#7A5200; padding:6px; font-size:15px; font-weight:700;")
         self.extra.addWidget(self.lbl_cond)
         self._cond_summary(sid)

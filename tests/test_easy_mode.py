@@ -1170,6 +1170,19 @@ class TestDialog(unittest.TestCase):
                     A.cond_dial(marks=[0, 90, 180, 270]), A.cond_drawer()):
             self.assertTrue(QtSvg.QSvgRenderer(QtCore.QByteArray(svg.encode("utf-8"))).isValid())
 
+    def test_count_label_not_clipped_when_narrow(self):
+        """窓を最小まで狭めても、下の行の「2 ／ 3」が切れない（章の名前は略して数だけにする）。"""
+        dlg, host, poller = self.make(S())
+        dlg._enter(F.INDEX["params_manual"])
+        dlg.resize(dlg.minimumSizeHint().width(), 600)
+        dlg.show()
+        self.app.processEvents()
+        lb = dlg.lbl_count
+        self.assertLessEqual(lb.fontMetrics().horizontalAdvance(lb.text()), lb.width(), lb.text())
+        self.assertRegex(lb.text(), r"\d+ ／ \d+$")
+        host.capturing = False
+        dlg.close()
+
     def test_fits_small_screens(self):
         dlg, host, poller = self.make(S())
         for sid in F.INDEX:

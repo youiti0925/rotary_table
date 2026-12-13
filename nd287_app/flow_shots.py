@@ -343,6 +343,21 @@ def run(settings, out, say, pump, inside, Poller):
                     raise Stuck(f"頁が進みません: {F.page_name()}")
         raise Stuck("頁が多すぎます（止まらない）")
 
+    def cond_div_fill(F):
+        """傾斜の「分割の条件」: 登録が無いので「どこから・どこまで」は空欄で出る（仮の数字は入れない）。人が入れてから「次へ」。
+        撮影用の例の値（0° から 90°）を入れる。"""
+        sp = getattr(F.d, "_cond_spins", {}) or {}
+        if "wstart" in sp and getattr(F.d, "_cond_pending_range", False):
+            sp["wstart"].setValue(0.0)
+            sp["wend"].setValue(90.0)
+            pump(10)
+            F.did("「どこから」に 0、「どこまで」に 90 を入れた（撮影用の例。空欄で出ていた）")
+            F.snap()
+        txt, i0 = F.press_next()
+        F.did(f"「{txt}」を押した")
+        if F.d.i == i0:
+            raise Stuck(f"頁が進みません: {F.page_name()}")
+
     def pick_unit(p, unit=UNIT):
         for r in range(p.lst_unit.count()):
             if p.lst_unit.item(r).data(0x0100) == unit:
@@ -649,7 +664,7 @@ def run(settings, out, say, pump, inside, Poller):
             pump(20)
             F.snap()
             F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（この型式は登録が無いので、まず今回だけ手で入れて測る）")
-            drive(F, {}, ("machine_in",))
+            drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
             wizard_drive(F)
             F.poller.set(aut=0, run=0, emergency=0, detached=[])
             drive(F, post_handlers(), ("finish",))
@@ -789,7 +804,7 @@ def run(settings, out, say, pump, inside, Poller):
                 F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（この型式は登録が無いので、まず今回だけ手で入れて測る）")
             except Stuck:
                 say("　（「今回だけ手で入れる」は出ませんでした。この型式に登録があるのかもしれません）")
-            drive(F, {}, ("machine_in",))
+            drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
             wizard_drive(F)
             F.poller.set(aut=0, run=0, emergency=0, detached=[])
             drive(F, post_handlers(), ("finish",))

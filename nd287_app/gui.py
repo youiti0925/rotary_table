@@ -18112,11 +18112,23 @@ class MainWindow(QtWidgets.QMainWindow):
     def easy_cond_set(self, key, val):
         w = getattr(self, self._EASY_COND[key])
         w.setValue(int(val) if key in ("blocks", "repeats") else float(val))
+        if key in ("wstart", "wend"):             # 傾斜の範囲は、人が「どこから」「どこまで」の両方を入れたときに決まる（仮の数字では決まらない）
+            got = getattr(self, "_easy_range_set", None)
+            if got is None:
+                got = self._easy_range_set = set()
+            got.add(key)
+            if {"wstart", "wend"} <= got:
+                self._tilt_range_ok = True
+
+    def easy_tilt_range_pending(self):
+        """傾斜の測る範囲がまだ決まっていない（登録も、人の入力も無い）か。はじめてモードの「分割の条件」が、仮の数字を見せず空欄にする。"""
+        return bool(self.is_tilt() and not self._tilt_range_ok)
 
     def easy_cond_mode(self, kind, tilt):
         """何を測るか（division／repeat／one）と回転か傾斜かを、測定の画面のモードに入れる。
         そのあと型式の登録を読み直す（登録があれば、その値が入る）。"""
         from .wizard_programs import MODE_FOR
+        self._easy_range_set = set()               # 傾斜の範囲を入れ直す（前の入力は引き継がない）
         self.mode_combo.setCurrentText(MODE_FOR[kind][1 if tilt else 0])
         self.on_model_entered()
 
@@ -18648,7 +18660,8 @@ class MainWindow(QtWidgets.QMainWindow):
             f"型式 {model} の傾斜の測る範囲が、測定条件の表に登録されていません。\n"
             f"画面の {self.e_wstart.value():g}° 〜 {self.e_wend.value():g}° は、仮に入っている数字です。\n\n"
             "測る範囲は製品の使い方（客先の仕様）で決まり、機械のパラメータの範囲と同じとは限りません。\n"
-            "この範囲で測りますか？（違うときは［いいえ］を押して、開始角度・終了角度を直してください）",
+            "この範囲で測りますか？（違うときは［いいえ］を押して、画面の「開始角度」「終了角度」を入れ直してください。"
+            "はじめてモードでは、測り方を決める頁の「どこから」「どこまで」で入れます）",
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
         if ans != QtWidgets.QMessageBox.Yes:
             return False

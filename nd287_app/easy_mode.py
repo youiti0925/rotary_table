@@ -1530,6 +1530,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif sid == "cond_done":
             if self.ctx.get("cond_once_flow"):
                 self.ctx["cond_once"] = self._model_text()
+                self._tell_now_cond_once()                       # 上の帯の「条件」も「手で入れた（登録なし）」にする
                 lines = ["今回だけ、この値で測ります。", "登録はしていません（次に同じ型式を測るときは、また聞きます）。"]
             else:
                 lines = list(self.ctx.get("cond_msgs") or []) + ["次から、この型式を入れると自動で入ります。"]
@@ -2292,7 +2293,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         key = "cond_div_tilt" if (sid == "cond_div" and tilt) else sid
         self._cond_spins = {}
         vals = self._cond_get()
+        pending = bool(tilt and sid == "cond_div" and self._range_pending())
+        self._cond_pending_range = pending
         for name, label, help_ in self._COND_FIELDS[key]:
+            if pending and name in ("wstart", "wend"):
+                help_ = ("傾斜の" + ("開始" if name == "wstart" else "終了") + "角度です。測る範囲は客先の仕様（製品の使い方）で決まります。"
+                         "この型式は登録が無いので、ここで入れてください。")
             lb = QtWidgets.QLabel(label + ("　" + help_ if help_ else ""))
             lb.setStyleSheet("color:#5A6876; font-size:13px;")
             lb.setWordWrap(True)
@@ -2303,7 +2309,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             sp.setRange(0 if integer or name in ("wheel", "worm", "range") else -3600, 999 if integer else 3600)
             if not integer:
                 sp.setDecimals(3)
-            sp.setValue(int(vals.get(name, 0)) if integer else float(vals.get(name, 0)))
+            if pending and name in ("wstart", "wend"):
+                sp.setSpecialValueText("（入れてください）")      # 仮の数字は見せない。入れるまで空欄のまま
+                sp.setValue(sp.minimum())
+            else:
+                sp.setValue(int(vals.get(name, 0)) if integer else float(vals.get(name, 0)))
             sp.setMaximumWidth(220)
             sp.setMinimumSize(180, 38)
             no_wheel(sp)                     # 数字が小さくて読みにくかった（2026-12-12 本物の画面）
@@ -2316,7 +2326,21 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.extra.addWidget(self.lbl_cond)
         self._cond_summary(sid)
 
+    def _tell_now_cond_once(self):
+        try:
+            self.host.now.set(cond_once=self._model_text())
+        except Exception:
+            pass
+
+    def _range_pending(self):
+        try:
+            return bool(self.host.easy_tilt_range_pending())
+        except Exception:
+            return False
+
     def _cond_changed(self, name, v):
+        if name in ("wstart", "wend") and getattr(self, "_cond_pending_range", False) and v <= -3599:
+            return                                         # 空欄（入れてください）のまま
         try:
             self.host.easy_cond_set(name, v)
         except Exception as e:
@@ -2329,7 +2353,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if sid == "cond_div" and self.ctx.get("cond_tilt"):     # 傾斜: どこから〜どこまでを刻みで（360 で割らない）
             w = g.get("wheel") or 0
             a, b = g.get("wstart") or 0, g.get("wend") or 0
-            if w and b > a:
+            if self._range_pending():
+                txt = "どこから・どこまでを入れてください（この型式は登録が無いので、仮の数字は入れていません）"
+            elif w and b > a:
                 n = int(round((b - a) / w)) + 1
                 txt = f"{a:g}° から {b:g}° まで {w:g}° ごと ＝ {n} か所"
             else:
@@ -3213,6 +3239,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         else:
             enabled = bool(done)
             go = enabled
+        if sid == "cond_div" and self.ctx.get("cond_tilt") and self._range_pending():
+            label, enabled, go = "どこから・どこまでを入れてください", False, False
         if sid == "machine_in" and done:
             go = True
         nx.setText(label)
@@ -3724,7 +3752,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                        set_prep=lambda k, v: self.ctx.__setitem__(k, v),
                        # プログラムを送る頁の「カスタマイズ」: 主画面の測る中身を読む・変える・今回だけにする・登録する
                        cond_get=self.host.easy_cond_get, cond_set=self.host.easy_cond_set,
-                       set_cond_once=lambda: self.ctx.__setitem__("cond_once", self._model_text()),
+                       set_cond_once=lambda: (self.ctx.__setitem__("cond_once", self._model_text()), self._tell_now_cond_once()),
                        cond_register=lambda tilt: self.host.easy_cond_register(self._default_cond_kind(), bool(tilt)))   # ファナック以外・つながらない: 手で打つへ
             if hasattr(self.host, "easy_once_masters"):
                 env = dict(env, once_masters=self.host.easy_once_masters)

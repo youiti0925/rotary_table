@@ -16037,6 +16037,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.is_repeat() or self.is_combined():
             r = KR.K.repeat(rec)
             if r:
+                self._tilt_rep_guess = False
                 self.e_blocks.setValue(r["blocks_n"])
                 self.e_repeats.setValue(r["repeats"])
                 self.e_rstart.setValue(r["start"])
@@ -18022,6 +18023,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 blocks = []
             if blocks:
                 cond.append("再現性: " + "・".join(f"{b:g}°" for b in blocks) + f" の {len(blocks)} か所に、{self.e_repeats.value()} 回ずつ")
+                if self.is_tilt() and getattr(self, "_tilt_rep_guess", False) and not getattr(self, "_easy_rep_set", False):
+                    # 傾斜の再現性は、位置は分割の範囲の中（登録 209 型式のうち 152 で同じ）。箇所数は型式で 3〜7 と違う（5 が 88・4 が 72・6 が 35）。
+                    # 登録が無いときの箇所数は決めつけない（2026-12-13 コーディネーター経由の指摘・利用者 12-05「箇所数は再現データから分かる」）
+                    cond.append(f"（箇所数 {len(blocks)}・回数 {self.e_repeats.value()} は画面の初めの値です。登録が無いので、過去の再現データと違えば直してください）")
         usual = ""
         try:
             from . import live_guide as LG, live_guide_ui
@@ -18142,6 +18147,7 @@ class MainWindow(QtWidgets.QMainWindow):
             pass
         self._easy_range_set = set()               # 初めの値を入れ直しただけで、人の入力ではない
         self._easy_rep_set = False
+        self._tilt_rep_guess = False
         self._tilt_range_ok = False
 
     def easy_cond_get(self):
@@ -18171,6 +18177,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         self.e_rstart.setValue(lo)
         self.e_rend.setValue(hi)
+        self._tilt_rep_guess = True                  # 箇所数・回数は登録でも人の入力でもない（画面の初めの値）。画面にそう出す
         return True
 
     def easy_tilt_range_pending(self):

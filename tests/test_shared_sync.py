@@ -233,7 +233,7 @@ class TestDisconnected(Base):
         self.assertEqual(kind, "warn")
         self.assertIn("共有サーバーにつながっていません（", text)
         self.assertIn("時点のデータで動いています）", text)
-        self.assertIn("送っていない登録 1 件", text)
+        self.assertIn("送っていないもの 1 件（つながったら自動で送ります）", text)
         self.assertEqual(read_csv(self.pc1 / "マスタ" / "a.csv")[2], ["RT-5", "5"])     # このPCの登録は残る
         hidden.rename(self.server)                                                # つながった
         rep = self.sync(self.pc1)

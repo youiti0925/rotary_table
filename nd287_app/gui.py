@@ -47,6 +47,7 @@ from .analysis import (
     summarize,
 )
 from . import iso230
+from . import outbox as OB
 from . import axis_gate
 from .pcorr import apply_compensation, compensation_table
 from .bs_format import (SECTION_TO_SERIES, data_to_doc, doc_to_data, load_bs,
@@ -19610,8 +19611,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 names.append(self.bs_dir(bs_root) / (stem + (".KS" if self.is_tilt() else ".BS")))
             if self.view_kind == "repeat" or (self.view_kind == "combined" and self.has_repeat_data()):
                 names.append(self.bs_dir(bs_root) / (stem + (".RSK" if self.is_tilt() else ".RS")))
+        waiting = OB.pending_dests(app_dir())          # このPCに預けてあって、まだ送っていない検査表
+        bs_ok = None
         for p_ in names:
-            if p_.exists() and p_ not in out:
+            if p_ in out:
+                continue
+            if bs_root and str(p_).startswith(str(self.bs_dir(bs_root))):
+                if str(p_) in waiting:
+                    out.append(p_)
+                    continue
+                if bs_ok is None:                       # 切れた網で長く待たないよう、つながっているかを先に見る
+                    bs_ok = OB._reachable(bs_root)
+                if not bs_ok:
+                    continue
+            if p_.exists():
                 out.append(p_)
         return out
 
@@ -19661,6 +19674,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "セーブ", f"機番の末尾が作れません: {e}")
             return
         path = build_save_path(root, self.e_model.text(), file_no)
+        self._save_overwrite = False
         # 同じ名前のファイル（CSV・再現性CSV・検査表 .BS/.KS/.RS/.RSK）が1つでもあれば、必ず聞く（黙って上書きしない）。
         # 既定は「上書きしない」。精度NGの測り直しなら、-X の数字を +1 した名前も同じ画面で選べる。
         for _guard in range(120):
@@ -19683,6 +19697,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if choice != "overwrite":
                 self.statusBar().showMessage("セーブを中止しました（上書きせず。機番か末尾を変えて、もう一度セーブしてください）")
                 return
+            self._save_overwrite = True                  # 人が上書きを選んだ（送り待ちで送るときも上書きしてよい）
             break
         meta = self.build_meta()
         if kind:
@@ -19763,9 +19778,32 @@ class MainWindow(QtWidgets.QMainWindow):
 
         def work():
             ok, message = sync.push_document(doc_id, document)
+            if not ok and OB.web_retry(message):            # 網が切れていた: 預けて、つながったら送る
+                try:
+                    OB.put_web(app_dir(), doc_id, document, label=f"Web {doc_id}")
+                    message += "（このPCに預けました。つながったら自動で送ります）"
+                except OSError:
+                    pass
             self._sync_done.emit(message)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _put_legacy(self, path, writer, bs_root, ext):
+        """検査表（.BS/.KS/.RS/.RSK）を、まずこのPCの送り待ちに書いてから検査表のフォルダへ送る（outbox.py）。
+        つながっていなければ預けたままにして、つながったら自動で送る（2026-12-13 ゆうさん）。"""
+        from . import shared_ui
+        ok, notes = OB.save_file(app_dir(), path, writer, root=bs_root,
+                                 overwrite=bool(getattr(self, "_save_overwrite", False)),
+                                 shared_backup=shared_ui.shared_backup(self.settings), label=Path(path).name)
+        if ok:
+            self.statusBar().showMessage(f"{self.statusBar().currentMessage()} ／ {ext}も保存: {path}")
+        else:
+            self.statusBar().showMessage(                     # 短く（右の札に隠れないように。場所は札の吹き出しに出る）
+                f"保存しました（{ext}は検査表のフォルダにつながらないので、このPCに預けました。つながったら自動で送ります）")
+        for t in notes:
+            QtWidgets.QMessageBox.information(self, "セーブ", t)
+        if getattr(self, "_shared_panel", None) is not None:
+            self._shared_panel.soon()
 
     def save_bs_file(self, machine_no, summary):
         """旧形式(.BS)を併せて保存する（検査表システム互換、分割測定のみ）"""
@@ -19794,11 +19832,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 worm_n=self.master_cond["n_w"] if self.master_cond else 1,
             )
             bs_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}.BS"
-            bs_path.parent.mkdir(parents=True, exist_ok=True)
-            save_bs(bs_path, doc)
-            self.statusBar().showMessage(
-                f"{self.statusBar().currentMessage()} ／ .BSも保存: {bs_path}"
-            )
+            self._put_legacy(bs_path, lambda p: save_bs(p, doc), bs_root, ".BS")
         except Exception as e:
             QtWidgets.QMessageBox.warning(
                 self, "セーブ", f".BS（旧形式）の保存に失敗しました（CSVは保存済み）:\n{e}"
@@ -19826,10 +19860,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 operator=self.e_operator.text().strip(),
             )
             rs_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}{ext}"
-            rs_path.parent.mkdir(parents=True, exist_ok=True)
-            save_rs(rs_path, doc)
-            self.statusBar().showMessage(
-                f"{self.statusBar().currentMessage()} ／ {ext}も保存: {rs_path}")
+            self._put_legacy(rs_path, lambda p: save_rs(p, doc), bs_root, ext)
         except Exception as e:
             QtWidgets.QMessageBox.warning(
                 self, "セーブ",
@@ -20046,11 +20077,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 order=order,
             )
             ks_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}.KS"
-            ks_path.parent.mkdir(parents=True, exist_ok=True)
-            save_ks(ks_path, doc)
-            self.statusBar().showMessage(
-                f"{self.statusBar().currentMessage()} ／ .KSも保存: {ks_path}"
-            )
+            self._put_legacy(ks_path, lambda p: save_ks(p, doc), bs_root, ".KS")
         except Exception as e:
             QtWidgets.QMessageBox.warning(
                 self, "セーブ", f".KS（旧形式）の保存に失敗しました（CSVは保存済み）:\n{e}"

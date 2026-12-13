@@ -763,6 +763,26 @@ def pending_local(app_dir):
     return out
 
 
+def pending_data(settings, app_dir):
+    """このPCで保存して、まだ共有へ送れていない測定データ・機械から取ったBASIC・機械の控えの名前（共有には触らない）。
+    前に共有と合わせたときの記録（共有サーバーの状態.json）と、今のファイルの大きさ・時刻を比べる。"""
+    app_dir = Path(app_dir)
+    state = load_state(app_dir)
+    out = []
+    pairs = [(data_folder(settings, app_dir), "data")]
+    pairs += [(app_dir / d, f"basic:{d}") for d in (BASIC_DIR, MACHINE_BASIC_DIR)]
+    pairs.append((backup_folder(settings, app_dir), "backup"))
+    for local, key in pairs:
+        if local is None:
+            continue
+        known = state.get(key) or {}
+        for rel, st in _walk(local).items():
+            k = known.get(rel) or {}
+            if k.get("l") != st:
+                out.append(rel)
+    return out
+
+
 def when_text(iso):
     """'2026-12-08T22:10:05' → '12月8日 22時10分'。無ければ '前の写し'。"""
     try:
@@ -772,19 +792,24 @@ def when_text(iso):
         return ""
 
 
-def status_text(rep, pending=()):
-    """画面の下に出す文（短い文, 色 'ok'/'warn'）。"""
+def status_text(rep, pending=(), unsent=0, outbox=0):
+    """画面の下に出す文（短い文, 色 'ok'/'warn'）。
+    pending＝送っていない登録（マスタ）の名前、unsent＝送っていない測定データなどの数、
+    outbox＝送り待ち（検査表・Web。outbox.py）の数。どれも、つながったら自動で送る。"""
+    n_wait = len(pending) + int(unsent or 0) + int(outbox or 0)
+    wait = f"送っていないもの {n_wait} 件（つながったら自動で送ります）" if n_wait else ""
     if rep.error == "使わない設定":
-        return "", "ok"
+        return (f"送り待ち {outbox} 件（つながったら自動で送ります）", "warn") if outbox else ("", "ok")
     if not rep.connected:
         when = when_text(rep.last_ok)
         t = (f"共有サーバーにつながっていません（{when}時点のデータで動いています）" if when
              else "共有サーバーにつながっていません（このPCのデータで動いています）")
-        if pending:
-            t += f"・送っていない登録 {len(pending)} 件（つながったら送ります）"
+        if wait:
+            t += "・" + wait
         return t, "warn"
-    if rep.pending:
-        return f"共有サーバー: 送れていないもの {len(rep.pending)} 件（次に送ります）", "warn"
+    n_now = len(rep.pending) + int(outbox or 0)
+    if n_now:
+        return f"共有サーバー: 送れていないもの {n_now} 件（次に送ります）", "warn"
     when = when_text(rep.last_ok)
     return (f"共有サーバー: {when}に最新" if when else "共有サーバー: つながっています"), "ok"
 

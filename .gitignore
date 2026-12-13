@@ -33,3 +33,7 @@ focas_helper.log
 製品の一覧索引.json.tmp
 写真/
 nd287_app/_build_info.py
+送り待ち/
+tools/_一時/
+tools/切れたときの保存_写真/
+tools/切れたときの保存_結果.txt

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
+from . import outbox as OB
 from . import shared_sync as SS
 from .settings import app_dir
 
@@ -66,8 +67,12 @@ class SharedPanel(QtCore.QObject):
         self._n = 0
         self._reload_later = False
         self._shown_notes = set()
+        self._unsent = []                 # 送っていない測定データなど（つながっていないとき）
+        self._outbox = 0                  # 送り待ち（検査表・Web）の数
         self.lbl = QtWidgets.QLabel("")
         self.lbl.setObjectName("sharedStatus")
+        self.lbl.setCursor(QtCore.Qt.PointingHandCursor)            # 押すと、送っていないもの・USB に写す窓
+        self.lbl.mousePressEvent = lambda _e: self.open_carry()
         self.btn_update = QtWidgets.QPushButton("新しい版があります ▶ 入れ直す")
         self.btn_update.setStyleSheet("background:#FDE047; color:#1F2937; font-weight:bold;")
         self.btn_update.setVisible(False)
@@ -86,7 +91,7 @@ class SharedPanel(QtCore.QObject):
 
     def show_report(self, rep):
         pending = SS.pending_local(app_dir()) if not rep.connected else ()
-        text, kind = SS.status_text(rep, pending)
+        text, kind = SS.status_text(rep, pending, unsent=len(self._unsent), outbox=self._outbox)
         self.lbl.setText(text)
         self.lbl.setVisible(bool(text))
         # 下の帯の色はテーマで違う（ネイビーでは濃い紺）。どのテーマでも読めるよう、札の地の色も決める
@@ -100,10 +105,20 @@ class SharedPanel(QtCore.QObject):
             tip.append(f"いまの様子: {rep.error}（このPCに写してあるデータで動いています。つながると自動で合わせます）")
         for n in pending:
             tip.append(f"まだ送っていない: {n}")
+        for n in self._unsent[:20]:
+            tip.append(f"まだ送っていない: {n}")
+        if len(self._unsent) > 20:
+            tip.append(f"…ほか {len(self._unsent) - 20} 件")
+        try:
+            for n in OB.labels(app_dir())[:20]:
+                tip.append(f"送り待ち（このPCに預けてあります）: {n}")
+        except OSError:
+            pass
         for n, why in rep.pending:
             tip.append(f"送れていない: {n}（{why}）")
         for t in rep.notes:
             tip.append(t)
+        tip.append("押すと、送っていないものの一覧と「USB などに写す」が出ます")
         self.lbl.setToolTip("\n".join(tip))
 
     # ----- 合わせる -----
@@ -127,12 +142,27 @@ class SharedPanel(QtCore.QObject):
             except Exception as e:                       # 共有の失敗でアプリを落とさない
                 rep, upd = SS.Report(), ""
                 rep.error = f"{type(e).__name__}: {e}"
-            self.done.emit((rep, upd))
+            sent = 0
+            try:                                         # 送り待ち（検査表・Web）を送ってみる。つながっていなければ置いたまま
+                sent, left, notes = OB.flush(app_dir(), self.settings, shared_backup=shared_backup(self.settings, rep))
+                rep.notes.extend(notes)
+                if sent:
+                    SS.log(app_dir(), f"送り待ちを送った: {sent} 件（残り {left} 件）")
+            except Exception as e:
+                left = OB.count(app_dir()) if OB.folder(app_dir()).is_dir() else 0
+                SS.log(app_dir(), f"送り待ちを送れませんでした: {type(e).__name__}: {e}")
+            try:
+                unsent = SS.pending_data(self.settings, app_dir()) if (not rep.connected and SS.enabled(self.settings)) else []
+            except Exception:
+                unsent = []
+            self.done.emit((rep, upd, unsent, left, sent))
         threading.Thread(target=work, daemon=True).start()
 
     def _on_done(self, payload):
         self._busy = False
-        rep, upd = payload
+        rep, upd, self._unsent, self._outbox, sent = payload
+        if sent:
+            self.win.statusBar().showMessage(f"このPCに預けてあった {sent} 件を送りました", 30000)
         if not rep.connected and not rep.last_ok:
             rep.last_ok = self.rep.last_ok
         self.rep = rep
@@ -161,6 +191,12 @@ class SharedPanel(QtCore.QObject):
         except Exception:
             return False
 
+    # ----- USB などで持ち運ぶ（carry.py） -----
+
+    def open_carry(self):
+        CarryDialog(self.win, self.settings, connected=bool(self.rep.connected)).exec()
+        self.tick(data=True)
+
     # ----- 入れ直す -----
 
     def on_update(self):
@@ -184,10 +220,97 @@ class SharedPanel(QtCore.QObject):
         QtWidgets.QApplication.instance().quit()
 
 
-def attach(win, settings, rep):
-    """測定の画面に共有サーバーの表示をつける（run() から。試験で作る画面にはつけない）。"""
-    if not SS.enabled(settings):
+class CarryDialog(QtWidgets.QDialog):
+    """送っていないものの一覧と、USB などに写す・USB などから共有へ送る（2026-12-13 ゆうさん）。"""
+
+    def __init__(self, parent, settings, connected=False):
+        super().__init__(parent)
+        from . import carry
+        self.carry, self.settings = carry, settings
+        self.setWindowTitle("送っていないもの")
+        v = QtWidgets.QVBoxLayout(self)
+        what = carry.what_to_carry(settings, app_dir())
+        n = carry.count(what)
+        head = QtWidgets.QLabel(
+            f"このPCで保存して、まだ送っていないもの: {n} 件\n"
+            + ("つながっているので、自動で送ります（1分ごと）。" if connected else
+               "共有サーバー・検査表のフォルダにつながったら、自動で送ります。\n"
+               "ずっとつながらないときは、USB などに写して、つながるPCで「USB などから共有へ送る」を押してください。"))
+        head.setWordWrap(True)
+        v.addWidget(head)
+        lst = QtWidgets.QListWidget()
+        for x in what["送り待ち"]:
+            lst.addItem(f"検査表など: {x}")
+        for tag, rel in what["ファイル"]:
+            lst.addItem(f"{tag}: {rel}")
+        for x in what["マスタ"]:
+            lst.addItem(f"登録（マスタ）: {x}")
+        lst.setMinimumSize(560, 220)
+        v.addWidget(lst)
+        row = QtWidgets.QHBoxLayout()
+        self.b_out = QtWidgets.QPushButton("USB などに写す…")
+        self.b_out.setEnabled(n > 0)
+        self.b_out.setToolTip("写しても、このPCからは消しません。つながれば、このPCからもふだんどおり送ります（同じものは2回入りません）")
+        self.b_out.clicked.connect(self.write_out)
+        self.b_in = QtWidgets.QPushButton("USB などから共有へ送る…")
+        self.b_in.setToolTip("ほかのPCで写した「ND287_持ち出し_…」を、このPCから共有へ送ります（このPCが共有につながっているとき）")
+        self.b_in.clicked.connect(self.send_in)
+        close = QtWidgets.QPushButton("閉じる")
+        close.clicked.connect(self.accept)
+        row.addWidget(self.b_out)
+        row.addWidget(self.b_in)
+        row.addStretch(1)
+        row.addWidget(close)
+        v.addLayout(row)
+
+    def write_out(self):
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "写す先（USB など）を選んでください")
+        if not d:
+            return
+        try:
+            out, what = self.carry.write_out(self.settings, app_dir(), d)
+        except (self.carry.CarryError, OSError) as e:
+            QtWidgets.QMessageBox.warning(self, "USB などに写す", str(e))
+            return
+        SS.log(app_dir(), f"送っていないもの {self.carry.count(what)} 件を {out} に写した")
+        QtWidgets.QMessageBox.information(
+            self, "USB などに写す",
+            f"{self.carry.count(what)} 件を写しました:\n{out}\n\n"
+            "つながるPCでこのアプリを開き、下の帯の札を押して「USB などから共有へ送る」でこのフォルダを選んでください。\n"
+            "このPCのものは消していません（つながれば、このPCからも送ります）。")
+
+    def send_in(self):
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "USB など（ND287_持ち出し_… の入っている所）を選んでください")
+        if not d:
+            return
+        found = self.carry.find_carried(d)
+        if not found:
+            QtWidgets.QMessageBox.warning(self, "USB などから送る", f"「{self.carry.PREFIX}…」のフォルダが見つかりません: {d}")
+            return
+        msgs = []
+        for f in found:
+            try:
+                r = self.carry.send_in(self.settings, app_dir(), f)
+            except (self.carry.CarryError, OSError) as e:
+                msgs.append(f"{f.name}: {e}")
+                continue
+            msgs.append(f"{f.name}: 送った {r['送った']} 件・もう入っていた {r['同じ']} 件"
+                        + (f"・上書きせず残した {len(r['残した'])} 件" if r["残した"] else ""))
+            msgs += r["知らせ"][:10]
+        QtWidgets.QMessageBox.information(self, "USB などから送る", "\n".join(msgs))
+
+
+def shared_backup(settings, rep=None):
+    """送り先にもうあった検査表などを残す共有の場所（共有を使い、つながっているときだけ）。"""
+    if not SS.enabled(settings) or (rep is not None and not rep.connected):
         return None
+    return SS.root_of(settings) / SS.BACKUP_DIR / "検査表"
+
+
+def attach(win, settings, rep):
+    """測定の画面に共有サーバーの表示をつける（run() から。試験で作る画面にはつけない）。
+    共有を使わない設定でも付ける（検査表の送り待ちを1分ごとに送るため。2026-12-13）。"""
+    rep = rep or SS.sync(settings, app_dir(), data=False)
     panel = SharedPanel(win, settings, rep)
     win._shared_panel = panel
     return panel

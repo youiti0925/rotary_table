@@ -37,6 +37,7 @@ QLabel#why { font-size:13px; color:#3D4A57; background:#F1F5FA; border-left:4px 
 QFrame#status { background:#FFFFFF; border:1px solid #D5DBE1; border-radius:10px; }
 QLabel#chiphead { font-size:11px; font-weight:700; color:#5A6876; }
 QLabel#chip { font-size:13px; font-weight:800; border-radius:8px; padding:2px 8px; }
+QPushButton#chip { font-size:13px; font-weight:800; border-radius:8px; padding:2px 8px; border:1px solid #C9D1D9; text-align:center; }
 QLabel#who { font-size:13px; font-weight:bold; border-radius:11px; padding:3px 14px; }
 QLabel#watch { font-size:16px; font-weight:bold; border-radius:10px; padding:10px 14px; }
 QFrame#art { background:#F4F6F8; border-radius:14px; }
@@ -1742,14 +1743,64 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         for head, text, tone in chips:
             h = QtWidgets.QLabel(head)
             h.setObjectName("chiphead")
-            v = QtWidgets.QLabel(text)
-            v.setObjectName("chip")
             bg, fg = tones.get(tone, tones["plain"])
+            if head in self.CHIP_CLICK:                  # 案1: 札を押すと、出どころと変え方が出る
+                v = QtWidgets.QPushButton(text)
+                v.setObjectName("chip")
+                v.setCursor(QtCore.Qt.PointingHandCursor)
+                v.setFlat(True)
+                v.setToolTip("押すと、これがどこから来たか・変えるにはどうするかが出ます")
+                v.setAccessibleName(f"札:{head}")
+                v.clicked.connect(lambda _c=False, hd=head, tx=text: self._chip_clicked(hd, tx))
+            else:
+                v = QtWidgets.QLabel(text)
+                v.setObjectName("chip")
             v.setStyleSheet(f"background:{bg}; color:{fg};")
             lay.addWidget(h)
             lay.addWidget(v)
             lay.addSpacing(6)
         lay.addStretch(1)
+
+    CHIP_CLICK = ("測り方", "種類", "条件")
+
+    def _chip_back_target(self):
+        """札から「測り方を確かめる」へもどれるか。(行き先の位置, 理由) 。行き先が None なら、理由を言う。"""
+        ci = INDEX["cond_check"]
+        c = self._hctx()
+        if c.get("capturing") and not c.get("finished"):
+            return None, "いま測っている途中なので、ここでは変えられません。"
+        if self.i == ci:
+            return None, "いま、その頁にいます。右の「測り方を確かめる」で変えられます。"
+        if ci not in self.history:
+            return None, "この流れには、測り方を変える頁がありません。"
+        k = len(self.history) - 1 - self.history[::-1].index(ci)
+        if any(STEPS[x]["id"] in ("machine_in", "result", "finish") for x in self.history[k + 1:]) or STEPS[self.i]["id"] in ("result", "finish"):
+            return None, ("機械にもう書いた（または保存した）あとなので、ここでは変えられません。"
+                          "変えるときは、一旦やめて、はじめからやり直します。")
+        return k, ""
+
+    def _chip_go_back(self):
+        k, why = self._chip_back_target()
+        if k is None:
+            return False
+        j = self.history[k]
+        del self.history[k:]
+        self._enter(j)
+        return True
+
+    def _chip_clicked(self, head, text):
+        src = {"測り方": "測り方（分割・再現性など）は、最初の「何をしますか？」と型式の登録から決まりました。",
+               "種類": "種類（モーター・駆動装置・フルクロ）は、「測り方を確かめる」で選んだものです。",
+               "条件": "条件（刻み・範囲・規格）の出どころは「" + str(text) + "」です。"}.get(head, "")
+        k, why = self._chip_back_target()
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(f"{head}: {text}")
+        box.setText(src + "\n\n" + ("変えるには、「測り方を確かめる」の頁にもどります。" if k is not None else why))
+        go = box.addButton("測り方の頁にもどる", QtWidgets.QMessageBox.AcceptRole) if k is not None else None
+        box.addButton("閉じる", QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        if go is not None and box.clickedButton() is go:
+            self._chip_go_back()
 
     def _read_result(self):
         from . import better_app

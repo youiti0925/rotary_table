@@ -407,10 +407,13 @@ class ChapterBar(QtWidgets.QWidget):
         self._p = [0.0] * len(CHAPTERS)
         self._cur = 0
 
-    def set_progress(self, progress, cur, names=None):
+    def set_progress(self, progress, cur, names=None, skipped=()):
+        """skipped＝今より前の章のうち、まだ通っていない章（緑にしない。2026-12-13 流れの写真:
+        製品の頁にいるとき、まだ決めていない「測り方」が緑だった）。"""
         names = list(names or self._names)
-        if progress != self._p or cur != self._cur or names != self._names:
-            self._p, self._cur, self._names = list(progress), cur, names
+        skipped = set(skipped or ())
+        if progress != self._p or cur != self._cur or names != self._names or skipped != getattr(self, "_skipped", set()):
+            self._p, self._cur, self._names, self._skipped = list(progress), cur, names, skipped
             self.update()
 
     def paintEvent(self, _e):
@@ -428,7 +431,7 @@ class ChapterBar(QtWidgets.QWidget):
             p.setPen(QtCore.Qt.NoPen)
             p.setBrush(QtGui.QColor("#DCE2E8"))
             p.drawRoundedRect(QtCore.QRectF(x, 0, w, 6), 3, 3)
-            done = k < self._cur
+            done = k < self._cur and k not in getattr(self, "_skipped", ())
             col = QtGui.QColor("#16864C" if done else "#1560D4")
             if done or k == self._cur:
                 p.setBrush(col)
@@ -2056,7 +2059,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         lay.setSpacing(4)                                   # 登録が無いときは下にボタンが2つ出る。札が縦にはみ出さないよう詰める（会社PCで2px）
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        head = QtWidgets.QLabel("どの種類で測りますか？")
+        # もう選んである（製品の頁などで）ときは、聞き直す言い方にしない（2026-12-13 流れの写真）
+        head = QtWidgets.QLabel("測定の種類（選んであります。変えるときだけ押します）" if (st.get("chosen") or st.get("kind"))
+                                else "どの種類で測りますか？")
         head.setObjectName("kind_head_free")
         head.setToolTip("モーター・駆動装置はセミクロ、フルクロはスケール付きです。機械につながっていれば、"
                         "パラメータ 1815 の読みで先に選んであります。違えば押し直してください。選ばなくても測れます。")
@@ -2133,7 +2138,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         # 3つの種類を必ず並べる（登録が無い種類も選べる。選ぶと「登録する／今回だけ」へ）。2026-12-12 利用者「フルクロが選択肢として一切出てこない」
         kinds = st.get("all") or st.get("kinds") or []
         chosen = st.get("chosen") or st.get("kind")
-        head = QtWidgets.QLabel((f"【{axis_label}】" if axis_label else "") + "どの種類で測りますか？")
+        head = QtWidgets.QLabel((f"【{axis_label}】" if axis_label else "") +
+                                ("測定の種類（選んであります。変えるときだけ押します）" if chosen else "どの種類で測りますか？"))
         head.setObjectName("kind_head_" + axis)
         head.setWordWrap(True)
         head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
@@ -3238,7 +3244,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 if b:
                     label = b
         elif sid == "cond_done" and self.ctx.get("cond_return") is not None:
-            label, go, enabled = "◀ もどる", True, True
+            label, go, enabled = "測る手順へもどる ▶", True, True      # 先へ進む大きいボタンが「◀ もどる」だった（2026-12-13 流れの写真）
         elif sid == "alarm_look" and getattr(self, "_alarm_return", None):
             label, go, enabled = "もとの手順にもどる", True, True
         elif sid in ("output", "alarm_look", "prog_done", "cond_done"):
@@ -3286,7 +3292,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         chapters = easy_flow.FLOWS[f]["chapters"]
         if f == "cond" and self.ctx.get("cond_once_flow"):
             chapters = tuple("今回だけ" if c == "登録" else c for c in chapters)   # 登録しないのに「登録」の段が進んでいた（洗い出し B10）
-        self.bar.set_progress(easy_flow.chapter_progress(self.i, f), STEPS[self.i]["fl"].get(f, 0), chapters)
+        cur = STEPS[self.i]["fl"].get(f, 0)
+        seen = getattr(self, "_bar_seen", None)
+        if seen is None or seen[0] != f or self.i == 0:
+            seen = self._bar_seen = (f, set())
+        seen[1].add(cur)
+        self.bar.set_progress(easy_flow.chapter_progress(self.i, f), cur, chapters,
+                              skipped={c for c in range(cur) if c not in seen[1]})
 
     def _update_strip(self):
         w = self._wiz

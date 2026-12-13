@@ -27,6 +27,15 @@ GREY = "color:#5A6876; font-size:12px;"
 GREENB = "background:#E3F4EA; color:#16864C; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 
 
+def _practice_on():
+    """練習モードか（練習の機械を「いまつながっている機械」と言わない。2026-12-13 流れの写真）。"""
+    try:
+        from . import practice
+        return bool(practice.active())
+    except Exception:
+        return False
+
+
 class PlanError(Exception):
     pass
 
@@ -2276,7 +2285,7 @@ class MachineInPanel(QtWidgets.QWidget):
                     else f"選んだ仮モーターを動かせる号機は {len(units)} 台です。" if temp
                     else f"この製品を動かせる号機は {len(units)} 台です。")
             self.lbl_text.setText(head + "目の前の機械の号機を選んでください。"
-                                  "無ければ、一覧を見て探してください" + ("（★ はいまつながっている機械）" if self.known_units and any(u in self.known_units for u in units) else ""))
+                                  "無ければ、一覧を見て探してください" + (("（★ は練習用のにせ物の機械）" if _practice_on() else "（★ はいまつながっている機械）") if self.known_units and any(u in self.known_units for u in units) else ""))
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line() and not unknown_cap:            # 前提（何軸つなぐか）を一覧の上に出す。違えば「ひとつ前」で製品の頁へ
             self._lab(self.connect_line(), AMBER)              # 容量が不明なら絞っていないので出さない（写真の見直し E6・E15）

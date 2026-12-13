@@ -124,7 +124,8 @@ def now_chips(now, ctx=None, shown=(), kind_shown=False, unit_shown=False):
     if not kind and not kind_shown:
         out.append(("種類", "まだ", "wait"))
     src = (now.get("cond_source") or {}).get(bool(tilt))
-    if src:
+    # 種類を選ぶ前から「条件: 会社の一覧から」と出て、選ぶと「まだ」になっていた（2026-12-13 流れの写真）。種類が決まってから出す
+    if src and (kind or kind_shown):
         out.append(("条件", SOURCE_WORDS.get(src, str(src)), "wait" if src in ("手(今回だけ)", "式の仮") else "plain"))
     elif kind or kind_shown:
         out.append(("条件", "まだ", "wait"))

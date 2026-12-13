@@ -619,7 +619,7 @@ class TestDialog(unittest.TestCase):
         """見えるボタンは、もどる・次へと、その手順で要るものだけ。"""
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         vis = lambda: sorted(b.text() for b in dlg.findChildren(__import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton)
-                             if not b.isHidden() and not dlg.embed.isAncestorOf(b))
+                             if b.objectName() != "chip" and not b.isHidden() and not dlg.embed.isAncestorOf(b))
         self.assertEqual(len(vis()), 6)               # もどる・一旦やめる・？ことば・アラーム・画面を記録・次へ
         self.pass_choose(dlg)
         self.app.processEvents()

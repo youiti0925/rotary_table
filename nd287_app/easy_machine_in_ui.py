@@ -446,6 +446,7 @@ class MachineInPanel(QtWidgets.QWidget):
         fl.setContentsMargins(12, 12, 12, 12)
         fl.addWidget(self.art)
         body.addWidget(frame, 5)
+        self._body, self._art_frame = body, frame
         right_w = QtWidgets.QWidget()
         self.right_w = right_w
         right_w.setMinimumWidth(470)
@@ -841,6 +842,14 @@ class MachineInPanel(QtWidgets.QWidget):
         except RuntimeError:            # 閉じたあと
             pass
 
+    def _art_small(self, small):
+        try:
+            self._body.setStretch(0, 2 if small else 5)
+            self.art.setMinimumSize(*((170, 120) if small else (260, 200)))
+            self.right_w.setMinimumWidth(560 if small else 470)
+        except (AttributeError, RuntimeError):
+            pass
+
     def _render_page(self):
         k = self._k
         self.right_w.setStyleSheet(
@@ -851,6 +860,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self._clear(self.extra)
         self._msg("")
         self.lbl_text.setStyleSheet("")
+        self._art_small(self.page in ("order", "unit"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
         self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）

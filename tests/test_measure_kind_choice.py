@@ -142,7 +142,7 @@ class TestMainScreen(_Host):
     def test_three_kinds_shown_and_machine_preselects(self):
         w = self.w
         w.e_model.setText("NEW-1"); w.on_model_entered()
-        self.assertEqual([b.text() for b in w._kind_btns.values()], ["今まで", "モーター", "駆動装置", "フルクロ"])
+        self.assertEqual([b.text() for b in w._kind_btns.values()], ["今の値のまま", "モーター", "駆動装置", "フルクロ"])
         self.assertEqual(w.chosen_kind(), "")
         w._on_loop_read("フル")                                   # 機械の1815がフル → フルクロ（登録は無い）
         self.assertEqual(w.chosen_kind(), "フル・スケール付き")

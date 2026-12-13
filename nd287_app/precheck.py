@@ -33,6 +33,11 @@ def checks(*, nd_ok, nd_dummy, missing, model, has_conditions, same_saved=None, 
     if str(model or "").strip():
         if has_conditions == "choose":
             out.append(dict(level="todo", text="この型式は、測定の種類ごとに測り方の登録があります。どの種類で測るか選んでください。"))
+        elif has_conditions == "changed":
+            out.append(dict(level="note", text="測定条件は、登録から手で変えています（右の札で、登録の値に戻す・この条件で登録し直すを選べます）。"))
+        elif isinstance(has_conditions, str) and has_conditions.startswith("partial:"):
+            out.append(dict(level="note", text="測定条件は登録から入りましたが、登録に空欄の所（" + has_conditions[8:] +
+                                               "）は初めの値です。"))
         elif has_conditions == "list":
             out.append(dict(level="note", text="選んだ種類の測り方は、まだ登録がありません。今は会社の一覧（今まで）の値で測ります"
                                                "（右の札の『登録する』で、次から自動で入ります）。"))

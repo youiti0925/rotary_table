@@ -1834,9 +1834,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 wd.setParent(None)
                 wd.deleteLater()
         tones = {"ok": ("#E3F4EA", "#16864C"), "stop": ("#FBE9E7", "#C8362B"), "wait": ("#FFF3CF", "#7A5200"), "plain": ("#EEF1F4", "#17212B")}
+        total = sum(len(hd) + len(tx) for hd, tx, _t in chips)
+        small = "font-size:9px;" if total > 78 else ("font-size:10px;" if total > 62 else "")      # 札が多いと右が切れていた（2026-12-14 見直し）。字を少し小さくして全部収める
         for head, text, tone in chips:
             h = QtWidgets.QLabel(head)
             h.setObjectName("chiphead")
+            if small:
+                h.setStyleSheet(small)
             bg, fg = tones.get(tone, tones["plain"])
             if head in self.CHIP_CLICK:                  # 案1: 札を押すと、出どころと変え方が出る
                 v = QtWidgets.QPushButton(text)
@@ -1849,7 +1853,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             else:
                 v = QtWidgets.QLabel(text)
                 v.setObjectName("chip")
-            v.setStyleSheet(f"background:{bg}; color:{fg};")
+            v.setStyleSheet(f"background:{bg}; color:{fg};{small}")
             lay.addWidget(h)
             lay.addWidget(v)
             lay.addSpacing(6)
@@ -3685,7 +3689,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif art == "product":
             svg = A.product(bool(c.get("handoff") or c.get("skip_machine")))
         elif art == "table":
-            svg = A.table_picture()
+            svg = A.choice_tilt(True) if (c.get("tilt") and str(STEPS[self.i]["id"]).startswith("ws_")) else A.table_picture()    # 傾斜の作業標準の頁に回転テーブルの絵を出さない
         elif art == "measure":
             cur, total = c.get("count") or (0, 0)
             svg = A.measure(cur, total or 36)

@@ -13515,13 +13515,13 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.sp_perrev.setDecimals(3); self.sp_perrev.setSuffix(" °")
         self.sp_perrev.setValue(float(self.win.settings.get("pcorr_perrev", 360.0)))
         self.cmb_sign = QtWidgets.QComboBox(); self.cmb_sign.addItems(["+（標準）", "−（反転）"])
-        self.sp_base = QtWidgets.QSpinBox(); self.sp_base.setRange(1, 99999)
-        self.sp_base.setValue(int(self.win.settings.get("pcorr_data_base", 10000)))
+        self.sp_base = QtWidgets.QSpinBox(); self.sp_base.setRange(0, 1535)
+        self.sp_base.setValue(int(self.win.settings.get("pcorr_start_no", 0)))
         r = 0
         for label, w in (("補正軸 A", self.sp_axis), ("検出単位", self.sp_detect),
                          ("補正倍率", self.sp_mag), ("", self.c_rotary),
                          ("1回転あたり", self.sp_perrev), ("補正値の符号", self.cmb_sign),
-                         ("データ先頭番号", self.sp_base)):
+                         ("補正点の先頭番号（0〜1535）", self.sp_base)):
             if label:
                 form.addWidget(QtWidgets.QLabel(label), r // 2, (r % 2) * 2)
             form.addWidget(w, r // 2, (r % 2) * 2 + 1)
@@ -13568,7 +13568,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             detect_unit_deg=self.sp_detect.value(), magnification=self.sp_mag.value(),
             rotary=self.c_rotary.isChecked(), per_rev_deg=self.sp_perrev.value(),
             sign=1 if self.cmb_sign.currentIndex() == 0 else -1,
-            data_base=self.sp_base.value())
+            start_no=self.sp_base.value())
 
     def recompute(self, *args):
         self.sp_perrev.setEnabled(self.c_rotary.isChecked())
@@ -13587,7 +13587,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.win.settings["pcorr_detect"] = self.sp_detect.value()
         self.win.settings["pcorr_mag"] = self.sp_mag.value()
         self.win.settings["pcorr_perrev"] = self.sp_perrev.value()
-        self.win.settings["pcorr_data_base"] = self.sp_base.value()
+        self.win.settings["pcorr_start_no"] = self.sp_base.value()
         try:
             save_settings(self.win.settings)
             self.win.statusBar().showMessage("ピッチエラー補正の生成設定を既定として保存しました")

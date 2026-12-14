@@ -97,7 +97,7 @@ class TestTiltLinearPitch(unittest.TestCase):
         from nd287_app import pcorr as P, fanuc_pcorr as F
         d = doc_to_data(parse_ks((Path(__file__).parent / "fixtures" / "261166ITY.ks").read_text(encoding="utf-8")))
         rows = P.compensation_table(d, 30.0, 0.001)
-        p = F.build_pitch_params(rows, interval_deg=30.0, rotary=False)
+        p = F.build_pitch_params(rows, interval_deg=30.0, rotary=False, start_no=0)
         cfg = {num: val for (num, _ax, val, _d) in p["config"]}
         self.assertNotIn(3625, cfg)
         self.assertLessEqual(cfg[3621], cfg[3620])

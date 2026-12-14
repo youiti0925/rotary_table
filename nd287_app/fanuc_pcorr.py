@@ -41,7 +41,7 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
                        rotary=True, per_rev_deg=360.0, sign=1,
                        cfg_ref=3620, cfg_neg=3621, cfg_pos=3622,
                        cfg_mag=3623, cfg_interval=3624, cfg_perrev=3625,
-                       data_base=10000):
+                       start_no, prm_data_offset=10000):
     """補正表 rows から FANUC ピッチエラー補正パラメータ一式を作る。
 
     返り値 dict:
@@ -49,7 +49,10 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
       data:   [(番号, 増分値, 角度)]               … 補正点データ（検出単位）
       points: [(点番号, 角度, 絶対補正[検出単位], 増分[検出単位])]
       notes:  [str]
-    引数の cfg_* / data_base で番号体系を機種に合わせられる。
+    start_no（必須）: この軸の補正点の先頭番号＝No.3621（負側端）。0〜1535（0i-F/30i/31i。FOCAS cnc_rdpitchinfo）。
+      **決め打ちしない**。機械から他の軸の使用範囲を読んで choose_start_no で空きを選ぶ（補正の表は軸どうしで共有）。
+    prm_data_offset: .PRM ファイルに書き出すときだけ、補正点の行番号に足す数（点番号 + 10000。
+      **未確認の推測**。機械へ FOCAS で直接書くときは使わず、点番号そのものを使う）。
     """
     notes = []
     # 回転軸: 補正点の数 × 補正点間隔 ＝ 1回転あたり移動量（No.3625）でなければならない（FANUC 公式
@@ -80,9 +83,9 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
     if rotary and abs(n * interval_deg - per_rev_deg) > 1e-6:
         notes.append(f"補正点数 {n} × 間隔 {interval_deg:g}° ＝ {n * interval_deg:g}° が、1回転あたり移動量"
                      f" {per_rev_deg:g}° と合いません（実機では補正が効かないことがあります）")
-    neg_no = data_base
-    pos_no = data_base + n
-    ref_no = data_base + ref_i          # 基準点の番号（0°位置）
+    neg_no = start_no
+    pos_no = start_no + n
+    ref_no = start_no + ref_i          # 基準点の番号（0°位置）
 
     config = [
         (cfg_ref, axis, ref_no, "基準位置の補正点番号"),
@@ -107,20 +110,44 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
             c_prev = cum[k - 1]
             c_now = cum[k] if k < n else cum[0]
             ang = angles[k] if k < n else angles[0] + per_rev_deg
-            point_no = data_base + k
+            point_no = start_no + k
             data.append((point_no, c_now - c_prev, ang))
             points.append((point_no, ang, c_now, c_now - c_prev))
         incr = [pt[3] for pt in points]
     else:
         for k in range(n):
-            point_no = data_base + 1 + k
+            point_no = start_no + 1 + k
             data.append((point_no, incr[k], angles[k]))
             points.append((point_no, angles[k], cum[k], incr[k]))
 
     if any(abs(v) > 127 for v in incr):
         notes.append("増分が±127検出単位を超える点があります（機種によっては1点の上限を"
                       "超えます。補正倍率や間隔を見直してください）")
-    return {"config": config, "data": data, "points": points, "notes": notes}
+    return {"config": config, "data": data, "points": points, "notes": notes,
+            "start_no": start_no, "end_no": pos_no, "prm_data_offset": prm_data_offset}
+
+
+def choose_start_no(need, used, total=1536, prefer=None):
+    """補正点 need 個ぶんの空きの先頭番号を返す（無ければ None）。
+
+    used: 他の軸が使っている範囲 [(負側端, 正側端), …]（機械から読んだ No.3621・3622。両方 0 の軸は未使用）。
+    prefer: この軸が今使っている先頭番号。その範囲が収まり、他の軸と重ならなければそれを返す（つなぎ直しで番号を動かさない）。
+    """
+    taken = sorted((int(a), int(b)) for a, b in used if not (a == 0 and b == 0))
+
+    def free(st):
+        en = st + need - 1
+        return en < total and all(en < a or st > b for a, b in taken)
+
+    if prefer is not None and free(prefer):
+        return prefer
+    st = 0
+    while st + need <= total:
+        hit = [b for a, b in taken if not (st + need - 1 < a or st > b)]
+        if not hit:
+            return st
+        st = max(hit) + 1
+    return None
 
 
 def _line(number, value, axis=None):
@@ -141,6 +168,6 @@ def to_prm_text(params, newline="\n"):
     for (number, axis, value, _desc) in params.get("config", []):
         lines.append(_line(number, value, axis))
     for (number, value, _angle) in params.get("data", []):
-        lines.append(_line(number, value))
+        lines.append(_line(number + int(params.get("prm_data_offset", 0)), value))
     lines.append("%")
     return newline.join(lines) + newline

@@ -15046,9 +15046,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_before = QtWidgets.QPushButton("補正前")
         self.b_before.setToolTip("生データ（補正なし）の偏差・精度を表示します")
         self.b_after = QtWidgets.QPushButton("補正後")
-        self.b_after.setToolTip("補正後＝①傾きを直す（始点と終点の偏差を一致させ、傾き成分を除く）＋"
-                                "②ゼロに戻す（CWの0°の点が0になるよう、CWとCCWを同じ量だけずらす）。"
-                                "ピッチエラー補正は含みません。クローズ（フルクロ）のときは、どちらもしません")
+        self.b_after.setToolTip("補正後＝①傾きを直す（始点と終点の偏差を一致させ、傾き成分を除く。傾斜のホイールとクローズ（フルクロ）は直しません）＋"
+                                "②ゼロに戻す（CWの0°の点が0になるよう、CWとCCWを同じ量だけずらし、ウォームCCWの0°をホイールCCWの0°にそろえる）。"
+                                "ピッチエラー補正は含みません")
         for b in (self.b_before, self.b_after):
             b.setCheckable(True)
         self.b_before.setChecked(True)
@@ -18973,23 +18973,25 @@ class MainWindow(QtWidgets.QMainWindow):
     def display_series_devs(self):
         """現在の表示モードでの {系列: (指令角度list, 偏差list)}。
 
-        補正後は「傾きを直す」（始点と終点の偏差を一致させ、傾き成分を除く）と「ゼロに戻す」（CWの0°の点が0になるよう
-        CW・CCWを同じ量だけずらす）をかけた偏差。補正前は生の偏差。クローズ（フルクロ）は補正後でも生のまま。
+        補正後 = 「傾きを直す」＋「ゼロに戻す」（CWの0°を0に・ウォームCCWの0°をホイールCCWにそろえる）。補正前は生の偏差。
+        傾きを直すのは、回転(セミクロ)は4系列、傾斜(セミクロ)はウォームだけ（ホイールは直さない。12/5の決まり）、
+        クローズ（フルクロ）は直さない。ゼロに戻すのはクローズも行う（見やすいため。2026-12-14 利用者）。
         ※ピッチエラー補正(P補正)はここには入れない（明示操作のときだけ）。
         """
         devs = {}
         data = self.data or {}                 # 測定前(None)に呼ばれても落ちない
-        closed = self.is_closed_measure()      # クローズ（フルクロ）は傾き直しもゼロ戻しもしない（作業標準・利用者 2026-12-14）
+        closed = self.is_closed_measure()
+        tilt = bool(self.is_tilt())
         for key in SERIES_KEYS:
             targets, measured = data.get(key, ([], []))
             if not targets:
                 continue
             dev = list(deviation_sec(targets, measured))
-            if self.show_corrected and not closed:
+            if self.show_corrected and not closed and not (tilt and key.startswith("wheel")):
                 dev = self._detrend(dev)               # 傾きを直す
             devs[key] = (list(targets), dev)
-        if self.show_corrected and not closed:
-            devs = zero_to_cw0(devs)                   # ゼロに戻す（CWの0°の点を0にそろえる。旧アプリの「原点」）
+        if self.show_corrected:
+            devs = zero_to_cw0(devs)                   # ゼロに戻す（旧アプリの「原点」）
         return devs
 
     @staticmethod

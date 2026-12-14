@@ -1,0 +1,282 @@
+# -*- coding: utf-8 -*-
+"""はじめてモードの手順の「直した分」を持つ・読む（Qt なし。2026-12-15 設計 §3・§7・§8）。
+
+2枚重ね: ①アプリの元の文（easy_flow.STEPS / WHY。コードのまま）②現場で直した分（マスタ/はじめて手順.csv。直した手順の行だけ）。
+画面に出すときは②に行があればそれを、無ければ①を使う（view）。行を消せば元の文にもどる。
+CSV にした理由: shared_sync.merge_csv が行ごとに合わせられる（2台が別々の手順を直しても両方残る）。
+下書きは別ファイル（この PC だけ・マスタの外）。「みんなに出す」(publish) で初めて共有のファイルに入る。
+同じ手順を別の人が先に出していたら、黙って上書きせず conflicts で返す。出すたびに履歴（足すだけ）へ1行ずつ残す。
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+from pathlib import Path
+
+from . import easy_flow as F
+
+FILE = "はじめて手順.csv"
+DRAFT_FILE = "はじめて手順_下書き.csv"          # この PC だけ。マスタの外に置く
+HISTORY_FILE = "はじめて手順_履歴.csv"          # 足すだけで消さない
+NLINES, NEXTRA, NPHOTO = 6, 2, 3
+
+FIELDS = (["番号", "題"] + ["文%d" % i for i in range(1, NLINES + 1)] + ["ひとこと%d" % i for i in range(1, NEXTRA + 1)]
+          + ["なぜ"] + ["写真%d" % i for i in range(1, NPHOTO + 1)] + ["写真の説明%d" % i for i in range(1, NPHOTO + 1)]
+          + ["先に出すもの", "状態", "足した手順の種類", "場所", "出す条件", "直した人", "日時", "PC", "元の文の印"])
+DRAFT_FIELDS = FIELDS + ["元の行の日時"]         # 下書きを始めたときに共有にあった行の日時（出すときの食い違い検出用）
+HISTORY_HEAD = ("日時", "人", "PC", "番号", "項目", "前", "後")
+EDITABLE = (["題"] + ["文%d" % i for i in range(1, NLINES + 1)] + ["ひとこと%d" % i for i in range(1, NEXTRA + 1)] + ["なぜ"]
+            + ["写真%d" % i for i in range(1, NPHOTO + 1)] + ["写真の説明%d" % i for i in range(1, NPHOTO + 1)] + ["先に出すもの"])
+
+# 使わないと決めた言葉（略語・内部の言葉）。tests/test_easy_mode.py の一覧と同じ
+BAD_WORDS = ("MDI を", "FOCAS", "DGPR", "PWE", "N2165", "BASIC")
+MAX_LINE = 80                                    # 1行の字数がこれを超えたら「長い」と知らせる（会社PC 150% の幅の目安）
+
+
+# ------------------------------------------------------------------ 場所・読み書き
+def master_path(settings=None, app_dir=None, name=FILE):
+    p = str((settings or {}).get("easy_steps_csv") or "").strip() if name == FILE else ""
+    if p:
+        return Path(p)
+    if app_dir is None:
+        from .settings import app_dir as _ad
+        app_dir = _ad()
+    return Path(app_dir) / "マスタ" / name
+
+
+def draft_path(settings=None, app_dir=None):
+    """下書きはマスタの外（共有されない）。"""
+    if app_dir is None:
+        from .settings import app_dir as _ad
+        app_dir = _ad()
+    return Path(app_dir) / DRAFT_FILE
+
+
+def history_path(settings=None, app_dir=None):
+    return master_path(settings, app_dir, HISTORY_FILE)
+
+
+def _decode(raw):
+    for enc in ("utf-8-sig", "cp932"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def load(path):
+    """{番号(int): 行(dict)}。無い・読めない・番号が数字でない行は飛ばす。"""
+    p = Path(path)
+    if not p.exists():
+        return {}
+    try:
+        text = _decode(p.read_bytes())
+    except OSError:
+        return {}
+    out = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        n = str(r.get("番号", "")).strip().lower().replace("no.", "")
+        if n.isdigit():
+            out[int(n)] = {k: str(r.get(k, "") or "") for k in DRAFT_FIELDS}
+    return out
+
+
+def save(path, rows, fields=FIELDS):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(fields)
+        for n in sorted(rows):
+            r = rows[n]
+            w.writerow([n if k == "番号" else r.get(k, "") for k in fields])
+    tmp.replace(p)
+
+
+def load_history(path):
+    p = Path(path)
+    if not p.exists():
+        return []
+    return [dict(r) for r in csv.DictReader(io.StringIO(_decode(p.read_bytes())))]
+
+
+def _append_history(path, entries):
+    if not entries:
+        return
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    new = not p.exists()
+    with open(p, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(HISTORY_HEAD)
+        for e in entries:
+            w.writerow([e[k] for k in HISTORY_HEAD])
+
+
+# ------------------------------------------------------------------ 元の文・見せる文
+def base_view(step_id):
+    """アプリの元の文。{"title","lines","why","button"}。"""
+    s = F.step(step_id)
+    return {"title": s["title"], "lines": list(s["lines"]), "why": F.WHY.get(step_id, ""), "button": s.get("button", "")}
+
+
+def fingerprint(step_id):
+    """元の文の印（元の文があとで変わったことに気づくため）。"""
+    b = base_view(step_id)
+    return hashlib.sha1("\n".join([b["title"], *b["lines"], b["why"]]).encode("utf-8")).hexdigest()[:8]
+
+
+def _cells(row, prefix, n):
+    return [row.get("%s%d" % (prefix, i), "").strip() for i in range(1, n + 1)]
+
+
+def view(step_id, row=None):
+    """画面に出す中身。row=直した行（無ければ元の文）。
+    {"title","lines","extra","why","photos":[(名前,説明)],"photo_first","stale","edited"}。"""
+    b = base_view(step_id)
+    row = row or {}
+    lines = [x for x in _cells(row, "文", NLINES) if x]
+    title = row.get("題", "").strip() or b["title"]
+    why = row.get("なぜ", "").strip() or b["why"]
+    caps = _cells(row, "写真の説明", NPHOTO)
+    photos = [(n, caps[i]) for i, n in enumerate(_cells(row, "写真", NPHOTO)) if n]
+    stale = bool(row.get("元の文の印", "").strip()) and row.get("元の文の印", "").strip() != fingerprint(step_id)
+    edited = any(row.get(k, "").strip() for k in EDITABLE)
+    return {"title": title, "lines": lines or b["lines"], "extra": [x for x in _cells(row, "ひとこと", NEXTRA) if x],
+            "why": why, "photos": photos, "photo_first": row.get("先に出すもの", "").strip() == "写真",
+            "stale": stale and edited, "edited": edited}
+
+
+def validate(step_id, row):
+    """保存の前の確かめ。返り値: 問題の文のリスト（空なら出せる）。字がはみ出すかは画面側（本物の幅で測る）でも確かめる。"""
+    v = view(step_id, row)
+    out = []
+    if not v["why"].strip():
+        out.append("「なぜ」が空です（手順には何のためかを書きます）")
+    text = [v["title"], *v["lines"], *v["extra"], v["why"]]
+    for w in BAD_WORDS:
+        if any(w in t for t in text):
+            out.append("使わないと決めた言葉「%s」が入っています" % w.strip())
+    own = [row.get(k, "").strip() for k in EDITABLE if k in ("題", "なぜ") or k.startswith(("文", "ひとこと"))]
+    for t in own:                                  # 長さは、直した字だけ見る（元の文は今のまま）
+        if len(t) > MAX_LINE:
+            out.append("1行が長すぎます（%d字。%d字まで）: %s…" % (len(t), MAX_LINE, t[:14]))
+            break
+    return out
+
+
+def make_row(step_id, fields, who="", pc="", now=""):
+    """編集欄の入力（EDITABLE の項目だけ）から行を作る。元の文と同じ項目は空にして「直していない」とする。"""
+    b = base_view(step_id)
+    row = {k: "" for k in DRAFT_FIELDS}
+    for k in EDITABLE:
+        row[k] = str(fields.get(k, "") or "").strip()
+    if row["題"] == b["title"]:
+        row["題"] = ""
+    if row["なぜ"] == b["why"]:
+        row["なぜ"] = ""
+    lines = [row["文%d" % i] for i in range(1, NLINES + 1)]
+    if [x for x in lines if x] == b["lines"]:
+        for i in range(1, NLINES + 1):
+            row["文%d" % i] = ""
+    row["元の文の印"] = fingerprint(step_id)
+    row["直した人"], row["PC"], row["日時"] = who, pc, now
+    return row
+
+
+def is_empty(row):
+    return not any(row.get(k, "").strip() for k in EDITABLE)
+
+
+# ------------------------------------------------------------------ 管理者
+def check_admin(settings, password, name):
+    """直せるのは管理者のパスワードを入れた人（名前も要る）。測定値を直す管理者モードと同じ設定を使う。"""
+    if not str(name or "").strip():
+        return False
+    return str(password or "") == str((settings or {}).get("admin_password") or "")
+
+
+# ------------------------------------------------------------------ 下書き・出す
+def save_draft(draft_file, shared_file, numbers_and_rows):
+    """下書きに入れる。始めたときの共有の日時を覚える（出すときの食い違い検出に使う）。"""
+    drafts = load(draft_file)
+    shared = load(shared_file)
+    for n, row in numbers_and_rows.items():
+        r = dict(row)
+        r["元の行の日時"] = drafts[n]["元の行の日時"] if n in drafts else shared.get(n, {}).get("日時", "")
+        drafts[n] = r
+    save(draft_file, drafts, DRAFT_FIELDS)
+    return drafts
+
+
+def discard_draft(draft_file, numbers=None):
+    drafts = load(draft_file)
+    for n in (list(drafts) if numbers is None else numbers):
+        drafts.pop(n, None)
+    save(draft_file, drafts, DRAFT_FIELDS)
+
+
+def publish(shared_file, history_file, draft_file, who, pc, now, numbers=None, force=()):
+    """下書きを「みんなに出す」。numbers=出す番号（無ければ全部）。force=食い違っていても自分のを出す番号。
+    返り値: {"published":[番号], "conflicts":[{"no","theirs","theirs_who","theirs_at","mine"}]}。
+    共有のファイルは出す直前に読み直す（開いたあとに誰かが出した行を、黙って上書きしない）。"""
+    drafts = load(draft_file)
+    shared = load(shared_file)
+    pick = sorted(drafts) if numbers is None else [n for n in numbers if n in drafts]
+    published, conflicts, hist = [], [], []
+    for n in pick:
+        mine = drafts[n]
+        theirs = shared.get(n)
+        base_stamp = mine.get("元の行の日時", "")
+        if theirs and theirs.get("日時", "") != base_stamp and n not in force:
+            conflicts.append({"no": n, "theirs": theirs, "theirs_who": theirs.get("直した人", ""),
+                              "theirs_at": theirs.get("日時", ""), "mine": mine})
+            continue
+        before = theirs or {k: "" for k in FIELDS}
+        row = {k: mine.get(k, "") for k in FIELDS}
+        row["直した人"], row["PC"], row["日時"] = who, pc, now
+        for k in EDITABLE:
+            if before.get(k, "") != row.get(k, ""):
+                hist.append({"日時": now, "人": who, "PC": pc, "番号": n, "項目": k, "前": before.get(k, ""), "後": row.get(k, "")})
+        if is_empty(row):
+            shared.pop(n, None)                        # 全部元にもどした → 行を消す
+        else:
+            shared[n] = row
+        published.append(n)
+    if published:
+        save(shared_file, shared)
+        _append_history(history_file, hist)
+        left = {n: r for n, r in drafts.items() if n not in published}
+        save(draft_file, left, DRAFT_FIELDS)
+    return {"published": published, "conflicts": conflicts}
+
+
+def restore_to_base(shared_file, history_file, number, who, pc, now):
+    """「アプリの元の文にもどす」: 行を消す（履歴には、消す前の各項目を残す）。"""
+    shared = load(shared_file)
+    row = shared.pop(number, None)
+    if row is None:
+        return False
+    _append_history(history_file, [{"日時": now, "人": who, "PC": pc, "番号": number, "項目": k, "前": row.get(k, ""), "後": ""}
+                                   for k in EDITABLE if row.get(k, "")])
+    save(shared_file, shared)
+    return True
+
+
+def field_history(history_file, number):
+    """その手順の履歴（古い順）。「前の文にもどす」の候補になる。"""
+    return [h for h in load_history(history_file) if str(h.get("番号", "")).strip() == str(number)]
+
+
+def effective(step_id, number, shared_rows, draft_rows=None):
+    """この手順の今の見せ方。下書きがあれば下書きを優先（編集画面用）、無ければ共有の行。"""
+    row = (draft_rows or {}).get(number) or (shared_rows or {}).get(number)
+    return view(step_id, row)
+
+
+def requests_path(settings=None, app_dir=None):
+    return master_path(settings, app_dir, "はじめて手順_頼み.csv")

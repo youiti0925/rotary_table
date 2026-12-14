@@ -1667,6 +1667,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if c.get("saved_path"):
                 ob = self._act_button("保存した場所を開く", self._open_folder)
                 ob.setObjectName("fallback")              # オレンジ（次にやること）が3つ並んでいた。開くだけのボタンは白（2026-12-13 流れの写真）
+            if c.get("skip_machine") and not c.get("drive_unit"):   # 「そのほか（客先の制御装置）」: 社内で書かないので、補正は表にして印刷して渡す（2026-12-14 ゆうさん）
+                pb = self._act_button("客先に渡すピッチ補正表を印刷…", lambda: self.host.show_pitch_correction())
+                pb.setObjectName("fallback")
+                pb.setToolTip("ピッチエラー補正の窓が開きます。「補正パラメータ生成」で FANUC／三菱を選び「客先に渡す表を印刷」を押します")
             if self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
                 self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":

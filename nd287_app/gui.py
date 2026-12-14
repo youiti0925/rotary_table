@@ -122,7 +122,7 @@ from . import fanuc_alarms
 from . import nc_param
 from . import prm_format
 from . import fanuc_param
-from . import fanuc_pcorr
+from . import fanuc_pcorr, meldas_pcorr, pcorr_sheet
 from . import param_build
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find
@@ -13322,7 +13322,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         btns = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV保存")
         b_print = QtWidgets.QPushButton("印刷")
-        b_fanuc = QtWidgets.QPushButton("FANUCパラメータ生成")
+        b_fanuc = QtWidgets.QPushButton("補正パラメータ生成（FANUC・三菱）")
         b_fanuc.setToolTip("この補正表から実機用のピッチエラー補正パラメータ"
                            "（No.3620〜＋補正点データ）を作り、.PRMで保存します")
         b_close = QtWidgets.QPushButton("閉じる")
@@ -13492,7 +13492,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self._rows = rows
         self._interval = interval_deg
         self._params = None
-        self.setWindowTitle("FANUCピッチエラー補正パラメータ生成")
+        self.setWindowTitle("ピッチエラー補正パラメータ生成（FANUC／三菱メルダス）")
         fit_to_screen(self, 760, 640)
         layout = QtWidgets.QVBoxLayout(self)
 
@@ -13503,6 +13503,12 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         layout.addWidget(info)
 
         form = QtWidgets.QGridLayout()
+        # 制御装置: FANUC＝累積（各点に前の点との差）／三菱メルダス＝単一（各点にその点の補正量。2026-12-14 ゆうさん確定）
+        self.cmb_maker = QtWidgets.QComboBox()
+        self.cmb_maker.addItems(["FANUC（累積）", "三菱メルダス（単一）"])
+        self.cmb_maker.setCurrentIndex(1 if self.win.settings.get("pcorr_maker") == "meldas" else 0)
+        self.cmb_axis_name = QtWidgets.QComboBox(); self.cmb_axis_name.addItems(meldas_pcorr.AXIS_NAMES)
+        self.cmb_axis_name.setCurrentText(str(self.win.settings.get("pcorr_meldas_axis", "C")))
         self.sp_axis = QtWidgets.QSpinBox(); self.sp_axis.setRange(1, 8)
         self.sp_axis.setValue(int(self.win.settings.get("pcorr_axis", 4)))
         self.sp_detect = QtWidgets.QDoubleSpinBox(); self.sp_detect.setDecimals(5)
@@ -13522,8 +13528,11 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.cmb_sign = QtWidgets.QComboBox(); self.cmb_sign.addItems(["+（標準）", "−（反転）"])
         self.sp_base = QtWidgets.QSpinBox(); self.sp_base.setRange(1, 99999)
         self.sp_base.setValue(int(self.win.settings.get("pcorr_data_base", 10000)))
+        self.sp_base_fanuc = int(self.win.settings.get("pcorr_data_base", 10000))
+        self.sp_base_meldas = int(self.win.settings.get("pcorr_meldas_base", 4101))
         r = 0
-        for label, w in (("補正軸 A", self.sp_axis), ("検出単位", self.sp_detect),
+        for label, w in (("制御装置", self.cmb_maker), ("補正軸 A（FANUC）", self.sp_axis),
+                         ("補正軸名（三菱）", self.cmb_axis_name), ("検出単位", self.sp_detect),
                          ("補正倍率", self.sp_mag), ("", self.c_rotary),
                          ("1回転あたり", self.sp_perrev), ("補正値の符号", self.cmb_sign),
                          ("データ先頭番号", self.sp_base)):
@@ -13536,6 +13545,8 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             w.valueChanged.connect(self.recompute)
         self.c_rotary.toggled.connect(self.recompute)
         self.cmb_sign.currentIndexChanged.connect(self.recompute)
+        self.cmb_axis_name.currentIndexChanged.connect(self.recompute)
+        self.cmb_maker.currentIndexChanged.connect(self._maker_changed)
 
         self.table = QtWidgets.QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(
@@ -13553,21 +13564,62 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         layout.addWidget(self.notes)
 
         row = QtWidgets.QHBoxLayout()
-        b_save = QtWidgets.QPushButton(".PRMで保存")
+        self.b_save = b_save = QtWidgets.QPushButton(".PRMで保存")
         b_default = QtWidgets.QPushButton("この設定を既定にする")
+        b_print = QtWidgets.QPushButton("客先に渡す表を印刷")
+        b_print.setToolTip("客先の制御装置には書かないので、要るパラメータと補正点ごとの補正量を表にしてA4で印刷します")
+        b_xlsx = QtWidgets.QPushButton("客先に渡す表（Excel）")
+        b_print.clicked.connect(self.print_sheet)
+        b_xlsx.clicked.connect(self.save_sheet_xlsx)
         b_close = QtWidgets.QPushButton("閉じる")
         b_save.clicked.connect(self.save_prm)
         b_default.clicked.connect(self.save_defaults)
         b_close.clicked.connect(self.accept)
         row.addStretch(1)
         row.addWidget(b_default)
+        row.addWidget(b_print)
+        row.addWidget(b_xlsx)
         row.addWidget(b_save)
         row.addWidget(b_close)
         layout.addLayout(row)
 
+        self._maker_changed()
+
+    def is_meldas(self):
+        return self.cmb_maker.currentIndex() == 1
+
+    def _maker_changed(self, *args):
+        """制御装置を切り替える。データ先頭番号は制御装置ごとに別々に覚える（FANUC 10000／三菱 4101）。"""
+        m = self.is_meldas()
+        if getattr(self, "_was_meldas", None) is not None and self._was_meldas != m:
+            if self._was_meldas:
+                self.sp_base_meldas = self.sp_base.value()
+            else:
+                self.sp_base_fanuc = self.sp_base.value()
+        self._was_meldas = m
+        self.sp_base.blockSignals(True)
+        self.sp_base.setValue(self.sp_base_meldas if m else self.sp_base_fanuc)
+        self.sp_base.blockSignals(False)
+        self.sp_axis.setEnabled(not m)
+        self.cmb_axis_name.setEnabled(m)
+        self.sp_mag.setToolTip("三菱は #4006（補正量の倍率）。1なら出力単位のまま" if m else "")
+        self.table.setHorizontalHeaderLabels(
+            ["補正データ番号", "角度[°]", "補正量(単一)", ""] if m
+            else ["補正点番号", "角度[°]", "絶対補正[検出単位]", "増分[検出単位]"])
+        self.b_save.setText("CSVで保存" if m else ".PRMで保存")
         self.recompute()
 
+    def _build_meldas(self):
+        return meldas_pcorr.build_pitch_params(
+            self._rows, axis_name=self.cmb_axis_name.currentText(), interval_deg=self._interval,
+            detect_unit_deg=self.sp_detect.value(), scale=self.sp_mag.value(),
+            rotary=self.c_rotary.isChecked(), per_rev_deg=self.sp_perrev.value(),
+            sign=1 if self.cmb_sign.currentIndex() == 0 else -1,
+            data_base=self.sp_base.value())
+
     def _build(self):
+        if self.is_meldas():
+            return self._build_meldas()
         return fanuc_pcorr.build_pitch_params(
             self._rows, axis=self.sp_axis.value(), interval_deg=self._interval,
             detect_unit_deg=self.sp_detect.value(), magnification=self.sp_mag.value(),
@@ -13578,13 +13630,21 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
     def recompute(self, *args):
         self.sp_perrev.setEnabled(self.c_rotary.isChecked())
         self._params = self._build()
-        pts = self._params["points"]
-        self.table.setRowCount(len(pts))
-        for i, (no, ang, cum, incr) in enumerate(pts):
-            for j, text in enumerate((str(no), f"{ang:g}", str(cum), f"{incr:+d}")):
-                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+        if self.is_meldas():
+            pts = self._params["data"]
+            self.table.setRowCount(len(pts))
+            for i, (no, ang, val) in enumerate(pts):
+                for j, text in enumerate((str(no), f"{ang:g}", str(val), "")):
+                    self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+            self.preview.setPlainText(meldas_pcorr.to_csv_text(self._params, newline="\n"))
+        else:
+            pts = self._params["points"]
+            self.table.setRowCount(len(pts))
+            for i, (no, ang, cum, incr) in enumerate(pts):
+                for j, text in enumerate((str(no), f"{ang:g}", str(cum), f"{incr:+d}")):
+                    self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+            self.preview.setPlainText(fanuc_pcorr.to_prm_text(self._params, newline="\n"))
         self.table.resizeColumnsToContents()
-        self.preview.setPlainText(fanuc_pcorr.to_prm_text(self._params, newline="\n"))
         self.notes.setText("　".join(self._params.get("notes", [])))
 
     def save_defaults(self):
@@ -13592,7 +13652,14 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.win.settings["pcorr_detect"] = self.sp_detect.value()
         self.win.settings["pcorr_mag"] = self.sp_mag.value()
         self.win.settings["pcorr_perrev"] = self.sp_perrev.value()
-        self.win.settings["pcorr_data_base"] = self.sp_base.value()
+        if self.is_meldas():
+            self.sp_base_meldas = self.sp_base.value()
+        else:
+            self.sp_base_fanuc = self.sp_base.value()
+        self.win.settings["pcorr_data_base"] = self.sp_base_fanuc
+        self.win.settings["pcorr_meldas_base"] = self.sp_base_meldas
+        self.win.settings["pcorr_maker"] = "meldas" if self.is_meldas() else "fanuc"
+        self.win.settings["pcorr_meldas_axis"] = self.cmb_axis_name.currentText()
         try:
             save_settings(self.win.settings)
             self.win.statusBar().showMessage("ピッチエラー補正の生成設定を既定として保存しました")
@@ -13604,6 +13671,8 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             self.win.statusBar().showMessage("生成できる補正データがありません")
             return
         machine = self.win.e_machine.text().strip() or "pcorr"
+        if self.is_meldas():
+            return self._save_meldas(machine)
         ext = str(self.win.settings.get("param_out_ext") or ".DAT")
         default = str(resolve_save_root(self.win.settings)
                       / f"{machine}_ピッチ補正{ext}")
@@ -13622,6 +13691,101 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
             return
         self.win.statusBar().showMessage(f"FANUCピッチエラー補正パラメータを保存しました: {path}")
+
+    def _sheet(self):
+        """客先に渡す表の中身（画面の値のまま）。(sheet_data, meta)"""
+        if not self._params or not self._params.get("data"):
+            return None, None
+        m = self.is_meldas()
+        sd = pcorr_sheet.sheet_data(self._params, "meldas" if m else "fanuc",
+                                    rotary=self.c_rotary.isChecked(), interval_deg=self._interval)
+        meta = [("型式", self.win.e_model.text().strip()),
+                ("機番", self.win.e_machine.text().strip()),
+                ("制御装置", "三菱メルダス" if m else "FANUC"),
+                ("補正軸", self.cmb_axis_name.currentText() if m else f"{self.sp_axis.value()}軸目")]
+        return sd, meta
+
+    def print_sheet(self):
+        """A4に印刷。点が多くて縦に収まらないときだけ横向き（向きは表の行数で決め、画面にも出す）。"""
+        sd, meta = self._sheet()
+        if not sd:
+            self.win.statusBar().showMessage("生成できる補正データがありません")
+            return
+        from PySide6.QtPrintSupport import QPrinter, QPrintDialog
+        # 補正後のグラフ（ピッチエラー補正を入れた後の見込み＝測った値から補正量を引いたもの）を付けるかは人が選ぶ
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("何を印刷しますか")
+        box.setText("ピッチエラー補正を入れた後のグラフ（見込み）も印刷しますか？")
+        b_both = box.addButton("表とグラフ（グラフは次のページ）", QtWidgets.QMessageBox.AcceptRole)
+        b_tbl = box.addButton("表だけ", QtWidgets.QMessageBox.AcceptRole)
+        b_gr = box.addButton("グラフだけ", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("やめる", QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked not in (b_both, b_tbl, b_gr):
+            return
+        want_table = clicked in (b_both, b_tbl)
+        want_graph = clicked in (b_both, b_gr)
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
+        land = pcorr_sheet.orientation(len(sd["rows"])) == "landscape" if want_table else True
+        printer.setPageOrientation(QtGui.QPageLayout.Landscape if land else QtGui.QPageLayout.Portrait)
+        dialog = QPrintDialog(printer, self)
+        dialog.setWindowTitle(f"客先に渡す表の印刷（A4・{'横' if land else '縦'}向き）")
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        doc = QtGui.QTextDocument()
+        html_text = pcorr_sheet.build_html(sd, meta) if want_table else \
+            f"<h3>{sd['title']}　補正後のグラフ</h3><p>" + "／".join(f"{k} {v}" for k, v in meta) + "</p>"
+        if want_graph:
+            corrected = apply_compensation(self.win.data or {}, self.parent_dlg._rows)
+            image = self.win._render_series_plot(corrected, "ピッチエラー補正後（見込み）")
+            doc.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("pcg.png"), image)
+            w = 950 if land else 640
+            brk = " style='page-break-before:always;'" if want_table else ""
+            html_text += (f"<div{brk}><h3>ピッチエラー補正後のグラフ（見込み）</h3>"
+                          "<p style='font-size:9pt;'>測った偏差から補正表の補正量を引いた見込みです（補正点の間は直線補間）。</p>"
+                          f"<p><img src='pcg.png' width='{w}'></p></div>")
+        doc.setHtml(html_text)
+        doc.print_(printer)
+        self.win.statusBar().showMessage(f"印刷しました（A4・{'横' if land else '縦'}向き）")
+
+    def save_sheet_xlsx(self):
+        sd, meta = self._sheet()
+        if not sd:
+            self.win.statusBar().showMessage("生成できる補正データがありません")
+            return
+        machine = self.win.e_machine.text().strip() or "pcorr"
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "客先に渡す表をExcelで保存",
+            str(resolve_save_root(self.win.settings) / f"{machine}_ピッチ補正表.xlsx"), "Excelブック (*.xlsx)")
+        if not path:
+            return
+        try:
+            excel_export.write_xlsx(path, pcorr_sheet.xlsx_sheets(sd, meta))
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
+            return
+        self.win.statusBar().showMessage(f"保存しました: {path}")
+
+    def _save_meldas(self, machine):
+        """三菱メルダス用: 設定値(#4000〜#4007)と補正データ(単一)をCSVで保存。取込の書式は未確認なので人が見て入れる。"""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "三菱メルダス用の補正表をCSVで保存",
+            str(resolve_save_root(self.win.settings) / f"{machine}_ピッチ補正_三菱.csv"),
+            "CSVファイル (*.csv)")
+        if not path:
+            return
+        header = [["三菱メルダス ピッチ誤差補正（単一＝各点にその点の補正量）"],
+                  ["型式", self.win.e_model.text().strip()], ["機番", machine],
+                  ["補正間隔[°]", f"{self._interval:g}"]]
+        try:
+            Path(path).write_bytes(
+                meldas_pcorr.to_csv_text(self._params, header=header).encode("utf-8-sig"))
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
+            return
+        self.win.statusBar().showMessage(f"三菱メルダス用ピッチ補正CSVを保存しました: {path}")
 
 
 class BatchProgramDialog(QtWidgets.QDialog):

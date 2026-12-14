@@ -3530,6 +3530,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#16864C;">✓ {name}: 種類別の登録（{p["kind"]}）から読み込みました</span><br>'
             elif where in ("登録", "会社の一覧"):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'
+            elif name == "再現性" and where == "なし" and p.get("kind"):      # 分割は登録したが、再現性はまだ: 「型式が登録なし」とは言わない
+                src_html += '<span style="color:#7A5200;">● 再現性: 登録が無いので、画面の初めの値（箇所数・回数）で測ります。違えば直せます</span><br>'
             elif self.ctx.get("cond_once") == p.get("model"):
                 src_html += f'<span style="color:#7A5200;">● {name}: 今回だけ、手で入れた値です（登録していません）</span><br>'
             elif not p.get("kind") and self._kinds_registered():

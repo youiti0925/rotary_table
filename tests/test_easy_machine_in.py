@@ -1395,5 +1395,7 @@ class TestDriveKindSkipsUnit(PanelBase):
         self.assertEqual(skipped, [1])
         self.assertEqual(p.page, "how")                      # ここでは先へ進めない（飛ばすのは画面の側）
         p._how_choose("unit")                               # 駆動装置を選んでいたが社内の号機で測る: モーターに選び直す
+        self.assertEqual(p.page, "kind")                    # 12-14: 何で回すかの次に、測定の種類と測り方（測り方より前に聞く）
+        p._main()
         self.assertEqual(p.page, "unit")
         self.assertEqual(kinds, ["セミ・モーター"])

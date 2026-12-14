@@ -79,5 +79,19 @@ class TestBuildPitchParams(unittest.TestCase):
         self.assertTrue(p["notes"])
 
 
+    def test_rotary_360_row_not_counted(self):
+        """0°〜360°の両端を測った表: 360°の点は0°と同じ位置。点数×間隔＝1回転（公式 B-64113EN-1 §1.3.1 No.3625）。"""
+        r = rows([(0, 0.0), (90, 3.6), (180, 7.2), (270, 3.6), (360, 0.0)])
+        p = F.build_pitch_params(r, interval_deg=90, rotary=True)
+        cfg = {num: val for (num, _ax, val, _d) in p["config"]}
+        self.assertEqual(len(p["points"]), 4)
+        self.assertEqual((cfg[3622] - cfg[3621]) * cfg[3624], cfg[3625])
+        self.assertEqual(sum(pt[3] for pt in p["points"]), 0)
+
+    def test_non_rotary_keeps_all_points(self):
+        r = rows([(-90, 0.0), (0, 0.0), (90, 3.6)])
+        p = F.build_pitch_params(r, interval_deg=90, rotary=False)
+        self.assertEqual(len(p["points"]), 3)
+
 if __name__ == "__main__":
     unittest.main()

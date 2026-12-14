@@ -51,6 +51,14 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
     引数の cfg_* / data_base で番号体系を機種に合わせられる。
     """
     notes = []
+    # 回転軸: 補正点の数 × 補正点間隔 ＝ 1回転あたり移動量（No.3625）でなければならない（FANUC 公式
+    # 接続説明書 B-64113EN-1 §1.3.1「No.3625: 補正点間隔 × 補正点数 ＝ 1回転の移動量」）。
+    # 測定は 0°〜360° の両端を測るので、360°の点は0°と同じ位置＝1回転ぶん余計に数えない（落とす）。
+    if rotary and len(rows) >= 2 and abs(
+            float(rows[-1]["angle"]) - float(rows[0]["angle"]) - per_rev_deg) < 1e-6:
+        rows = list(rows)[:-1]
+        notes.append(f"{rows[0]['angle']:g}°と{per_rev_deg + float(rows[0]['angle']):g}°は同じ位置なので、"
+                     "後ろの点は補正点に数えていません（補正点数×間隔＝1回転にするため）")
     pts = _abs_comp_units(rows, detect_unit_deg, sign)
     if len(pts) < 2:
         return {"config": [], "data": [], "points": [], "notes": ["補正点が足りません（分割データが必要）"]}
@@ -75,6 +83,9 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
             notes.append(f"回転軸なので、増分の合計が0になるように補正しました（残差 {residue} 検出単位を配分）")
 
     n = len(pts)
+    if rotary and abs(n * interval_deg - per_rev_deg) > 1e-6:
+        notes.append(f"補正点数 {n} × 間隔 {interval_deg:g}° ＝ {n * interval_deg:g}° が、1回転あたり移動量"
+                     f" {per_rev_deg:g}° と合いません（実機では補正が効かないことがあります）")
     neg_no = data_base
     pos_no = data_base + n
     ref_no = data_base + ref_i          # 基準点の番号（0°位置）

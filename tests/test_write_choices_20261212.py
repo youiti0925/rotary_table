@@ -297,6 +297,7 @@ class TestCondOnProductPage(PanelBase):
         p._search()
         p._masters = lambda: {}                                                  # 登録なし
         p._render()
+        p._go("kind")
         labs = [p.extra.itemAt(i).widget().text() for i in range(p.extra.count())
                 if p.extra.itemAt(i).widget() is not None and hasattr(p.extra.itemAt(i).widget(), "text")]
         self.assertTrue(any("測り方が登録されていません" in t for t in labs), labs)
@@ -508,6 +509,7 @@ class TestCondFlowFromProductPage(PanelBase):
         p._search()
         p._masters = lambda: {}
         p._render()
+        p._go("kind")
         btn = next(w for w in self._labs(p) if type(w).__name__ == "QPushButton" and w.text().startswith("測り方を決める"))
         btn.click()
         self.assertEqual(went[0][0], "50014984")
@@ -519,6 +521,7 @@ class TestCondFlowFromProductPage(PanelBase):
         p._search()
         p._masters = lambda: {}
         p._render()
+        p._go("kind")
         texts = [w.text() for w in self._labs(p) if hasattr(w, "text")]
         self.assertTrue(any("今回だけ、手で入れた値で測ります" in t for t in texts), texts)
         self.assertFalse(any(t.startswith("測り方を決める") for t in texts))
@@ -742,6 +745,7 @@ class TestNextNeedsKind(PanelBase):
         p.semi = [True]                                 # セミクロにする → セミの種類から選ぶ
         p._forced_kind = {}
         p._render()
+        p._go("kind")
         if p._cond_state().get("chosen"):
             self.skipTest("登録が1つで自動で選ばれた")
         self.assertTrue(p._kind_missing())

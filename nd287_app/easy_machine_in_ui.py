@@ -16,11 +16,11 @@ from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_cli
 from . import temp_motor as TM
 from . import wizard_programs as WP
 
-PAGES = ("order", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
-STAGE_OF = {"order": "伝票番号", "how": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
+STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
             "write": "書く", "power": "書く", "prog": "プログラム"}
-BACK = {"how": "order", "drive": "how", "motor": "how", "unit": "how", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
+BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -748,6 +748,8 @@ class MachineInPanel(QtWidgets.QWidget):
         back = BACK.get(self.page)
         if self.page == "unit" and self.temp_on:        # 仮モーターを選んでから来た: ひとつ前は、仮モーターを選ぶ頁
             back = "motor"
+        if back == "kind" and not (self.env.get("set_kind") and self.env.get("chosen_kind_fn")):
+            back = "how"
         if back:
             self._go(back)
 
@@ -760,6 +762,10 @@ class MachineInPanel(QtWidgets.QWidget):
             self._after_order()
         elif self.page == "how":
             self._how_choose(getattr(self, "_how_pre", "unit"))
+        elif self.page == "kind":
+            if self._semi_busy or self._kind_missing():
+                return
+            self._go("motor" if self.temp_on else "unit")
         elif self.page == "motor":
             if not self._motor_ready():
                 return
@@ -921,7 +927,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self._clear(self.extra)
         self._msg("")
         self.lbl_text.setStyleSheet("")
-        self._art_small(self.page in ("order", "how", "unit", "motor"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
+        self._art_small(self.page in ("order", "how", "kind", "unit", "motor"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
         self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
@@ -1231,11 +1237,8 @@ class MachineInPanel(QtWidgets.QWidget):
         self.b_main.setText("次へ ▶")
         if self.products and self.two_axis():
             self._measure_choice()
-        if self.products and not (self.two_axis() and self.measure_tilt is None):
-            self._cond_box()
         self.b_main.setEnabled(bool(self.products) and not self._semi_busy
-                               and not (self.two_axis() and self.measure_tilt is None)
-                               and not self._kind_missing())
+                               and not (self.two_axis() and self.measure_tilt is None))
 
     def _kind_missing(self):
         """測定の種類（モーター／駆動装置／フルクロ）をまだ選んでいない。選ぶまで「次へ」は押せない（種類で保存の名前・条件が変わる。洗い出し B12）。"""
@@ -2148,7 +2151,23 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._prog_set_kind("セミ・モーター", self._prog_tilt_now())
             except Exception:
                 pass
-        self._go("drive" if key == "drive" else "motor" if key == "temp" else "unit")
+        if key == "drive":
+            self._go("drive")
+        elif self.env.get("set_kind") and self.env.get("chosen_kind_fn"):
+            self._go("kind")                                     # 社内の号機で測るときは、次に測定の種類と測り方を決める
+        else:
+            self._go("motor" if key == "temp" else "unit")       # 種類を選べない所（覚える先が無い）では、この頁は飛ばす
+
+    def _page_kind(self):
+        """何で回すかを決めたあと: 測定の種類（モーター／フルクロ等）と測り方（登録）を決める。決めると「次へ」が押せる。"""
+        self._set_bands([])
+        self.art.set_svg(easy_art.kinds([(p["kind"], "") for p in self._how_kinds()], ok=False))
+        self.lbl_title.setText("測定の種類と、測り方を決めます")
+        self.lbl_text.setText("")
+        self.lbl_text.setVisible(False)
+        self.b_main.setText("次へ ▶")
+        self._cond_box()
+        self.b_main.setEnabled(bool(self.products) and not self._semi_busy and not self._kind_missing() and not self._busy)
 
     def _motor_changed(self):
         """製品のモーター／仮モーターの選びが変わった。号機の候補と、決めた軸・書く中身を作り直す（選んだ号機は、合えば残す）。"""

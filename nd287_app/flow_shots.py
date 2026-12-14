@@ -60,7 +60,9 @@ def run(settings, out, say, pump, inside, Poller):
                   focas_families={u_: "31i" for u_ in ("11", "29", "31", "81")}, basic_from_machine_dir=str(work / "取ったBASIC"),
                   focas_registry_csv=str(work / "ledger.csv"), model_standard_csv=str(work / "型式の標準.csv"),
                   param_change_csv=str(work / "db.csv"), param_custom_index_csv=str(work / "idx.csv"),
-                  product_list_index=str(work / "一覧索引.json"), param_product_dir="/tmp/prm")
+                  product_list_index=str(work / "一覧索引.json"))
+        if os.environ.get("FLOWS_PRODUCT_DIR"):                    # 共有サーバーが見えない所（クラウド）では、手元の製品データの置き場を指す
+            st["param_product_dir"] = os.environ["FLOWS_PRODUCT_DIR"]
         return st
 
     class Scripted:
@@ -405,6 +407,32 @@ def run(settings, out, say, pump, inside, Poller):
                 p.b_main.click()
                 pump(15)
                 F.did(f"「{t}」を押した")
+            elif pg == "kind":
+                F.snap()
+                try:
+                    p._cond_pick_kind(kind)
+                    pump(10)
+                    F.did(f"「{kind}」を押した（測る種類）")
+                except Exception:
+                    pass
+                F.snap()
+                if any(b.isVisible() and "測り方を決める" in b.text() for b in p.findChildren(QtWidgets.QPushButton)):
+                    F.did("「" + click(F, "測り方を決める") + "」を押した")
+                    pump(20)
+                    F.snap()
+                    try:
+                        F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（登録が無いので、今回だけ手で入れて測る）")
+                    except Stuck:
+                        say("　（「今回だけ手で入れる」は出ませんでした）")
+                    drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
+                    last = ""
+                    continue
+                if not p.b_main.isEnabled():
+                    raise Stuck("測定の種類の頁の「次へ」が押せません: " + p.lbl_title.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
             elif pg == "drive":
                 F.snap()
                 t = p.b_main.text()
@@ -649,8 +677,8 @@ def run(settings, out, say, pump, inside, Poller):
         F.tick(5)
         F.snap(did="機械を読んだ: 1851・1852 が 0 ではない（12）")
         F.poller.set(backlash={a: {"1851": 0, "1852": 0} for a in axes})
-        F.did("（0 を書いて読み戻した体）機械の値が 0 になった")
         F.tick(5)
+        F.snap(did="（0 を書いて読み戻した体）機械の値が 0 になった")
         txt, _i = F.press_next()
         F.did(f"「{txt}」を押した")
 
@@ -716,15 +744,6 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(10)
                 F.did("「両方つなぐ（2軸）」を押した（傾斜だけ測るが、両軸を動かせる状態にする）")
             F.snap()
-            F.did("「モーター」を押した（測る種類）")
-            p._cond_pick_kind("セミ・モーター")
-            pump(10)
-            F.snap()
-            F.did("「" + click(F, "測り方を決める") + "」を押した")
-            pump(20)
-            F.snap()
-            F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（この型式は登録が無いので、まず今回だけ手で入れて測る）")
-            drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
             wizard_drive(F)
             F.poller.set(aut=0, run=0, emergency=0, detached=[])
             drive(F, post_handlers(), ("finish",))
@@ -764,25 +783,7 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(10)
                 F.did("「両方つなぐ（2軸）」を押した")
             F.snap()
-            try:
-                p._cond_pick_kind("セミ・モーター")
-                pump(10)
-                F.did("「モーター」を押した（測る種類）")
-            except Exception:
-                pass
             F.snap()
-            try:
-                F.did("「" + click(F, "測り方を決める") + "」を押した")
-                pump(20)
-                F.snap()
-                try:
-                    F.did("「" + click(F, "今回だけ手で入れる") + "」を押した")
-                except Stuck:
-                    say("　（「今回だけ手で入れる」は出ませんでした。この型式に登録があるのかもしれません）")
-                drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
-            except Stuck:
-                say("　（測り方は登録があるので、そのまま次へ進みます）")
-            no = os.environ.get("FLOW3_MOTOR", "293")
             wizard_drive(F, temp={"傾斜": no, "回転": no} if not p.two_axis() else {"傾斜": no})
             F.poller.set(aut=0, run=0, emergency=0, detached=[])
             drive(F, post_handlers(), ("finish",))
@@ -805,24 +806,7 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(10)
                 F.did("「傾斜を測る」を押した")
             F.snap()
-            try:
-                p._cond_pick_kind("セミ・モーター")
-                pump(10)
-                F.did("「モーター」を押した（測る種類）")
-            except Exception:
-                pass
             F.snap()
-            try:
-                F.did("「" + click(F, "測り方を決める") + "」を押した")
-                pump(20)
-                F.snap()
-                try:
-                    F.did("「" + click(F, "今回だけ手で入れる") + "」を押した")
-                except Stuck:
-                    say("　（「今回だけ手で入れる」は出ませんでした）")
-                drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
-            except Stuck:
-                say("　（測り方は会社の一覧に登録があるので、そのまま次へ進みます）")
             wizard_drive(F, both=False, how=how, temp={"傾斜": motor, "回転": motor} if how == "temp" else None)
             F.poller.set(aut=0, run=0, emergency=0, detached=[])
             drive(F, post_handlers(), ("finish",))
@@ -900,7 +884,7 @@ def run(settings, out, say, pump, inside, Poller):
     # ------------------------------------------------------------------ 流れ2
     def click_acc(F, acc):
         for b in F.d.findChildren(QtWidgets.QPushButton):
-            if b.isVisible() and b.isEnabled() and b.accessibleName() == acc:
+            if b.isVisible() and b.isEnabled() and (b.accessibleName() == acc or (acc.startswith("次に") and acc.endswith("を測る") and b.accessibleName().startswith("次に") and acc[2:-3] in b.accessibleName())):
                 t = b.text()
                 b.click()
                 pump(10)
@@ -945,50 +929,18 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(10)
                 F.did("「両方つなぐ（2軸）」を押した")
             F.snap()
-            F.did("「モーター」を押した（測る種類）")
-            p._cond_pick_kind("セミ・モーター")
-            pump(10)
-            F.snap()
-            F.did("「" + click(F, "測り方を決める") + "」を押した")
-            pump(20)
-            F.snap()
-            try:
-                F.did("「" + click(F, "今回だけ手で入れる") + "」を押した（この型式は登録が無いので、まず今回だけ手で入れて測る）")
-            except Stuck:
-                say("　（「今回だけ手で入れる」は出ませんでした。この型式に登録があるのかもしれません）")
-            drive(F, {"cond_div": cond_div_fill}, ("machine_in",))
             wizard_drive(F)
             F.poller.set(aut=0, run=0, emergency=0, detached=[])
             drive(F, post_handlers(), ("finish",))
             F.snap()
             register_only(F)
             F.snap()
-            F.did("「▶ 次はこれ」（回転）を押した（同じ製品で回転へ。号機は前回のものが選んであり、つないで確かめ直してから回転のプログラムを送る）")
-            click_acc(F, "次に回転を測る")
+            F.did("「▶ 次はこれ」（傾斜再現性）を押した（同じ製品・同じ号機で、再現性のプログラムを送り直して測る）")
+            click_acc(F, "次に傾斜再現性を測る")
             pump(30)
             F.poller.set(aut=0, run=0)
-            wizard_drive(F)
-            hs = post_handlers()
-
-            def save_rot(F):
-                """傾斜の保存と同じ名前になるので、人が「末尾の記号を選び直す」で、回転単品（IR）にする。"""
-                def pick(m):
-                    F.snap(wd=m, tag="_窓", name="機番の末尾を選ぶ（窓）")
-                    from .serial_suffix_ui import COLUMNS, ROWS
-                    r_ = next(i for i, x in enumerate(ROWS) if x[0] == "temp" and not x[1])
-                    c_ = next(i for i, x in enumerate(COLUMNS) if x[0] == "rotary")
-                    m.picker._clicked(r_, c_)
-                    pump(6)
-                    F.snap(wd=m, tag="_窓_選んだ後", name="機番の末尾を選ぶ（窓。回転単品を押したあと）")
-                    F.did("表で「仮（I）・回転単品」を押して「この末尾にする」を押した")
-                    m.accept()
-                F.modal_handler = pick
-                F.did("「" + click(F, "末尾の記号を選び直す") + "」を押した（傾斜と同じ名前なので、末尾で回転と分ける）")
-                pump(20)
-                F.snap()
-                save_h(F)
-            hs["result"] = save_rot
-            drive(F, hs, ("finish",))
+            wizard_drive(F, prog_choice="repeat")
+            drive(F, post_handlers(), ("finish",))
             F.snap()
             register_and_show(F, tilt=False)
         finally:

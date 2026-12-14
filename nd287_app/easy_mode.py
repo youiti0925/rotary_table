@@ -1611,7 +1611,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.lbl_lines.setText("\n".join([
                 "PC が機械から、測る軸のパラメータ 1851（バックラッシ補正量）と 1852（早送りのときのバックラッシ補正量）を読んでいます。",
                 "0 でないときは、下のボタンで開く窓で、今の値を控えに記録してから 0 を書きます（書くのは［書く］を押したときだけ。非常停止を押した状態で）。",
-                "測り終えたあとに、記録した値を入れ直せます。"]))
+                "元の値に戻したいときは、終わりの頁の「機械を元に戻す…」で、この控えから戻せます（控えを取った全部の値が戻ります）。"]))
             if easy_flow.backlash_state(c.get("ws_axes"), (self.st or {}).get("backlash"))[0] != "zero":
                 self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）", lambda: self._bl_open("zero"))
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):

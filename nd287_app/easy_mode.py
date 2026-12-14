@@ -3525,7 +3525,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         kinds = bool(p.get("kind")) and p.get("kind_registered", True)       # 種類を選んでいても、登録が無ければ今までの登録から
         src_html = ""
         for name, where in src:
-            if kinds and where not in ("手(今回だけ)", "式の仮"):          # 分割は登録したが、再現性は手で入れた（帯と同じ）ときは、「登録から」と言わない
+            if kinds and where not in ("手(今回だけ)", "式の仮", "なし"):          # 分割は登録したが、再現性は手で入れた（帯と同じ）ときは、「登録から」と言わない
                 src_html += f'<span style="color:#16864C;">✓ {name}: 種類別の登録（{p["kind"]}）から読み込みました</span><br>'
             elif where in ("登録", "会社の一覧"):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'

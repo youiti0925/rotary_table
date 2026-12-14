@@ -25,7 +25,7 @@ class TestMeldas(unittest.TestCase):
         self.assertEqual((cfg[4000], cfg[4003], cfg[4004], cfg[4005]), (0, 4101, 4101, 4105))
 
     def test_fanuc_accumulates_to_meldas_values(self):
-        f = F.build_pitch_params(R, interval_deg=90, rotary=True)
+        f = F.build_pitch_params(R, interval_deg=90, rotary=True, start_no=0)
         acc, s = [0], 0
         for _n, _a, _c, inc in f["points"]:
             s += inc
@@ -59,7 +59,7 @@ class TestSheet(unittest.TestCase):
         from nd287_app import pcorr_sheet as S
         for maker, mod in (("meldas", M), ("fanuc", F)):
             p = (M.build_pitch_params(R, interval_deg=90, rotary=True) if maker == "meldas"
-                 else F.build_pitch_params(R, interval_deg=90, rotary=True))
+                 else F.build_pitch_params(R, interval_deg=90, rotary=True, start_no=0))
             sd = S.sheet_data(p, maker, rotary=True, interval_deg=90)
             self.assertTrue(sd["config"] and sd["rows"])
             h = S.build_html(sd, [("型式", "X")])

@@ -71,11 +71,11 @@ class TestApi(unittest.TestCase):
             "cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
             "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo", "cnc_rdpdf_subdir",
             "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4", "cnc_upend4", "cnc_rdparainfo",
-            "cnc_rdparam", "cnc_rdsyssoft3", "pmc_rdpmcrng"}
+            "cnc_rdparam", "cnc_rdsyssoft3", "pmc_rdpmcrng", "cnc_rdpitchinfo", "cnc_rdpitchr"}
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,
-                         {"cnc_wrparam", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})
+                         {"cnc_wrparam", "cnc_wrpitchr", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
         for bad in FORBIDDEN:
             self.assertNotIn(bad, H.ALLOWED_FUNCS)
         for bad in ("cnc_wrparam2", "cnc_wrpmcrng",
@@ -1031,3 +1031,18 @@ class TestParamWrite(unittest.TestCase):
                       if "api.cnc_wrparam(" in l and not l.lstrip().startswith("#")]
         self.assertEqual(len(code_calls), 1)
         self.assertGreater(len(calls), 1)
+
+
+class TestPitch(unittest.TestCase):
+    def test_write_then_read_back(self):
+        lib, hp, run = connected()
+        self.assertEqual(run.ok("pitch_info")["use_no"], 1536)
+        run.ok("pitch_write", start=10, values=[1, -2, 127, -128])
+        self.assertEqual(run.ok("pitch_read", start=9, end=14)["values"], [0, 1, -2, 127, -128, 0])
+        self.assertEqual(lib.m.pitch_writes, [(10, [1, -2, 127, -128])])
+
+    def test_out_of_range_is_refused_before_the_machine(self):
+        lib, hp, run = connected()
+        r = run("pitch_write", start=0, values=[128])
+        self.assertFalse(r["ok"])
+        self.assertEqual(lib.m.pitch_writes, [])

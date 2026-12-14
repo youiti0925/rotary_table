@@ -46,6 +46,9 @@ ALLOWED_FUNCS = (
     # PMC の信号を読むだけ（軸取り外しのスイッチ G0124・F0110。2026-12-05）。書く pmc_wrpmcrng は入れない
     "pmc_rdpmcrng",
     "cnc_wrparam",
+    # ピッチ誤差補正データの読み・書き（FOCAS 関数 cnc_rdpitchinfo / cnc_rdpitchr / cnc_wrpitchr。
+    # 出典 https://www.inventcom.net/fanuc-focas-library/ncdata/cnc_wrpitchr 。実機（23号機）では未確認 2026-12-14）
+    "cnc_rdpitchinfo", "cnc_rdpitchr", "cnc_wrpitchr",
     # 測定プログラムの書込（2026-11-22 実機で確認した手順: 書込 cnc_dwnstart4/cnc_download4/cnc_dwnend4、
     # 削除 cnc_pdf_del）。削除は prog_write の overwrite=True のときと、prog_delete_app（このアプリが作った
     # 測定プログラムだけ。頭のコメントを機械から読み直して確かめる。2026-12-05 利用者: 増えた古いものを片付ける）。
@@ -71,6 +74,8 @@ DIR_BUSY_TRIES = 5          # 処理中(-1)のとき、短くあけて読み直�
 PROG_READ_LIMIT = 60        # プログラム1本を読む時間の上限[秒]（クライアントはこれより長く待つ）
 PARAM_DUMP_LIMIT = 150
 PROG_WRITE_LIMIT = 60       # プログラム1本を書く時間の上限[秒]
+PITCH_CHUNK = 200           # ピッチ誤差補正データを1回で読む・書く点数の上限
+PITCH_VALUE_RANGE = (-128, 127)   # 31i/30i/0i-F は -128〜127（旧機種は -7〜7。FOCAS 説明書）
 PARAM_WRITE_LIMIT = 5       # 書込が EW_BUFFER（待って再送）を返し続けたとき、この秒数で抜ける
 
 DUMP_KINDS = {"param": 2, "pitch": 3, "macro": 4, "tool": 1, "workofs": 5}
@@ -641,6 +646,45 @@ class Family31i(Family):
         return {"no": no, "label": label or "", "axis": ax, "kind": kind, "key": key,
                 "value": str(value), "length": len(data), "data_hex": data.hex(), "rc": rc}
 
+    def pitch_info(self, hp):
+        """使えるピッチ誤差補正データの点数（cnc_rdpitchinfo）。"""
+        n = ctypes.c_short(0)
+        hp.check("cnc_rdpitchinfo", hp.read_rc("cnc_rdpitchinfo", hp.h, ctypes.byref(n)))
+        return {"use_no": n.value}
+
+    def pitch_read(self, hp, start, end):
+        """データ番号 start〜end（0 始まり）の値を cnc_rdpitchr で読む。1回 PITCH_CHUNK 点まで。"""
+        if not (0 <= start <= end) or end - start + 1 > PITCH_CHUNK:
+            raise FocasError("bad_args", message=f"一度に読めるのは {PITCH_CHUNK} 点までです（番号は 0 以上）")
+        length = 6 + (end - start + 1)
+        buf = ctypes.create_string_buffer(length + 8)
+        hp.check("cnc_rdpitchr", hp.read_rc("cnc_rdpitchr", hp.h, ctypes.c_short(start),
+                                            ctypes.c_short(end), ctypes.c_short(length), buf))
+        return {"start": start, "end": end, "values": list(struct.unpack(f"<{end - start + 1}b", buf.raw[6:length]))}
+
+    def pitch_write(self, hp, start, values):
+        """データ番号 start から values を cnc_wrpitchr で書く。書いたかの確かめ（読み戻し）は呼ぶ側がする。"""
+        if not isinstance(values, list) or not values or len(values) > PITCH_CHUNK \
+                or not all(isinstance(v, int) and not isinstance(v, bool) for v in values):
+            raise FocasError("bad_args", message=f"values は整数の並び（1〜{PITCH_CHUNK} 点）で渡してください")
+        lo, hi = PITCH_VALUE_RANGE
+        if start < 0 or any(not lo <= v <= hi for v in values):
+            raise FocasError("bad_args", reason="pitch_range",
+                             message=f"ピッチ誤差補正の値は {lo}〜{hi}（検出単位）の整数です（書きません）")
+        end = start + len(values) - 1
+        data = struct.pack("<hhh", start, 0, end) + struct.pack(f"<{len(values)}b", *values)
+        t0 = hp.clock()
+        while True:
+            rc = hp.api.cnc_wrpitchr(hp.h, ctypes.c_short(len(data)),
+                                     ctypes.create_string_buffer(data, len(data)))
+            if rc != RC_BUFFER:
+                break
+            if hp.clock() - t0 > PARAM_WRITE_LIMIT:
+                raise FocasError("timeout", func="cnc_wrpitchr", seconds=PARAM_WRITE_LIMIT)
+            hp.sleep(0.02)
+        hp.check("cnc_wrpitchr", rc)
+        return {"start": start, "end": end, "count": len(values), "length": len(data), "rc": rc}
+
     def upload(self, hp, code, path, limit, emit, note):
         """cnc_upstart4 / cnc_upload4 / cnc_upend4 で読み切る。末尾 % で終わる。"""
         rc = hp.api.cnc_upstart4(hp.h, ctypes.c_short(code), path.encode("ascii"))
@@ -1059,6 +1103,15 @@ class Helper:
         out["kind"] = kind
         return out
 
+    def cmd_pitch_info(self, a, emit):
+        return self.need_family().pitch_info(self)
+
+    def cmd_pitch_read(self, a, emit):
+        return self.need_family().pitch_read(self, int(a["start"]), int(a["end"]))
+
+    def cmd_pitch_write(self, a, emit):
+        return self.need_family().pitch_write(self, int(a["start"]), a.get("values"))
+
     def cmd_pmc_read(self, a, emit):
         """PMC の信号を読むだけ（pmc_rdpmcrng・バイト単位）。G・F・X・Y だけ、1回 32 バイトまで。
         使い道: 軸取り外しの信号（G0124 DTCHx・F0110 MDTCHx）。会社の機械は操作盤のスイッチから
@@ -1096,6 +1149,7 @@ class Helper:
         "param_info": cmd_param_info, "param_read": cmd_param_read,
         "param_read_many": cmd_param_read_many, "param_write": cmd_param_write,
         "param_dump": cmd_param_dump,
+        "pitch_info": cmd_pitch_info, "pitch_read": cmd_pitch_read, "pitch_write": cmd_pitch_write,
         "quit": cmd_quit,
     }
 

@@ -45,7 +45,7 @@ def build_pitch_params(rows, *, axis_name="C", interval_deg,
     """
     base = fanuc_pcorr.build_pitch_params(
         rows, interval_deg=interval_deg, detect_unit_deg=detect_unit_deg,
-        rotary=rotary, per_rev_deg=per_rev_deg, sign=sign, data_base=0)
+        rotary=rotary, per_rev_deg=per_rev_deg, sign=sign, start_no=0)
     pts = base["points"]
     notes = list(base["notes"])
     if not pts:

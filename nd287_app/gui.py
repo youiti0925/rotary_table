@@ -13526,16 +13526,16 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.sp_perrev.setDecimals(3); self.sp_perrev.setSuffix(" °")
         self.sp_perrev.setValue(float(self.win.settings.get("pcorr_perrev", 360.0)))
         self.cmb_sign = QtWidgets.QComboBox(); self.cmb_sign.addItems(["+（標準）", "−（反転）"])
-        self.sp_base = QtWidgets.QSpinBox(); self.sp_base.setRange(1, 99999)
-        self.sp_base.setValue(int(self.win.settings.get("pcorr_data_base", 10000)))
-        self.sp_base_fanuc = int(self.win.settings.get("pcorr_data_base", 10000))
+        self.sp_base = QtWidgets.QSpinBox(); self.sp_base.setRange(0, 99999)
+        self.sp_base_fanuc = int(self.win.settings.get("pcorr_start_no", 0))        # FANUC: 補正点の先頭番号 0〜1535（決め打ちしない）
         self.sp_base_meldas = int(self.win.settings.get("pcorr_meldas_base", 4101))
+        self.sp_base.setValue(self.sp_base_fanuc)
         r = 0
         for label, w in (("制御装置", self.cmb_maker), ("補正軸 A（FANUC）", self.sp_axis),
                          ("補正軸名（三菱）", self.cmb_axis_name), ("検出単位", self.sp_detect),
                          ("補正倍率", self.sp_mag), ("", self.c_rotary),
                          ("1回転あたり", self.sp_perrev), ("補正値の符号", self.cmb_sign),
-                         ("データ先頭番号", self.sp_base)):
+                         ("補正点の先頭番号（FANUCは0〜1535）", self.sp_base)):
             if label:
                 form.addWidget(QtWidgets.QLabel(label), r // 2, (r % 2) * 2)
             form.addWidget(w, r // 2, (r % 2) * 2 + 1)
@@ -13589,7 +13589,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         return self.cmb_maker.currentIndex() == 1
 
     def _maker_changed(self, *args):
-        """制御装置を切り替える。データ先頭番号は制御装置ごとに別々に覚える（FANUC 10000／三菱 4101）。"""
+        """制御装置を切り替える。データ先頭番号は制御装置ごとに別々に覚える（FANUC は機械の空きから／三菱 4101）。"""
         m = self.is_meldas()
         if getattr(self, "_was_meldas", None) is not None and self._was_meldas != m:
             if self._was_meldas:
@@ -13598,6 +13598,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
                 self.sp_base_fanuc = self.sp_base.value()
         self._was_meldas = m
         self.sp_base.blockSignals(True)
+        self.sp_base.setRange(0, 99999 if m else 1535)       # FANUC の補正点番号は 0〜1535
         self.sp_base.setValue(self.sp_base_meldas if m else self.sp_base_fanuc)
         self.sp_base.blockSignals(False)
         self.sp_axis.setEnabled(not m)
@@ -13625,7 +13626,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             detect_unit_deg=self.sp_detect.value(), magnification=self.sp_mag.value(),
             rotary=self.c_rotary.isChecked(), per_rev_deg=self.sp_perrev.value(),
             sign=1 if self.cmb_sign.currentIndex() == 0 else -1,
-            data_base=self.sp_base.value())
+            start_no=self.sp_base.value())
 
     def recompute(self, *args):
         self.sp_perrev.setEnabled(self.c_rotary.isChecked())
@@ -13656,7 +13657,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             self.sp_base_meldas = self.sp_base.value()
         else:
             self.sp_base_fanuc = self.sp_base.value()
-        self.win.settings["pcorr_data_base"] = self.sp_base_fanuc
+        self.win.settings["pcorr_start_no"] = self.sp_base_fanuc
         self.win.settings["pcorr_meldas_base"] = self.sp_base_meldas
         self.win.settings["pcorr_maker"] = "meldas" if self.is_meldas() else "fanuc"
         self.win.settings["pcorr_meldas_axis"] = self.cmb_axis_name.currentText()

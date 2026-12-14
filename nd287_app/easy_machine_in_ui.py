@@ -15,12 +15,13 @@ from PySide6 import QtCore, QtWidgets
 from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_client, focas_find, focas_ops
 from . import temp_motor as TM
 from . import wizard_programs as WP
+from .easy_manual_ui import ManualPagesMixin
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog", "mparams", "mprog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
 STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
-            "write": "書く", "power": "書く", "prog": "プログラム"}
-BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
+            "write": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム"}
+BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -388,7 +389,7 @@ SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color
                 " border-radius:8px; padding:4px 12px;}")
 
 
-class MachineInPanel(QtWidgets.QWidget):
+class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
     """「機械に入れる」の画面一式。終わると finished(1) を出し、result() に結果を入れる。"""
     finished = QtCore.Signal(int)
     progress_sig = QtCore.Signal(str)
@@ -748,6 +749,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._go("connect")
             return
         back = BACK.get(self.page)
+        if self.page == "mprog" and getattr(self, "_mp_from", "") in ("drive", "how"):
+            back = "drive" if self._mp_from == "drive" else "how"
         if self.page == "unit" and self.temp_on:        # 仮モーターを選んでから来た: ひとつ前は、仮モーターを選ぶ頁
             back = "motor"
         if back == "kind" and not (self.env.get("set_kind") and self.env.get("chosen_kind_fn")):
@@ -785,7 +788,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.rd, self._rd_unit = None, ""
             self._go("unit")
         elif self.page == "drive":
-            self.env["skip_machine"]()
+            self._manual_mode, self._mp_from = True, "drive"
+            self._go("mprog")                                    # 駆動装置: プログラムを画面で見て打てる。もう入っていれば飛ばせる
         elif self.page == "unit":
             pa, pr = self._prep()
             if pa == "manual" and pr == "manual" and self.env.get("params_manual"):
@@ -819,6 +823,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._enter_prog()
             else:
                 self._do_check()
+        elif self.page == "mparams":
+            self._go("mprog")
+        elif self.page == "mprog":
+            self.env["skip_machine"]()                           # 機械に書かない・送らない道の終わり（そのほか・駆動装置と同じ入口）
         elif self.page == "prog":
             if self.prog_sent and M.prog_all_in(self.prog_plan, self.prog_rd["states"] if self.prog_rd else {}, self.prog_results):
                 self._finish()
@@ -932,7 +940,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self._art_small(self.page in ("order", "how", "kind", "unit", "motor"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
-        self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
+        self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog"))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
         self.b_prev.setVisible(self.page in BACK
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         self.lbl_text.setVisible(True)
@@ -2149,8 +2157,9 @@ class MachineInPanel(QtWidgets.QWidget):
         if self._busy or self._writing:
             return
         if key == "other":
-            self.env["skip_machine"]()
+            self._manual_start()                                 # 機械に書かない・送らない。画面を見て手で打つ頁へ（2026-12-14）
             return
+        self._manual_off()
         was = self.temp_on
         self.temp_on = key == "temp"
         if was != self.temp_on:                                # 号機の候補・決めた軸は、モーターが変われば作り直す
@@ -3246,7 +3255,7 @@ class MachineInPanel(QtWidgets.QWidget):
                                       "programs": [], "slots": [], "allowed": [], "choice": "", "ambiguous": False,
                                       "tilt": bool(tilt_now)}
                     return
-            self.prog_plan = M.prog_plan(dict(self.settings, **(getattr(self, "_prog_custom", None) or {})),
+            self.prog_plan = M.prog_plan(self._prog_settings(),
                                          self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),

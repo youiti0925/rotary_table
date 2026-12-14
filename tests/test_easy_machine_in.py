@@ -1367,8 +1367,13 @@ class TestDriveKindSkipsUnit(PanelBase):
         self.assertEqual(p.page, "drive")
         self.assertIn("号機は使いません", p.lbl_title.text())
         p._main()
-        self.assertEqual(skipped, [1])
+        self.assertEqual(p.page, "mprog")           # 12-14: 駆動装置も、プログラムを画面で見て打てる（もう入っていれば飛ばせる）
+        self.assertEqual(skipped, [])
         p._prev()
+        self.assertEqual(p.page, "drive")
+        p._main()
+        p.env["skip_machine"]()                      # 「もう機械に入っている（打たない）」
+        self.assertEqual(skipped, [1])
 
     def test_motor_still_goes_to_unit(self):
         p = self.panel(chosen_kind_fn=lambda tilt=None: "セミ・モーター")
@@ -1392,10 +1397,83 @@ class TestDriveKindSkipsUnit(PanelBase):
         p._how_pick("drive")
         self.assertTrue(p.b_main.isEnabled())               # 選ばれているものでよければ「次へ」で進める（2026-12-13）
         p._how_choose("other")
-        self.assertEqual(skipped, [1])
-        self.assertEqual(p.page, "how")                      # ここでは先へ進めない（飛ばすのは画面の側）
+        self.assertEqual(skipped, [])                        # 12-14: すぐ飛ばさず、画面を見て手で打つ頁へ
+        self.assertEqual(p.page, "mprog")                    # この試験の製品データには値の表が無いので、プログラムの頁から（行き止まりにしない）
+        p._prev()
+        self.assertEqual(p.page, "how")
         p._how_choose("unit")                               # 駆動装置を選んでいたが社内の号機で測る: モーターに選び直す
         self.assertEqual(p.page, "kind")                    # 12-14: 何で回すかの次に、測定の種類と測り方（測り方より前に聞く）
         p._main()
         self.assertEqual(p.page, "unit")
         self.assertEqual(kinds, ["セミ・モーター"])
+
+
+class TestManualPages(TestPanelPrograms):
+    """つながない道（そのほか・駆動装置）: パラメータとプログラムを画面に出して手で打つ（2026-12-14 ゆうさん）。機械には何も書かない・送らない。"""
+
+    def _other(self, values=True, **extra):
+        skipped = []
+        p = self.panel(skip_machine=lambda: skipped.append(1), **extra)
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        if values:                                              # 試験の製品データには値の表が無いので、製品の値を入れる
+            p.products[0]["values"] = {1815: "'00110000", 1851: "12", 2084: "1", 1320: "'+111.000", 1005: "*******1"}
+        p._main()
+        p._how_choose("other")
+        return p, skipped
+
+    def _texts(self, p):
+        out = []
+        for i in range(p.extra.count()):
+            w = p.extra.itemAt(i).widget()
+            if w is not None and hasattr(w, "text"):
+                out.append(w.text())
+        return out
+
+    def test_other_shows_params_table_and_never_writes(self):
+        p, skipped = self._other()
+        self.assertEqual(p.page, "mparams")
+        self.assertIn("手で打って", p.lbl_title.text())
+        txt = "\n".join(self._texts(p))
+        self.assertIn("測るあいだ 0 にする物", txt)
+        self.assertIn("N01851", self._all_text(p))
+        self.assertFalse(p.b_main.isEnabled())                 # 打った印が全部付くまで進めない
+        for cb in p._mp_checks:
+            cb.setChecked(True)
+        self.assertTrue(p.b_main.isEnabled())
+        self.assertEqual(skipped, [])
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)       # 機械には何も書いていない
+
+    def _all_text(self, p):
+        from PySide6 import QtWidgets
+        return "\n".join(l.text() for l in p.extra.parentWidget().findChildren(QtWidgets.QLabel))
+
+    def test_program_page_uses_subprograms_and_finishes_through_skip(self):
+        p, skipped = self._other()
+        p._go("mprog")
+        self.assertEqual(p.page, "mprog")
+        self.assertFalse(p.b_main.isEnabled())                  # 軸を選ぶまで打つプログラムは出ない
+        p._mp_pick_axis("X")
+        self.assertEqual(p.page, "mprog")
+        self.assertFalse((p.prog_plan or {}).get("problems"), (p.prog_plan or {}).get("problems"))
+        text = "\n".join(c["text"] for c in __import__("nd287_app.manual_enter", fromlist=["x"]).program_cards(p.prog_plan))
+        self.assertIn("M98P1001L36", text)                       # 分割もサブ（この試験の再現性サブは O1000 なので次の 1001〜）
+        self.assertIn("全部で", self._all_text(p))
+        for cb in p._mp_checks:
+            cb.setChecked(True)
+        self.assertTrue(p.b_main.isEnabled())
+        p._main()
+        self.assertEqual(skipped, [1])
+
+    def test_manual_off_for_the_machine_path(self):
+        p, _ = self._other()
+        p._prev()
+        p._how_choose("unit")
+        self.assertFalse(p._manual_mode)
+        self.assertNotIn("fanuc_division_subs", {k for k, v in p._prog_settings().items() if v})   # PC が送る形は今のまま
+
+
+for _n in dir(TestPanelPrograms):                                # 親の試験は親のクラスで流す（ここでは増やさない）
+    if _n.startswith("test_") and _n not in TestManualPages.__dict__:
+        setattr(TestManualPages, _n, None)

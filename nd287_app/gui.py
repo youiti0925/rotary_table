@@ -122,7 +122,7 @@ from . import fanuc_alarms
 from . import nc_param
 from . import prm_format
 from . import fanuc_param
-from . import fanuc_pcorr, meldas_pcorr
+from . import fanuc_pcorr, meldas_pcorr, pcorr_sheet
 from . import param_build
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find
@@ -13561,12 +13561,19 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         self.b_save = b_save = QtWidgets.QPushButton(".PRMで保存")
         b_default = QtWidgets.QPushButton("この設定を既定にする")
+        b_print = QtWidgets.QPushButton("客先に渡す表を印刷")
+        b_print.setToolTip("客先の制御装置には書かないので、要るパラメータと補正点ごとの補正量を表にしてA4で印刷します")
+        b_xlsx = QtWidgets.QPushButton("客先に渡す表（Excel）")
+        b_print.clicked.connect(self.print_sheet)
+        b_xlsx.clicked.connect(self.save_sheet_xlsx)
         b_close = QtWidgets.QPushButton("閉じる")
         b_save.clicked.connect(self.save_prm)
         b_default.clicked.connect(self.save_defaults)
         b_close.clicked.connect(self.accept)
         row.addStretch(1)
         row.addWidget(b_default)
+        row.addWidget(b_print)
+        row.addWidget(b_xlsx)
         row.addWidget(b_save)
         row.addWidget(b_close)
         layout.addLayout(row)
@@ -13679,6 +13686,82 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
             return
         self.win.statusBar().showMessage(f"FANUCピッチエラー補正パラメータを保存しました: {path}")
+
+    def _sheet(self):
+        """客先に渡す表の中身（画面の値のまま）。(sheet_data, meta)"""
+        if not self._params or not self._params.get("data"):
+            return None, None
+        m = self.is_meldas()
+        sd = pcorr_sheet.sheet_data(self._params, "meldas" if m else "fanuc",
+                                    rotary=self.c_rotary.isChecked(), interval_deg=self._interval)
+        meta = [("型式", self.win.e_model.text().strip()),
+                ("機番", self.win.e_machine.text().strip()),
+                ("制御装置", "三菱メルダス" if m else "FANUC"),
+                ("補正軸", self.cmb_axis_name.currentText() if m else f"{self.sp_axis.value()}軸目")]
+        return sd, meta
+
+    def print_sheet(self):
+        """A4に印刷。点が多くて縦に収まらないときだけ横向き（向きは表の行数で決め、画面にも出す）。"""
+        sd, meta = self._sheet()
+        if not sd:
+            self.win.statusBar().showMessage("生成できる補正データがありません")
+            return
+        from PySide6.QtPrintSupport import QPrinter, QPrintDialog
+        # 補正後のグラフ（ピッチエラー補正を入れた後の見込み＝測った値から補正量を引いたもの）を付けるかは人が選ぶ
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("何を印刷しますか")
+        box.setText("ピッチエラー補正を入れた後のグラフ（見込み）も印刷しますか？")
+        b_both = box.addButton("表とグラフ（グラフは次のページ）", QtWidgets.QMessageBox.AcceptRole)
+        b_tbl = box.addButton("表だけ", QtWidgets.QMessageBox.AcceptRole)
+        b_gr = box.addButton("グラフだけ", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("やめる", QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked not in (b_both, b_tbl, b_gr):
+            return
+        want_table = clicked in (b_both, b_tbl)
+        want_graph = clicked in (b_both, b_gr)
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
+        land = pcorr_sheet.orientation(len(sd["rows"])) == "landscape" if want_table else True
+        printer.setPageOrientation(QtGui.QPageLayout.Landscape if land else QtGui.QPageLayout.Portrait)
+        dialog = QPrintDialog(printer, self)
+        dialog.setWindowTitle(f"客先に渡す表の印刷（A4・{'横' if land else '縦'}向き）")
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        doc = QtGui.QTextDocument()
+        html_text = pcorr_sheet.build_html(sd, meta) if want_table else \
+            f"<h3>{sd['title']}　補正後のグラフ</h3><p>" + "／".join(f"{k} {v}" for k, v in meta) + "</p>"
+        if want_graph:
+            corrected = apply_compensation(self.win.data or {}, self.parent_dlg._rows)
+            image = self.win._render_series_plot(corrected, "ピッチエラー補正後（見込み）")
+            doc.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("pcg.png"), image)
+            w = 950 if land else 640
+            brk = " style='page-break-before:always;'" if want_table else ""
+            html_text += (f"<div{brk}><h3>ピッチエラー補正後のグラフ（見込み）</h3>"
+                          "<p style='font-size:9pt;'>測った偏差から補正表の補正量を引いた見込みです（補正点の間は直線補間）。</p>"
+                          f"<p><img src='pcg.png' width='{w}'></p></div>")
+        doc.setHtml(html_text)
+        doc.print_(printer)
+        self.win.statusBar().showMessage(f"印刷しました（A4・{'横' if land else '縦'}向き）")
+
+    def save_sheet_xlsx(self):
+        sd, meta = self._sheet()
+        if not sd:
+            self.win.statusBar().showMessage("生成できる補正データがありません")
+            return
+        machine = self.win.e_machine.text().strip() or "pcorr"
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "客先に渡す表をExcelで保存",
+            str(resolve_save_root(self.win.settings) / f"{machine}_ピッチ補正表.xlsx"), "Excelブック (*.xlsx)")
+        if not path:
+            return
+        try:
+            excel_export.write_xlsx(path, pcorr_sheet.xlsx_sheets(sd, meta))
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
+            return
+        self.win.statusBar().showMessage(f"保存しました: {path}")
 
     def _save_meldas(self, machine):
         """三菱メルダス用: 設定値(#4000〜#4007)と補正データ(単一)をCSVで保存。取込の書式は未確認なので人が見て入れる。"""

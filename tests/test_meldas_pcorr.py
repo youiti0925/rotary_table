@@ -52,3 +52,18 @@ class TestMeldas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSheet(unittest.TestCase):
+    def test_sheet_both_makers(self):
+        from nd287_app import pcorr_sheet as S
+        for maker, mod in (("meldas", M), ("fanuc", F)):
+            p = (M.build_pitch_params(R, interval_deg=90, rotary=True) if maker == "meldas"
+                 else F.build_pitch_params(R, interval_deg=90, rotary=True))
+            sd = S.sheet_data(p, maker, rotary=True, interval_deg=90)
+            self.assertTrue(sd["config"] and sd["rows"])
+            h = S.build_html(sd, [("型式", "X")])
+            self.assertIn("設定するパラメータ", h)
+            self.assertEqual(len(S.xlsx_sheets(sd, [("型式", "X")])), 2)
+        self.assertEqual(S.orientation(13), "portrait")
+        self.assertEqual(S.orientation(73), "landscape")

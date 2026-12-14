@@ -1367,12 +1367,15 @@ class TestDriveKindSkipsUnit(PanelBase):
         self.assertEqual(p.page, "drive")
         self.assertIn("号機は使いません", p.lbl_title.text())
         p._main()
-        self.assertEqual(p.page, "mprog")           # 12-14: 駆動装置も、プログラムを画面で見て打てる（もう入っていれば飛ばせる）
+        self.assertEqual(p.page, "dprog")           # 12-14: 駆動装置の制御装置にはプログラムが入っている。エリア→プログラムを選ぶ
         self.assertEqual(skipped, [])
+        self.assertFalse(p.b_main.isEnabled())      # エリアを選ぶまで進めない
+        p._dp_pick_area("中間分割1")
+        self.assertTrue(p.b_main.isEnabled())       # 表が空でも行き止まりにしない（番号はあとから登録）
         p._prev()
         self.assertEqual(p.page, "drive")
         p._main()
-        p.env["skip_machine"]()                      # 「もう機械に入っている（打たない）」
+        p._main()
         self.assertEqual(skipped, [1])
 
     def test_motor_still_goes_to_unit(self):

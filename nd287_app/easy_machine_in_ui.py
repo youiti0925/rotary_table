@@ -17,11 +17,11 @@ from . import temp_motor as TM
 from . import wizard_programs as WP
 from .easy_manual_ui import ManualPagesMixin
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog", "mparams", "mprog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog", "mparams", "mprog", "dprog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
 STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
-            "write": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム"}
-BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams"}                 # ひとつ前
+            "write": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム", "dprog": "プログラム"}
+BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams", "dprog": "drive"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -695,6 +695,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 out["backup_folder"] = str(self._bk["folder"])
         except Exception:
             pass
+        if getattr(self, "_dp_area", ""):
+            out["drive_area"], out["drive_program"] = self._dp_area, int(getattr(self, "_dp_program", 0) or 0)
         out["manual_orig"] = {int(k): v for k, v in (getattr(self, "_mp_orig", None) or {}).items() if v}   # 手で 0 にする前に書き写した補正の元の値（あとしまつで打ち直す）
         out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
@@ -789,8 +791,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self.rd, self._rd_unit = None, ""
             self._go("unit")
         elif self.page == "drive":
-            self._manual_mode, self._mp_from = True, "drive"
-            self._go("mprog")                                    # 駆動装置: プログラムを画面で見て打てる。もう入っていれば飛ばせる
+            self._go("dprog")                                    # 駆動装置: 制御装置にプログラムは入っている。エリア→プログラムを選ぶ（2026-12-14 ゆうさん）
         elif self.page == "unit":
             pa, pr = self._prep()
             if pa == "manual" and pr == "manual" and self.env.get("params_manual"):
@@ -826,7 +827,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self._do_check()
         elif self.page == "mparams":
             self._go("mprog")
-        elif self.page == "mprog":
+        elif self.page in ("mprog", "dprog"):
             self.env["skip_machine"]()                           # 機械に書かない・送らない道の終わり（そのほか・駆動装置と同じ入口）
         elif self.page == "prog":
             if self.prog_sent and M.prog_all_in(self.prog_plan, self.prog_rd["states"] if self.prog_rd else {}, self.prog_results):
@@ -938,10 +939,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._clear(self.extra)
         self._msg("")
         self.lbl_text.setStyleSheet("")
-        self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
+        self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog", "dprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
-        self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog"))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
+        self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog"))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
         self.b_prev.setVisible(self.page in BACK
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         self.lbl_text.setVisible(True)

@@ -12,7 +12,7 @@ import html
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import easy_art, manual_enter as ME
+from . import drive_programs as DP, easy_art, manual_enter as ME
 
 MONO = "font-family:Consolas,'MS Gothic',monospace;"
 CARD = "background:#F4F7FA; border:1px solid #C9D3DD; border-radius:8px;"
@@ -149,6 +149,97 @@ class ManualPagesMixin:
         self._go("mprog")
 
     # ---------------------------------------------------------------- プログラムを手で打つ頁
+    # ---------------------------------------------------------------- 駆動装置: エリア → 入っているプログラムを選ぶ
+    def _drive_rows(self):
+        return DP.load(DP.path(self.settings))
+
+    def _page_dprog(self):
+        self._set_bands([])
+        self.art.set_svg(easy_art.prog_manual())
+        self.lbl_title.setText("駆動装置のプログラムを選びます")
+        self.lbl_text.setText("駆動装置の制御装置には、測定プログラムが入っています。エリアを選んで、そのエリアのプログラムを選びます。"
+                              "機械には何も送りません。")
+        rows = self._drive_rows()
+        area = getattr(self, "_dp_area", "")
+        row = QtWidgets.QHBoxLayout()
+        for a in DP.AREAS:
+            b = QtWidgets.QPushButton(("✓ " if a == area else "　") + a)
+            b.setCheckable(True)
+            b.setChecked(a == area)
+            b.setMinimumHeight(44)
+            b.setStyleSheet(f"font-size:{self._fs(16)}px; font-weight:bold;")
+            b.clicked.connect(lambda _c=False, aa=a: self._dp_pick_area(aa))
+            row.addWidget(b)
+        self.extra.addLayout(row)
+        ok = False
+        if not area:
+            self._lab("まず、エリアを選んでください。", f"color:#5A6876; font-size:{self._fs(14)}px;")
+        else:
+            progs = DP.programs_for(rows, area)
+            if not progs:
+                self._lab(f"{area}のプログラムは、まだ登録がありません。番号と中身が分かったら、下の［表を編集］で入れてください。"
+                          "今は、機械の操作盤で、そのエリアのプログラムを呼び出してください。",
+                          f"background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:{self._fs(14)}px; font-weight:bold;")
+                ok = True
+            else:
+                self._lab(f"{area}のプログラム（1つ選びます）", f"font-size:{self._fs(15)}px; font-weight:800; margin-top:6px;")
+                self._dp_group = QtWidgets.QButtonGroup(self)
+                cur = getattr(self, "_dp_program", 0)
+                for r in progs:
+                    rb = QtWidgets.QRadioButton(f"O{r['number']:04d}　{r['cond']}")
+                    rb.setStyleSheet(f"font-size:{self._fs(15)}px;")
+                    rb.setChecked(r["number"] == cur)
+                    rb.toggled.connect(lambda on, n=r["number"]: on and self._dp_pick_prog(n))
+                    self._dp_group.addButton(rb)
+                    self.extra.addWidget(rb)
+                ok = bool(cur) and any(r["number"] == cur for r in progs)
+                if ok:
+                    self._lab(f"機械で O{cur:04d} を呼び出してください（番号を選んで頭出し）。", f"color:#17212B; font-size:{self._fs(14)}px; font-weight:bold;")
+        self._btn("表を編集…（エリア・プログラム番号・測定条件）", self._dp_edit, "back")
+        self._btn("もう機械に入っている（選ばない）", lambda: self.env["skip_machine"](), "fallback")
+        self.b_main.setText("測る準備へ進む ▶")
+        self.b_main.setEnabled(ok and not self._busy)
+
+    def _dp_pick_area(self, a):
+        self._dp_area, self._dp_program = a, 0
+        self._render()
+
+    def _dp_pick_prog(self, n):
+        if getattr(self, "_dp_program", 0) != n:
+            self._dp_program = n
+            self._render()
+
+    def _dp_edit(self):
+        """エリア・番号・測定条件の表を、画面で編集して保存する（中身はあとから入れる）。"""
+        rows = self._drive_rows()
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("駆動装置のプログラム表")
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.addWidget(QtWidgets.QLabel("エリアは 中間分割1／中間分割2／中間分割縦 のどれか。番号は数字（例 9001）。"))
+        tb = QtWidgets.QTableWidget(max(len(rows) + 5, 8), 3)
+        tb.setHorizontalHeaderLabels(list(DP.HEADER))
+        tb.horizontalHeader().setStretchLastSection(True)
+        for i, r in enumerate(rows):
+            for c, v in enumerate((r["area"], str(r["number"]), r["cond"])):
+                tb.setItem(i, c, QtWidgets.QTableWidgetItem(v))
+        lay.addWidget(tb)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        dlg.resize(640, 420)
+        self._dp_dialog = dlg
+        if dlg.exec() == QtWidgets.QDialog.Accepted:
+            new = []
+            for i in range(tb.rowCount()):
+                g = lambda c: (tb.item(i, c).text() if tb.item(i, c) else "")
+                new.append({"area": g(0), "number": g(1), "cond": g(2)})
+            try:
+                DP.save(DP.path(self.settings), DP.clean(new))
+            except OSError as e:
+                self._msg(f"保存できませんでした: {e}", "color:#B02A20; font-weight:bold;")
+            self._render()
+
     def _page_mprog(self):
         self._set_bands([])
         self.art.set_svg(easy_art.prog_manual())

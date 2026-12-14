@@ -2051,7 +2051,8 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.right_scroll.ensureWidgetVisible(w, 0, 60)
             else:
                 sb = self.right_scroll.verticalScrollBar()
-                sb.setValue(sb.maximum())
+                if sb.maximum() > 24:                      # はみ出しがわずかなときは動かさない（上の見出しが半分切れていた）
+                    sb.setValue(sb.maximum())
         except (RuntimeError, AttributeError):
             pass
 
@@ -2874,7 +2875,7 @@ class MachineInPanel(QtWidgets.QWidget):
             ax = next((r for r in self.rows if r.get("axis") and f"A{M.AXES.index(r['axis']) + 1}" == label), None)
             where = f"{ax['kind']}・{ax['axis']}軸" if ax else (label or "-")
             text = (f"N{it['no']:05d}  {where}  {name}　{it['old']} → {it['new']}"
-                    + (f"　（同じ型式で値が分かれる: {self.vary_count.get(label, 0)} 本中）" if vary else ""))
+                    + (f"　（値が分かれる: {self.vary_count.get(label, 0)} 本中）" if vary else ""))
             ch = QtWidgets.QCheckBox(text)
             ch.setChecked(k not in excl)
             ch.setStyleSheet(f"font-size:{self._fs(13)}px;")

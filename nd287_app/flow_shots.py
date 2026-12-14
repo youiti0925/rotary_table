@@ -437,7 +437,7 @@ def run(settings, out, say, pump, inside, Poller):
                 try:
                     p._cond_pick_kind(kind)
                     pump(10)
-                    F.did(f"「{kind}」を押した（測る種類）")
+                    F.did(f"「{kind.replace('セミ・', '')}」を押した（測る種類）")
                 except Exception:
                     pass
                 F.snap()
@@ -513,7 +513,7 @@ def run(settings, out, say, pump, inside, Poller):
                     p._read()
                     idle(p)
                     F.poller.set(online=True)
-                    pump(6)
+                    F.tick(3)
                     F.did("「つなぐ」を押した（偽の機械につないで、読むだけ）")
                     F.snap()
                 if not p.b_main.isEnabled():

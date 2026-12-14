@@ -1301,6 +1301,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._notice = f"登録できませんでした: {e}"
             ok = False
         if ok:
+            self.ctx["cond_once"] = None                     # 登録したので、「今回だけ手で入れた」ではなくなる（帯の「条件」も）
+            try:
+                self.host.now.set(cond_once="")
+            except Exception:
+                pass
             self._notice = self._notice_ok = "登録しました。次から、この型式と種類を選ぶだけで、この測定条件が入ります。"      # うまくいった知らせは緑で出す
         self._enter(self.i)
 
@@ -1613,8 +1618,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 "0 でないときは、下の橙色のボタンで開く窓で今の値を控えてから 0 を書きます。元の値は、終わりの頁の「機械を元に戻す…」で戻せます。"]))
             if c.get("ws_done"):
                 self._small_note("傾斜の取り付けは、社内の作業標準「クレードルタイプ傾斜作業手順」で、分割のときに済んでいます。ここでは、バックラッシ補正の確認だけです。")
-            if easy_flow.backlash_state(c.get("ws_axes"), (self.st or {}).get("backlash"))[0] != "zero":
-                self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）", lambda: self._bl_open("zero"))
+            self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）", lambda: self._bl_open("zero"))   # 0 のときは押せなくする（下の更新で）
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
             self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。")
             hb = QtWidgets.QPushButton("取り付けはもう済んでいる（ここから先の準備を飛ばす）")
@@ -1760,6 +1764,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         """機械に入れる画面の頁が変わった: 見張りは止まっているので、ここで上の帯だけ合わせる。"""
         try:
             w = self._wiz
+            self._set_bar()
             if getattr(w, "page", "") == "drive":            # 号機を使わない頁: 「飛ばす」は出さない（写真の見直し E4）
                 self.b_skip.setVisible(False)
         except Exception:
@@ -3431,6 +3436,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 act.setEnabled(not done)
             if sid == "result":
                 act.setEnabled(not done)
+            if sid == "ws_backlash":
+                act.setEnabled(easy_flow.backlash_state(c.get("ws_axes"), (st or {}).get("backlash"))[0] != "zero")
         self.b_back.setEnabled(bool(self.history))
         shown = [x for x in range(len(STEPS)) if x == self.i or (self.flow in STEPS[x]["fl"] and easy_flow.needed(STEPS[x]["id"], st, c))]
         # 済んだ手順が数から抜けて「2／5」の次が「2／4」になっていた（2026-12-13 流れの写真）。一度出した手順は数に残す
@@ -3453,7 +3460,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._bar_seen = {}
         seen = self._bar_seen.setdefault(f, set())
         seen.add(cur)
-        self.bar.set_progress(easy_flow.chapter_progress(self.i, f), cur, chapters,
+        prog = list(easy_flow.chapter_progress(self.i, f))
+        w = self._wiz
+        if type(w).__name__ == "MachineInPanel" and STEPS[self.i]["id"] == "machine_in" and 0 <= cur < len(prog):
+            try:                                           # 専用の画面の中: 伝票番号→号機→つなぐ→…の進みを、この章の棒に出す
+                from .easy_machine_in_ui import PAGES as _PG
+                prog[cur] = max(prog[cur], _PG.index(w.page) / max(1, len(_PG)))
+            except Exception:
+                pass
+        self.bar.set_progress(prog, cur, chapters,
                               skipped={c for c in range(cur) if c not in seen})
 
     def _update_strip(self):
@@ -3542,9 +3557,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'
             elif name == "分割" and where == "なし" and p.get("kind") and self._range_pending():     # 傾斜: 登録が無いと範囲は空欄（仮の数字は入れない）
                 src_html += '<span style="color:#7A5200;">● 分割: 登録が無いので、どこから・どこまでかは、次の頁で入れます</span><br>'
-            elif name == "分割" and where == "なし" and p.get("kind"):      # 種類は選んだが、分割の登録がまだ: 会社の一覧の値で測る
+            elif name == "分割" and where == "なし" and p.get("kind") and self.ctx.get("cond_once") != p.get("model"):      # 種類は選んだが、分割の登録がまだ: 会社の一覧の値で測る
                 src_html += '<span style="color:#7A5200;">● 分割: 登録が無いので、会社の一覧（今まで）の値で測ります。違えば直せます</span><br>'
-            elif name == "再現性" and where == "なし" and p.get("kind"):      # 分割は登録したが、再現性はまだ: 「型式が登録なし」とは言わない
+            elif name == "再現性" and where == "なし" and p.get("kind") and self.ctx.get("cond_once") != p.get("model"):      # 分割は登録したが、再現性はまだ: 「型式が登録なし」とは言わない
                 src_html += '<span style="color:#7A5200;">● 再現性: 登録が無いので、画面の初めの値（箇所数・回数）で測ります。違えば直せます</span><br>'
             elif self.ctx.get("cond_once") == p.get("model"):
                 src_html += f'<span style="color:#7A5200;">● {name}: 今回だけ、手で入れた値です（登録していません）</span><br>'

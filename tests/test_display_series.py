@@ -85,6 +85,24 @@ class TestDisplaySeries(unittest.TestCase):
             rows = [dict(no=1, angle=0.0, mean=0.0, units=0, comp_sec=0.0), dict(no=2, angle=30.0, mean=1.0, units=0, comp_sec=0.0)]
             d = G.FanucPitchParamDialog(p, rows, 30.0)
             self.assertEqual(d.c_rotary.isChecked(), want)
+            self.assertEqual(d.c_rotary.isEnabled(), want)   # 傾斜は直線軸型で固定
+
+
+
+class TestTiltLinearPitch(unittest.TestCase):
+    def test_numbers_follow_linear_example(self):
+        """傾斜(直線軸型): 負側端 ≦ 基準 < 正側端、No.3625なし（説明書 B-64113EN-1 §1.3.1 直線軸の例 3621=33・3620=40・3622=56）。"""
+        from pathlib import Path
+        from nd287_app.ks_format import parse_ks, doc_to_data
+        from nd287_app import pcorr as P, fanuc_pcorr as F
+        d = doc_to_data(parse_ks((Path(__file__).parent / "fixtures" / "261166ITY.ks").read_text(encoding="utf-8")))
+        rows = P.compensation_table(d, 30.0, 0.001)
+        p = F.build_pitch_params(rows, interval_deg=30.0, rotary=False)
+        cfg = {num: val for (num, _ax, val, _d) in p["config"]}
+        self.assertNotIn(3625, cfg)
+        self.assertLessEqual(cfg[3621], cfg[3620])
+        self.assertLess(cfg[3620], cfg[3622])
+        self.assertEqual(len(p["points"]), len(rows))        # 傾斜は全点そのまま（360°を外さない）
 
 
 if __name__ == "__main__":

@@ -36,7 +36,9 @@ class TestBuildPitchParams(unittest.TestCase):
         p = F.build_pitch_params(r, interval_deg=90, rotary=True)
         incr = [pt[3] for pt in p["points"]]
         self.assertEqual(sum(incr), 0)                    # 1回転で閉じる
-        self.assertTrue(any("合計が0" in n for n in p["notes"]))
+        self.assertEqual([pt[0] for pt in p["points"]], [10001, 10002, 10003, 10004])   # 基準+1〜基準+点数
+        self.assertEqual(p["points"][-1][1], 360.0)       # 最後は1周して基準(0°)と同じ位置へ戻る点
+        self.assertEqual(p["points"][-1][2], 0)           # その補正は基準と同じ（公式の例: 60と68が同じ）
 
     def test_config_numbers(self):
         r = rows([(0, 0.0), (90, 3.6), (180, 7.2), (270, 3.6)])

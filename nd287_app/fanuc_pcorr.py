@@ -63,6 +63,9 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
     if len(pts) < 2:
         return {"config": [], "data": [], "points": [], "notes": ["補正点が足りません（分割データが必要）"]}
 
+    if rotary:   # 回転軸は基準点（0°に最も近い点）を先頭にして1周ぶん並べる（No.3620＝No.3621）
+        r0 = min(range(len(pts)), key=lambda i: abs(pts[i][0]))
+        pts = pts[r0:] + pts[:r0]
     # 基準点(最も0°に近い点)の補正を 0 に正規化 ＝ 全点からその値を引く
     ref_i = min(range(len(pts)), key=lambda i: abs(pts[i][0]))
     ref_units = pts[ref_i][1]
@@ -71,16 +74,6 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
 
     # 増分 incr[k] = cum[k] − cum[k-1]。先頭は基準からの差（cum[0]−0=cum[0]）
     incr = [cum[0]] + [cum[k] - cum[k - 1] for k in range(1, len(cum))]
-
-    # 回転軸: 1回転で閉じるはずなので総和を0へ（丸め残差を大きい増分から1ずつ配分）
-    if rotary:
-        residue = sum(incr)
-        if residue != 0:
-            order = sorted(range(len(incr)), key=lambda k: -abs(incr[k]))
-            step = 1 if residue < 0 else -1
-            for k in range(abs(residue)):
-                incr[order[k % len(order)]] += step
-            notes.append(f"回転軸なので、増分の合計が0になるように補正しました（残差 {residue} 検出単位を配分）")
 
     n = len(pts)
     if rotary and abs(n * interval_deg - per_rev_deg) > 1e-6:
@@ -106,10 +99,22 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
     # データ点: 番号は neg_no+1 .. pos_no（1回転ぶん）。各点に増分を割り当てる
     data = []
     points = []
-    for k in range(n):
-        point_no = data_base + 1 + k
-        data.append((point_no, incr[k], angles[k]))
-        points.append((point_no, angles[k], cum[k], incr[k]))
+    if rotary:
+        # FANUC 公式（B-64113EN-1 §1.3.1 回転軸の例）: 番号 60=基準(0°)、61〜67=45°〜315°、68=360°（60と同じ位置）。
+        # 番号 基準+k が k 番目の間隔の終わりの位置。最後（基準+n）は1周して基準へ戻る点なので、補正は基準と同じ（＝増分の総和が0）。
+        for k in range(1, n + 1):
+            c_prev = cum[k - 1]
+            c_now = cum[k] if k < n else cum[0]
+            ang = angles[k] if k < n else angles[0] + per_rev_deg
+            point_no = data_base + k
+            data.append((point_no, c_now - c_prev, ang))
+            points.append((point_no, ang, c_now, c_now - c_prev))
+        incr = [pt[3] for pt in points]
+    else:
+        for k in range(n):
+            point_no = data_base + 1 + k
+            data.append((point_no, incr[k], angles[k]))
+            points.append((point_no, angles[k], cum[k], incr[k]))
 
     if any(abs(v) > 127 for v in incr):
         notes.append("増分が±127検出単位を超える点があります（機種によっては1点の上限を"

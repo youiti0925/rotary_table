@@ -13508,6 +13508,9 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.c_rotary = QtWidgets.QCheckBox("回転軸（1回転で閉じる）")
         # 回転は1回転で閉じる。傾斜は閉じない（一周しない）ので既定は外す（開くたびにモードで決める。2026-12-14）
         self.c_rotary.setChecked(not self.win.is_tilt())
+        if self.win.is_tilt():   # 傾斜は直線軸型で決まり（利用者 2026-12-14）。変えられないようにする
+            self.c_rotary.setEnabled(False)
+            self.c_rotary.setToolTip("傾斜は直線軸型のピッチ誤差補正で作ります（1回転で閉じる扱いにしません）")
         self.sp_perrev = QtWidgets.QDoubleSpinBox(); self.sp_perrev.setRange(0.1, 3600.0)
         self.sp_perrev.setDecimals(3); self.sp_perrev.setSuffix(" °")
         self.sp_perrev.setValue(float(self.win.settings.get("pcorr_perrev", 360.0)))

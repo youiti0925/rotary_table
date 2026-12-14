@@ -18169,7 +18169,8 @@ class MainWindow(QtWidgets.QMainWindow):
             tilt = self.is_tilt()
             self.now.set(tilt=tilt, what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
             st = self.easy_cond_state()
-            src = st["div"] if st["div"] in ("登録", "会社の一覧") else None
+            base = st["rep"] if self.is_repeat() and not self.is_combined() else st["div"]       # 再現性だけを測るときは、再現性の登録を見る（分割の登録を見て「登録から」と出していた）
+            src = base if base in ("登録", "会社の一覧") else None
             if src is None and self.now.cond_once and self.now.cond_once == self.e_model.text().strip():
                 src = "手(今回だけ)"
             self.now.set(cond_source=(tilt, src))
@@ -19026,6 +19027,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.counts.setText("")
             self._sync_start_button()
             return
+        try:
+            if self.is_tilt():                       # 傾斜の分割は、行の名前も「傾斜」にそろえる（測る前の「測る中身」と同じ。ウォームはそのまま）
+                parts = [x.replace("ホイール", "傾斜") for x in parts]
+        except Exception:
+            pass
         self.counts.setText("データ数:  " + "　".join(parts))
         self._sync_start_button()
 

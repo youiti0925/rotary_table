@@ -1346,7 +1346,7 @@ class MachineInPanel(QtWidgets.QWidget):
         chosen = cs.get("chosen") or cs["kind"]
         if choices and cs.get("detector") != "full":
             if chosen:
-                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else "　この種類の登録はまだありません"),
+                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else "　この種類の登録はまだありません（今は会社の一覧の値で測ります）"),
                           "color:#17212B; font-size:15px; font-weight:bold;")
             else:
                 self._lab(f"測定の種類を選んでください（{axis}）" + ("　● は登録がある種類です" if cs["kinds"] else ""), AMBER)

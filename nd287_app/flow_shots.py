@@ -365,6 +365,7 @@ def run(settings, out, say, pump, inside, Poller):
             sid = F.sid
             if sid in stop:
                 return
+            F.tick(2)                                  # 機械の見張りが1回りしてから撮る（窓を閉じた直後の「見えていません」を写さない）
             F.snap()
             h = handlers.get(sid)
             if h is not None:

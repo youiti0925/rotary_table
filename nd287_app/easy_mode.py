@@ -3464,7 +3464,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception:
                 pass
         self.bar.set_progress(prog, cur, chapters,
-                              skipped={c for c in range(cur) if c not in seen})
+                              skipped=({c for c in range(cur) if c not in seen} if cur < len(chapters) - 1 else set()))   # 終わりの章では、通らなかった章も緑（終わった印）
 
     def _update_strip(self):
         w = self._wiz

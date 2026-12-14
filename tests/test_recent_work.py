@@ -98,7 +98,7 @@ class TestPlanTable(unittest.TestCase):
             QtTest.QTest.qWait(150)
             box = d._extra_widgets.get("plan_table")
             self.assertIsNotNone(box)
-            texts = [(w.full() if hasattr(w, "full") else w.text()) for w in box.findChildren(QtWidgets.QLabel)]   # 長い保存名は縮めて出すので、全文は full() で読む + [b.text() for b in box.findChildren(QtWidgets.QPushButton)]
+            texts = [(w.full() if hasattr(w, "full") else w.text()) for w in box.findChildren(QtWidgets.QLabel)] + [b.text() for b in box.findChildren(QtWidgets.QPushButton)]   # 長い保存名は縮めて出すので、全文は full() で読む
             self.assertIn("✓ 済み", texts)
             self.assertIn("50014861C.BS", texts)
             self.assertTrue(any("次はこれ" in t for t in texts))

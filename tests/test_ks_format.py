@@ -149,6 +149,16 @@ class TestKsSave(unittest.TestCase):
             range1=(0.0, 90.0), range2=(-30.0, 90.0), order=[1, 3, 4, 2],
         )
 
+    def test_closed_measure_does_not_correct_worm_slope(self):
+        """クローズ（フルクロ）は傾き補正をしない: ウォームの精度は素のPP（ホイールはもともと補正なし）。"""
+        closed = data_to_doc(self.data, model="TWA-200", date="2026/06/11", operator="ODA",
+                             range1=(0.0, 90.0), range2=(-30.0, 90.0), order=[1, 3, 4, 2], closed=True)
+        for key in ("acc_cw", "acc_ccw"):
+            self.assertEqual(closed[key][0], self.rebuilt[key][0], key)          # ホイール(h)は同じ
+            self.assertEqual(closed[key][2], closed[key][0] + closed[key][1], key)   # 合計は h + w
+        # ウォームは補正をやめたので、補正ありの値とは違う（補正しても・しなくても同じ系列は無い）
+        self.assertTrue(any(closed[k][1] != self.rebuilt[k][1] for k in ("acc_cw", "acc_ccw")))
+
     def test_header_geometry(self):
         doc = self.rebuilt
         self.assertEqual(doc["start_h"], -1800000)

@@ -77,8 +77,9 @@ def detrended_pp(dev):
     return pp(detrended)
 
 
-def slope_corrected_pp(dev):
+def slope_corrected_pp(dev, correct=True):
     """傾き補正後PPと素のPPの小さい方[秒]。旧アプリ（回転分割）の「精度2」。
+    correct=False（クローズ＝フルクロ。作業標準「クローズは自動補正せず、出た値をそのまま使う」2026-12-14 利用者）は素のPP。
 
     補正で悪化する場合は補正しない。260976K.BSの全4系列で旧アプリの
     ヘッダ値（0.5刻み）と一致することを確認済み。
@@ -86,6 +87,8 @@ def slope_corrected_pp(dev):
     dev = np.asarray(dev, dtype=float)
     if len(dev) < 2:
         return 0.0
+    if not correct:
+        return pp(dev)
     return min(pp(dev), detrended_pp(dev))
 
 

@@ -242,7 +242,7 @@ def backlash_minmax(data, range_=None, blcorr=0.0):
 
 def data_to_doc(data, *, model, date, operator, range1=None, range2=None,
                 b_corr=0.0, p_interval=100000, p_unit=0.001,
-                order=(1, 2, 3, 4)) -> dict:
+                order=(1, 2, 3, 4), closed=False) -> dict:
     """アプリの測定データ → .KS構造（傾斜分割の保存用）
 
     range1/range2: (開始角度, 終了角度)[°] または None（未使用）。
@@ -288,13 +288,13 @@ def data_to_doc(data, *, model, date, operator, range1=None, range2=None,
     doc["range2_end"] = pack_dms(range2[1]) if range2 else None
 
     # 精度行（全範囲・範囲1・範囲2）
-    full = tilt_accuracy(data)
+    full = tilt_accuracy(data, detrend_w=not closed)       # クローズ（フルクロ）は補正しない（作業標準）
     doc["acc_cw"] = [full["cw"].get(k) for k in ("h", "w", "total")]
     doc["acc_ccw"] = [full["ccw"].get(k) for k in ("h", "w", "total")]
     range_cw, range_ccw = [], []
     for rng in (range1, range2):
         if rng:
-            acc = tilt_accuracy(data, range_=rng)
+            acc = tilt_accuracy(data, range_=rng, detrend_w=not closed)
             range_cw += [acc["cw"].get(k) for k in ("h", "w", "total")]
             range_ccw += [acc["ccw"].get(k) for k in ("h", "w", "total")]
         else:

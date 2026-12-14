@@ -475,7 +475,8 @@ class ResultGuideDialog(QtWidgets.QDialog):
             raw = self.host.current_series_devs() or {}
         except Exception:
             raw = {}
-        rows = RG.usual_rows(raw, recs, exclude_machine=self.host.e_machine.text().strip())
+        rows = RG.usual_rows(raw, recs, exclude_machine=self.host.e_machine.text().strip(),
+                             closed=bool(getattr(self.host, "is_closed_measure", lambda: False)()))
         self._usual_rows = rows
         self.lbl_usual.setText(RG.usual_summary(rows) or "比べられる値がありません。")
         while self.usual_grid.count():

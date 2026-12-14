@@ -191,6 +191,19 @@ class TestConversion(unittest.TestCase):
         self.assertEqual(doc2["series"]["WL"]["slope"], 0)
         self.assertEqual(doc2["series"]["HL"]["slope"], 1)
 
+    def test_closed_measure_does_not_correct_slope(self):
+        """クローズ（フルクロ）は傾き補正をしない（作業標準「出た値をそのまま使う」2026-12-14 利用者）: 精度2は素のPP。"""
+        summary, _ = summarize(self.data)
+        kw = dict(model="x", date="d", operator="o", temperature="26", wheel_n=3, worm_n=1)
+        semi = data_to_doc(self.data, summary, **kw)
+        closed = data_to_doc(self.data, summary, closed=True, **kw)
+        diff = 0
+        for sec in ("HR", "WR", "WL", "HL"):
+            self.assertGreaterEqual(closed["series"][sec]["acc2"], semi["series"][sec]["acc2"], sec)
+            self.assertEqual(closed["series"][sec]["acc1"], semi["series"][sec]["acc1"], sec)   # 主点精度は同じ
+            diff += closed["series"][sec]["acc2"] != semi["series"][sec]["acc2"]
+        self.assertGreater(diff, 0)          # 補正で小さくなる系列が、補正なしでは大きいまま
+
     def test_old_app_parity_all_12_values(self):
         """260976K.BS: 傾・精度1・精度2の全12値が旧アプリの計算結果と一致すること
 

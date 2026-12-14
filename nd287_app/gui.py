@@ -15815,6 +15815,16 @@ class MainWindow(QtWidgets.QMainWindow):
             return k
         return ""
 
+    def is_closed_measure(self):
+        """クローズ（フルクロ）で測っているか。作業標準「クローズは自動補正せず、出た値をそのまま使う」（2026-12-14 利用者:
+        傾斜も回転も）。保存（.BS/.KS）の精度と画面の任意誤差で、傾き補正をやめる。種類が決まっていないときは補正する（今までどおり）。"""
+        try:
+            kind = self.chosen_kind()
+            semi = KR.is_semi(kind) or bool(getattr(self, "suffix_semi", False))
+            return kind == "フル・スケール付き" and not semi
+        except Exception:
+            return False
+
     def chosen_kind(self, tilt=None):
         """人が選んだ（または機械の1815で先に選んだ）測定の種類。登録が無い種類でも返す（保存のCSV・機番の末尾に使う）。
         測り方を表から入れるのは active_kind（登録のある種類だけ）。"""
@@ -19372,7 +19382,7 @@ class MainWindow(QtWidgets.QMainWindow):
         画面の補正前/後トグルに合わせると、ホイール/ウォームPPと同じ基準になる。
         """
         if corrected is None:
-            dh, dw = False, True       # 旧アプリ・.KS 互換（固定）
+            dh, dw = False, not self.is_closed_measure()       # 旧アプリ・.KS 互換（固定）。クローズ（フルクロ）は補正しない
         else:
             dh = dw = bool(corrected)  # 画面の補正前/後トグルに連動
         specs = [("全範囲", None)]
@@ -19945,6 +19955,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 # 精度1の主点グリッドはマスタの1/N（例 RWE-200は30°主点=3おき）
                 wheel_n=self.master_cond["n_h"] if self.master_cond else 1,
                 worm_n=self.master_cond["n_w"] if self.master_cond else 1,
+                closed=self.is_closed_measure(),
             )
             bs_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}.BS"
             self._put_legacy(bs_path, lambda p: save_bs(p, doc), bs_root, ".BS")
@@ -20190,6 +20201,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 range2=range2,
                 b_corr=self.applied_blcorr,
                 order=order,
+                closed=self.is_closed_measure(),
             )
             ks_path = self.bs_dir(bs_root) / f"{sanitize_filename(machine_no)}.KS"
             self._put_legacy(ks_path, lambda p: save_ks(p, doc), bs_root, ".KS")

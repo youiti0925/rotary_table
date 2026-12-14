@@ -213,7 +213,7 @@ def _half_round(value: float) -> float:
 
 
 def data_to_doc(data, summary, *, model, date, operator, temperature,
-                spec_min=0.0, spec_max=0.0, wheel_n=1, worm_n=1) -> dict:
+                spec_min=0.0, spec_max=0.0, wheel_n=1, worm_n=1, closed=False) -> dict:
     """アプリの測定データ＋結果サマリ → .BS構造
 
     CW/CCWを指令角度でペアにして1行にまとめる。測定値はカウンタ表示
@@ -267,7 +267,7 @@ def data_to_doc(data, summary, *, model, date, operator, temperature,
                 points=main_points,
                 slope=_ascending_slope(meas_targets, meas),
                 acc1=_half_round(pp_step(devs, step)),
-                acc2=_half_round(slope_corrected_pp(devs)),
+                acc2=_half_round(slope_corrected_pp(devs, correct=not closed)),   # クローズ（フルクロ）は補正しない
             )
     return doc
 

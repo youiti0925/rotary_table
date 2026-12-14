@@ -360,7 +360,7 @@ def _same_machine(file_no, machine):
     return not rest[:1].isdigit()
 
 
-def usual_rows(raw_devs, records, *, exclude_machine=""):
+def usual_rows(raw_devs, records, *, exclude_machine="", closed=False):
     """「いつもの値と比べる」の行: [dict(name, value, stage, text, u)]。
 
     保存した結果に入っているのは 精度（傾き補正後と補正前の小さいほう）と 傾き なので、今回の値も同じ計算で出す
@@ -370,7 +370,7 @@ def usual_rows(raw_devs, records, *, exclude_machine=""):
         if k not in (raw_devs or {}) or len(raw_devs[k][1]) < 2:
             continue
         d = np.asarray(raw_devs[k][1], dtype=float)
-        for label, val, name in ((f"{PAST_KEY[k]} 精度PP", slope_corrected_pp(d), "精度"),
+        for label, val, name in ((f"{PAST_KEY[k]} 精度PP", slope_corrected_pp(d, correct=not closed), "精度"),
                                  (f"{PAST_KEY[k]} 傾き", abs(float(d[-1] - d[0])), "傾き")):
             u = usual(past_values(records, label, exclude_machine=exclude_machine))
             stage, text = compare(val, u, name)

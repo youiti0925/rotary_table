@@ -206,3 +206,11 @@ class TestSummarize(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSlopeCorrectedPpClosed(unittest.TestCase):
+    def test_closed_uses_raw_pp(self):
+        from nd287_app.analysis import slope_corrected_pp, pp
+        dev = [0.0, 1.0, 2.0, 3.0, 4.0]       # まっすぐな傾き: 補正すると 0
+        self.assertEqual(slope_corrected_pp(dev), 0.0)
+        self.assertEqual(slope_corrected_pp(dev, correct=False), pp(dev))

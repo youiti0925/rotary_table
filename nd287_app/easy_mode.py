@@ -1125,7 +1125,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False,
+            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False,
                             ws_done=False, ws_skip=False, pre_backups=[], bl_seen={})
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
@@ -1609,9 +1609,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif sid == "ws_backlash" and self._bl_machine_path() and (self.st or {}).get("online"):
             # 社内の号機を FOCAS でつないでいる: 人に手で 0 にさせない。PC が今の値を控えて記録し、承認のうえ 0 を書き、読み戻す
             self.lbl_lines.setText("\n".join([
-                "PC が機械から、測る軸のパラメータ 1851（バックラッシ補正量）と 1852（早送りのときのバックラッシ補正量）を読んでいます。",
-                "0 でないときは、下のボタンで開く窓で、今の値を控えに記録してから 0 を書きます（書くのは［書く］を押したときだけ。非常停止を押した状態で）。",
-                "元の値に戻したいときは、終わりの頁の「機械を元に戻す…」で、この控えから戻せます（控えを取った全部の値が戻ります）。"]))
+                "PC が機械から、測る軸の 1851・1852（バックラッシ補正量）を読んでいます。",
+                "0 でないときは、下の橙色のボタンで開く窓で今の値を控えてから 0 を書きます。元の値は、終わりの頁の「機械を元に戻す…」で戻せます。"]))
+            if c.get("ws_done"):
+                self._small_note("傾斜の取り付けは、社内の作業標準「クレードルタイプ傾斜作業手順」で、分割のときに済んでいます。ここでは、バックラッシ補正の確認だけです。")
             if easy_flow.backlash_state(c.get("ws_axes"), (self.st or {}).get("backlash"))[0] != "zero":
                 self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）", lambda: self._bl_open("zero"))
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
@@ -2307,6 +2308,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["other_preset"] = dict(query)
         elif query:
             self.ctx["other_preset"] = {"query": query, "measure_tilt": tilt}
+            try:                                           # 「何で回しますか」で選んだ物も、もどったとき残す（仮モーターが製品のモーターに戻っていた）
+                if self._wiz is not None and getattr(self._wiz, "_how_touched", False):
+                    self.ctx["other_preset"]["how"] = str(getattr(self._wiz, "_how_pre", "") or "")
+            except Exception:
+                pass
             try:                                           # 「両方つなぐ（2軸）」を選んでいたら、もどったときも残す（2026-12-13）
                 if self._wiz is not None and getattr(self._wiz, "connect_both", False):
                     self.ctx["other_preset"]["connect_both"] = True
@@ -3274,6 +3280,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         sid = s["id"]
         c = self._all_ctx()
         st = self.st
+        if c.get("no_machine") and not c.get("handoff"):   # 機械につながない道（駆動装置・そのほか）: 機械が見えていても、読んだ値を出さず、手順は人が「やりました」で進める
+            st = dict(st, online=False)
         if sid == "home":                            # 入り口: 絵のタイルだけ
             for w in (self.right_scroll, self.art_wrap, self.embed, self.wide, self.status, self.b_next, self.b_back, self.b_pause, self.b_words, self.b_alarm, self.b_skip, self.lbl_count, self.bar):
                 w.setVisible(False)
@@ -3313,6 +3321,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._set_art(s, st, c, done, ph)
         # 機械の様子（読めたものだけ）
         wl = easy_flow.watch_line(sid, st, c, self.track)
+        if c.get("no_machine") and not c.get("handoff"):
+            wl = None
         if self._notice:
             wl = ("ok" if self._notice == getattr(self, "_notice_ok", None) else "stop", self._notice)
         if sid == "measuring":
@@ -3358,7 +3368,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         import time
         d = s.get("detect")
         waited = time.time() - self._entered_at
-        offline_go = bool(self.ctx.get("offline_go")) and not st["online"]   # つながらないまま進むと決めたあと: 機械の手順は、待たずに人が押せる
+        offline_go = bool(self.ctx.get("offline_go") or self.ctx.get("no_machine")) and not st["online"]   # つながらないまま進むと決めたあと: 機械の手順は、待たずに人が押せる
         if d == "online":                                      # 電源: 機械が見えないまま待ちつづけない
             show_manual = bool(s["kind"] == "machine" and not done and not st["online"] and waited > FALLBACK_SEC)
             self.b_manual.setText(OFFLINE_TEXT)
@@ -3530,6 +3540,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#16864C;">✓ {name}: 種類別の登録（{p["kind"]}）から読み込みました</span><br>'
             elif where in ("登録", "会社の一覧"):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'
+            elif name == "分割" and where == "なし" and p.get("kind") and self._range_pending():     # 傾斜: 登録が無いと範囲は空欄（仮の数字は入れない）
+                src_html += '<span style="color:#7A5200;">● 分割: 登録が無いので、どこから・どこまでかは、次の頁で入れます</span><br>'
             elif name == "分割" and where == "なし" and p.get("kind"):      # 種類は選んだが、分割の登録がまだ: 会社の一覧の値で測る
                 src_html += '<span style="color:#7A5200;">● 分割: 登録が無いので、会社の一覧（今まで）の値で測ります。違えば直せます</span><br>'
             elif name == "再現性" and where == "なし" and p.get("kind"):      # 分割は登録したが、再現性はまだ: 「型式が登録なし」とは言わない
@@ -3548,6 +3560,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     f'<div style="font-size:{max(10, int(14 * k0))}px; margin-top:4px;">{src_html}</div>'
                     f'<div style="font-size:{int(17 * k0)}px; margin-top:8px; color:#7A5200;"><b>測定の種類を選んでください。</b><br>'
                     '選ぶと、点数と測り方がここに出ます。</div>')
+        if src_html and "次の頁で入れます" in src_html and "✓" not in src_html:
+            k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink
+            return (f'<div style="font-size:{max(10, int(14 * k0))}px; color:#5A6876; font-weight:700;">これから測る中身</div>'
+                    f'<div style="font-size:{int(23 * k0)}px; font-weight:900;">{p["model"]}　{mode}</div>'
+                    f'<div style="font-size:{max(10, int(14 * k0))}px; margin-top:4px;">{src_html}</div>'
+                    f'<div style="font-size:{int(17 * k0)}px; margin-top:8px; color:#7A5200;"><b>どこから・どこまでかは、次の頁で入れます。</b><br>'
+                    '入れると、点数と測り方がここに出ます。</div>')
         if src_html and "✕" in src_html and "✓" not in src_html and "●" not in src_html:
             # 登録が無い型式に、画面に残っている（前の製品の）値を出さない。登録か手で入れるまで「まだ決まっていません」（洗い出し A3）
             k0 = (getattr(self, "_scale_key", 1.0) or 1.0) * shrink
@@ -3964,7 +3983,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     pass
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
-                       skip_machine=lambda: QtCore.QTimer.singleShot(0, self._skip_machine),   # つながらないときの別の道
+                       skip_machine=lambda: (self.ctx.__setitem__("no_machine", True), QtCore.QTimer.singleShot(0, self._skip_machine)),   # つながらないときの別の道
                        params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel),
                        prep=lambda: (self.ctx.get("params") or "auto", self.ctx.get("prog") or "auto"),   # 準備の仕方（号機の頁で聞く）
                        set_prep=lambda k, v: self.ctx.__setitem__(k, v),
@@ -3974,6 +3993,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                        cond_register=lambda tilt: self.host.easy_cond_register(self._default_cond_kind(), bool(tilt)))   # ファナック以外・つながらない: 手で打つへ
             if hasattr(self.host, "easy_once_masters"):
                 env = dict(env, once_masters=self.host.easy_once_masters)
+            self.ctx["no_machine"] = False                 # 「そのほか」を選んで機械を使わない道は、頁をやり直したら選び直し
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)

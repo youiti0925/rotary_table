@@ -675,6 +675,8 @@ class MachineInPanel(QtWidgets.QWidget):
             try:
                 self.e_seiban.setText(str(pre["query"]))
                 self._search()
+                if pre.get("how") in ("unit", "temp", "drive", "other"):     # 前に「何で回しますか」で選んだ物（_search で言い直しになるので入れ直す）
+                    self._how_pre, self._how_touched = pre["how"], True
                 if pre.get("measure_tilt") is not None and self.two_axis():
                     self._measure_pick(bool(pre["measure_tilt"]))
                     if pre.get("connect_both"):             # 「両方つなぐ（2軸）」を選んでいた: もどっても残す（2026-12-13 写真 No.018）
@@ -1231,7 +1233,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._show_products()
             nod = bool(getattr(self, "_no_data", False))  # 製品データなし: 見つかったように緑の ✓ を出さない（洗い出し B15）
             self.art.set_svg(easy_art.kinds([(p["kind"], "製品データなし" if nod else f"{p['cap'] or '容量不明'} {p['voltage']}".strip())
-                                             for p in self.products], ok=not nod))
+                                             for p in self.products], ok=(False if nod else (self._measured_kinds() if self.measure_tilt is not None else True))))
         else:
             self.art.set_svg(easy_art.product(False))
         self.b_main.setText("次へ ▶")
@@ -2075,13 +2077,22 @@ class MachineInPanel(QtWidgets.QWidget):
         """左の絵に出す製品: 2軸で測る方を選んでいるときは、その1つだけ（測らない方に印を付けない）。"""
         ps = list(self.products)
         try:
-            if self.two_axis() and self.measure_tilt is not None:
+            if self.two_axis() and self.measure_tilt is not None and not self.connect_both:
                 one = [p for p in ps if (p["kind"] == "傾斜") == bool(self.measure_tilt)]
                 if one:
                     return one
         except Exception:
             pass
         return ps
+
+    def _measured_kinds(self):
+        """緑のチェックを付ける種別: 2軸で、測る方だけつなぐなら、その方だけ。"""
+        try:
+            if self.two_axis() and self.measure_tilt is not None and not self.connect_both:
+                return {"傾斜" if self.measure_tilt else "回転"}
+        except Exception:
+            pass
+        return {str(p.get("kind") or "") for p in self.products}
 
     def _page_how(self):
         """製品が決まったあと、1回だけ聞く。4つの道を同じ形で並べ、選んだものに ✓ を付ける。下の「次へ」で進む
@@ -2313,7 +2324,7 @@ class MachineInPanel(QtWidgets.QWidget):
         # 絵の下は、製品の容量・電圧のまま（号機名に入れ替わっていた。2026-12-12 利用者）。号機は横に足す
         self.art.set_svg(easy_art.kinds([(p["kind"], (f"{p.get('cap') or '容量不明'} {p.get('voltage') or ''}".strip()
                                                       + (f"　{self.unit}号機" if self.unit else ""))) for p in self.products],
-                                        ok=bool(self.unit)))
+                                        ok=self._measured_kinds() if self.unit else False))
         self.b_main.setText("つなぐ画面へ ▶")
         self.b_main.setEnabled(bool(self.unit) and not self._busy)
         units = [u for u in cand["units"] if u in self.known_units] + [u for u in cand["units"] if u not in self.known_units]

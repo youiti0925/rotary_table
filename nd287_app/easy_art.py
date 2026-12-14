@@ -732,6 +732,10 @@ def measure_demo():
 
 def kinds(items, ok=True):
     """見つかった製品の絵。items = [(種別 "回転"/"傾斜", 「80A 200V」など)]。2つなら左右に並べる。"""
+    def tick(cx):                                       # 緑のチェックは、その製品の絵の右上に付ける（絵がどれに付いたか分かるように）
+        return (f'<circle cx="{cx + 78}" cy="40" r="20" fill="{GREEN}"/><path d="M{cx + 69} 41 L{cx + 76} 49 L{cx + 88} 32" fill="none" '
+                f'stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
+
     def one(cx, kind, sub, two=True):
         if kind == "傾斜":                                # 2軸テーブルに、傾く向きの矢印
             pic = _table2(cx, 120, 0.72 if two else 1.2, tilt="on")
@@ -741,7 +745,9 @@ def kinds(items, ok=True):
     items = list(items)[:2] or [("回転", "")]
     xs = [260] if len(items) == 1 else [140, 380]
     body = "".join(one(x, k, s, len(items) > 1) for x, (k, s) in zip(xs, items))
-    if ok:
+    if ok and not isinstance(ok, bool):                  # ok に種別の集まりを渡すと、その種別の絵にだけチェックを付ける
+        body += "".join(tick(x) for x, (k, _s) in zip(xs, items) if k in ok)
+    elif ok:
         body += (f'<circle cx="480" cy="34" r="22" fill="{GREEN}"/><path d="M470 35 L477 43 L491 26" fill="none" stroke="#fff" '
                  f'stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
     return _wide(body, "見つかった製品")

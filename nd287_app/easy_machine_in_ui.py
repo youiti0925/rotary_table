@@ -2847,8 +2847,8 @@ class MachineInPanel(QtWidgets.QWidget):
         items = (self.job_full or {}).get("items") or []
         excl = self.excluded or set()
         self._lab(f"書く項目 {len(items) - len([1 for it in items if M.item_key(it) in excl])}／{len(items)} 件"
-                  "（チェックを外すと書きません。外した項目は機械の今の値のままです。"
-                  "同じ型式で値が分かれる番号は、初めは外してあります）",
+                  "（チェックを外すと書きません。外した項目は機械の今の値のままです）"
+                  + ("同じ型式で値が分かれる番号は、初めは外してあります。" if excl else ""),
                   f"font-size:{self._fs(13)}px;")
         box = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(box)

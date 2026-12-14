@@ -2721,7 +2721,7 @@ class MachineInPanel(QtWidgets.QWidget):
             try:
                 bk = M.backup_step(client, self.settings, unit=self.unit, host=probe["host"], port=probe["port"],
                                    controllers_list=self.planner.controllers(),
-                                   progress=lambda d, t, n: self.progress_sig.emit(f"控え {d}/{t} {n}"),
+                                   progress=lambda d, t, n: self.progress_sig.emit(f"元の値の控え {d}/{t}: {n}"),
                                    root=self.env.get("backup_root"))
                 return dict(bk, _info=info) if isinstance(bk, dict) else bk
             finally:
@@ -3434,7 +3434,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._render()
         self._spawn(self._prog_client_work(lambda c: M.prog_read(
             c, self.settings, plan, host=host, port=port, unit=self.unit, controllers_list=self.planner.controllers(),
-            progress=lambda d, t, n: self.progress_sig.emit(f"控え {d}/{t} {n}"), root=self.env.get("backup_root"),
+            progress=lambda d, t, n: self.progress_sig.emit(f"元の値の控え {d}/{t}: {n}"), root=self.env.get("backup_root"),
             full_folder=str(((self.job_full or self.job or {}).get("backup_folder")) or ""))), done)
 
     def _prog_reread(self):
@@ -3677,7 +3677,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_text.setText("送るのは " + "・".join(f"O{n:04d}" for n in nums) + "（型式 " + (self._model() or "-") + "）。"
                               "書く前に、機械の今の中身は控えます。")
         if not self.prog_sent:                         # 送る前に中身をその場で変える（2026-12-12 利用者）
-            self._btn("カスタマイズ…（範囲・刻み・振り・待ち時間・M00 を変える）", self._prog_customize, "back")
+            self._btn("カスタマイズ…（範囲・刻み・振り・待ち時間・途中の一時停止 M00 を変える）", self._prog_customize, "back")
         for line in self._prog_custom_lines():
             self._lab(line, AMBER)
         if plan.get("axis"):
@@ -3846,7 +3846,7 @@ class ProgCustomizeDialog(QtWidgets.QDialog):
         self.lbl_count.setObjectName("custom_count")
         g.addWidget(self.lbl_count, r, 0, 1, 3)
         r += 1
-        self.c_m00 = QtWidgets.QCheckBox("初めにバックラッシを消して M00 で止める（カウンターを 0 にします）")
+        self.c_m00 = QtWidgets.QCheckBox("初めにバックラッシを消して、一時停止（M00）で止める（カウンターを 0 にします）")
         self.c_m00.setChecked(bool(m00))
         g.addWidget(self.c_m00, r, 0, 1, 3)
         lay.addLayout(g)

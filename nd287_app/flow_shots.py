@@ -680,6 +680,8 @@ def run(settings, out, say, pump, inside, Poller):
         while w.seq is not None and not w.seq.done():
             w.take_manual()
         pump(10)
+        F.poller.set(run=0)                           # 測り終わったら、機械の運転も止まる（台本が止め忘れて、帯が「運転中」のまま写っていた）
+        F.tick(3)
         d._pending_next = False
         d._after_measuring()
         pump(10)

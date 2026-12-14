@@ -73,7 +73,7 @@ def headline(g):
         return "測らない方の軸は、取り外されています"
     if g["state"] == LEFT_ON:
         return "⚠ 測らない軸が有効のままです: " + "・".join(f"{a}軸" for a in g["left"]) + "\n操作盤で取り外してください"
-    return "⚠ 2軸テーブル: 測らない方の軸を、\n操作盤で取り外してから測ってください"
+    return "⚠ 測らない方の軸を、\n操作盤で取り外してから測ってください"
 
 
 def detail(g):
@@ -82,11 +82,11 @@ def detail(g):
     if g["state"] == LEFT_ON and g.get("care"):         # 製品の軸が分かっている: 製品に関係ない軸を並べない（2026-12-13）
         on = [a for a in g["enabled"] if a in g["care"]]
         return ("この製品の軸で、いま有効なのは " + "・".join(f"{a}軸" for a in on) + "（機械のほかの軸は、ここでは見ていません）。"
-                "傾斜と回転を取り違えて動かすとケガをします。取り外すと、ここが自動で変わります。")
+                "測らない軸を間違えて動かすとケガをします。取り外すと、ここが自動で変わります。")
     if g["state"] == LEFT_ON:
-        return ("有効な軸: " + "・".join(f"{a}軸" for a in g["enabled"]) + "。傾斜と回転を取り違えて動かすとケガをします。"
+        return ("有効な軸: " + "・".join(f"{a}軸" for a in g["enabled"]) + "。測らない軸を間違えて動かすとケガをします。"
                 "取り外すと、ここが自動で変わります。")
-    return "機械から軸の取り外しの状態が読めません。目で確かめてください（傾斜と回転を取り違えて動かすとケガをします）。"
+    return "機械から軸の取り外しの状態が読めません。目で確かめてください（測らない軸を間違えて動かすとケガをします）。"
 
 
 def check_label(g, verb="測る"):
@@ -107,7 +107,7 @@ class AxisGateDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, first, read=None, interval_ms=1500, big=False, go_text="測る", verb="測る", which=None):
         super().__init__(parent)
-        self.setWindowTitle("2軸テーブル: 測らない軸の確認")
+        self.setWindowTitle("測らない軸の確認")
         self.setModal(True)
         self.read = read
         self.verb = verb                                 # チェックの文の動き（「測る」／プログラムを「送る」）

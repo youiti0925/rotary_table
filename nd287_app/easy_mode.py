@@ -4105,6 +4105,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if _saved:                                      # 2026-12-13 流れの写真: 実機の窓には saved が無く、「✓ 済み」の行が出なかった
                 self._record_recent()
                 self._plan_done_add()
+                try:                                        # 押した結果が見えるように（ボタンが薄くなるだけで、保存できたか分からなかった。2026-12-14 見直し）
+                    import ntpath
+                    nm = ntpath.basename(str((self.host.easy_ctx() or {}).get("saved_path") or ""))
+                except Exception:
+                    nm = ""
+                self._notice = self._notice_ok = "✓ 保存しました" + (f"（{nm}）" if nm else "") + "。下の「次へ」で進みます。"
         except Exception as e:
             self._notice = f"保存できませんでした: {e}"
         self._refresh()

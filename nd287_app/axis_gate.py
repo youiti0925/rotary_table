@@ -93,7 +93,7 @@ def check_label(g, verb="測る"):
     """チェックの文。両軸有効のとき／読めないときで分ける。"""
     if g["state"] == UNKNOWN:
         return "測らない軸を取り外したのを、目で確かめた"
-    return f"やむを得ず、両軸有効のまま{verb}"
+    return f"やむを得ず、測らない軸が有効のまま{verb}"
 
 
 class _Reader(QtCore.QObject):

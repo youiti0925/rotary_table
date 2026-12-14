@@ -35,7 +35,7 @@ class TestGate(unittest.TestCase):
         self.assertEqual(AG.gate(["A", "C"], ["C"])["state"], AG.OK)
 
     def test_check_label(self):
-        self.assertIn("両軸有効", AG.check_label({"state": AG.LEFT_ON}))
+        self.assertIn("有効のまま", AG.check_label({"state": AG.LEFT_ON}))
         self.assertIn("目で", AG.check_label({"state": AG.UNKNOWN}))
 
     def test_dialog_go_needs_ok_or_check(self):

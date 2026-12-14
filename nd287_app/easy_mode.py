@@ -1654,7 +1654,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 b.setCursor(QtCore.Qt.PointingHandCursor)
                 b.clicked.connect(lambda _c=False, f=slot: f())
                 small.addWidget(b)
-            if hasattr(self.host, "show_restore_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
+            if hasattr(self.host, "show_restore_machine") and not c.get("skip_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
                 rb = QtWidgets.QPushButton("機械を元に戻す…")
                 rb.setObjectName("sub")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
@@ -3530,6 +3530,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 src_html += f'<span style="color:#16864C;">✓ {name}: 種類別の登録（{p["kind"]}）から読み込みました</span><br>'
             elif where in ("登録", "会社の一覧"):
                 src_html += f'<span style="color:#16864C;">✓ {name}: {"あなたの登録" if where == "登録" else "会社の一覧"}から読み込みました</span><br>'
+            elif name == "分割" and where == "なし" and p.get("kind"):      # 種類は選んだが、分割の登録がまだ: 会社の一覧の値で測る
+                src_html += '<span style="color:#7A5200;">● 分割: 登録が無いので、会社の一覧（今まで）の値で測ります。違えば直せます</span><br>'
             elif name == "再現性" and where == "なし" and p.get("kind"):      # 分割は登録したが、再現性はまだ: 「型式が登録なし」とは言わない
                 src_html += '<span style="color:#7A5200;">● 再現性: 登録が無いので、画面の初めの値（箇所数・回数）で測ります。違えば直せます</span><br>'
             elif self.ctx.get("cond_once") == p.get("model"):

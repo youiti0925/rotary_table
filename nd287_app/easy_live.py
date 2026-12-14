@@ -128,7 +128,7 @@ def now_chips(now, ctx=None, shown=(), kind_shown=False, unit_shown=False):
     if src and (kind or kind_shown):
         out.append(("条件", SOURCE_WORDS.get(src, str(src)), "wait" if src in ("手(今回だけ)", "式の仮") else "plain"))
     elif kind or kind_shown:
-        out.append(("条件", "まだ", "wait"))
+        out.append(("条件", "登録なし（初めの値）", "wait"))
     if kind == "セミ・駆動装置":
         out.append(("回すもの", "駆動装置", "plain"))
     return out

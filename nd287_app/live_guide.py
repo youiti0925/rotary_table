@@ -169,7 +169,8 @@ def tilt_words(text):
     return (text.replace("反時計回り（CCW）", "CCW の向き").replace("時計回り（CW）", "CW の向き")
             .replace("テーブルを時計回りに少しずつ回して", "テーブルを少しずつ傾けて")
             .replace("今度は反対向きに回して", "今度は反対向きに傾けて")
-            .replace("1周を大きな刻みで", "測る範囲を大きな刻みで"))
+            .replace("1周を大きな刻みで", "測る範囲を大きな刻みで")
+            .replace("ホイール", "傾斜"))                  # 測る前の「測る中身」・進みの行と同じ名前にそろえる（ウォームはそのまま）
 
 
 def narration(key, done, total, *, elapsed=0.0, usual=None, usual_n=0, intervals=(), tilt=False):

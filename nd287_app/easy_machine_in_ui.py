@@ -1397,7 +1397,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab("今回だけ、手で入れた値で測ります（登録していません）。", AMBER)
             return
         self._lab(f"この型式（{self._model() or '型式なし'}）の{axis}の測り方が登録されていません。"
-                  + (f"（{div.get('error')}）" if div.get("error") else ""), RED)
+                  + ("このまま［次へ］で進むと、会社の一覧（今まで）の値で測ります。" if chosen else "")
+                  + (f"（{div.get('error')}）" if div.get("error") else ""), AMBER if chosen else RED)
         if self.env.get("cond_flow"):                    # 型式を先に入れたときと同じ頁（登録する／今回だけ手で入れる）へ（2026-12-12）
             self._lab("登録するか、今回だけ手で入れるかを選びます。選んだら、この製品の画面にもどります。", GREY)
             self._btn("測り方を決める（登録する／今回だけ手で入れる）", self._cond_flow_go)

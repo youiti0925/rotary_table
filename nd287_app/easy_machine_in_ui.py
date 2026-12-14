@@ -1378,7 +1378,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         chosen = cs.get("chosen") or cs["kind"]
         if choices and cs.get("detector") != "full":
             if chosen:
-                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else "　この種類の登録はまだありません"),
+                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else "　この種類の登録はまだありません（今は会社の一覧の値で測ります）"),
                           "color:#17212B; font-size:15px; font-weight:bold;")
             else:
                 self._lab(f"測定の種類を選んでください（{axis}）" + ("　● は登録がある種類です" if cs["kinds"] else ""), AMBER)
@@ -1429,7 +1429,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self._lab("今回だけ、手で入れた値で測ります（登録していません）。", AMBER)
             return
         self._lab(f"この型式（{self._model() or '型式なし'}）の{axis}の測り方が登録されていません。"
-                  + (f"（{div.get('error')}）" if div.get("error") else ""), RED)
+                  + ("このまま［次へ］で進むと、会社の一覧（今まで）の値で測ります。" if chosen else "")
+                  + (f"（{div.get('error')}）" if div.get("error") else ""), AMBER if chosen else RED)
         if self.env.get("cond_flow"):                    # 型式を先に入れたときと同じ頁（登録する／今回だけ手で入れる）へ（2026-12-12）
             self._lab("登録するか、今回だけ手で入れるかを選びます。選んだら、この製品の画面にもどります。", GREY)
             self._btn("測り方を決める（登録する／今回だけ手で入れる）", self._cond_flow_go)
@@ -2562,7 +2563,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self.lbl_text.setText(M.card_text({"units": [self.unit]}, self.rows))
         self.lbl_text.setStyleSheet(f"font-size:{self._fs(20)}px; font-weight:bold; background:#FFFFFF; border:1px solid #D5DBE1; border-radius:12px; padding:14px;")
         bad = [r for r in self.rows if not r["axis"]]
-        self.art.set_svg(easy_art.kinds([(r["kind"], f"{r['axis']}軸" if r["axis"] else "未定") for r in self.rows], ok=not bad))
+        self.art.set_svg(easy_art.kinds([(r["kind"], f"{r['axis']}軸" if r["axis"] else "未定") for r in self.rows],
+                                        ok=({str(r.get("kind") or "") for r in self.rows if r.get("axis")} if not bad else False)))
         if not any(not r["axis"] for r in self.rows):     # 軸が決まらないときは、下の黄色が同じ理由を言う（2回出していた。2026-12-13）
             self._lab(M.reason_line(self.rows), f"color:#5A6876; font-size:{self._fs(13)}px;")
         self._semi_notes()
@@ -3745,7 +3747,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self._lab(line, AMBER)
         if plan.get("axis"):
             picked = bool(getattr(self, "_prog_axis", "")) and not any(r.get("axis") for r in (self.rows or []))
-            self._lab(f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else "（パラメータを書いた軸と同じ）"),
+            self._lab(f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else ("（機械に入っている軸と同じ）" if self.params_skipped else "（パラメータを書いた軸と同じ）")),
                       "color:#17212B; font-size:15px; font-weight:bold;")
             if picked and not self.prog_sent:
                 self._btn("動かす軸を選び直す", lambda: self._prog_pick_axis(""), "back")

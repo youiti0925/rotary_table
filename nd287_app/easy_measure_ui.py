@@ -379,6 +379,8 @@ class MeasureView(QtWidgets.QWidget):
         self.lbl_dev.setText(b)
         self.lbl_dev.setVisible(bool(b))
         rows = EL.series_progress(seq) if seq is not None else []
+        if _host_tilt(host):                              # 傾斜の分割は、行の名前も「傾斜」（測る前の「測る中身」と同じ。ウォームはそのまま）
+            rows = [(str(x[0]).replace("ホイール", "傾斜"),) + tuple(x[1:]) for x in rows]
         for i, r in enumerate(self.rows):
             if i < len(rows):
                 r.set(*rows[i])

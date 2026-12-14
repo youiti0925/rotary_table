@@ -48,6 +48,9 @@ def run(settings, out, say, pump, inside, Poller):
     def mk_settings():
         st = dict(settings)
         src = KR.resolve_path(settings)
+        repo_x = Path(__file__).resolve().parent.parent / "マスタ" / src.name
+        if repo_x.exists():                      # 前の撮影の一時フォルダや、同時に動く別の流れが書いている途中の物を写さない（zip の読めない赤い帯が出た）
+            src = repo_x
         if src.exists():
             shutil.copy2(str(src), str(work / src.name))
             st["kind_conditions_xlsx"] = str(work / src.name)
@@ -365,6 +368,7 @@ def run(settings, out, say, pump, inside, Poller):
             sid = F.sid
             if sid in stop:
                 return
+            F.tick(2)                                  # 機械の見張りが1回りしてから撮る（窓を閉じた直後の「見えていません」を写さない）
             F.snap()
             h = handlers.get(sid)
             if h is not None:

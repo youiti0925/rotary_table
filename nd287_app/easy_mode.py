@@ -1288,7 +1288,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.extra.addWidget(lb)
             self._extra_widgets["reg_done"] = lb
             return
-        text = "この測定条件で登録を書き換える" if r.get("had") else "この測定条件で登録する"
+        text = ("この測定条件で登録を書き換える" if r.get("had") else "この測定条件で登録する")
+        if r.get("had") and "再現" in str(r.get("what") or "") and "分割" not in str(r.get("what") or ""):
+            text = "この測定条件（再現性）を、登録に足す"     # 分割はもう登録してあり、再現性はまだ: 「書き換える」と言わない
         b = self._act_button(f"{text}（{head}。次から型式と種類を選ぶだけで入ります）", self._finish_register_go)
         self._extra_widgets["reg"] = b
         if tail:
@@ -3467,7 +3469,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception:
                 pass
         self.bar.set_progress(prog, cur, chapters,
-                              skipped={c for c in range(cur) if c not in seen})
+                              skipped=({c for c in range(cur) if c not in seen} if cur < len(chapters) - 1 else set()))   # 終わりの章では、通らなかった章も緑（終わった印）
 
     def _update_strip(self):
         w = self._wiz

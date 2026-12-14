@@ -1598,10 +1598,20 @@ LEARNED_20261124 = """
 
 from .help_operation import OPERATION_SECTIONS  # noqa: E402  操作説明（写真つき。2026-12-09）
 
+def _version_line():
+    """「このアプリについて」の末尾に出す版（exe を作った日時）。ソースから動かしているときは出さない。"""
+    try:
+        from .shared_sync import own_build
+        b = own_build()
+    except Exception:
+        b = ""
+    return f"<p>このアプリの版: {b}</p>" if b else ""
+
+
 HELP_SECTIONS = list(OPERATION_SECTIONS) + [
     ("はじめての手順（最初から最後まで）【新】", FIRST_TIME),
     ("2026-11-24 に分かったこと（-D・-B・軸・ファイル名ほか）【新】", LEARNED_20261124),
-    ("このアプリについて", APP_OVERVIEW),
+    ("このアプリについて", APP_OVERVIEW + _version_line()),
     ("測定モード", MODES),
     ("測定の進め方", MEASURE_FLOW),
     ("画面に出る結果", RESULTS),

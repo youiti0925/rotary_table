@@ -173,6 +173,12 @@ STEPS = [
          lines=[], art="verdict", button="保存する"),
     dict(id="rz_return", ch=5, kind="pc", title="フルクロにもどしますか？",
          lines=["セミクロで測り終わりました。", "もどす・もどさないは、どちらでも選べます。"], art="renzoku"),
+    # 分割は補正 0 で測った。測り終えたら、機械に本来のバックラッシ補正量を入れ直す（2026-12-14 利用者）。
+    # 社内の号機（機械に書く道）だけ書ける。駆動装置・そのほかは、手で打つ値の一覧（何で回すかは初めの頁で決まっている）
+    dict(id="bl_back", ch=5, kind="pc", title="バックラッシ補正を入れる",
+         lines=["分割は、バックラッシ補正を 0 にして測りました。測り終えたので、機械に本来の補正量（パラメータ 1851・1852）を入れ直します。",
+                "入れる値は、測る前の機械の値か、パラメータ表の値から、人が決めます。"],
+         art="backlash", button="次へ ▶"),
     dict(id="ws_after", ch=5, kind="machine", title="このあと: ほかの検査と、片付け",
          lines=["クローズでも測るときは、パラメータをクローズに変えて、同じ手順で分割と再現を測ります。分割測定機と表示器は、つないだままにします。",
                 "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90° の平行）をチェックシートに書き写します。",
@@ -243,6 +249,7 @@ WHY = {
     "ws_counter": "完了信号は、機械が止まったことを知らせる合図で、そのときの表示器の値が PC に入ります。＋と－が逆だと、ずれの向きが逆に記録されます。",
     "ws_backlash": "分割はバックラッシ補正を 0 にして測る決まりです。補正が入ったままだと、テーブルそのものではなく、機械が補正したあとの値を測ることになります。",
     "ws_record": "品質規格とチェックシートは、出荷の記録です。PC の保存とは別に、決まった用紙に残します。",
+    "bl_back": "補正 0 のまま出荷すると、歯車のすき間が補われません。測定のあいだだけ 0 にして、測り終えたら本来の値に戻します。",
     "ws_after": "分割測定機と表示器をつないだままにすると、センターハイトを測るときに、傾斜の角度を表示器で正しく合わせられます。",
     "fields": "機番は保存するファイルの名前に、温度はバックラッシの規格を決めるのに、名前はだれが測ったかの記録に使います。",
     "dial_mem": "メモリ運転は、機械に入れたプログラムを動かすモードです。測定プログラムは、このモードで動かします。",
@@ -583,6 +590,8 @@ def needed(step_id, st, ctx):
     if step_id == "axis_off":                        # 2軸テーブルで、測らない軸が分かっているとき。もう取り外してあれば出さない
         other = ctx.get("axis_other") or []
         return bool(other) and not is_done("other_off", st, {"other": other})
+    if step_id == "bl_back":                         # 測り終えたあと（続けて測るものが残っているときは、最後のあと）
+        return bool(ctx.get("ws_last", True)) and not ctx.get("rz_return_mode")
     if step_id == "finish":
         return True
     return True
@@ -624,7 +633,7 @@ def done_now(step_id, st, ctx, track=None):
         return not ctx.get("missing")
     if step_id == "measuring":
         return bool(ctx.get("finished"))
-    if step_id == "summary":
+    if step_id in ("summary", "bl_back"):
         return True
     if step_id == "result":
         return bool(ctx.get("saved"))

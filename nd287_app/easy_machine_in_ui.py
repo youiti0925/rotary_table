@@ -687,6 +687,11 @@ class MachineInPanel(QtWidgets.QWidget):
                "unit": self.unit, "program_manual": not self.prog_sent, "panel": True,
                "semi_written": any(self.semi_on(i) for i in range(len(self.products))),       # 連続測定: 実際にセミクロの値で書いたか
                "has_full_product": any(o.get("full") for o in self.semi_opts)}
+        try:                                                  # 書く前の控えの場所（測り終えたあと、バックラッシ補正の元の値を読む）
+            if self._bk and self._bk.get("folder"):
+                out["backup_folder"] = str(self._bk["folder"])
+        except Exception:
+            pass
         out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
             out["query"] = self.e_seiban.text().strip()       # 2軸のもう片方を測るとき、同じものを入れ直す

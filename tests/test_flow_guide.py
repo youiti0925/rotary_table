@@ -302,3 +302,13 @@ class TestMainWindowBar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBacklashPageAfterWrite(unittest.TestCase):
+    """つなぐ道でパラメータを書いたら、補正(1850〜1852)は 0 で書いてある→確かめの頁は出さない。書かなかったときは今まで通り出す（2026-12-14 ゆうさん）。"""
+
+    def test_hidden_only_when_written(self):
+        from nd287_app import easy_flow as F
+        st = F.machine_state(None, None, online=False)
+        self.assertTrue(F.needed("ws_backlash", st, {"ws_on": True}))
+        self.assertFalse(F.needed("ws_backlash", st, {"ws_on": True, "params_written": True}))

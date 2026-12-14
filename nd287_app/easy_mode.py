@@ -1125,7 +1125,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False,
+            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False,
                             ws_done=False, ws_skip=False, pre_backups=[], bl_seen={})
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
@@ -4077,6 +4077,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
+        self.ctx["params_written"] = bool(res.get("params_written"))   # 書いた＝補正は 0 で書いてある。確かめの頁は出さない
         if res.get("program_manual"):                      # 測定プログラムを送らなかったときは、機械で用意する
             self.ctx["prog"] = "manual"
         if not res.get("program_handoff"):                 # 送らなかったとき: 伝票番号で決まった製品を、測定の画面に入れる（帯が「まだ決まっていません」に戻った）

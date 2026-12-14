@@ -700,6 +700,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             pass
         if getattr(self, "_dp_area", ""):
             out["drive_area"], out["drive_program"] = self._dp_area, int(getattr(self, "_dp_program", 0) or 0)
+        out["params_written"] = bool(self._outcome.get("state") == "done" and self.job is not None and not self.params_skipped)   # 書いて読み戻しまで済んだ（1850〜1852 は 0 で書いた＝補正の確かめの頁は要らない）
         out["manual_orig"] = {int(k): v for k, v in (getattr(self, "_mp_orig", None) or {}).items() if v}   # 手で 0 にする前に書き写した補正の元の値（あとしまつで打ち直す）
         out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
@@ -2996,6 +2997,9 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._semi_notes()
         for line in needs["lines"]:
             self._lab(line, AMBER)
+        zl = self._zero_lines(job["items"])
+        if zl:
+            self._lab(zl, GREY)
         from . import focas_ops
         emode = focas_ops.estop_mode()                       # 非常停止を押して書く（estop_only）／もどして書く（released_only）／どちらでも
         if emode == "released_only":
@@ -3037,6 +3041,16 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
                       "全部を書き直します（書き終わった項目は同じ値なので変わりません）。"
                       "元に戻したいときは、書く前の控えから戻せます。", AMBER)
+
+    @staticmethod
+    def _zero_lines(items):
+        """書く表の「測るあいだ 0 にする物」（1850・1851・1852）。分割はバックラッシ補正を 0 にして測る決まりなので、書くときにまとめて 0 にする
+        （専用の確かめの頁は出さない。2026-12-14 ゆうさん）。0 になる行だけ「今の値 → 0」を出す。"""
+        rows = [it for it in items or [] if int(it["no"]) in (1850, 1851, 1852)]
+        if not rows:
+            return "測るあいだ 0 にする物（1850・1851・1852）: 機械の値がもう 0 なので、書きません。"
+        return "測るあいだ 0 にする物も、いっしょに書きます: " + "　".join(
+            f"N{int(it['no']):05d} {it.get('label') or ''} {it['old']} → {it['new']}" for it in rows)
 
     def _log_path(self):
         return self.settings.get("focas_write_log_csv") or None

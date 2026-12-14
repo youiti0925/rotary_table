@@ -2580,10 +2580,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         r = 1
         for d in self.ctx.get("plan_done") or []:
             for col, (txt, st) in enumerate(((d["label"], "font-size:16px; font-weight:700;"), ("✓ 済み", "color:#16864C; font-size:16px; font-weight:900;"), (d["name"], "color:#5A6876; font-size:14px;"))):
-                lb = QtWidgets.QLabel(txt)
+                lb = ElideLabel(txt) if col == 2 else QtWidgets.QLabel(txt)         # 長い保存名は縮めて、右の枠をはみ出させない（全文はふきだし）
                 lb.setStyleSheet(st)
                 grid.addWidget(lb, r, col)
             r += 1
+        grid.setColumnStretch(2, 1)
         todo = []
         if rep:
             todo.append((f"{rep}", lambda _c=False, m=rep: self._measure_repeat(m)))

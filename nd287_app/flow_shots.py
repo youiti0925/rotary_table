@@ -93,7 +93,7 @@ def run(settings, out, say, pump, inside, Poller):
 
         def __init__(self):
             self.vals = {"aut": 1, "run": 0, "emergency": 0, "alarm": 0}
-            self.online = True
+            self.online = False          # つなぐ前は、帯も「つながっていません」
             self.detached = None
             self.backlash = None
             self.st = self._make()
@@ -512,6 +512,8 @@ def run(settings, out, say, pump, inside, Poller):
                 if p.rd is None:
                     p._read()
                     idle(p)
+                    F.poller.set(online=True)
+                    pump(6)
                     F.did("「つなぐ」を押した（偽の機械につないで、読むだけ）")
                     F.snap()
                 if not p.b_main.isEnabled():

@@ -560,7 +560,7 @@ def params_manual():
     return _wide(body, "パラメータを手で打つ")
 
 
-def backlash(rows=()):
+def backlash(rows=(), back=False):
     """作業標準「分割はバックラッシ補正 0 で測る」: 機械から読んだ 1851・1852 の値。rows=[(軸の文字, 番号, 値 or None)]。
     0 は緑、0 でないものは赤、読めていないものは「―」。"""
     rows = list(rows or [])[:6] or [("", "1851", None), ("", "1852", None)]
@@ -572,13 +572,13 @@ def backlash(rows=()):
             zero = float(str(v).strip()) == 0
         except (TypeError, ValueError):
             zero = None
-        col = "#59636E" if zero is None else ("#16864C" if zero else "#C8362B")
+        col = "#59636E" if (zero is None or back) else ("#16864C" if zero else "#C8362B")      # back=測り終えたあと: 0 でも 0 でなくても、良し悪しの色は付けない
         val = "―" if v is None else str(v)
         name = {"1851": "バックラッシ補正", "1852": "早送りのとき"}.get(str(no), "")
         body += (_t(110, y, 15, f"{ax + '軸 ' if ax else ''}{no}", "start", FG)
                  + _t(250, y, 13, name, "start", "#59636E")
                  + _t(430, y, 18, val, "end", col))
-    return _wide(body, "分割は、補正 0 で測る")
+    return _wide(body, "いまの補正の値（測り終わりました）" if back else "分割は、補正 0 で測る")
 
 
 def prog_manual():

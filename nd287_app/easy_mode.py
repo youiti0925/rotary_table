@@ -1126,7 +1126,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
             self.ctx.update(handoff=False, skip_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False,
-                            ws_done=False, ws_skip=False)
+                            ws_done=False, ws_skip=False, pre_backups=[], bl_seen={})
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
             self.ctx["cond_once_flow"] = False
@@ -1606,6 +1606,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             else:
                 lines = list(self.ctx.get("cond_msgs") or []) + ["次から、この型式を入れると自動で入ります。"]
             self.lbl_lines.setText("\n".join(lines))
+        elif sid == "ws_backlash" and self._bl_machine_path() and (self.st or {}).get("online"):
+            # 社内の号機を FOCAS でつないでいる: 人に手で 0 にさせない。PC が今の値を控えて記録し、承認のうえ 0 を書き、読み戻す
+            self.lbl_lines.setText("\n".join([
+                "PC が機械から、測る軸のパラメータ 1851（バックラッシ補正量）と 1852（早送りのときのバックラッシ補正量）を読んでいます。",
+                "0 でないときは、下のボタンで開く窓で、今の値を控えに記録してから 0 を書きます（書くのは［書く］を押したときだけ。非常停止を押した状態で）。",
+                "測り終えたあとに、記録した値を入れ直せます。"]))
+            if easy_flow.backlash_state(c.get("ws_axes"), (self.st or {}).get("backlash"))[0] != "zero":
+                self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）…", lambda: self._bl_open("zero"))
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
             self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。")
             hb = QtWidgets.QPushButton("取り付けはもう済んでいる（ここから先の準備を飛ばす）")
@@ -1697,6 +1705,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.v_summary.card_requested.connect(lambda cid: self._open_words((cid,)))
                 self.v_summary.read_requested.connect(self._read_result)
                 self.v_summary.remeasure_requested.connect(self._remeasure_asked)
+                self.v_summary.correction_requested.connect(self._apply_correction)
                 self.wide_lay.addWidget(self.v_summary)
         except Exception as e:
             self._notice = f"グラフの画面を出せませんでした: {e}"
@@ -2589,6 +2598,51 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         box.setLayout(grid)
         self.extra.addWidget(box)
         self._extra_widgets["plan_table"] = box
+
+    # ------------------------------------------------------------ バックラッシ補正を入れ直す（測り終えたあと）
+    def _bl_machine_path(self):
+        """社内の号機を機械につないで書いた道か（駆動装置・そのほかは、機械に書かず手で打つ）。"""
+        return bool(self.ctx.get("handoff")) and not self.ctx.get("skip_machine") and self.poller is not None
+
+    def _bl_zero_done(self, now, folder):
+        """0 を書いた。書く前の値と控えの場所を覚える（測り終えたあと、入れ直す値の出どころ①②）。"""
+        self._note_bl_seen(now)
+        pb = self.ctx.setdefault("pre_backups", [])
+        if folder and folder not in pb:
+            pb.append(folder)
+
+    def _bl_open(self, mode=""):
+        from . import focas_client
+        from .easy_backlash_ui import BacklashDialog
+        p = self.poller
+        host = p.host() if p else ""
+        names = p.axis_names() if p else None
+        if not host or not names:
+            QtWidgets.QMessageBox.information(self, "バックラッシ補正", "機械が見えません。LAN と電源を確かめてから、もう一度押してください。")
+            return
+        c = self._all_ctx()
+        axes = list(c.get("ws_axes") or [])
+        if not axes:
+            axes = [str(a).upper()[:1] for _k, a in (self.ctx.get("axes") or []) if a]
+        try:
+            port = int(self.host.settings.get("focas_port", 8193))
+        except (TypeError, ValueError):
+            port = 8193
+        try:
+            measured = list(self.host.current_result_rows() or [])
+        except Exception:
+            measured = []
+        from .settings import app_dir
+        factory = getattr(self.host, "_rz_client_factory", None) or (
+            lambda st: focas_client.make_client(st, log_path=str(app_dir() / "focas_helper.log")))
+        env = dict(settings=self.host.settings, factory=factory, axes=axes, names=names, unit=str(self.ctx.get("unit") or ""),
+                   seiban="", host=host, port=port, seen=self.ctx.get("bl_seen") or {}, folders=list(self.ctx.get("pre_backups") or []),
+                   measured=measured, kind_text="傾斜" if c.get("tilt") else "回転", mode=mode, on_zero=self._bl_zero_done)
+        p.pause()
+        try:
+            BacklashDialog(self, env).exec()
+        finally:
+            p.resume()
 
     def _act_button(self, text, slot):
         # 長い文は、ボタンには前半だけ、カッコの中は下に折り返す小さい字で出す
@@ -3666,6 +3720,27 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.v_main.set_svg(svg)
 
     # ------------------------------------------------------------ 0.5秒ごと
+    def _apply_correction(self, value):
+        """結果の画面の［補正適用］: 通常画面の「バックラッシ補正」欄に入れて、同じ処理（gui.apply_correction）を呼ぶ。"""
+        try:
+            self.host.e_blcorr.setValue(float(value))
+            self.host.apply_correction()
+        except Exception as e:
+            self._notice = f"バックラッシ補正を適用できませんでした: {e}"
+        self._refresh()
+
+    def _note_bl_seen(self, bl):
+        """作業標準の手順で、機械から読んだ 0 でない補正量を覚える（測り終えたあと、入れ直す値の出どころ①）。先に読んだ値を残す。"""
+        seen = self.ctx.setdefault("bl_seen", {})
+        for a, got in (bl or {}).items():
+            for no, v in (got or {}).items():
+                try:
+                    nz = float(str(v).strip()) != 0
+                except (TypeError, ValueError):
+                    nz = False
+                if nz:
+                    seen.setdefault(str(a).upper(), {}).setdefault(str(no), str(v).strip())
+
     def _tick(self):
         self._phase += 1
         if self.poller is not None:
@@ -3674,6 +3749,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.track["offline"] = True
             self.st = st
             easy_flow.note_run(STEPS[self.i].get("detect"), st, self.track)
+            if STEPS[self.i]["id"] == "ws_backlash" and st.get("backlash"):
+                self._note_bl_seen(st["backlash"])
         s = STEPS[self.i]
         # 電源を入れ直す手順が済んだら記録（次から出さない）
         if s["id"] == "cycle_power" and easy_flow.is_done("cycled", self.st, self.track):
@@ -3918,6 +3995,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception as e:
                 self._notice = f"機番の末尾を決められませんでした: {e}"
         self._drop_wizard()
+        if res.get("backup_folder"):                       # 書く前の控え（バックラッシ補正を入れ直すときの、元の値の出どころ）
+            pb = self.ctx.setdefault("pre_backups", [])
+            if res["backup_folder"] not in pb:
+                pb.append(res["backup_folder"])
         self._rz_after_wizard(res)
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]

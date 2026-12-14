@@ -447,6 +447,7 @@ class SummaryView(QtWidgets.QWidget):
     card_requested = QtCore.Signal(str)
     read_requested = QtCore.Signal()
     remeasure_requested = QtCore.Signal()
+    correction_requested = QtCore.Signal(float)      # 通常画面の「バックラッシ補正」欄と［補正適用］（gui.apply_correction）を呼ぶ
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -515,6 +516,26 @@ class SummaryView(QtWidgets.QWidget):
         tv.addWidget(sc, 1)
         mid.addWidget(tcard, 4)
         root.addLayout(mid, 1)
+        # バックラッシ補正（通常画面と同じ機能。機械には書かない。結果と合否・保存を補正後の値にする）
+        self.corr_w, cv = _card()
+        ch = QtWidgets.QHBoxLayout()
+        ch.setSpacing(8)
+        ch.addWidget(_label("バックラッシ補正", "cap", wrap=False))
+        self.sp_corr = QtWidgets.QDoubleSpinBox()
+        self.sp_corr.setRange(-999.0, 999.0)
+        self.sp_corr.setDecimals(2)
+        self.sp_corr.setSuffix(' "')
+        self.b_corr = QtWidgets.QPushButton("補正適用")
+        self.b_corr.setObjectName("second")
+        self.b_corr.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_corr.clicked.connect(lambda _c=False: self.correction_requested.emit(self.sp_corr.value()))
+        ch.addWidget(self.sp_corr)
+        ch.addWidget(self.b_corr)
+        self.lbl_corr = _label("", "small")
+        ch.addWidget(self.lbl_corr, 1)
+        cv.addLayout(ch)
+        root.addWidget(self.corr_w)
+        self.corr_w.setVisible(False)
         self._key = None
         self.cells = []            # [(文字, 赤いか)]（試験が見る）
         self.cell_labels = []      # 表のます（QLabel。試験が幅と高さを見る）
@@ -526,6 +547,22 @@ class SummaryView(QtWidgets.QWidget):
             if w is not None:
                 w.setParent(None)
                 w.deleteLater()
+
+    def _refresh_corr(self, host, show):
+        """補正欄: 分割（再現性ではない）で結果があるときだけ。回転と傾斜で入れる値の意味が違うので、そのつど説明を変える。"""
+        try:
+            tilt = bool(host.is_tilt())
+            self.corr_w.setVisible(bool(show) and bool(host.has_view_data()))
+            if not self.sp_corr.hasFocus():
+                self.sp_corr.setValue(float(host.e_blcorr.value()))
+        except Exception:
+            self.corr_w.setVisible(False)
+            return
+        self.lbl_corr.setText(
+            "傾斜: 減らす量（秒）を入れます。例 今20″・実測12″ なら「8」。" if tilt else
+            "回転: 0°位置の実測バックラッシ（秒）を入れます。例 今10″・実測15″ なら「15」。")
+        self.lbl_corr.setToolTip("入れたあと［補正適用］を押すと、判定・保存・印刷も補正後の値になります。0 は補正なしです。機械には書きません。"
+                                 "押さずに保存しようとすると、確認が出ます。")
 
     def refresh(self, host, ng, has_spec, ng_items, can_remeasure=True):
         tone, title, sub = EL.verdict(ng, has_spec, ng_items)
@@ -543,6 +580,7 @@ class SummaryView(QtWidgets.QWidget):
         except Exception:
             pass
         self.b_read.setVisible(bool(can_read))
+        self._refresh_corr(host, can_read)
         try:
             tables = EL.read_tables(host)
         except Exception:

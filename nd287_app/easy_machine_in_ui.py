@@ -2898,7 +2898,7 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止を押してください（書くあいだは押したまま）。", AMBER)
             self._lab("この機械は、非常停止を押した状態で書く設定です。押していないと「書けるか確かめる」で止まります。", GREY)
         else:
-            self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], 5, False))
+            self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], easy_art.MODE_INDEX["メモリ運転"], False))
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせてください。", AMBER)
         n = M.trial_count(job)
         want = {"estop_only": 1, "released_only": 0}.get(emode)

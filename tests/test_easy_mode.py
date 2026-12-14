@@ -260,6 +260,15 @@ class TestArt(unittest.TestCase):
         for svg in pics:
             md.parseString(svg.encode("utf-8"))
 
+    def test_dial_order_matches_the_23_photo(self):
+        # 23号機の操作盤の写真: 左下から右回りに 自動測定・記憶編集・メモリ運転・ハンドル・MDI・手動早送り・手動送り・原点復帰
+        self.assertEqual(easy_art.MODES, ("自動測定", "記憶編集", "メモリ運転", "ハンドル", "MDI", "手動早送り", "手動送り", "原点復帰"))
+        self.assertLess(easy_art._ang(easy_art.MODE_INDEX["ハンドル"]), easy_art._ang(easy_art.MODE_INDEX["MDI"]))
+        svg = easy_art.knob(False)
+        for v in ("5%", "25%", "50%", "100%"):
+            self.assertIn(v, svg)
+        self.assertNotIn(">0%<", svg)      # 写真の早送りオーバライドは 5/25/50/100（0 は無い）
+
     def test_dial_names_are_the_real_switch_positions(self):
         self.assertEqual(len(easy_art.MODES), 8)
         for m in ("MDI", "原点復帰", "メモリ運転", "記憶編集", "自動測定"):

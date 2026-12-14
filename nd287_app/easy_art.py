@@ -10,7 +10,8 @@
 FONT = "Meiryo, Yu Gothic UI, BIZ UDPGothic, sans-serif"
 INK = "#20262C"
 FG = "#17212B"
-MODES = ("手動早送り", "手動送り", "原点復帰", "MDI", "ハンドル", "メモリ運転", "記憶編集", "自動測定")
+# 23号機の操作盤の写真（2026-11-26）の並び。つまみを左下から右回りに回すと、この順に並ぶ（右下が「原点復帰」）
+MODES = ("自動測定", "記憶編集", "メモリ運転", "ハンドル", "MDI", "手動早送り", "手動送り", "原点復帰")
 MODE_INDEX = {m: i for i, m in enumerate(MODES)}
 HERE = "#F0A400"
 PANEL = "#C5CAD0"
@@ -30,7 +31,7 @@ def _pol(cx, cy, r, deg):
 
 
 def _ang(i):
-    return -135 + i * 270 / 7
+    return -116 + i * 232 / 7        # 写真では左下（自動測定）から右下（原点復帰）まで、約230°の扇形
 
 
 def _t(x, y, size, text, anchor="middle", fill=INK, weight=700):
@@ -95,23 +96,31 @@ def _zoom_frame(body, label, bg="#B4BAC1"):
 
 
 def dial(to, current, done, phase=0.0):
-    """操作モードのつまみ。to=合わせる位置、current=いまの位置（done のときは to）。"""
+    """操作モードのつまみ。to=合わせる位置、current=いまの位置（done のときは to）。
+    文字の並びは23号機の操作盤の写真どおり（左下の「自動測定」から右回り。上の2つは、ハンドルが左・MDI が右）。"""
     cur = to if done else current
     lab = ""
     for i, m in enumerate(MODES):
-        x, y = _pol(150, 165, 112, _ang(i))
-        tx, ty = _pol(150, 165, 84, _ang(i))
+        a = _ang(i)
+        tx, ty = _pol(150, 165, 84, a)
+        x, y = _pol(150, 165, 96, a)
         on = i == to
+        size = 17 if on else 14
+        anchor = "end" if a < 0 else "start"          # 左半分の文字は点の左へ、右半分は点の右へ（上の2つが重ならない）
+        w = sum(size * 1.05 if ord(c) > 255 else size * 0.62 for c in m) + 18
         lab += f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="5" fill="{HERE if on else INK}"/>'
         if on:
-            lab += f'<rect x="{x - 44:.1f}" y="{y - 15:.1f}" width="88" height="24" rx="12" fill="{HERE}"/>'
-        lab += _t(x, y + 2, 14 if on else 11, m, fill="#2A1E00" if on else "#59636E")
+            rx = x - w + 6 if anchor == "end" else x - 6
+            lab += f'<rect x="{rx:.1f}" y="{y - 14:.1f}" width="{w:.1f}" height="24" rx="12" fill="{HERE}"/>'
+        tx_ = (x - 3) if anchor == "end" else (x + 3)
+        lab += _t(tx_, y + 2, size, m, anchor, fill="#2A1E00" if on else "#59636E")
     px, py = _pol(150, 165, 52, _ang(cur))
     ring = "" if done else _ring(150, 165, 70, phase)
-    body = (lab + f'<circle cx="150" cy="165" r="66" fill="{DARK}" stroke="#111" stroke-width="3"/>'
+    knob = (lab + f'<circle cx="150" cy="165" r="66" fill="{DARK}" stroke="#111" stroke-width="3"/>'
             f'<circle cx="150" cy="165" r="20" fill="#454D56"/>'
-            f'<line x1="150" y1="165" x2="{px:.1f}" y2="{py:.1f}" stroke="#fff" stroke-width="10" stroke-linecap="round"/>'
-            + ring + _t(150, 285, 14, "合いました" if done else "つまみを回して合わせる"))
+            f'<line x1="150" y1="165" x2="{px:.1f}" y2="{py:.1f}" stroke="#fff" stroke-width="10" stroke-linecap="round"/>' + ring)
+    body = ('<g transform="translate(150 150) scale(.8) translate(-150 -165)">' + knob + "</g>"
+            + _t(150, 285, 14, "合いました" if done else "つまみを回して合わせる"))
     return _zoom_frame(body, f"操作モードのつまみを「{MODES[to]}」に合わせる")
 
 
@@ -156,8 +165,8 @@ def power(done, cycle=False, phase=0.0):
 
 def knob(done, phase=0.0):
     t = ""
-    for i, v in enumerate((0, 25, 50, 100)):
-        a = -100 + i * 200 / 3
+    # 23号機の写真（2026-11-26）: 「早送りオーバライド(%)」は 5 / 25 / 50 / 100 の4か所。25 がつまみの真上
+    for v, a in ((5, -55), (25, 0), (50, 36), (100, 66)):
         x, y = _pol(150, 160, 104, a)
         tx, ty = _pol(150, 160, 78, a)
         on = v == 25                                   # ふだんは 25%（2026-12-12 利用者: 100% は基本ではない）
@@ -165,7 +174,7 @@ def knob(done, phase=0.0):
         if on:
             t += f'<rect x="{x - 30:.1f}" y="{y - 16:.1f}" width="60" height="24" rx="12" fill="{HERE}"/>'
         t += _t(x, y + 2, 14 if on else 12, f"{v}%", fill="#2A1E00" if on else "#59636E")
-    px, py = _pol(150, 160, 48, (-100 + 200 / 3) if done else -100)
+    px, py = _pol(150, 160, 48, 0 if done else -55)
     body = (t + f'<circle cx="150" cy="160" r="60" fill="{DARK}" stroke="#111" stroke-width="3"/>'
             f'<line x1="150" y1="160" x2="{px:.1f}" y2="{py:.1f}" stroke="#fff" stroke-width="10" stroke-linecap="round"/>'
             + ("" if done else _ring(150, 160, 64, phase)) + _t(150, 36, 15, "早送りのつまみ")

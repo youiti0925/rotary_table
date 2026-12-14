@@ -21,7 +21,9 @@ from .easy_renzoku import RenzokuMixin, RZ_CTX_RESET
 from .easy_flow import STEPS, INDEX, CHAPTERS
 
 # 機械の「状態の数値」→ 絵のつまみの位置（easy_art.MODES の番号）
-AUT_TO_DIAL = {0: 3, 1: 5, 3: 6, 4: 4, 5: 1, 9: 2}
+from . import easy_art as _ART
+AUT_TO_DIAL = {0: _ART.MODE_INDEX["MDI"], 1: _ART.MODE_INDEX["メモリ運転"], 3: _ART.MODE_INDEX["記憶編集"],
+               4: _ART.MODE_INDEX["ハンドル"], 5: _ART.MODE_INDEX["手動送り"], 9: _ART.MODE_INDEX["原点復帰"]}
 WATCH_COLORS = {"wait": ("#E9EEF5", "#5A6876"), "ok": ("#E3F4EA", "#16864C"), "done": ("#E3F4EA", "#16864C"),
                 "stop": ("#FBE9E7", "#C8362B")}
 MANUAL_TEXT = "機械から読めません。\n終わったら、ここを押してください"
@@ -3505,7 +3507,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         sid = s["id"]
         A = easy_art
         aut = st["aut"]
-        dial_now = AUT_TO_DIAL.get(aut, 5)
+        dial_now = AUT_TO_DIAL.get(aut, _ART.MODE_INDEX["メモリ運転"])
         if s.get("part"):
             self.v_map.setVisible(True)
             mode_idx = A.MODE_INDEX[s["to"]] if (s.get("to") and done) else dial_now

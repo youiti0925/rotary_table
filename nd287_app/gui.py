@@ -13506,7 +13506,8 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.sp_mag = QtWidgets.QSpinBox(); self.sp_mag.setRange(1, 100)
         self.sp_mag.setValue(int(self.win.settings.get("pcorr_mag", 1)))
         self.c_rotary = QtWidgets.QCheckBox("回転軸（1回転で閉じる）")
-        self.c_rotary.setChecked(bool(self.win.settings.get("pcorr_rotary", True)))
+        # 回転は1回転で閉じる。傾斜は閉じない（一周しない）ので既定は外す（開くたびにモードで決める。2026-12-14）
+        self.c_rotary.setChecked(not self.win.is_tilt())
         self.sp_perrev = QtWidgets.QDoubleSpinBox(); self.sp_perrev.setRange(0.1, 3600.0)
         self.sp_perrev.setDecimals(3); self.sp_perrev.setSuffix(" °")
         self.sp_perrev.setValue(float(self.win.settings.get("pcorr_perrev", 360.0)))
@@ -13582,7 +13583,6 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.win.settings["pcorr_axis"] = self.sp_axis.value()
         self.win.settings["pcorr_detect"] = self.sp_detect.value()
         self.win.settings["pcorr_mag"] = self.sp_mag.value()
-        self.win.settings["pcorr_rotary"] = self.c_rotary.isChecked()
         self.win.settings["pcorr_perrev"] = self.sp_perrev.value()
         self.win.settings["pcorr_data_base"] = self.sp_base.value()
         try:

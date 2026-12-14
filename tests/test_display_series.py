@@ -72,5 +72,20 @@ class TestDisplaySeries(unittest.TestCase):
         self._zero_ok(cor)
 
 
+    def test_pitch_param_rotary_default_follows_mode(self):
+        """ピッチエラー補正パラメータ: 回転は「1回転で閉じる」ON、傾斜はOFF（傾斜は一周しない）。"""
+        from PySide6 import QtWidgets
+        import nd287_app.gui as G
+        w = self.w
+        class P(QtWidgets.QDialog):
+            pass
+        for loader, f, want in ((w.load_ks_file, "261166ITY.ks", False), (w.load_bs_file, "260976K_fragment.bs", True)):
+            loader(str(self.fx / f))
+            p = P(); p.win = w
+            rows = [dict(no=1, angle=0.0, mean=0.0, units=0, comp_sec=0.0), dict(no=2, angle=30.0, mean=1.0, units=0, comp_sec=0.0)]
+            d = G.FanucPitchParamDialog(p, rows, 30.0)
+            self.assertEqual(d.c_rotary.isChecked(), want)
+
+
 if __name__ == "__main__":
     unittest.main()

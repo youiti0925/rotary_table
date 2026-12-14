@@ -53,7 +53,7 @@ class TestWorkStandardSteps(unittest.TestCase):
 
     def test_prep_only_once_per_product(self):
         got = ids(dict(tilt=True, ws_done=True))                  # 分割のあとの再現性・フル→セミの2つ目
-        self.assertFalse([x for x in PREP if x in got])
+        self.assertEqual([x for x in PREP if x in got], ["ws_backlash"])      # 取り付けなどの準備は最初の1回だけ。バックラッシ補正の確かめは、再現性の前にも出す（2026-12-14）
         self.assertIn("ws_record", got)
 
     def test_skip_mounting_keeps_the_machine_check(self):

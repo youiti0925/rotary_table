@@ -694,7 +694,7 @@ class MachineInPanel(QtWidgets.QWidget):
             pass
         out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
-            out["query"] = self.e_seiban.text().strip()       # 2軸のもう片方を測るとき、同じものを入れ直す
+            out["query"] = self.e_seiban.text().strip() or str(self.seiban or "")       # 2軸のもう片方を測るとき、同じものを入れ直す（型式でさがして選んだときは、見つかった伝票番号）
         except (AttributeError, RuntimeError):
             out["query"] = self.seiban or ""
         if self.two_axis() and self.measure_tilt is not None:   # 2軸: 今回測る方（測り方の回転／傾斜を、これに合わせる）

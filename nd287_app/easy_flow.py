@@ -570,8 +570,8 @@ def needed(step_id, st, ctx):
     if step_id in ("counter0", "start2"):
         return bool(ctx.get("counter_reset", True))
     if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
-        if step_id == "ws_backlash" and not ctx.get("tilt") and ctx.get("ws_on", True) and not ctx.get("rz_return_mode"):
-            return not ctx.get("ws_done") and not ctx.get("skip_machine")                # （機械につながない「そのほか」「駆動装置」では読めないので出さない）分割はバックラッシ補正を 0 にして測る決まり: 回転でも、測る前に確かめる（2026-12-14 利用者の頼み）
+        if step_id == "ws_backlash":                 # 分割・再現性はバックラッシ補正を 0 にして測る決まり: 回転でも、2回目（再現性）でも、測る前に機械を読んで確かめる（2026-12-14 利用者の頼み）
+            return bool(ctx.get("ws_on", True)) and not ctx.get("rz_return_mode") and not ctx.get("skip_machine")   # 機械につながない「そのほか」「駆動装置」では読めないので出さない
         if not (ctx.get("tilt") and ctx.get("ws_on", True)) or ctx.get("rz_return_mode"):
             return False
         if step_id == "ws_record":
@@ -580,8 +580,6 @@ def needed(step_id, st, ctx):
             return bool(ctx.get("ws_last", True))
         if ctx.get("ws_done"):                       # 準備は1つの製品で最初の1回だけ
             return False
-        if step_id == "ws_backlash":                 # 機械から読める確かめは、「準備は済んでいる」でも出す
-            return True
         return not ctx.get("ws_skip")
     if step_id == "axis_off":                        # 2軸テーブルで、測らない軸が分かっているとき。もう取り外してあれば出さない
         other = ctx.get("axis_other") or []

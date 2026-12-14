@@ -68,6 +68,7 @@ class TestParamRows(unittest.TestCase):
         self.assertEqual(r[1320]["value"], "+111.000")       # 先頭の ' は表示しない
         self.assertTrue(r[1851]["word"])                       # 1851 にも意味の文が出る
         self.assertIn("電源", ME.param_summary(list(r.values())))
+        self.assertIn("打つのは 7 件", ME.param_summary(list(r.values())))      # 範囲の行(1320)は数えない
 
 
 if __name__ == "__main__":

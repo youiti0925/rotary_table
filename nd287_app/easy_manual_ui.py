@@ -69,6 +69,9 @@ class ManualPagesMixin:
         self.art.set_svg(easy_art.params_manual())
         self._lab("打つ前に、機械で: 非常停止を押す → 操作モードのつまみを MDI に合わせる → パラメータの書込みを「可」にします。",
                   f"background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:{self._fs(14)}px; font-weight:bold;")
+        self._lab("ファナックの手順です。制御装置が違うときは、その制御装置の手順・パラメータ番号に読み替えてください。「＊」の桁は、今のままにします。"
+                  "分割はバックラッシ補正を 0 にして測る決まりなので、下の「0 にする物」も打ちます。",
+                  f"color:#5A6876; font-size:{self._fs(12)}px;")
         self._mp_checks, self._mp_orig_edits = [], {}
         order = 0
         html_parts = []
@@ -126,7 +129,7 @@ class ManualPagesMixin:
                 gr += 1
                 order += 1
         total = sum(len(rows) for _p, rows in prods)
-        self._lab(ME.param_summary([r for _p, rows in prods for r in rows]) + "。範囲（1320・1321）は初めは打ちません。"
+        self._lab(ME.param_summary([r for _p, rows in prods for r in rows]) + "。"
                   "打ち終えて PW0000（電源を入れ直す）のアラームが出たら、電源を入れ直してください。",
                   f"color:#5A6876; font-size:{self._fs(13)}px;")
         self._mp_html = "<h2>機械に打つパラメータ</h2>" + "".join(html_parts)

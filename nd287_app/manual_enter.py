@@ -77,9 +77,9 @@ def param_rows(values, words=None, *, temp_motor=False):
 
 
 def param_summary(rows):
-    """画面の下に出す一行: 全部で何件・段ごとの件数・電源の入れ直し。"""
-    n = {g: sum(1 for r in rows if r["group"] == g) for g in GROUP_ORDER}
-    out = f"全部で {len(rows)} 件"
+    """画面の下に出す一行: 打つ件数（範囲の行は初めは打たないので数えない）。"""
+    n = sum(1 for r in rows if r["group"] != "range")
+    out = f"打つのは {n} 件です（測れる範囲の行は、初めは打ちません）"
     if any(r["power"] for r in rows):
         out += "。1815 を打ったあとは、電源の入れ直しが要ります"
     return out

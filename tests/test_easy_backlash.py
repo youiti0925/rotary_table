@@ -82,6 +82,28 @@ class TestWrite(WriteBase):
         ck = M.check_step(self.settings, lambda st: self.client, job)
         self.assertTrue(ck["ok"] and all(r["ok"] for r in ck["rows"]), ck)
 
+    def test_zero_records_the_old_value_then_writes_zero_and_reads_back(self):
+        from nd287_app import focas_backup as FB
+        names = self.names()
+        ax = names[0][:1]
+        self.client.call("param_write", {"no": 1851, "label": "A1", "value": "12", "verified": ["word/A"]})
+        res = FB.take_backup(self.client, self.tmp / "控え2", self.settings)
+        raw2 = (res.folder / "パラメータ.DAT").read_bytes().decode("cp932")
+        bk = {"ident": {"family": "31i", "cnc_id": CNC_ID}, "res": res, "raw": raw2,
+              "types": O._backup_values(res.folder)[1], "folder": res.folder}
+        job = EB.plan_job(bk, self.settings, {ax: {"1851": "0", "1852": "0"}}, names, unit="23", host="127.0.0.1", port=8193)
+        self.assertEqual([(i["no"], i["old"], i["new"]) for i in job["items"]], [(1851, "12", "0")])   # 0 のものは書かない
+        # 書く前の値は、控えから元の値の候補として読める
+        c = EB.candidates([ax], names, folders=[res.folder])
+        self.assertEqual([(x["source"], x["value"]) for x in c[ax]["1851"]], [("backup", "12")])
+        if job["verify_keys"]:
+            self.assertEqual(M.run_trial(self.client, self.settings, job, ignore_unit="23")["state"], "ok")
+        out = M.run_write(self.client, self.settings, job, ignore_unit="23")
+        self.assertEqual(out["state"], "done", out["text"])
+        self.assertEqual(self.machine_value(1851, "A1"), "0")
+        with self.assertRaises(M.EasyError):                                    # もう 0 なら、書くものが無い
+            EB.plan_job(self.bk(), self.settings, {ax: {"1851": "0"}}, names)
+
     def test_refuses_bad_value_and_same_value_and_unknown_axis(self):
         names = self.names()
         ax = names[0][:1]

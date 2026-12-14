@@ -1608,6 +1608,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             else:
                 lines = list(self.ctx.get("cond_msgs") or []) + ["次から、この型式を入れると自動で入ります。"]
             self.lbl_lines.setText("\n".join(lines))
+        elif sid == "ws_backlash" and self._bl_machine_path() and (self.st or {}).get("online"):
+            # 社内の号機を FOCAS でつないでいる: 人に手で 0 にさせない。PC が今の値を控えて記録し、承認のうえ 0 を書き、読み戻す
+            self.lbl_lines.setText("\n".join([
+                "PC が機械から、測る軸のパラメータ 1851（バックラッシ補正量）と 1852（早送りのときのバックラッシ補正量）を読んでいます。",
+                "0 でないときは、下のボタンで開く窓で、今の値を控えに記録してから 0 を書きます（書くのは［書く］を押したときだけ。非常停止を押した状態で）。",
+                "測り終えたあとに、記録した値を入れ直せます。"]))
+            if easy_flow.backlash_state(c.get("ws_axes"), (self.st or {}).get("backlash"))[0] != "zero":
+                self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）…", lambda: self._bl_open("zero"))
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
             self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。")
             hb = QtWidgets.QPushButton("取り付けはもう済んでいる（ここから先の準備を飛ばす）")
@@ -2603,7 +2611,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if self._bl_machine_path():
             self.lbl_lines.setText("\n".join(self.lbl_lines.text().split("\n")[:2]
                                              + ["書くのは、下のボタンで開く窓の［書く］を押したときだけです（非常停止を押した状態で）。入れないで、先へ進むこともできます。"]))
-            self._extra_widgets["act"] = self._act_button("バックラッシ補正を機械に入れる…", self._bl_open)
+            self._extra_widgets["act"] = self._act_button("バックラッシ補正を機械に入れる…", lambda: self._bl_open())
             seen = self.ctx.get("bl_seen") or {}
             if seen:
                 self._small_note("測る前に機械から読んだ値: " + "　".join(f"{a}軸 {no}={v}" for a, g in seen.items() for no, v in g.items()))
@@ -2613,7 +2621,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 "打つ値は、パラメータ表に書いてある値です（ファナックなら 1851・1852。ファナック以外の番号は、制御装置の説明書で確かめます。このアプリでは確かめていません）。"]))
         self._small_note(f"{kind}の分割です。参考: 今回測った総合バックラッシは、結果の画面で見られます（秒。機械の検出単位への換算は確かめていません）。")
 
-    def _bl_open(self):
+    def _bl_zero_done(self, now, folder):
+        """0 を書いた。書く前の値と控えの場所を覚える（測り終えたあと、入れ直す値の出どころ①②）。"""
+        self._note_bl_seen(now)
+        pb = self.ctx.setdefault("pre_backups", [])
+        if folder and folder not in pb:
+            pb.append(folder)
+
+    def _bl_open(self, mode=""):
         from . import focas_client
         from .easy_backlash_ui import BacklashDialog
         p = self.poller
@@ -2639,7 +2654,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             lambda st: focas_client.make_client(st, log_path=str(app_dir() / "focas_helper.log")))
         env = dict(settings=self.host.settings, factory=factory, axes=axes, names=names, unit=str(self.ctx.get("unit") or ""),
                    seiban="", host=host, port=port, seen=self.ctx.get("bl_seen") or {}, folders=list(self.ctx.get("pre_backups") or []),
-                   measured=measured, kind_text="傾斜" if c.get("tilt") else "回転")
+                   measured=measured, kind_text="傾斜" if c.get("tilt") else "回転", mode=mode, on_zero=self._bl_zero_done)
         p.pause()
         try:
             BacklashDialog(self, env).exec()

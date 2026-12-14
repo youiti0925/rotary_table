@@ -34,11 +34,13 @@ class BacklashDialog(QtWidgets.QDialog):
         self.axes = [str(a).upper()[:1] for a in env.get("axes") or [] if a]
         self.names = list(env.get("names") or [])
         self.unit = str(env.get("unit") or "")
+        self.zero = env.get("mode") == "zero"          # 測る前: 今の値を控えて記録し、0 にする
         self.job, self.trial_ok, self._busy, self._workers = None, False, False, []
+        self._table_diff = []
         self.cand = B.candidates(self.axes, self.names, seen=env.get("seen"), folders=env.get("folders") or ())
         self.now = {}
         self.rows = []                       # [(軸, 番号, QComboBox, QLineEdit, 今の値のラベル)]
-        self.setWindowTitle("バックラッシ補正を機械に入れる")
+        self.setWindowTitle("バックラッシ補正を 0 にする" if self.zero else "バックラッシ補正を機械に入れる")
         self.setMinimumWidth(640)
         self._build()
         self._spawn(self._work_read, self._read_done)
@@ -55,12 +57,18 @@ class BacklashDialog(QtWidgets.QDialog):
         self.lay = QtWidgets.QVBoxLayout(self)
         self.lay.setSpacing(6)
         kind = self.env.get("kind_text") or ""
-        self._lab(f"測り終わりました{('（' + kind + '）') if kind else ''}。分割は補正を 0 にして測ったので、機械に本来の補正量を入れ直します。",
-                  "font-size:15px; font-weight:bold;")
-        self._lab("なぜ: 補正が 0 のままだと、出荷した機械の歯車のすき間が補われません。入れる値は人が決めます（アプリは出どころを並べるだけです）。")
+        if self.zero:
+            self._lab("分割は、バックラッシ補正を 0 にして測ります", "font-size:15px; font-weight:bold;")
+            self._lab("PC が機械の今の値を読んで、控えに記録してから 0 を書きます。測り終えたあと、記録した値を入れ直せます。"
+                      "パラメータ表の値を右の欄に入れると、機械の値と照らして、違えば知らせます（空でもかまいません）。")
+        else:
+            self._lab(f"測り終わりました{('（' + kind + '）') if kind else ''}。分割は補正を 0 にして測ったので、機械に本来の補正量を入れ直します。",
+                      "font-size:15px; font-weight:bold;")
+            self._lab("なぜ: 補正が 0 のままだと、出荷した機械の歯車のすき間が補われません。入れる値は人が決めます（アプリは出どころを並べるだけです）。")
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(8)
-        for c, t in enumerate(("軸・番号", "いまの機械", "入れる値の出どころ", "パラメータ表の値")):
+        for c, t in enumerate(("軸・番号", "いまの機械", "書く値" if self.zero else "入れる値の出どころ",
+                               "パラメータ表の値（照らすだけ・任意）" if self.zero else "パラメータ表の値")):
             h = QtWidgets.QLabel(t)
             h.setStyleSheet("font-size:12px; color:#5A6876;")
             grid.addWidget(h, 0, c)
@@ -71,14 +79,18 @@ class BacklashDialog(QtWidgets.QDialog):
                 now = QtWidgets.QLabel("読んでいます…")
                 grid.addWidget(now, r, 1)
                 cb = QtWidgets.QComboBox()
-                cb.addItem("入れない（いまのまま）", None)
-                for c in self.cand.get(a, {}).get(no, []):
-                    cb.addItem(f"{B.SOURCE_TEXT[c['source']]}: {c['value']}", c)
-                cb.addItem(B.SOURCE_TEXT["table"], {"source": "table"})
                 ed = QtWidgets.QLineEdit()
                 ed.setPlaceholderText("整数 例 12")
-                ed.setEnabled(False)
-                dc = B.default_choice(self.cand.get(a, {}).get(no, []))
+                if self.zero:
+                    cb.addItem("0 にする", {"source": "zero", "value": "0"})
+                    ed.setEnabled(True)
+                else:
+                    cb.addItem("入れない（いまのまま）", None)
+                    for c in self.cand.get(a, {}).get(no, []):
+                        cb.addItem(f"{B.SOURCE_TEXT[c['source']]}: {c['value']}", c)
+                    cb.addItem(B.SOURCE_TEXT["table"], {"source": "table"})
+                    ed.setEnabled(False)
+                dc = None if self.zero else B.default_choice(self.cand.get(a, {}).get(no, []))
                 if dc:
                     for i in range(cb.count()):
                         d = cb.itemData(i)
@@ -116,7 +128,7 @@ class BacklashDialog(QtWidgets.QDialog):
 
     def _pick(self, cb, ed):
         d = cb.currentData()
-        ed.setEnabled(bool(d and d.get("source") == "table"))
+        ed.setEnabled(self.zero or bool(d and d.get("source") == "table"))
         self.job, self.trial_ok = None, False                  # 選びを変えたら、作った一覧は捨てる
         if hasattr(self, "b_main"):
             self.b_main.setEnabled(False)
@@ -129,7 +141,7 @@ class BacklashDialog(QtWidgets.QDialog):
             d = cb.currentData()
             if not d:
                 continue
-            v = ed.text() if d["source"] == "table" else d["value"]
+            v = ed.text() if d["source"] == "table" else d["value"]      # zero: d["value"] = "0"（表の欄は照らすだけ）
             out.setdefault(a, {})[no] = v
         return out
 
@@ -183,6 +195,23 @@ class BacklashDialog(QtWidgets.QDialog):
         if not wanted:
             self._msg("入れる値が選ばれていません。「入れる値の出どころ」を選ぶか、パラメータ表の値を入れてください。")
             return
+        if self.zero:                                          # 表の値と機械の値を照らす（違っても止めない。知らせるだけ）
+            diffs = []
+            for a, no, _cb, ed, _l in self.rows:
+                t = ed.text().strip()
+                if t:
+                    got, why = B.check_value(t)
+                    nowv = (self.now.get(a) or {}).get(no)
+                    if got is None:
+                        self._msg(f"{a}軸 {no} の表の値: {why}")
+                        return
+                    try:
+                        same = nowv is not None and float(str(nowv)) == float(got)
+                    except ValueError:
+                        same = False
+                    if not same:
+                        diffs.append(f"{a}軸 {no}: 表 {got} ／ 機械 {nowv}")
+            self._table_diff = diffs
         for a, nos in wanted.items():                          # 書く前に値の形を点検（機械に触らない）
             for no, v in nos.items():
                 got, why = B.check_value(v)
@@ -207,12 +236,15 @@ class BacklashDialog(QtWidgets.QDialog):
                 self._msg("一覧を作れませんでした: " + str((res or {}).get("__error__")))
                 return
             self.job = res
-            self.lb_list.setText("書くもの（今の値 → 入れる値）:\n" + "\n".join("　" + B.item_text(it) for it in res["items"])
+            if self.zero and self._table_diff:
+                self.lb_list.setStyleSheet("font-size:13px; color:#B02A20;")
+            self.lb_list.setText(("パラメータ表の値と、機械の値が違います: " + "／".join(self._table_diff) + "\n表を確かめてから書いてください。\n" if self.zero and self._table_diff else "")
+                                 + "書くもの（今の値 → 入れる値）:\n" + "\n".join("　" + B.item_text(it) for it in res["items"])
                                  + f"\n控え: {res['backup_folder']}")
             need_trial = bool(res["verify_keys"])
             self.b_main.setText("書き試し（今と同じ値を書いて読み戻す）" if need_trial else "書く")
             self.b_main.setEnabled(True)
-            self._msg("一覧ができました。まだ書いていません。" + ("先に書き試しをします。" if need_trial else "非常停止を押してから［書く］を押します。"),
+            self._msg("一覧ができました。まだ書いていません。" + ("控えは、書く前の機械の値の記録になります。" if self.zero else "") + ("先に書き試しをします。" if need_trial else "非常停止を押してから［書く］を押します。"),
                       "font-size:13px; color:#16864C;")
         self._spawn(work, done)
 
@@ -266,6 +298,8 @@ class BacklashDialog(QtWidgets.QDialog):
                       "font-size:13px; color:#16864C;" if ok else "font-size:13px; color:#B02A20;")
             self.b_plan.setEnabled(False)
             self.b_close.setText("閉じる")
+            if self.zero and ok and self.env.get("on_zero"):
+                self.env["on_zero"](self.now, self.job["backup_folder"])           # 書く前の値を、測り終えたあとの入れ直しの元の値として残す
         self._spawn(work, done)
 
     def done(self, r):

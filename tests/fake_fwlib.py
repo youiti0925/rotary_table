@@ -110,6 +110,8 @@ class FakeMachine:
                       b"SETVN549[] \nM02\n%")
         self.tool = b"%\nG10G90P1R0.000 \nG10G90P2R0.000 \n%"
         self.pmc = dict(sc.get("pmc") or {})   # PMC の信号 {("G", 124): 7, ...}（読むだけ）
+        self.pitch_data = [0] * int(sc.get("pitch_points", 1536))   # ピッチ誤差補正データ（番号0始まり）
+        self.pitch_writes = []          # cnc_wrpitchr で受けた (始め, 値の並び)
         self.writes = []                # cnc_wrparam で受けた (番号, ラベル, 値の文字)
         self.programs = {}
         self.extra_folders = {"//CNC_MEM/USER/PATH2/"}
@@ -177,6 +179,10 @@ class FakeMachine:
                 filler = b"".join(b"N09999Q1P0 \n" for _ in range(pad))
                 data = body + b"\n" + filler + b"%"
             return data
+        if code == 3 and self.scenario.get("pitch_dump_from_data"):
+            base = int(self.scenario.get("pitch_base", 10000))
+            lines = b"".join(f"N{base + i:05d}Q0P{v} \n".encode() for i, v in enumerate(self.pitch_data))
+            return b"%\n" + lines + b"%"
         return {3: self.pitch, 4: self.macro, 1: self.tool}.get(code)
 
 
@@ -197,7 +203,8 @@ class FakeFwlib:
              "cnc_rdsyssoft3",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
              "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam", "pmc_rdpmcrng",
-             "cnc_wrparam",     # 書く関数はこれだけ（ヘルパーが呼べる）
+             "cnc_wrparam",     # 書く関数は cnc_wrparam と cnc_wrpitchr だけ（ヘルパーが呼べる）
+             "cnc_rdpitchinfo", "cnc_rdpitchr", "cnc_wrpitchr",
              # 本物の DLL にはあるが、ヘルパーは呼べない（呼ばれたら試験が気づく）
              # プログラム書込・削除（prog_write だけが使う。2026-11-22 実機で確認した手順）
              "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del",
@@ -522,6 +529,53 @@ class FakeFwlib:
         for k, al in (sc.get("write_alarms") or {}).items():
             if int(k) == no:
                 self.m.alarms += [tuple(a) for a in al]
+        return 0
+
+    # --- ピッチ誤差補正データ（FOCAS の説明書どおりの形。実機では未確認）----------------------------
+    # scenario: pitch_points（点数）, pitch_range（既定 -128〜127。旧機種は [-7,7]）, no_pitch_option（戻り値6）,
+    #           pitch_write_ignore（戻り値0で値を変えない）, pitch_write_store（書いた値と違う値が入る {番号: 値}）,
+    #           pitch_write_alarms（書くとアラームが増える [[番号,種類,軸,文言]…]）
+
+    def _cnc_rdpitchinfo(self, h, n):
+        if self.sc.get("no_pitch_option"):
+            return 6
+        _target(n).value = len(self.m.pitch_data)
+        return 0
+
+    def _cnc_rdpitchr(self, h, s, e, length, buf):
+        if self.sc.get("no_pitch_option"):
+            return 6
+        s, e, length = _val(s), _val(e), _val(length)
+        if length != 6 + (e - s + 1):
+            return 2
+        if not 0 <= s <= e < len(self.m.pitch_data):
+            return 3
+        _put(buf, struct.pack("<hhh", s, 0, e) + struct.pack(f"<{e - s + 1}b", *self.m.pitch_data[s:e + 1]))
+        return 0
+
+    def _cnc_wrpitchr(self, h, length, buf):
+        sc = self.sc
+        if sc.get("no_pitch_option"):
+            return 6
+        length = _val(length)
+        raw = buf.raw[:length]
+        s, _d, e = struct.unpack("<hhh", raw[:6])
+        if length != 6 + (e - s + 1) or e < s:
+            return 2
+        if not 0 <= s <= e < len(self.m.pitch_data):
+            return 3
+        vals = list(struct.unpack(f"<{e - s + 1}b", raw[6:]))
+        lo, hi = sc.get("pitch_range", (-128, 127))
+        if any(not lo <= v <= hi for v in vals):
+            return 5
+        if sc.get("pwe_required") and not any(a[0] == 100 and a[1] == 0 for a in self.m.alarms):
+            return 7
+        self.m.pitch_writes.append((s, vals))
+        if not sc.get("pitch_write_ignore"):
+            store = {int(k): v for k, v in (sc.get("pitch_write_store") or {}).items()}
+            for i, v in enumerate(vals):
+                self.m.pitch_data[s + i] = store.get(s + i, v)
+        self.m.alarms += [tuple(a) for a in (sc.get("pitch_write_alarms") or [])]
         return 0
 
     # --- プログラムの書込・削除（実機で動いた形: フォルダを渡して流し込む。2026-11-22）---------------

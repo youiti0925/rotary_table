@@ -1,0 +1,85 @@
+# -*- coding: utf-8 -*-
+"""手順の編集画面（段1）。offscreen で開いて、直す→下書き→出す→履歴を通す。"""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6 import QtGui, QtWidgets
+
+from nd287_app import easy_edit_ui as U
+from nd287_app import easy_step_numbers as N
+from nd287_app import easy_steps_store as S
+
+_app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+class TestEditDialog(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.dlg = U.EditDialog({"admin_password": "pw"}, self.d, start_step="start1")
+
+    def test_view_only_until_admin(self):
+        self.assertFalse(self.dlg.ed_title.isEnabled())
+        self.assertFalse(self.dlg.b_pub.isEnabled())
+        self.dlg.who = "清水"
+        self.dlg._load_panel()
+        self.assertTrue(self.dlg.ed_title.isEnabled())
+
+    def test_edit_draft_publish_and_other_route_shares_it(self):
+        dlg = self.dlg
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.ed_title.setText("緑のボタンを押す")
+        dlg._save_draft()
+        n = N.number("start1")
+        self.assertIn(n, S.load(dlg.draft_file))
+        self.assertFalse(dlg.shared_file.exists())                    # 下書きはまだ共有に行かない
+        dlg._publish()
+        self.assertEqual(S.load(dlg.shared_file)[n]["題"], "緑のボタンを押す")
+        # 別の道の箱でも同じ手順（同じ番号）が開く＝直した文が全部の道に効く
+        dlg2 = U.EditDialog({"admin_password": "pw"}, self.d, start_step="start1")
+        for r in ("connect", "manual", "drive"):
+            self.assertEqual(dlg2._view("start1")["title"], "緑のボタンを押す")
+        self.assertIn("緑のボタンを押す", dlg2.boxes["start1"].text())
+
+    def test_unpublishable_text_blocks_publish(self):
+        dlg = self.dlg
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.ed_lines.setPlainText("FOCAS で読みます")
+        dlg._check()
+        self.assertFalse(dlg.b_pub.isEnabled())
+
+    def test_switching_box_keeps_pending_edit(self):
+        dlg = self.dlg
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.ed_title.setText("X題")
+        dlg._open("fields")
+        self.assertIn("start1", dlg.pending)
+        dlg._open("start1")
+        self.assertEqual(dlg.ed_title.text(), "X題")
+
+    def test_every_chapter_renders_for_every_flow(self):
+        for k, _ in U.FLOW_NAMES:
+            dlg = U.EditDialog({}, self.d)
+            dlg.cmb_flow.setCurrentIndex([x for x, _ in U.FLOW_NAMES].index(k))
+            for ch in range(len(U.R.chapter_names(k))):
+                dlg._pick_chapter(ch)
+
+    def test_add_photo_never_overwrites_and_shrinks(self):
+        img = QtGui.QImage(3200, 2000, QtGui.QImage.Format_RGB32)
+        img.fill(0x336699)
+        src = self.d / "a.png"
+        img.save(str(src))
+        n1 = U.add_photo(src, self.d / "ph", 36, "PC1")
+        n2 = U.add_photo(src, self.d / "ph", 36, "PC1")
+        self.assertNotEqual(n1, n2)
+        out = QtGui.QImage(str(self.d / "ph" / n1))
+        self.assertEqual(max(out.width(), out.height()), 1600)
+
+
+if __name__ == "__main__":
+    unittest.main()

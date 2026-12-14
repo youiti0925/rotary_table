@@ -1,0 +1,682 @@
+# -*- coding: utf-8 -*-
+"""はじめてモードを編集できる画面（流れ図を見る・文／なぜ／ひとこと／写真を直す・下書き・出す・履歴）。2026-12-15 設計 §6。
+
+見るのは誰でも。直すのは管理者のパスワード＋名前を入れた人だけ（easy_steps_store.check_admin）。
+流れ図は easy_routes が本物の決め方を回して作る（人が線を引かない）。同じ番号の箱はどの道でも同じ1つの手順を開く
+＝1か所直せば、分かれた先の全部に効く。
+段1: 直した文はここで下書き・「みんなに出す」まで。本番のはじめてモードの画面に出すのは段2（easy_mode._render）。
+"""
+from __future__ import annotations
+
+import datetime
+import shutil
+from pathlib import Path
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from . import easy_flow as F
+from . import easy_routes as R
+from . import easy_step_numbers as N
+from . import easy_steps_store as S
+
+PHOTO_DIR = "はじめて写真"
+LONG_SIDE = 1600
+MIN_PT = 10                                       # 字の下限（11-26 に結果を読む窓で決めた）
+ROUTE_NAMES = {k: v[0] for k, v in R.ROUTES.items()}
+FLOW_NAMES = (("measure", "測る"), ("program", "プログラムだけ入れる"), ("results", "結果を見る"), ("alarm", "アラーム"),
+              ("cond", "測り方を登録"))
+
+QSS = """
+QDialog#editor { background:#EEF1F4; font-size:%dpt; }
+QLabel#h1 { font-size:14pt; font-weight:bold; color:#17212B; }
+QLabel#muted { color:#5A6876; }
+QLabel#warn { color:#B02A20; font-weight:bold; }
+QLabel#ok { color:#16864C; font-weight:bold; }
+QPushButton#box { text-align:left; background:#FFFFFF; border:1px solid #C9D1D9; border-radius:6px; padding:3px 8px; }
+QPushButton#box:hover { border-color:#1560D4; }
+QPushButton#box[picked="true"] { border:2px solid #1560D4; background:#EAF1FD; }
+QPushButton#box[branch="true"] { background:#FFFBEF; }
+QPushButton#chap { background:#FFFFFF; border:1px solid #C9D1D9; border-radius:6px; padding:3px 10px; }
+QPushButton#chap[picked="true"] { background:#1560D4; color:#FFFFFF; border-color:#1560D4; }
+QPushButton#primary { background:#1560D4; color:#FFFFFF; font-weight:bold; border-radius:8px; padding:6px 14px; border:0; }
+QPushButton#primary:disabled { background:#A9BFE6; }
+QPushButton#plain { background:#FFFFFF; border:1px solid #9AA6B2; border-radius:8px; padding:6px 12px; }
+QPushButton#plain:disabled { color:#A0A8B0; }
+QFrame#panel { background:#FFFFFF; border:1px solid #D5DBE1; border-radius:10px; }
+""" % MIN_PT
+
+
+def _now():
+    return datetime.datetime.now().strftime("%Y-%m-%dT%H:%M")
+
+
+def _ago(stamp):
+    return str(stamp).replace("T", " ")[5:16] if stamp else ""
+
+
+def add_photo(src, dest_dir, number, pc, now=None):
+    """写真を足す。長い辺を 1600 に縮め・向きを直して、新しい名前（番号_日時_PC.jpg）で保存する。**同じ名前で上書きしない**。
+    返り値: 保存したファイル名。"""
+    rd = QtGui.QImageReader(str(src))
+    rd.setAutoTransform(True)
+    img = rd.read()
+    if img.isNull():
+        raise ValueError("写真を読めませんでした: %s" % src)
+    if max(img.width(), img.height()) > LONG_SIDE:
+        img = img.scaled(LONG_SIDE, LONG_SIDE, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = (now or datetime.datetime.now()).strftime("%Y%m%d-%H%M%S")
+    base = "%03d_%s_%s" % (number, stamp, "".join(c for c in str(pc) if c.isalnum() or c in "-_") or "PC")
+    name, k = base + ".jpg", 1
+    while (dest_dir / name).exists():
+        name = "%s_%d.jpg" % (base, k)
+        k += 1
+    if not img.save(str(dest_dir / name), "JPG", 88):
+        raise ValueError("写真を保存できませんでした")
+    return name
+
+
+class PreviewDialog(QtWidgets.QDialog):
+    """この文で見る（はじめてモードの手順の見え方に近い形。機械にはつながない）。"""
+
+    def __init__(self, v, number, photo_dir, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("この文で見る（%s）" % N.format_no(number) if number else "この文で見る")
+        self.setMinimumWidth(720)
+        lay = QtWidgets.QVBoxLayout(self)
+        t = QtWidgets.QLabel(v["title"])
+        t.setStyleSheet("font-size:26px; font-weight:900; color:#17212B;")
+        t.setWordWrap(True)
+        lay.addWidget(t)
+        for ln in v["lines"] + v["extra"]:
+            lb = QtWidgets.QLabel(ln)
+            lb.setWordWrap(True)
+            lb.setStyleSheet("font-size:17px; color:#17212B;")
+            lay.addWidget(lb)
+        for name, cap in v["photos"]:
+            p = QtGui.QPixmap(str(Path(photo_dir) / name))
+            if p.isNull():
+                lay.addWidget(QtWidgets.QLabel("（写真 %s が見つかりません）" % name))
+                continue
+            im = QtWidgets.QLabel()
+            im.setPixmap(p.scaledToWidth(560, QtCore.Qt.SmoothTransformation))
+            lay.addWidget(im)
+            if cap:
+                lay.addWidget(QtWidgets.QLabel(cap))
+        why = QtWidgets.QLabel("なぜ: " + v["why"])
+        why.setWordWrap(True)
+        why.setStyleSheet("font-size:13px; color:#3D4A57; background:#F1F5FA; border-left:4px solid #1560D4; padding:7px 10px;")
+        lay.addWidget(why)
+        b = QtWidgets.QPushButton("とじる")
+        b.clicked.connect(self.accept)
+        lay.addWidget(b)
+
+
+class EditDialog(QtWidgets.QDialog):
+    def __init__(self, settings=None, app_dir=None, parent=None, start_step=None, practice=False):
+        super().__init__(parent)
+        from . import shared_sync
+        self.setObjectName("editor")
+        self.setStyleSheet(QSS)
+        self.setWindowTitle("はじめてモードの手順を見る・直す")
+        self.settings = settings if settings is not None else {}
+        if app_dir is None:
+            from .settings import app_dir as _ad
+            app_dir = _ad()
+        self.app_dir = Path(app_dir)
+        self.pc = shared_sync.pc_name()
+        self.shared_file = S.master_path(self.settings, self.app_dir)
+        self.draft_file = S.draft_path(self.settings, self.app_dir)
+        self.hist_file = S.history_path(self.settings, self.app_dir)
+        self.photo_dir = self.app_dir / PHOTO_DIR
+        self.practice = practice
+        self.who = ""                                   # 管理者として入った人の名前（空なら見るだけ）
+        self.flow = "measure"
+        self.routes = ["connect", "manual"]
+        self.tilt = False
+        self.chapter = None
+        self.cur = start_step or "start1"
+        self.pending = {}                               # 手順の名前 → 画面で直している最中の行（まだ下書きに入れていない）
+        self._loading = False
+        self.shared = S.load(self.shared_file)
+        self.drafts = S.load(self.draft_file)
+        self._build()
+        self._refresh_flow()
+        self._open(self.cur)
+        self.resize(1240, 640)
+
+    # ------------------------------------------------------------------ 部品
+    def _build(self):
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(10, 8, 10, 8)
+        root.setSpacing(6)
+        top = QtWidgets.QHBoxLayout()
+        h = QtWidgets.QLabel("手順を見る・直す")
+        h.setObjectName("h1")
+        top.addWidget(h)
+        top.addWidget(QtWidgets.QLabel("流れ"))
+        self.cmb_flow = QtWidgets.QComboBox()
+        for k, n in FLOW_NAMES:
+            self.cmb_flow.addItem(n, k)
+        self.cmb_flow.currentIndexChanged.connect(self._flow_changed)
+        top.addWidget(self.cmb_flow)
+        top.addWidget(QtWidgets.QLabel("道"))
+        self.chk_routes = {}
+        for k, n in ROUTE_NAMES.items():
+            c = QtWidgets.QCheckBox(n)
+            c.setChecked(k in self.routes)
+            c.toggled.connect(self._routes_changed)
+            self.chk_routes[k] = c
+            top.addWidget(c)
+        self.cmb_kind = QtWidgets.QComboBox()
+        self.cmb_kind.addItem("回転", False)
+        self.cmb_kind.addItem("傾斜", True)
+        self.cmb_kind.currentIndexChanged.connect(self._routes_changed)
+        top.addWidget(self.cmb_kind)
+        top.addStretch(1)
+        self.ed_find = QtWidgets.QLineEdit()
+        self.ed_find.setPlaceholderText("番号か言葉でさがす")
+        self.ed_find.setFixedWidth(170)
+        self.ed_find.returnPressed.connect(self._find)
+        top.addWidget(self.ed_find)
+        self.b_admin = QtWidgets.QPushButton("直す（管理者）")
+        self.b_admin.setObjectName("plain")
+        self.b_admin.clicked.connect(self._admin)
+        top.addWidget(self.b_admin)
+        root.addLayout(top)
+        self.chap_row = QtWidgets.QHBoxLayout()
+        root.addLayout(self.chap_row)
+
+        mid = QtWidgets.QHBoxLayout()
+        root.addLayout(mid, 1)
+        self.scroll = QtWidgets.QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.scroll.setMinimumWidth(520)
+        mid.addWidget(self.scroll, 3)
+        mid.addWidget(self._build_panel(), 2)
+
+    def _build_panel(self):
+        fr = QtWidgets.QFrame()
+        fr.setObjectName("panel")
+        lay = QtWidgets.QVBoxLayout(fr)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(4)
+        self.lb_head = QtWidgets.QLabel()
+        self.lb_head.setObjectName("h1")
+        self.lb_head.setWordWrap(True)
+        lay.addWidget(self.lb_head)
+        self.lb_routes = QtWidgets.QLabel()
+        self.lb_routes.setObjectName("muted")
+        self.lb_routes.setWordWrap(True)
+        lay.addWidget(self.lb_routes)
+        self.lb_stale = QtWidgets.QLabel("アプリの元の文が新しくなりました。下の「元の文にもどす」で見比べて選んでください。")
+        self.lb_stale.setObjectName("warn")
+        self.lb_stale.setWordWrap(True)
+        lay.addWidget(self.lb_stale)
+        form = QtWidgets.QFormLayout()
+        form.setLabelAlignment(QtCore.Qt.AlignTop)
+        self.ed_title = QtWidgets.QLineEdit()
+        self.ed_lines = QtWidgets.QPlainTextEdit()
+        self.ed_lines.setPlaceholderText("1行が1つの文（6行まで）")
+        self.ed_lines.setFixedHeight(104)
+        self.ed_extra = QtWidgets.QPlainTextEdit()
+        self.ed_extra.setPlaceholderText("元の文の下に足す行（2行まで）")
+        self.ed_extra.setFixedHeight(48)
+        self.ed_why = QtWidgets.QPlainTextEdit()
+        self.ed_why.setFixedHeight(68)
+        form.addRow("題", self.ed_title)
+        form.addRow("文", self.ed_lines)
+        form.addRow("ひとこと", self.ed_extra)
+        form.addRow("なぜ", self.ed_why)
+        lay.addLayout(form)
+        ph = QtWidgets.QHBoxLayout()
+        self.lw_photos = QtWidgets.QListWidget()
+        self.lw_photos.setFixedHeight(54)
+        self.lw_photos.setToolTip("写真のファイル名（| のあとは写真の下に出す説明）。上から順に出ます")
+        ph.addWidget(self.lw_photos, 1)
+        col = QtWidgets.QVBoxLayout()
+        self.b_photo = QtWidgets.QPushButton("写真を足す…")
+        self.b_photo.setObjectName("plain")
+        self.b_photo.clicked.connect(self._add_photo)
+        self.b_photo_del = QtWidgets.QPushButton("写真を外す")
+        self.b_photo_del.setObjectName("plain")
+        self.b_photo_del.clicked.connect(self._del_photo)
+        col.addWidget(self.b_photo)
+        col.addWidget(self.b_photo_del)
+        ph.addLayout(col)
+        lay.addWidget(QtWidgets.QLabel("写真（3枚まで）"))
+        lay.addLayout(ph)
+        fl = QtWidgets.QHBoxLayout()
+        fl.addWidget(QtWidgets.QLabel("先に出すもの"))
+        self.cmb_first = QtWidgets.QComboBox()
+        self.cmb_first.addItems(["絵", "写真"])
+        fl.addWidget(self.cmb_first)
+        fl.addStretch(1)
+        lay.addLayout(fl)
+        for w in (self.ed_title,):
+            w.textEdited.connect(self._edited)
+        for w in (self.ed_lines, self.ed_extra, self.ed_why):
+            w.textChanged.connect(self._edited)
+        self.cmb_first.currentIndexChanged.connect(self._edited)
+        self.lb_check = QtWidgets.QLabel()
+        self.lb_check.setWordWrap(True)
+        lay.addWidget(self.lb_check)
+        lay.addStretch(1)
+        r1 = QtWidgets.QHBoxLayout()
+        self.b_preview = QtWidgets.QPushButton("この文で見る")
+        self.b_preview.setObjectName("plain")
+        self.b_preview.clicked.connect(self._preview)
+        self.b_prev = QtWidgets.QPushButton("前の文にもどす ▾")
+        self.b_prev.setObjectName("plain")
+        self.b_prev.clicked.connect(self._prev_menu)
+        self.b_base = QtWidgets.QPushButton("アプリの元の文にもどす")
+        self.b_base.setObjectName("plain")
+        self.b_base.clicked.connect(self._to_base)
+        for b in (self.b_preview, self.b_prev, self.b_base):
+            r1.addWidget(b)
+        lay.addLayout(r1)
+        r2 = QtWidgets.QHBoxLayout()
+        self.b_draft = QtWidgets.QPushButton("下書きに保存")
+        self.b_draft.setObjectName("plain")
+        self.b_draft.clicked.connect(self._save_draft)
+        self.b_pub = QtWidgets.QPushButton("みんなに出す")
+        self.b_pub.setObjectName("primary")
+        self.b_pub.clicked.connect(self._publish)
+        r2.addWidget(self.b_draft)
+        r2.addWidget(self.b_pub)
+        lay.addLayout(r2)
+        self.lb_who = QtWidgets.QLabel()
+        self.lb_who.setObjectName("muted")
+        self.lb_who.setWordWrap(True)
+        lay.addWidget(self.lb_who)
+        self._fields = (self.ed_title, self.ed_lines, self.ed_extra, self.ed_why, self.b_photo, self.b_photo_del, self.cmb_first,
+                        self.lw_photos)
+        return fr
+
+    # ------------------------------------------------------------------ 流れ図
+    def _flow_changed(self):
+        self.flow = self.cmb_flow.currentData()
+        self.chapter = None
+        self._refresh_flow()
+
+    def _routes_changed(self):
+        self.routes = [k for k, c in self.chk_routes.items() if c.isChecked()] or ["connect"]
+        self.tilt = bool(self.cmb_kind.currentData())
+        self._refresh_flow()
+
+    def _diagram(self):
+        opts = ("tilt",) if self.tilt else ()
+        return R.diagram(tuple(self.routes), opts, self.flow)
+
+    def _refresh_flow(self):
+        d = self._diagram()
+        chs = R.chapter_names(self.flow)
+        rows = [r for r in d["rows"]]
+        for r in rows:
+            r["ch"] = F.step(r["id"])["fl"].get(self.flow, r["ch"])
+        # 章の行
+        while self.chap_row.count():
+            it = self.chap_row.takeAt(0)
+            w = it.widget()
+            if w:
+                w.hide()
+                w.setParent(None)          # すぐ外す（deleteLater だけだと、消えるまで左上に居座る）
+                w.deleteLater()
+        self.chap_btns = []
+        if self.chapter is None or not (0 <= self.chapter < len(chs)):
+            self.chapter = (F.step(self.cur)["fl"].get(self.flow) if self.cur in F.INDEX else None) or 0
+        for i, n in enumerate(chs):
+            b = QtWidgets.QPushButton(n)
+            b.setObjectName("chap")
+            b.setProperty("picked", i == self.chapter)
+            b.clicked.connect(lambda _=False, i=i: self._pick_chapter(i))
+            self.chap_row.addWidget(b)
+        self.chap_row.addStretch(1)
+        # 箱
+        host = QtWidgets.QWidget()
+        g = QtWidgets.QGridLayout(host)
+        g.setSpacing(4)
+        g.setContentsMargins(6, 6, 6, 6)
+        multi = len(d["routes"]) > 1
+        if multi:
+            for c, r in enumerate(d["routes"]):
+                h = QtWidgets.QLabel(ROUTE_NAMES[r])
+                h.setObjectName("h1")
+                h.setAlignment(QtCore.Qt.AlignCenter)
+                g.addWidget(h, 0, c)
+        row = 1
+        self.boxes = {}
+        for r in rows:
+            if r["ch"] != self.chapter:
+                continue
+            sid = r["id"]
+            if r["all"] or not multi:
+                g.addWidget(self._box(sid, False), row, 0, 1, max(1, len(d["routes"])))
+            else:
+                for c, rt in enumerate(d["routes"]):
+                    if rt in r["in"]:
+                        g.addWidget(self._box(sid, True), row, c)
+            row += 1
+        g.setRowStretch(row, 1)
+        self.scroll.setWidget(host)
+
+    def _pick_chapter(self, i):
+        self.chapter = i
+        self._refresh_flow()
+
+    def _marks(self, sid):
+        n = N.number(sid)
+        marks = []
+        v = self._view(sid)
+        if v["edited"] or sid in self.pending:
+            marks.append("直してある" if sid not in self.pending else "直している最中")
+        if v["photos"]:
+            marks.append("写真あり")
+        if v["stale"]:
+            marks.append("元の文が新しくなった")
+        s = F.step(sid)
+        if s.get("detect") or s["kind"] in ("auto", "run", "input"):
+            marks.append("アプリが決める手順")
+        if n is None:
+            marks.append("番号なし")
+        return marks
+
+    def _box(self, sid, branch):
+        n = N.number(sid)
+        b = QtWidgets.QPushButton()
+        b.setObjectName("box")
+        v = self._view(sid)
+        txt = "%s  %s" % ("%03d" % n if n else "---", v["title"])
+        m = self._marks(sid)
+        if m:
+            txt += "\n" + " ・ ".join(m)
+        lab = R.label_of(sid)
+        if branch and lab:
+            txt += "\n条件: " + lab
+        b.setToolTip(lab)
+        b.setText(txt)
+        b.setProperty("picked", sid == self.cur)
+        b.setProperty("branch", branch)
+        b.clicked.connect(lambda _=False, sid=sid: self._open(sid))
+        self.boxes[sid] = b
+        return b
+
+    # ------------------------------------------------------------------ 手順を開く・直す
+    def _row_of(self, sid):
+        n = N.number(sid)
+        if sid in self.pending:
+            return self.pending[sid]
+        if n is None:
+            return None
+        return self.drafts.get(n) or self.shared.get(n)
+
+    def _view(self, sid):
+        return S.view(sid, self._row_of(sid))
+
+    def _open(self, sid):
+        self._stash()
+        self.cur = sid
+        if sid in F.INDEX:
+            ch = F.step(sid)["fl"].get(self.flow)
+            if ch is not None and ch != self.chapter:
+                self.chapter = ch
+        self._load_panel()
+        self._refresh_flow()
+
+    def _load_panel(self):
+        sid, n = self.cur, N.number(self.cur)
+        v = self._view(sid)
+        self._loading = True
+        self.lb_head.setText("%s  %s" % (N.label(sid), F.step(sid)["title"]))
+        d = R.diagram(tuple(R.ROUTES), ("tilt",) if self.tilt else (), self.flow)
+        inn = [ROUTE_NAMES[r] for r in R.ROUTES if any(x["id"] == sid and r in x["in"] for x in d["rows"])]
+        lab = R.label_of(sid)
+        t = "出る道: " + ("・".join(inn) if inn else "（いまの選びでは出ません）")
+        if lab:
+            t += "\n出る条件: " + lab
+        self.lb_routes.setText(t)
+        self.lb_stale.setVisible(bool(v["stale"]))
+        self.ed_title.setText(v["title"])
+        self.ed_lines.setPlainText("\n".join(v["lines"]))
+        self.ed_extra.setPlainText("\n".join(v["extra"]))
+        self.ed_why.setPlainText(v["why"])
+        self.lw_photos.clear()
+        for name, cap in v["photos"]:
+            self.lw_photos.addItem("%s | %s" % (name, cap) if cap else name)
+        self.cmb_first.setCurrentIndex(1 if v["photo_first"] else 0)
+        row = self.shared.get(n, {}) if n else {}
+        self.lb_who.setText("直した人: %s %s（%s）" % (row.get("直した人", ""), _ago(row.get("日時", "")), row.get("PC", "")) if row.get("日時") else "まだ直していません（アプリの元の文）")
+        self._loading = False
+        self._apply_enabled()
+        self._check()
+
+    def _collect(self):
+        """画面の入力 → 保存する項目（EDITABLE）。"""
+        f = {"題": self.ed_title.text().strip(), "なぜ": self.ed_why.toPlainText().strip()}
+        for i, ln in enumerate([x.strip() for x in self.ed_lines.toPlainText().splitlines() if x.strip()][:S.NLINES], 1):
+            f["文%d" % i] = ln
+        for i, ln in enumerate([x.strip() for x in self.ed_extra.toPlainText().splitlines() if x.strip()][:S.NEXTRA], 1):
+            f["ひとこと%d" % i] = ln
+        for i in range(self.lw_photos.count()):
+            name, _, cap = self.lw_photos.item(i).text().partition("|")
+            f["写真%d" % (i + 1)] = name.strip()
+            f["写真の説明%d" % (i + 1)] = cap.strip()
+        f["先に出すもの"] = self.cmb_first.currentText() if self.cmb_first.currentText() == "写真" else ""
+        return f
+
+    def _current_row(self):
+        return S.make_row(self.cur, self._collect(), self.who, self.pc, _now())
+
+    def _stash(self):
+        """いま開いている手順を、直していれば「直している最中」に覚える（別の箱を押しても消えない）。"""
+        if self._loading or not hasattr(self, "ed_title") or self.cur not in F.INDEX or not self.who or N.number(self.cur) is None:
+            return
+        row = self._current_row()
+        old = self._row_of(self.cur)
+        same = S.view(self.cur, row) == S.view(self.cur, old) if old is not None else S.is_empty(row)
+        if not same:
+            self.pending[self.cur] = row
+
+    def _edited(self, *_):
+        if self._loading:
+            return
+        self._check()
+
+    def _check(self):
+        if not self.who:
+            self.lb_check.setText("見るだけです。直すには「直す（管理者）」を押します。")
+            self.lb_check.setObjectName("muted")
+        else:
+            probs = S.validate(self.cur, self._current_row())
+            self.lb_check.setText("\n".join("・" + p for p in probs) if probs else "出せます（問題は見つかりません）")
+            self.lb_check.setObjectName("warn" if probs else "ok")
+        self.lb_check.style().unpolish(self.lb_check)
+        self.lb_check.style().polish(self.lb_check)
+        self._apply_enabled()
+
+    def _apply_enabled(self):
+        can = bool(self.who) and N.number(self.cur) is not None
+        for w in self._fields:
+            w.setEnabled(can)
+        for w in (self.ed_title, self.ed_lines, self.ed_extra, self.ed_why):
+            w.setReadOnly(not can)
+        ok = can and not S.validate(self.cur, self._current_row()) if can else False
+        self.b_draft.setEnabled(can)
+        self.b_pub.setEnabled(can and ok)
+        self.b_base.setEnabled(can)
+        self.b_prev.setEnabled(can)
+        self.b_admin.setText("直す（%s）" % self.who if self.who else "直す（管理者）")
+
+    # ------------------------------------------------------------------ 操作
+    def _admin(self):
+        name, ok = QtWidgets.QInputDialog.getText(self, "管理者", "名前:")
+        if not ok:
+            return
+        pw, ok = QtWidgets.QInputDialog.getText(self, "管理者", "パスワード:", QtWidgets.QLineEdit.Password)
+        if not ok:
+            return
+        if S.check_admin(self.settings, pw, name):
+            self.who = name.strip()
+            self._load_panel()
+            self._refresh_flow()
+        else:
+            QtWidgets.QMessageBox.warning(self, "管理者", "名前かパスワードが違います。")
+
+    def _find(self):
+        t = self.ed_find.text().strip()
+        n = N.parse(t)
+        sid = N.step_of(n) if n is not None else None
+        if sid is None:
+            hit = [s["id"] for s in F.STEPS if t and (t in s["title"] or t in "".join(s["lines"]))]
+            sid = hit[0] if hit else None
+        if sid and sid in F.INDEX:
+            self._open(sid)
+        else:
+            self.lb_check.setText("見つかりません: %s" % t)
+
+    def _add_photo(self):
+        files, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "写真を選ぶ", "", "写真 (*.jpg *.jpeg *.png *.bmp)")
+        for f in files:
+            if self.lw_photos.count() >= S.NPHOTO:
+                break
+            try:
+                name = add_photo(f, self.photo_dir, N.number(self.cur), self.pc)
+            except ValueError as e:
+                QtWidgets.QMessageBox.warning(self, "写真", str(e))
+                continue
+            self.lw_photos.addItem(name)
+        self._check()
+
+    def _del_photo(self):
+        r = self.lw_photos.currentRow()
+        if r >= 0:
+            self.lw_photos.takeItem(r)           # 写真のファイルは消さない（前の版へ戻せるように）
+            self._check()
+
+    def _preview(self):
+        PreviewDialog(S.view(self.cur, self._current_row() if self.who else self._row_of(self.cur)), N.number(self.cur),
+                      self.photo_dir, self).exec()
+
+    def _to_base(self):
+        n = N.number(self.cur)
+        self.pending.pop(self.cur, None)
+        self.drafts.pop(n, None)
+        S.discard_draft(self.draft_file, [n])
+        if n in self.shared:
+            S.restore_to_base(self.shared_file, self.hist_file, n, self.who, self.pc, _now())
+            self.shared = S.load(self.shared_file)
+        self._load_panel()
+        self._refresh_flow()
+
+    def _prev_menu(self):
+        n = N.number(self.cur)
+        hist = S.field_history(self.hist_file, n)
+        menu = QtWidgets.QMenu(self)
+        seen = set()
+        for h in reversed(hist):
+            key = (h["項目"], h["前"])
+            if key in seen or not h["前"]:
+                continue
+            seen.add(key)
+            a = menu.addAction("%s %s の「%s」の前: %s" % (_ago(h["日時"]), h["人"], h["項目"], h["前"][:24]))
+            a.triggered.connect(lambda _=False, h=h: self._restore_field(h["項目"], h["前"]))
+            if len(seen) >= 10:
+                break
+        if not seen:
+            menu.addAction("前の版はありません").setEnabled(False)
+        menu.exec(self.b_prev.mapToGlobal(QtCore.QPoint(0, self.b_prev.height())))
+
+    def _restore_field(self, field, value):
+        if field == "題":
+            self.ed_title.setText(value)
+        elif field == "なぜ":
+            self.ed_why.setPlainText(value)
+        elif field.startswith("文"):
+            lines = self.ed_lines.toPlainText().splitlines()
+            i = int(field[1:]) - 1
+            while len(lines) <= i:
+                lines.append("")
+            lines[i] = value
+            self.ed_lines.setPlainText("\n".join(lines))
+        elif field.startswith("ひとこと"):
+            lines = self.ed_extra.toPlainText().splitlines()
+            i = int(field[4:]) - 1
+            while len(lines) <= i:
+                lines.append("")
+            lines[i] = value
+            self.ed_extra.setPlainText("\n".join(lines))
+        self._check()
+
+    def _save_draft(self, quiet=False):
+        self._stash_force()
+        if not self.pending:
+            return True
+        rows = {N.number(k): v for k, v in self.pending.items() if N.number(k) is not None}
+        self.drafts = S.save_draft(self.draft_file, self.shared_file, rows)
+        self.pending.clear()
+        self._refresh_flow()
+        if not quiet:
+            self.lb_who.setText("下書きに保存しました（この PC だけ。まだ誰にも出ていません）")
+        return True
+
+    def _stash_force(self):
+        if self.who and N.number(self.cur) is not None and not self._loading:
+            row = self._current_row()
+            old = self._row_of(self.cur)
+            if old is None and S.is_empty(row):
+                return
+            self.pending[self.cur] = row
+
+    def _publish(self):
+        self._save_draft(quiet=True)
+        if not self.drafts:
+            return
+        bad = [(k, S.validate(sid, row)) for sid, row in ((N.step_of(k), r) for k, r in self.drafts.items()) if sid in F.INDEX
+               for k in [N.number(sid)] if S.validate(sid, row)]
+        if bad:
+            QtWidgets.QMessageBox.warning(self, "みんなに出す", "出せない下書きがあります: " + ", ".join(N.format_no(k) for k, _ in bad))
+            return
+        res = S.publish(self.shared_file, self.hist_file, self.draft_file, self.who, self.pc, _now())
+        force = []
+        for c in res["conflicts"]:
+            m = QtWidgets.QMessageBox(self)
+            m.setWindowTitle("みんなに出す")
+            m.setText("%s は、%s さんが %s に直しています。\n\n相手の題: %s\nあなたの題: %s" % (
+                N.format_no(c["no"]), c["theirs_who"], _ago(c["theirs_at"]), c["theirs"].get("題") or "（元の文）",
+                c["mine"].get("題") or "（元の文）"))
+            keep = m.addButton("相手のを残す（自分の下書きを捨てる）", QtWidgets.QMessageBox.RejectRole)
+            mine = m.addButton("自分のを出す", QtWidgets.QMessageBox.AcceptRole)
+            m.addButton("あとで決める", QtWidgets.QMessageBox.NoRole)
+            m.exec()
+            if m.clickedButton() is mine:
+                force.append(c["no"])
+            elif m.clickedButton() is keep:
+                S.discard_draft(self.draft_file, [c["no"]])
+        if force:
+            S.publish(self.shared_file, self.hist_file, self.draft_file, self.who, self.pc, _now(), numbers=force, force=force)
+        self.shared, self.drafts = S.load(self.shared_file), S.load(self.draft_file)
+        self._load_panel()
+        self._refresh_flow()
+        self.lb_who.setText("みんなに出しました（共有のマスタに入り、次の同期でほかの PC に届きます）")
+
+    def closeEvent(self, e):
+        self._stash_force()
+        if self.pending and QtWidgets.QMessageBox.question(self, "閉じる", "直している最中の手順を下書きに保存しますか？") == QtWidgets.QMessageBox.Yes:
+            self._save_draft(quiet=True)
+        super().closeEvent(e)
+
+
+def open_editor(parent=None, settings=None, app_dir=None, start_step=None):
+    dlg = EditDialog(settings, app_dir, parent, start_step)
+    dlg.exec()
+    return dlg
+
+
+if __name__ == "__main__":
+    import sys
+    app = QtWidgets.QApplication(sys.argv)
+    d = EditDialog({"admin_password": "x"})
+    d.show()
+    app.exec()

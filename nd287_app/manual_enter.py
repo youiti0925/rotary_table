@@ -17,6 +17,8 @@ RANGE_NUMBERS = (1320, 1321)             # 範囲（ソフトリミット）。�
 MOTOR_NUMBERS = (2020,)                  # モーター番号。変わるときは 2000 #1=0 → 電源入れ直し → のあと（2段階）
 POWER_NUMBERS = (1815,)                  # 打ったあと電源の入れ直しが要る物（確かめてあるのは 1815 だけ。ほかは機械のアラーム PW0000 で分かる）
 
+ZERO_WORDS = {1850: "グリッドシフト量（原点の位置のずらし）", 1851: "バックラッシ補正量（切りかえしの遊びを直す量）",
+              1852: "高速送りのバックラッシ補正量"}
 GROUP_ORDER = ("motor", "rest", "zero", "range")
 GROUP_TITLE = {
     "motor": "モーター番号（モーターが違うときだけ。仮モーターのときは打たない）",
@@ -63,14 +65,13 @@ def param_rows(values, words=None, *, temp_motor=False):
         g = group_of(no)
         if g == "motor" and temp_motor:
             continue
-        rows.append({"no": no, "label": label, "value": "0" if g == "zero" else str(val),
-                     "bits": "" if g == "zero" else bits8(val), "word": param_words.word(words, no),
+        rows.append({"no": no, "label": label, "value": "0" if g == "zero" else str(val).strip().lstrip("'"),
+                     "bits": "" if g == "zero" else bits8(val), "word": param_words.word(words, no) or ZERO_WORDS.get(no, ""),
                      "group": g, "power": no in POWER_NUMBERS})
     for z in ZERO_NUMBERS:                                  # 製品データに無くても、0 を確かめる行は出す（機械に入っている補正を消し忘れない）
         if not any(r["no"] == z for r in rows):
             rows.append({"no": z, "label": "", "value": "0", "bits": "", "group": "zero", "power": False,
-                         "word": param_words.word(words, z) or {1850: "グリッドシフト量", 1851: "バックラッシ補正量",
-                                                                1852: "高速送りのバックラッシ補正量"}[z]})
+                         "word": param_words.word(words, z) or ZERO_WORDS[z]})
     rows.sort(key=lambda r: (GROUP_ORDER.index(r["group"]), r["no"], r["label"]))
     return rows
 

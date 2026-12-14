@@ -65,6 +65,8 @@ class TestParamRows(unittest.TestCase):
         self.assertTrue(r[1815]["power"])
         self.assertEqual(r[1005]["label"], "A1")
         self.assertEqual(r[1320]["group"], "range")
+        self.assertEqual(r[1320]["value"], "+111.000")       # 先頭の ' は表示しない
+        self.assertTrue(r[1851]["word"])                       # 1851 にも意味の文が出る
         self.assertIn("電源", ME.param_summary(list(r.values())))
 
 

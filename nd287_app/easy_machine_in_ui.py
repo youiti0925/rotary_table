@@ -938,7 +938,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._clear(self.extra)
         self._msg("")
         self.lbl_text.setStyleSheet("")
-        self._art_small(self.page in ("order", "how", "kind", "unit", "motor"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
+        self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
         self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog"))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）

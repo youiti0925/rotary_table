@@ -66,7 +66,7 @@ class ManualPagesMixin:
         self.lbl_title.setText("パラメータを画面で見て、手で打ってください")
         self.lbl_text.setText("機械には何も書きません（LAN でつながないため）。下の表の値を、機械の操作盤の「パラメータ」画面で1行ずつ打ちます。"
                               "機械の今の値は読んでいません。")
-        self.art.set_svg(easy_art.estop_press(False))
+        self.art.set_svg(easy_art.params_manual())
         self._lab("打つ前に、機械で: 非常停止を押す → 操作モードのつまみを MDI に合わせる → パラメータの書込みを「可」にします。",
                   f"background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:{self._fs(14)}px; font-weight:bold;")
         self._mp_checks, self._mp_orig_edits = [], {}
@@ -77,6 +77,7 @@ class ManualPagesMixin:
                 self._lab(f"{p.get('kind') or ''}の製品 {p.get('name') or ''}", f"font-size:{self._fs(16)}px; font-weight:800;")
             last = None
             grid = None
+            has_axis = any(r["label"] for r in rows)
             for r in rows:
                 if r["group"] != last:
                     last = r["group"]
@@ -86,7 +87,7 @@ class ManualPagesMixin:
                     grid.setContentsMargins(0, 0, 0, 0)
                     grid.setHorizontalSpacing(10)
                     grid.setVerticalSpacing(3)
-                    for c, h in enumerate(("番号", "軸", "打つ値", "意味", "")):
+                    for c, h in enumerate(("番号", "軸" if has_axis else "", "打つ値", "意味", "")):
                         lb = QtWidgets.QLabel(h)
                         lb.setStyleSheet(f"color:#5A6876; font-size:{self._fs(12)}px; font-weight:700;")
                         grid.addWidget(lb, 0, c)
@@ -150,7 +151,7 @@ class ManualPagesMixin:
     # ---------------------------------------------------------------- プログラムを手で打つ頁
     def _page_mprog(self):
         self._set_bands([])
-        self.art.set_svg(easy_art.auto(False, "プログラムを打ちます"))
+        self.art.set_svg(easy_art.prog_manual())
         self.lbl_title.setText("プログラムを画面で見て、手で打ってください")
         self.lbl_text.setText("機械には何も送りません。サブプログラム（呼ばれる側）から先に、機械の「プログラム編集」で1本ずつ打ちます。")
         self._lab(NOTE_OTHER, f"background:#FFF3CF; color:#7A5200; border-radius:10px; padding:6px 12px; font-size:{self._fs(13)}px; font-weight:bold;")
@@ -204,7 +205,7 @@ class ManualPagesMixin:
         self._mp_checks = []
         html_parts = []
         for c in cards:
-            title = f"O{c['number']:04d}　" + (c["label"].split("：", 1)[-1] if c["label"] else ("本体" if c["role"] == "main" else "サブ"))
+            title = f"O{c['number']:04d}　" + (c["label"].split("：", 1)[-1].split("（")[0] if c["label"] else ("本体" if c["role"] == "main" else "サブ"))
             self._lab(title + ("（先に打つ）" if c["role"] == "sub" else "（最後に打つ）"),
                       f"font-size:{self._fs(15)}px; font-weight:800; margin-top:8px;")
             body = "\n".join(f"{i:>3}  {l}" for i, l in enumerate(c["lines"], 1))

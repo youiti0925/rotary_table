@@ -116,6 +116,7 @@ class FanucConfig:
             main_number=int(s.get("fanuc_main_number", 7900)),
             rep_sub_number=int(s.get("fanuc_rep_sub_number", 7910)),
             return_to_start=bool(s.get("fanuc_return_to_start", True)),
+            division_subs=bool(s.get("fanuc_division_subs", False)),
             counter_reset=bool(s.get("fanuc_counter_reset", True)),
             reset_swing=float(s.get("fanuc_reset_swing", s.get("fanuc_preswing", 10.0))),
             clamp_enabled=bool(s.get("fanuc_clamp_enabled", False)),

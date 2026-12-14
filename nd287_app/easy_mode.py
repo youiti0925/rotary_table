@@ -1301,11 +1301,6 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._notice = f"登録できませんでした: {e}"
             ok = False
         if ok:
-            self.ctx["cond_once"] = None                     # 登録したので、「今回だけ手で入れた」ではなくなる（帯の「条件」も）
-            try:
-                self.host.now.set(cond_once="")
-            except Exception:
-                pass
             self._notice = self._notice_ok = "登録しました。次から、この型式と種類を選ぶだけで、この測定条件が入ります。"      # うまくいった知らせは緑で出す
         self._enter(self.i)
 

@@ -93,6 +93,8 @@ def run(settings, out, say, pump, inside, Poller):
 
         def __init__(self):
             self.vals = {"aut": 1, "run": 0, "emergency": 0, "alarm": 0}
+            import threading
+            self._paused = threading.Event()
             self.online = False          # つなぐ前は、帯も「つながっていません」
             self.detached = None
             self.backlash = None
@@ -109,10 +111,12 @@ def run(settings, out, say, pump, inside, Poller):
             self.st = self._make()
 
         def state(self):
+            if self._paused.is_set():                  # 機械に入れる画面が自分でつなぐ間は、本物と同じく帯の見張りは止まって「見えない」扱い
+                return dict(easy_flow.machine_state({"values": dict(self.vals)}, [], online=False, detached=self.detached, backlash=self.backlash))
             return dict(self.st)
 
-        def pause(self): pass
-        def resume(self): pass
+        def pause(self): self._paused.set()
+        def resume(self): self._paused.clear()
         def stop(self): pass
 
     class Flow:
@@ -570,10 +574,11 @@ def run(settings, out, say, pump, inside, Poller):
                     F.did(f"「{t}」を押した")
                     continue
                 if prog_choice and getattr(p.prog_plan, "get", None) and p.prog_plan.get("choice") != prog_choice:
+                    was_choice = p.prog_plan.get("choice")
                     p._prog_choice_changed(prog_choice)
                     pump(15)
                     idle(p)
-                    F.did("送るプログラムの選びを変えた（「分割だけ」。再現性は、測り終えてから続けて測る）")
+                    F.did(f"送るプログラムの選びを変えた（{ {'division': '分割だけ', 'repeat': '再現性だけ', 'one': '1本にまとめる'}.get(prog_choice, prog_choice) }。前は {was_choice}）")
                     F.snap()
 
                 def gate(m):

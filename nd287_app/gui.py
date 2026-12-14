@@ -15040,7 +15040,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table_misc.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.table_misc.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
 
-        # 補正前（生の偏差）／補正後（ホイールのピッチエラー補正を当てた偏差）の切替
+        # 補正前（生の偏差）／補正後（傾き補正をかけた偏差。ピッチエラー補正ではない）の切替
         self.show_corrected = False
         self.b_before = QtWidgets.QPushButton("補正前")
         self.b_before.setToolTip("生データ（補正なし）の偏差・精度を表示します")
@@ -15059,7 +15059,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.corr_bar = QtWidgets.QWidget()
         corr_row = QtWidgets.QHBoxLayout(self.corr_bar)
         corr_row.setContentsMargins(0, 0, 0, 0)
-        corr_row.addWidget(QtWidgets.QLabel("表示"))
+        corr_row.addWidget(QtWidgets.QLabel("傾き補正"))     # 「補正前/後」はピッチエラー補正ではなく傾き補正（ボタンの意味が分かるように）
         corr_row.addWidget(self.b_before)
         corr_row.addWidget(self.b_after)
         corr_row.addStretch(1)
@@ -18960,7 +18960,7 @@ class MainWindow(QtWidgets.QMainWindow):
     # ----- 表示 -----
 
     def set_corrected(self, corrected):
-        """補正前(生)／補正後(P補正)の表示を切り替えて、グラフと精度表を更新する。"""
+        """補正前(生)／補正後(傾き補正)の表示を切り替えて、グラフと精度表を更新する。ピッチエラー補正(P補正)ではない。"""
         self.show_corrected = bool(corrected)
         self.b_before.setChecked(not self.show_corrected)
         self.b_after.setChecked(self.show_corrected)

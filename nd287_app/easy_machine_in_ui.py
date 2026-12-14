@@ -1361,6 +1361,9 @@ class MachineInPanel(QtWidgets.QWidget):
                     row.addWidget(b)
                 row.addStretch(1)
                 self.extra.addLayout(row)
+                self._lab("モーター・駆動装置は「セミクロ」（スケールなし）の測り方で、帯や保存名では「セミ・モーター」「セミ・駆動装置」と書きます。"
+                          "フルクロは、スケール（位置を読む検出器）付きで測る種類です。",
+                          "color:#5A6876; font-size:13px;")
         if chosen == "フル・スケール付き" and not cs.get("detector") and self.semi_opts and not getattr(self, "_semi_busy", False):
             # 製品データ（伝票番号の .prm）がセミクロ: フルクロのパラメータ（スケール）は入っていない。測り方は型式から引けるが、機械に書く値は無い
             # 作れないと言うだけでなく、どうなるか・今できることを書く（洗い出し B13）

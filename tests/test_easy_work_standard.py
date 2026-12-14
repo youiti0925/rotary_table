@@ -34,7 +34,7 @@ class TestWorkStandardSteps(unittest.TestCase):
         for sid in PREP + ["ws_record", "ws_after"]:
             self.assertIn(sid, got)
         rot = ids(dict(tilt=False))
-        self.assertFalse([x for x in rot if x.startswith("ws_")])
+        self.assertEqual([x for x in rot if x.startswith("ws_")], ["ws_backlash"])     # 回転は、バックラッシ補正の確かめだけ
         off = ids(dict(tilt=True, ws_on=False))                 # 設定で出さない
         self.assertFalse([x for x in off if x.startswith("ws_")])
 
@@ -219,7 +219,7 @@ class TestWorkStandardDialog(unittest.TestCase):
     def test_rotary_has_no_work_standard_steps(self):
         dlg, host, poller = self.make(tilt=False)
         c = dlg._all_ctx()
-        self.assertFalse([s["id"] for s in F.STEPS if s["id"].startswith("ws_") and F.needed(s["id"], dlg.st, c)])
+        self.assertEqual([s["id"] for s in F.STEPS if s["id"].startswith("ws_") and F.needed(s["id"], dlg.st, c)], ["ws_backlash"])
         dlg.close()
 
     def test_fits_small_screens(self):

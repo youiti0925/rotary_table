@@ -61,9 +61,32 @@ def run(settings, out, say, pump, inside, Poller):
                   focas_registry_csv=str(work / "ledger.csv"), model_standard_csv=str(work / "型式の標準.csv"),
                   param_change_csv=str(work / "db.csv"), param_custom_index_csv=str(work / "idx.csv"),
                   product_list_index=str(work / "一覧索引.json"))
+        try:                                                         # 偽の機械の軸容量(X20 Y20 Z40 A80 B80 C160)に、マスタの31号機の行を合わせる(合わないと赤い帯が出る。撮影の仕掛け)
+            from . import controllers as _C
+            mp = Path("マスタ/制御装置マスタ.csv")                 # （設定に残っている前回の一時フォルダの道は使わない）
+            if mp.exists():
+                lines = []
+                for ln in mp.read_bytes().decode("cp932", errors="replace").splitlines():
+                    if ln.startswith(UNIT + ","):
+                        c_ = ln.split(",")
+                        c_[5:11] = ["20A", "20A", "40A", "80A", "80A", "160A"]
+                        ln = ",".join(c_)
+                    lines.append(ln)
+                (work / "制御装置マスタ.csv").write_bytes(("\r\n".join(lines) + "\r\n").encode("cp932", errors="replace"))
+                st["controller_master_csv"] = str(work / "制御装置マスタ.csv")
+        except Exception:
+            pass
         if os.environ.get("FLOWS_PRODUCT_DIR"):                    # 共有サーバーが見えない所（クラウド）では、手元の製品データの置き場を指す
             st["param_product_dir"] = os.environ["FLOWS_PRODUCT_DIR"]
         return st
+
+    from nd287_app import easy_mode as _EM
+    _orig_note = _EM.EasyModeDialog._machine_note if hasattr(_EM, "EasyModeDialog") else None
+    if _orig_note is not None:
+        def _note(self):                                          # 撮影は練習モードで動かすが、写真に「練習用（つなぎません）」は出さない（つないだ号機を出す）
+            r = _orig_note(self)
+            return "" if r.startswith("練習用") else r
+        _EM.EasyModeDialog._machine_note = _note
 
     class Scripted:
         """会社の機械の代わり。状態は、写真を撮る側が操作盤を動かしたつもりで変える。"""
@@ -374,7 +397,7 @@ def run(settings, out, say, pump, inside, Poller):
             if u:
                 p.lst_unit.setCurrentRow(r)
                 return u
-        raise Stuck("号機の一覧が空です")
+        raise Stuck("号機の一覧が空です: " + p.lbl_title.text() + " / " + p.lbl_text.text() + " / " + str(getattr(p, "page", "")) + " / 制御装置 " + str(len(p.planner.controllers())) + " 件 " + str(p.settings.get("controller_master_csv")) + " " + str(os.path.exists(str(p.settings.get("controller_master_csv")))) + " " + str(getattr(p, "_mpath", "")))
 
     def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division", temp=None, how="unit"):
         """機械に入れる画面（中の頁）を、最後（プログラムを送り終えて、測る準備へ）まで、順に押して進める。"""
@@ -401,6 +424,8 @@ def run(settings, out, say, pump, inside, Poller):
                     pump(10)
                     F.did("「モーター」を押した（回転の測定の種類）")
                     F.snap()
+                if not p.b_main.isEnabled() and not p.e_seiban.text().strip() and os.environ.get("FLOWS_SEIBAN_AGAIN", "50013149"):
+                    seiban_in(F, p, os.environ.get("FLOWS_SEIBAN_AGAIN", "50013149"))      # 送り直しで伝票番号の欄が空に戻る場面
                 if not p.b_main.isEnabled():
                     raise Stuck("製品の頁の「次へ」が押せません: " + p.lbl_text.text())
                 t = p.b_main.text()
@@ -701,7 +726,11 @@ def run(settings, out, say, pump, inside, Poller):
     def register_only(F):
         """保存後の頁の「この測定条件で登録する」を押す（登録した知らせまで写す）。"""
         F.snap()
-        t = click(F, "この測定条件で登録")
+        try:
+            t = click(F, "この測定条件で登録")
+        except Stuck:
+            F.did("（「この測定条件で登録」は出ていない: 登録済みの測り方のため）")
+            return
         pump(20)
         F.did(f"「{t.split('（')[0]}」を押した")
 
@@ -783,6 +812,7 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(10)
                 F.did("「両方つなぐ（2軸）」を押した")
             F.snap()
+            no = os.environ.get("FLOW3_MOTOR", "293")
             F.snap()
             wizard_drive(F, temp={"傾斜": no, "回転": no} if not p.two_axis() else {"傾斜": no})
             F.poller.set(aut=0, run=0, emergency=0, detached=[])

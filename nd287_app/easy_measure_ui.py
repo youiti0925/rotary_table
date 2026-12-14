@@ -524,7 +524,7 @@ class SummaryView(QtWidgets.QWidget):
         self.sp_corr = QtWidgets.QDoubleSpinBox()
         self.sp_corr.setRange(-999.0, 999.0)
         self.sp_corr.setDecimals(2)
-        self.sp_corr.setSuffix(' "')
+        self.sp_corr.setSuffix(' 秒')
         self.b_corr = QtWidgets.QPushButton("補正適用")
         self.b_corr.setObjectName("second")
         self.b_corr.setCursor(QtCore.Qt.PointingHandCursor)
@@ -559,8 +559,8 @@ class SummaryView(QtWidgets.QWidget):
             self.corr_w.setVisible(False)
             return
         self.lbl_corr.setText(
-            "傾斜: 減らす量（秒）を入れます。例 今20″・実測12″ なら「8」。" if tilt else
-            "回転: 0°位置の実測バックラッシ（秒）を入れます。例 今10″・実測15″ なら「15」。")
+            "傾斜: 減らす量（秒）を入れます。例 今20秒・実測12秒 なら「8」。機械には書きません。" if tilt else
+            "回転: 0°位置の実測バックラッシ（秒）を入れます。例 今10秒・実測15秒 なら「15」。機械には書きません。")
         self.lbl_corr.setToolTip("入れたあと［補正適用］を押すと、判定・保存・印刷も補正後の値になります。0 は補正なしです。機械には書きません。"
                                  "押さずに保存しようとすると、確認が出ます。")
 

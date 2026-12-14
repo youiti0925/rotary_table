@@ -376,7 +376,7 @@ def summarize(number, *, tilt, params, rep, include_division, include_repeat, re
     parts = []
     if include_division:
         pitch = params.get("wheel_pitch") or 10.0
-        n = round((params.get("wheel_end", 360.0) - params.get("wheel_start", 0.0)) / pitch) + 1
+        n = int((params.get("wheel_end", 360.0) - params.get("wheel_start", 0.0)) / pitch + 1e-9) + 1       # 端数は切り捨て（0〜90を12°ごと → 0〜84の8点）
         parts.append(f"{kind} {pitch:g}°ごとに {n}点を（行きと帰りで）測って")
         wp, wr = params.get("worm_pitch") or 0.0, params.get("worm_range") or 0.0
         if wp and wr:

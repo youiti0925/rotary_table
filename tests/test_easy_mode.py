@@ -476,6 +476,9 @@ class TestDialog(unittest.TestCase):
         dlg._tick()
         self.assertTrue(dlg.b_next.isEnabled())
         dlg._next()
+        self.assertEqual(self.sid(dlg), "ws_backlash")      # 分割は回転でも、測る前にバックラッシ補正が 0 か確かめる（2026-12-14）
+        dlg.b_manual.click() if not dlg.b_next.isEnabled() else None
+        dlg._next()
         self.assertEqual(self.sid(dlg), "fields")
         self.assertFalse(dlg.b_next.isEnabled())
         host.e_machine.setText("266704")

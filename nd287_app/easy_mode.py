@@ -2461,7 +2461,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if self._range_pending():
                 txt = "どこから・どこまでを入れてください（この型式は登録が無いので、仮の数字は入れていません）"
             elif w and b > a:
-                n = int(round((b - a) / w)) + 1
+                n = int((b - a) / w + 1e-9) + 1
                 txt = f"{a:g}° から {b:g}° まで {w:g}° ごと ＝ {n} か所"
             else:
                 txt = "どこから・どこまで・刻みを入れてください"

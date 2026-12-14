@@ -178,6 +178,7 @@ STEPS = [
                 "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90° の平行）をチェックシートに書き写します。",
                 "高さ・センターハイト・通りの差を測ります（傾斜 90°・-90° は、表示器の値で合わせる）。",
                 "全部が規格の中か確かめ、検査表の Excel に入れて品質規格に書き写します。"
+                "測る前にバックラッシ補正（1851・1852）などを書き換えたときは、電源を切る前に、保存後の頁の「機械を元に戻す…」で元の値に戻します（PC に取った控えから戻せます）。"
                 "片付けは、制御装置と PC の電源を切り、線を全部外し、手で締めたつまみとイモネジをゆるめてから分割測定機を外します。"],
          art="table"),
     dict(id="finish", ch=5, kind="info", title="おつかれさまでした",
@@ -286,7 +287,7 @@ def detach_lines(axes=()):
     what = "と".join(f"「{a}軸」{('（' + k + '）') if k else ''}" for k, a in axes)
     return (f"{names}の「軸取り外し」を、有効にする",
             [f"操作盤の「軸取り外し」の列の{what}のスイッチを、{side}向き（有効）にします。",
-             "軸は、アプリがこの製品に合わせて決めました。ほかの軸は、そのままにします（測らない軸は、送る前に取り外してあります）。"])
+             "軸は、アプリがこの製品に合わせて決めました。ほかの軸は、そのままにします。"])
 
 
 def origin_axes(axes=(), ref_axes=None):
@@ -498,7 +499,7 @@ PRE_MACHINE = ("power", "estop", "dial_mdi", "estop_press")
 
 # 駆動装置で測るとき、出さない手順（社内の号機の操作盤・NC のプログラム）。起動・表示器を 0・測るは残す
 DRIVE_SKIP = ("params_manual", "axis_on", "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin",
-              "dial_mem", "prog_select", "override", "axis_off")
+              "dial_mem", "prog_select", "override", "axis_off", "ws_backlash")
 
 
 def needed(step_id, st, ctx):
@@ -569,6 +570,8 @@ def needed(step_id, st, ctx):
     if step_id in ("counter0", "start2"):
         return bool(ctx.get("counter_reset", True))
     if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
+        if step_id == "ws_backlash" and not ctx.get("tilt") and ctx.get("ws_on", True) and not ctx.get("rz_return_mode"):
+            return not ctx.get("ws_done") and not ctx.get("skip_machine")                # （機械につながない「そのほか」「駆動装置」では読めないので出さない）分割はバックラッシ補正を 0 にして測る決まり: 回転でも、測る前に確かめる（2026-12-14 利用者の頼み）
         if not (ctx.get("tilt") and ctx.get("ws_on", True)) or ctx.get("rz_return_mode"):
             return False
         if step_id == "ws_record":

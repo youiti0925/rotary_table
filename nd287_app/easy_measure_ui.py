@@ -400,7 +400,7 @@ class MeasureView(QtWidgets.QWidget):
         if not cur:
             ok = "まだ値が入っていません。機械が1か所目に止まると、最初の値が入ります。"
         elif over:
-            ok = f"1歩の変化で、単一誤差の規格を超えた点が {over} か所あります。このまま最後まで測ってください。"
+            ok = f"単一誤差の規格を超えた点が {over} か所あります。このまま最後まで測ってください。"
         else:
             ok = "値は順に入っています。"
         self.lbl_ok.setText(ok)

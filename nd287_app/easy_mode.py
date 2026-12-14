@@ -1793,6 +1793,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception:
                 pass
         try:
+            c_ = self._all_ctx()
+            if c_.get("drive_unit"):
+                return "使いません（駆動装置で測ります）"
+            if c_.get("skip_machine"):
+                return "つなぎません（機械にはもう入っています）"
+        except Exception:
+            pass
+        try:
             from . import practice
             if practice.active():
                 return "練習用（つなぎません）"

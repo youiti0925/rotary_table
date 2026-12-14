@@ -24,6 +24,19 @@ def _wheel_devs(data, key):
     return t, list(deviation_sec(t, [p[1] for p in pairs]))
 
 
+def _wheel_devs_zeroed(data):
+    """ホイールCW・CCWの偏差に「0°合わせ」をかける（CWの0°に最も近い点が0になるよう、CWとCCWを同じ量だけずらす。
+    フルクロもセミクロも。2026-12-14 利用者）。傾き補正はしない（P補正はその傾きも含めて補正値にするため）。
+    返り値: (t_cw, dev_cw, t_ccw, dev_ccw)"""
+    t_cw, dev_cw = _wheel_devs(data, "wheel_cw")
+    t_ccw, dev_ccw = _wheel_devs(data, "wheel_ccw")
+    if t_cw:
+        shift = float(dev_cw[int(np.argmin(np.abs(np.asarray(t_cw, dtype=float))))])
+        dev_cw = [d - shift for d in dev_cw]
+        dev_ccw = [d - shift for d in dev_ccw]
+    return t_cw, dev_cw, t_ccw, dev_ccw
+
+
 def compensation_table(data, interval_deg, unit_deg):
     """補正表の行リストを返す。
 
@@ -31,8 +44,7 @@ def compensation_table(data, interval_deg, unit_deg):
         units = 補正単位の整数倍で表した補正値（偏差平均を打ち消す向き）
         comp_sec = units × unit_deg × 3600 [秒]
     """
-    t_cw, dev_cw = _wheel_devs(data, "wheel_cw")
-    t_ccw, dev_ccw = _wheel_devs(data, "wheel_ccw")
+    t_cw, dev_cw, t_ccw, dev_ccw = _wheel_devs_zeroed(data)
     if not t_cw or interval_deg <= 0 or unit_deg <= 0:
         return []
     ccw_by_t = {round(t, 6): d for t, d in zip(t_ccw, dev_ccw)}
@@ -66,8 +78,8 @@ def apply_compensation(data, table):
     comp_t = np.array([row["angle"] for row in table])
     comp_v = np.array([row["comp_sec"] for row in table])
     out = {}
-    for key in ("wheel_cw", "wheel_ccw"):
-        t, dev = _wheel_devs(data, key)
+    t_cw, dev_cw, t_ccw, dev_ccw = _wheel_devs_zeroed(data)
+    for key, t, dev in (("wheel_cw", t_cw, dev_cw), ("wheel_ccw", t_ccw, dev_ccw)):
         if not t:
             continue
         comp = np.interp(np.asarray(t, dtype=float), comp_t, comp_v)

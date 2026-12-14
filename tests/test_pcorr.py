@@ -49,5 +49,21 @@ class TestCompensationTable(unittest.TestCase):
         self.assertEqual(apply_compensation({}, []), {})
 
 
+class TestZeroAlignment(unittest.TestCase):
+    """P補正でも0°合わせ（CWの0°を0に・CCWは同じ量ずらす）をする。傾き補正はしない（2026-12-14 利用者）。"""
+
+    def test_cw0_is_zero_and_ccw_shifted_same(self):
+        from pathlib import Path
+        from nd287_app.ks_format import parse_ks, doc_to_data
+        d = doc_to_data(parse_ks((Path(__file__).parent / "fixtures" / "261166ITY.ks").read_text(encoding="utf-8")))
+        rows = compensation_table(d, 30.0, 0.001)
+        r0 = [r for r in rows if r["angle"] == 0.0][0]
+        self.assertAlmostEqual(r0["cw"], 0.0, places=9)
+        self.assertAlmostEqual(r0["ccw"], 15.5, places=6)      # 14.5 +1.0（CWと同じ量）
+        self.assertAlmostEqual(r0["ccw"] - r0["cw"], 15.5, places=6)   # バックラッシは変わらない
+        first = rows[0]
+        self.assertAlmostEqual(first["cw"], -4.5, places=6)    # -5.5 +1.0（傾きは直さない）
+
+
 if __name__ == "__main__":
     unittest.main()

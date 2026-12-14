@@ -18395,6 +18395,12 @@ class MainWindow(QtWidgets.QMainWindow):
             div = "会社の一覧"
         else:
             div = "なし"
+        try:                                                # 種類別の登録（測定条件_種類別.xlsx）に、選んだ種類があれば、分割は「登録」
+            ck = self.chosen_kind()
+            if div == "なし" and text and ck and ck in KR.kinds_for(self.kind_table, text, tilt):
+                div = "登録"
+        except Exception:
+            pass
         same = False
         if div == "会社の一覧":
             try:

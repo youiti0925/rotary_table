@@ -214,3 +214,37 @@ class TestSlopeCorrectedPpClosed(unittest.TestCase):
         dev = [0.0, 1.0, 2.0, 3.0, 4.0]       # まっすぐな傾き: 補正すると 0
         self.assertEqual(slope_corrected_pp(dev), 0.0)
         self.assertEqual(slope_corrected_pp(dev, correct=False), pp(dev))
+
+
+class TestZeroToCw0(unittest.TestCase):
+    """補正後 = 傾きを直す＋ゼロに戻す（CWの0°の点が0）。幅・CWとCCWの差は変わらない。"""
+
+    def _data(self):
+        from pathlib import Path
+        from nd287_app.ks_format import parse_ks, doc_to_data
+        doc = parse_ks((Path(__file__).parent / "fixtures" / "261166ITY.ks").read_text(encoding="utf-8"))
+        return doc_to_data(doc)
+
+    def test_cw0_becomes_zero_and_widths_unchanged(self):
+        import numpy as np
+        from nd287_app.analysis import deviation_sec, zero_to_cw0, pp, single, adjacent, slope
+        data = self._data()
+        devs = {}
+        for k, (t, m) in data.items():
+            d = deviation_sec(t, m)
+            n = len(d)
+            d = d - (d[-1] - d[0]) * np.arange(n) / (n - 1)          # 傾きを直す（gui._detrend と同じ式）
+            devs[k] = (list(t), list(d))
+        z = zero_to_cw0(devs)
+        for grp in ("wheel", "worm"):
+            t = np.array(z[f"{grp}_cw"][0])
+            self.assertAlmostEqual(z[f"{grp}_cw"][1][int(np.argmin(np.abs(t)))], 0.0, places=9)
+            for key in (f"{grp}_cw", f"{grp}_ccw"):
+                a, b = np.array(devs[key][1]), np.array(z[key][1])
+                self.assertAlmostEqual(pp(a), pp(b), places=9)
+                self.assertAlmostEqual(single(a), single(b), places=9)
+                self.assertAlmostEqual(adjacent(a), adjacent(b), places=9)
+                self.assertAlmostEqual(slope(a), slope(b), places=9)
+            # CCW は CW と同じ量だけずれる（バックラッシ＝CCW−CW は変わらない）
+            sh = np.array(devs[f"{grp}_cw"][1])[0] - np.array(z[f"{grp}_cw"][1])[0]
+            self.assertAlmostEqual(np.array(devs[f"{grp}_ccw"][1])[0] - np.array(z[f"{grp}_ccw"][1])[0], sh, places=9)

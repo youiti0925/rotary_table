@@ -92,6 +92,29 @@ def slope_corrected_pp(dev, correct=True):
     return min(pp(dev), detrended_pp(dev))
 
 
+def zero_to_cw0(devs):
+    """「ゼロに戻す」: ホイール・ウォームそれぞれで、CWの指令0°の点（0°が無い系列は 0° にいちばん近い点）の偏差が0になるよう、
+    CWとCCWを同じ量だけずらす（CWとCCWの差＝バックラッシはそのまま）。旧アプリの「原点」（CWの0°を0に合わせる。2026-12-14 利用者）。
+
+    devs: {"wheel_cw": (指令角度, 偏差[秒]), "wheel_ccw": ..., "worm_cw": ..., "worm_ccw": ...}（傾き補正のあとの偏差）
+    返り値: 同じ形の新しい dict。幅（精度PP・単一・隣接・傾き）は、ずらしても変わらない。"""
+    out = {}
+    for grp in ("wheel", "worm"):
+        cw = devs.get(f"{grp}_cw")
+        shift = 0.0
+        if cw is not None and len(cw[0]):
+            t = np.asarray(cw[0], dtype=float)
+            d = np.asarray(cw[1], dtype=float)
+            shift = float(d[int(np.argmin(np.abs(t)))])
+        for key in (f"{grp}_cw", f"{grp}_ccw"):
+            if key in devs:
+                t, d = devs[key]
+                out[key] = (list(t), [float(x) - shift for x in d])
+    for key, v in devs.items():
+        out.setdefault(key, v)
+    return out
+
+
 def step_errors(dev):
     """各ステップの単一誤差[秒] = その点から次の点へ移ったときに発生した誤差"""
     dev = np.asarray(dev, dtype=float)

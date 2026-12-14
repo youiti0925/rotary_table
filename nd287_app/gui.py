@@ -14674,7 +14674,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_blcorr = QtWidgets.QDoubleSpinBox()
         self.e_blcorr.setRange(-999.0, 999.0)
         self.e_blcorr.setDecimals(2)
-        self.e_blcorr.setSuffix(' "')
+        self.e_blcorr.setSuffix(' 秒')
         self.e_blcorr.setToolTip(
             "0°位置のバックラッシ量を実測に合わせる補正です（CCWを上下に平行移動します）。\n"
             "回転: 0°位置の実測値を入れます（例 今10\"・実測15\"→「15」と入力）。0 は補正なしです。\n"

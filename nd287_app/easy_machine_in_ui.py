@@ -927,6 +927,7 @@ class MachineInPanel(QtWidgets.QWidget):
         self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
         self.b_prev.setVisible(self.page in BACK
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
+        self.lbl_text.setVisible(True)
         getattr(self, "_page_" + self.page)()
 
     # ---------------------------------------------------------------- ③ つなぐ（④ 機械を読んで確かめる）
@@ -2064,34 +2065,67 @@ class MachineInPanel(QtWidgets.QWidget):
         self._go("how")
 
     # ---------------------------------------------------------------- ② 何で回しますか（社内の号機／駆動装置／そのほか。案5）
+    def _how_kinds(self):
+        """左の絵に出す製品: 2軸で測る方を選んでいるときは、その1つだけ（測らない方に印を付けない）。"""
+        ps = list(self.products)
+        try:
+            if self.two_axis() and self.measure_tilt is not None:
+                one = [p for p in ps if (p["kind"] == "傾斜") == bool(self.measure_tilt)]
+                if one:
+                    return one
+        except Exception:
+            pass
+        return ps
+
     def _page_how(self):
-        """製品が決まったあと、1回だけ聞く。号機を使わない道（駆動装置・もう入っている・客先・ファナック以外）を1か所にまとめる。
-        駆動装置を選んでいたら、初めから「駆動装置」が選ばれている（選び直せる）。"""
+        """製品が決まったあと、1回だけ聞く。4つの道を同じ形で並べ、選んだものに ✓ を付ける。下の「次へ」で進む
+        （選ぶだけでは進まない）。各道の下に、つなぐ・書く・送るをするかを1行で書く。"""
         self._set_bands([])
         pre = "drive" if self._drive_kind() else ("temp" if self.temp_on else "unit")
-        self.art.set_svg(easy_art.kinds([(p["kind"], "") for p in self.products], ok=True))
+        if getattr(self, "_how_pre", None) in ("unit", "temp", "drive", "other") and getattr(self, "_how_touched", False):
+            pre = self._how_pre
         self._how_pre = pre
-        self.b_main.setText("次へ ▶")                       # 選ばれているものでよければ、そのまま進める（選ばれているのに押し直させない）
+        self.art.set_svg(easy_art.kinds([(p["kind"], "") for p in self._how_kinds()], ok=False))
+        self.b_main.setText("次へ ▶")
         self.b_main.setEnabled(not self._busy)
-        self.lbl_title.setText("今回は、何で回しますか？")
-        self.lbl_text.setText("製品が決まりました。テーブルを回す制御装置とモーターを選びます。")
+        self.lbl_title.setText("今回、テーブルを何で回しますか？（1つ選んで「次へ」）")
+        self.lbl_text.setText("")
+        self.lbl_text.setVisible(False)
         pm = "・".join(dict.fromkeys(str(p.get("motor") or "") for p in self.products if p.get("motor")))
-        opts = (("unit", "社内の号機 ＋ 製品のモーター", "製品に付いているモーター" + (f"（{pm}）" if pm else "")
-                 + "のまま回します。号機の一覧から選び、つないで、パラメータとプログラムを入れます"),
-                ("temp", "社内の号機 ＋ 社内の仮モーター", "製品のモーターの代わりに、社内のモーターを付けて回します。"
-                 "次の頁で、付けた仮モーターをリストから選びます（機番の末尾は I になります）"),
-                ("drive", "駆動装置（モーターと制御装置のセット）", "社内の号機は使いません。つなぐ・書く・送るを飛ばします"),
-                ("other", "そのほか（機械にもう入っている・客先の制御装置・ファナック以外）", "つなぐ・書く・送るを飛ばし、手で打つ値の一覧を見ます"))
+        opts = (("unit", "社内の号機 ＋ 製品のモーター",
+                 "つなぐ → パラメータを書く → プログラムを送る。" + (f"モーターは製品のもの（{pm}）。" if pm else "")),
+                ("temp", "社内の号機 ＋ 社内の仮モーター",
+                 "つなぐ → 書く → 送る。モーターは社内のものを付けて回す（次の頁でリストから選ぶ。機番の末尾は I）。"),
+                ("drive", "駆動装置（モーターと制御装置のセット）",
+                 "つなぐ・書く・送るはしません。セットなので、社内の号機は使いません。"),
+                ("other", "そのほか（機械にもう入っている・客先の制御装置・ファナック以外）",
+                 "つなぐ・書く・送るはしません。手で打つ値の一覧を見ます。"))
         self._how_btns = {}
         for key, head, sub in opts:
-            b = QtWidgets.QPushButton(head + ("　← 選ばれています" if key == pre else ""))
-            b.setObjectName("act" if key == pre else "fallback")
-            b.setToolTip(sub)
+            b = QtWidgets.QPushButton()
             b.setCursor(QtCore.Qt.PointingHandCursor)
-            b.clicked.connect(lambda _c=False, k=key: self._how_choose(k))
+            b.setToolTip(sub)
+            b.clicked.connect(lambda _c=False, k=key: self._how_pick(k))
             self.extra.addWidget(b)
-            self._lab(sub, f"color:#5A6876; font-size:{self._fs(13)}px;")
-            self._how_btns[key] = b
+            lb = self._lab(sub, f"color:#5A6876; font-size:{self._fs(12)}px; margin-bottom:0px;")
+            self._how_btns[key] = (b, head)
+        self._how_style()
+
+    def _how_style(self):
+        fs = self._fs(15)
+        for key, (b, head) in self._how_btns.items():
+            on = key == self._how_pre
+            b.setText(("✓ " if on else "　") + head)
+            b.setStyleSheet(
+                f"QPushButton{{text-align:left; padding:3px 12px; font-size:{fs}px; font-weight:{'800' if on else '500'};"
+                f"border-radius:8px; border:{'3px solid #1B8A4C' if on else '1px solid #B9C2CC'};"
+                f"background:{'#E3F4EA' if on else '#FFFFFF'}; color:#1A2433;}}")
+
+    def _how_pick(self, key):
+        if self._busy or self._writing:
+            return
+        self._how_pre, self._how_touched = key, True
+        self._how_style()
 
     def _how_choose(self, key):
         if self._busy or self._writing:

@@ -1384,8 +1384,12 @@ class TestDriveKindSkipsUnit(PanelBase):
         p._search()
         p._main()
         self.assertEqual(p.page, "how")
-        self.assertIn("選ばれています", p._how_btns["drive"].text())
-        self.assertNotIn("選ばれています", p._how_btns["unit"].text())
+        self.assertIn("✓", p._how_btns["drive"][0].text())          # 選ばれた物には ✓（12-14 作り直し: 4つ同じ形の選び）
+        self.assertNotIn("✓", p._how_btns["unit"][0].text())
+        p._how_pick("unit")                                           # 選ぶだけでは進まず、✓ が移る
+        self.assertEqual(p.page, "how")
+        self.assertIn("✓", p._how_btns["unit"][0].text())
+        p._how_pick("drive")
         self.assertTrue(p.b_main.isEnabled())               # 選ばれているものでよければ「次へ」で進める（2026-12-13）
         p._how_choose("other")
         self.assertEqual(skipped, [1])

@@ -98,7 +98,7 @@ def _zoom_frame(body, label, bg="#B4BAC1"):
 def dial(to, current, done, phase=0.0):
     """操作モードのつまみ。to=合わせる位置、current=いまの位置（done のときは to）。
     文字の並びは23号機の操作盤の写真どおり（左下の「自動測定」から右回り。上の2つは、ハンドルが左・MDI が右）。"""
-    cur = to if done else current
+    cur = to                                       # 針は、合わせる位置（名札と同じ所）を指す。今の位置を指すと、名札と針が食い違って見える（12-14 写真の指摘）
     lab = ""
     for i, m in enumerate(MODES):
         a = _ang(i)
@@ -174,7 +174,7 @@ def knob(done, phase=0.0):
         if on:
             t += f'<rect x="{x - 30:.1f}" y="{y - 16:.1f}" width="60" height="24" rx="12" fill="{HERE}"/>'
         t += _t(x, y + 2, 14 if on else 12, f"{v}%", fill="#2A1E00" if on else "#59636E")
-    px, py = _pol(150, 160, 48, 0 if done else -55)
+    px, py = _pol(150, 160, 48, 0)
     body = (t + f'<circle cx="150" cy="160" r="60" fill="{DARK}" stroke="#111" stroke-width="3"/>'
             f'<line x1="150" y1="160" x2="{px:.1f}" y2="{py:.1f}" stroke="#fff" stroke-width="10" stroke-linecap="round"/>'
             + ("" if done else _ring(150, 160, 64, phase)) + _t(150, 36, 15, "早送りのつまみ")

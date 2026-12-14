@@ -122,7 +122,7 @@ from . import fanuc_alarms
 from . import nc_param
 from . import prm_format
 from . import fanuc_param
-from . import fanuc_pcorr
+from . import fanuc_pcorr, meldas_pcorr
 from . import param_build
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find
@@ -13318,7 +13318,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         btns = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV保存")
         b_print = QtWidgets.QPushButton("印刷")
-        b_fanuc = QtWidgets.QPushButton("FANUCパラメータ生成")
+        b_fanuc = QtWidgets.QPushButton("補正パラメータ生成（FANUC・三菱）")
         b_fanuc.setToolTip("この補正表から実機用のピッチエラー補正パラメータ"
                            "（No.3620〜＋補正点データ）を作り、.PRMで保存します")
         b_close = QtWidgets.QPushButton("閉じる")
@@ -13487,7 +13487,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self._rows = rows
         self._interval = interval_deg
         self._params = None
-        self.setWindowTitle("FANUCピッチエラー補正パラメータ生成")
+        self.setWindowTitle("ピッチエラー補正パラメータ生成（FANUC／三菱メルダス）")
         fit_to_screen(self, 760, 640)
         layout = QtWidgets.QVBoxLayout(self)
 
@@ -13498,6 +13498,12 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         layout.addWidget(info)
 
         form = QtWidgets.QGridLayout()
+        # 制御装置: FANUC＝累積（各点に前の点との差）／三菱メルダス＝単一（各点にその点の補正量。2026-12-14 ゆうさん確定）
+        self.cmb_maker = QtWidgets.QComboBox()
+        self.cmb_maker.addItems(["FANUC（累積）", "三菱メルダス（単一）"])
+        self.cmb_maker.setCurrentIndex(1 if self.win.settings.get("pcorr_maker") == "meldas" else 0)
+        self.cmb_axis_name = QtWidgets.QComboBox(); self.cmb_axis_name.addItems(meldas_pcorr.AXIS_NAMES)
+        self.cmb_axis_name.setCurrentText(str(self.win.settings.get("pcorr_meldas_axis", "C")))
         self.sp_axis = QtWidgets.QSpinBox(); self.sp_axis.setRange(1, 8)
         self.sp_axis.setValue(int(self.win.settings.get("pcorr_axis", 4)))
         self.sp_detect = QtWidgets.QDoubleSpinBox(); self.sp_detect.setDecimals(5)
@@ -13517,8 +13523,11 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.cmb_sign = QtWidgets.QComboBox(); self.cmb_sign.addItems(["+（標準）", "−（反転）"])
         self.sp_base = QtWidgets.QSpinBox(); self.sp_base.setRange(1, 99999)
         self.sp_base.setValue(int(self.win.settings.get("pcorr_data_base", 10000)))
+        self.sp_base_fanuc = int(self.win.settings.get("pcorr_data_base", 10000))
+        self.sp_base_meldas = int(self.win.settings.get("pcorr_meldas_base", 4101))
         r = 0
-        for label, w in (("補正軸 A", self.sp_axis), ("検出単位", self.sp_detect),
+        for label, w in (("制御装置", self.cmb_maker), ("補正軸 A（FANUC）", self.sp_axis),
+                         ("補正軸名（三菱）", self.cmb_axis_name), ("検出単位", self.sp_detect),
                          ("補正倍率", self.sp_mag), ("", self.c_rotary),
                          ("1回転あたり", self.sp_perrev), ("補正値の符号", self.cmb_sign),
                          ("データ先頭番号", self.sp_base)):
@@ -13531,6 +13540,8 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             w.valueChanged.connect(self.recompute)
         self.c_rotary.toggled.connect(self.recompute)
         self.cmb_sign.currentIndexChanged.connect(self.recompute)
+        self.cmb_axis_name.currentIndexChanged.connect(self.recompute)
+        self.cmb_maker.currentIndexChanged.connect(self._maker_changed)
 
         self.table = QtWidgets.QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(
@@ -13548,7 +13559,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         layout.addWidget(self.notes)
 
         row = QtWidgets.QHBoxLayout()
-        b_save = QtWidgets.QPushButton(".PRMで保存")
+        self.b_save = b_save = QtWidgets.QPushButton(".PRMで保存")
         b_default = QtWidgets.QPushButton("この設定を既定にする")
         b_close = QtWidgets.QPushButton("閉じる")
         b_save.clicked.connect(self.save_prm)
@@ -13560,9 +13571,43 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         row.addWidget(b_close)
         layout.addLayout(row)
 
+        self._maker_changed()
+
+    def is_meldas(self):
+        return self.cmb_maker.currentIndex() == 1
+
+    def _maker_changed(self, *args):
+        """制御装置を切り替える。データ先頭番号は制御装置ごとに別々に覚える（FANUC 10000／三菱 4101）。"""
+        m = self.is_meldas()
+        if getattr(self, "_was_meldas", None) is not None and self._was_meldas != m:
+            if self._was_meldas:
+                self.sp_base_meldas = self.sp_base.value()
+            else:
+                self.sp_base_fanuc = self.sp_base.value()
+        self._was_meldas = m
+        self.sp_base.blockSignals(True)
+        self.sp_base.setValue(self.sp_base_meldas if m else self.sp_base_fanuc)
+        self.sp_base.blockSignals(False)
+        self.sp_axis.setEnabled(not m)
+        self.cmb_axis_name.setEnabled(m)
+        self.sp_mag.setToolTip("三菱は #4006（補正量の倍率）。1なら出力単位のまま" if m else "")
+        self.table.setHorizontalHeaderLabels(
+            ["補正データ番号", "角度[°]", "補正量(単一)", ""] if m
+            else ["補正点番号", "角度[°]", "絶対補正[検出単位]", "増分[検出単位]"])
+        self.b_save.setText("CSVで保存" if m else ".PRMで保存")
         self.recompute()
 
+    def _build_meldas(self):
+        return meldas_pcorr.build_pitch_params(
+            self._rows, axis_name=self.cmb_axis_name.currentText(), interval_deg=self._interval,
+            detect_unit_deg=self.sp_detect.value(), scale=self.sp_mag.value(),
+            rotary=self.c_rotary.isChecked(), per_rev_deg=self.sp_perrev.value(),
+            sign=1 if self.cmb_sign.currentIndex() == 0 else -1,
+            data_base=self.sp_base.value())
+
     def _build(self):
+        if self.is_meldas():
+            return self._build_meldas()
         return fanuc_pcorr.build_pitch_params(
             self._rows, axis=self.sp_axis.value(), interval_deg=self._interval,
             detect_unit_deg=self.sp_detect.value(), magnification=self.sp_mag.value(),
@@ -13573,13 +13618,21 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
     def recompute(self, *args):
         self.sp_perrev.setEnabled(self.c_rotary.isChecked())
         self._params = self._build()
-        pts = self._params["points"]
-        self.table.setRowCount(len(pts))
-        for i, (no, ang, cum, incr) in enumerate(pts):
-            for j, text in enumerate((str(no), f"{ang:g}", str(cum), f"{incr:+d}")):
-                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+        if self.is_meldas():
+            pts = self._params["data"]
+            self.table.setRowCount(len(pts))
+            for i, (no, ang, val) in enumerate(pts):
+                for j, text in enumerate((str(no), f"{ang:g}", str(val), "")):
+                    self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+            self.preview.setPlainText(meldas_pcorr.to_csv_text(self._params, newline="\n"))
+        else:
+            pts = self._params["points"]
+            self.table.setRowCount(len(pts))
+            for i, (no, ang, cum, incr) in enumerate(pts):
+                for j, text in enumerate((str(no), f"{ang:g}", str(cum), f"{incr:+d}")):
+                    self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+            self.preview.setPlainText(fanuc_pcorr.to_prm_text(self._params, newline="\n"))
         self.table.resizeColumnsToContents()
-        self.preview.setPlainText(fanuc_pcorr.to_prm_text(self._params, newline="\n"))
         self.notes.setText("　".join(self._params.get("notes", [])))
 
     def save_defaults(self):
@@ -13587,7 +13640,14 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         self.win.settings["pcorr_detect"] = self.sp_detect.value()
         self.win.settings["pcorr_mag"] = self.sp_mag.value()
         self.win.settings["pcorr_perrev"] = self.sp_perrev.value()
-        self.win.settings["pcorr_data_base"] = self.sp_base.value()
+        if self.is_meldas():
+            self.sp_base_meldas = self.sp_base.value()
+        else:
+            self.sp_base_fanuc = self.sp_base.value()
+        self.win.settings["pcorr_data_base"] = self.sp_base_fanuc
+        self.win.settings["pcorr_meldas_base"] = self.sp_base_meldas
+        self.win.settings["pcorr_maker"] = "meldas" if self.is_meldas() else "fanuc"
+        self.win.settings["pcorr_meldas_axis"] = self.cmb_axis_name.currentText()
         try:
             save_settings(self.win.settings)
             self.win.statusBar().showMessage("ピッチエラー補正の生成設定を既定として保存しました")
@@ -13599,6 +13659,8 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             self.win.statusBar().showMessage("生成できる補正データがありません")
             return
         machine = self.win.e_machine.text().strip() or "pcorr"
+        if self.is_meldas():
+            return self._save_meldas(machine)
         ext = str(self.win.settings.get("param_out_ext") or ".DAT")
         default = str(resolve_save_root(self.win.settings)
                       / f"{machine}_ピッチ補正{ext}")
@@ -13617,6 +13679,25 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
             return
         self.win.statusBar().showMessage(f"FANUCピッチエラー補正パラメータを保存しました: {path}")
+
+    def _save_meldas(self, machine):
+        """三菱メルダス用: 設定値(#4000〜#4007)と補正データ(単一)をCSVで保存。取込の書式は未確認なので人が見て入れる。"""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "三菱メルダス用の補正表をCSVで保存",
+            str(resolve_save_root(self.win.settings) / f"{machine}_ピッチ補正_三菱.csv"),
+            "CSVファイル (*.csv)")
+        if not path:
+            return
+        header = [["三菱メルダス ピッチ誤差補正（単一＝各点にその点の補正量）"],
+                  ["型式", self.win.e_model.text().strip()], ["機番", machine],
+                  ["補正間隔[°]", f"{self._interval:g}"]]
+        try:
+            Path(path).write_bytes(
+                meldas_pcorr.to_csv_text(self._params, header=header).encode("utf-8-sig"))
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "保存", f"失敗しました:\n{e}")
+            return
+        self.win.statusBar().showMessage(f"三菱メルダス用ピッチ補正CSVを保存しました: {path}")
 
 
 class BatchProgramDialog(QtWidgets.QDialog):

@@ -86,6 +86,12 @@ class TestDisplaySeries(unittest.TestCase):
             d = G.FanucPitchParamDialog(p, rows, 30.0)
             self.assertEqual(d.c_rotary.isChecked(), want)
             self.assertEqual(d.c_rotary.isEnabled(), want)   # 傾斜は直線軸型で固定
+            d.cmb_maker.setCurrentIndex(1)                    # 三菱メルダス（単一）に切替
+            self.assertTrue(d.is_meldas())
+            self.assertEqual(d.sp_base.value(), 4101)
+            self.assertIn("#4000,Pinc,0", d.preview.toPlainText())
+            d.cmb_maker.setCurrentIndex(0)
+            self.assertEqual(d.sp_base.value(), 10000)         # FANUC に戻すと元の先頭番号
 
 
 

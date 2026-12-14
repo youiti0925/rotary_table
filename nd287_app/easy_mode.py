@@ -908,7 +908,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
-            self.poller.want_backlash(self._all_ctx().get("ws_axes") or [] if s["id"] in ("ws_backlash", "bl_back") else None)
+            self.poller.want_backlash(self._all_ctx().get("ws_axes") or [] if s["id"] == "ws_backlash" else None)
         if s["id"] == "rz_plan":
             self._rz_enter_plan()
         if s["id"] == "start1" or (s["id"] == "start2" and False):
@@ -1588,8 +1588,6 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._build_rz_plan()
         elif sid == "rz_return":
             self._build_rz_return()
-        elif sid == "bl_back":
-            self._build_bl_back()
         elif sid == "choose":
             self._build_choose()
         elif sid == "cond_check":
@@ -1707,6 +1705,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.v_summary.card_requested.connect(lambda cid: self._open_words((cid,)))
                 self.v_summary.read_requested.connect(self._read_result)
                 self.v_summary.remeasure_requested.connect(self._remeasure_asked)
+                self.v_summary.correction_requested.connect(self._apply_correction)
                 self.wide_lay.addWidget(self.v_summary)
         except Exception as e:
             self._notice = f"グラフの画面を出せませんでした: {e}"
@@ -2604,22 +2603,6 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _bl_machine_path(self):
         """社内の号機を機械につないで書いた道か（駆動装置・そのほかは、機械に書かず手で打つ）。"""
         return bool(self.ctx.get("handoff")) and not self.ctx.get("skip_machine") and self.poller is not None
-
-    def _build_bl_back(self):
-        c = self._all_ctx()
-        kind = "傾斜" if c.get("tilt") else "回転"
-        if self._bl_machine_path():
-            self.lbl_lines.setText("\n".join(self.lbl_lines.text().split("\n")[:2]
-                                             + ["書くのは、下のボタンで開く窓の［書く］を押したときだけです（非常停止を押した状態で）。入れないで、先へ進むこともできます。"]))
-            self._extra_widgets["act"] = self._act_button("バックラッシ補正を機械に入れる…", lambda: self._bl_open())
-            seen = self.ctx.get("bl_seen") or {}
-            if seen:
-                self._small_note("測る前に機械から読んだ値: " + "　".join(f"{a}軸 {no}={v}" for a, g in seen.items() for no, v in g.items()))
-        else:
-            self.lbl_lines.setText("\n".join([
-                "この機械は、アプリから書かない道（駆動装置・そのほか）を選んでいます。補正量は、制御装置の操作盤で手で打ちます。",
-                "打つ値は、パラメータ表に書いてある値です（ファナックなら 1851・1852。ファナック以外の番号は、制御装置の説明書で確かめます。このアプリでは確かめていません）。"]))
-        self._small_note(f"{kind}の分割です。参考: 今回測った総合バックラッシは、結果の画面で見られます（秒。機械の検出単位への換算は確かめていません）。")
 
     def _bl_zero_done(self, now, folder):
         """0 を書いた。書く前の値と控えの場所を覚える（測り終えたあと、入れ直す値の出どころ①②）。"""
@@ -3692,7 +3675,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif art == "params_manual":
             svg = A.params_manual()
         elif art == "backlash":
-            svg = A.backlash(easy_flow.backlash_rows(c.get("ws_axes"), st.get("backlash")), back=(sid == "bl_back"))
+            svg = A.backlash(easy_flow.backlash_rows(c.get("ws_axes"), st.get("backlash")))
         elif art == "prog_manual":
             svg = A.prog_manual()
         elif art == "product":
@@ -3737,6 +3720,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.v_main.set_svg(svg)
 
     # ------------------------------------------------------------ 0.5秒ごと
+    def _apply_correction(self, value):
+        """結果の画面の［補正適用］: 通常画面の「バックラッシ補正」欄に入れて、同じ処理（gui.apply_correction）を呼ぶ。"""
+        try:
+            self.host.e_blcorr.setValue(float(value))
+            self.host.apply_correction()
+        except Exception as e:
+            self._notice = f"バックラッシ補正を適用できませんでした: {e}"
+        self._refresh()
+
     def _note_bl_seen(self, bl):
         """作業標準の手順で、機械から読んだ 0 でない補正量を覚える（測り終えたあと、入れ直す値の出どころ①）。先に読んだ値を残す。"""
         seen = self.ctx.setdefault("bl_seen", {})

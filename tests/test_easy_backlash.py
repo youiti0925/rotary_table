@@ -124,16 +124,9 @@ class TestWrite(WriteBase):
 
 
 class TestFlow(unittest.TestCase):
-    def test_step_position_and_when_needed(self):
+    def test_restore_step_is_not_in_the_flow(self):
         from nd287_app import easy_flow as F
-        ids = [s["id"] for s in F.STEPS]
-        self.assertLess(ids.index("result"), ids.index("bl_back"))
-        self.assertLess(ids.index("bl_back"), ids.index("finish"))
-        st = F.OFFLINE
-        self.assertTrue(F.needed("bl_back", st, {"ws_last": True}))
-        self.assertFalse(F.needed("bl_back", st, {"ws_last": False}))
-        self.assertFalse(F.needed("bl_back", st, {"rz_return_mode": True}))
-        self.assertTrue(F.done_now("bl_back", st, {}))         # 行き止まりにしない（入れずに先へ進める）
+        self.assertNotIn("bl_back", [x["id"] for x in F.STEPS])
 
 
 if __name__ == "__main__":

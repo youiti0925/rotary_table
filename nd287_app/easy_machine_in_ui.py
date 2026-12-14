@@ -653,8 +653,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         return False
 
     def start(self):
-        """伝票番号から始める。すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
-        self._go("order")
+        """「何で回しますか」から始める（how_first。2026-12-14 ゆうさん）。伝票番号は、その答えに合わせて要る物だけ出す。
+        すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
+        pre0 = self.env.get("preset") or {}
+        self._how_first_on = bool(self.env.get("how_first")) and not (pre0.get("query") or pre0.get("no_data") is not None)
+        self._go("how" if self._how_first_on else "order")
         if not self.sync:                                 # 型式でさがすための索引を、裏で作っておく（読むだけ。初回は数分）
             try:
                 from . import product_search as PS
@@ -752,12 +755,20 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self._go("connect")
             return
         back = BACK.get(self.page)
+        if getattr(self, "_how_first_on", False):               # 先に聞く流れ: 「何で回しますか」は伝票番号の前
+            if self.page == "how":
+                return
+            if self.page == "order":
+                self._go("how")
+                return
         if self.page == "mprog" and getattr(self, "_mp_from", "") in ("drive", "how"):
             back = "drive" if self._mp_from == "drive" else "how"
         if self.page == "unit" and self.temp_on:        # 仮モーターを選んでから来た: ひとつ前は、仮モーターを選ぶ頁
             back = "motor"
         if back == "kind" and not (self.env.get("set_kind") and self.env.get("chosen_kind_fn")):
             back = "how"
+        if back == "how" and getattr(self, "_how_first_on", False):
+            back = "order"
         if back:
             self._go(back)
 
@@ -769,6 +780,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 return
             self._after_order()
         elif self.page == "how":
+            if getattr(self, "_how_first_on", False) and not self.products:
+                self._how_touched = True                         # 先に答えた。伝票番号（製品）が決まったら、その答えで先へ進む
+                self._go("order")
+                return
             self._how_choose(getattr(self, "_how_pre", "unit"))
         elif self.page == "kind":
             if self._semi_busy or self._kind_missing():
@@ -943,7 +958,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
         self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog"))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
-        self.b_prev.setVisible(self.page in BACK
+        self.b_prev.setVisible((self.page in BACK and not (self.page == "how" and getattr(self, "_how_first_on", False)))
+                               or (self.page == "order" and getattr(self, "_how_first_on", False))
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         self.lbl_text.setVisible(True)
         getattr(self, "_page_" + self.page)()
@@ -1229,7 +1245,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self.b_main.setEnabled(False)
             return
         self.lbl_title.setText("受注伝票番号を入れてください")
-        self.lbl_text.setText("型式は、製品のデータから自動で入ります。")
+        how = getattr(self, "_how_pre", "") if getattr(self, "_how_first_on", False) else ""
+        self.lbl_text.setText({"drive": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。",
+                               "other": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。"}.get(
+                                  how, "型式・モーター・機械に書く値は、製品のデータから自動で入ります。"))
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
@@ -2081,7 +2100,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             pass
 
     def _after_order(self):
-        """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。"""
+        """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。
+        先に「何で回しますか」に答えてあれば（how_first）、その答えで先へ進む。"""
+        if getattr(self, "_how_first_on", False) and getattr(self, "_how_touched", False):
+            self._how_choose(getattr(self, "_how_pre", "unit"))
+            return
         self._go("how")
 
     # ---------------------------------------------------------------- ② 何で回しますか（社内の号機／駆動装置／そのほか。案5）

@@ -1480,3 +1480,46 @@ class TestManualPages(TestPanelPrograms):
 for _n in dir(TestPanelPrograms):                                # 親の試験は親のクラスで流す（ここでは増やさない）
     if _n.startswith("test_") and _n not in TestManualPages.__dict__:
         setattr(TestManualPages, _n, None)
+
+
+class TestHowFirst(PanelBase):
+    """「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん「受注番号はファナックのため？…その後に何で回すきくの？」）。"""
+
+    def _start(self, **extra):
+        p = self.panel(how_first=True, **extra)
+        p.start()
+        return p
+
+    def test_starts_with_how_and_goes_on_to_order(self):
+        p = self._start()
+        self.assertEqual(p.page, "how")
+        self.assertFalse(p.b_prev.isVisibleTo(p))           # 最初の頁にもどるは無い
+        p._how_pick("other")
+        p._main()
+        self.assertEqual(p.page, "order")
+        self.assertIn("型式を決めるために使います", p.lbl_text.text())     # ③④は伝票番号を型式のために聞く
+        p._prev()
+        self.assertEqual(p.page, "how")                       # 選び直せる
+
+    def test_answer_is_used_after_the_product_is_found(self):
+        p = self._start()
+        p._how_pick("unit")
+        p._main()
+        p.e_seiban.setText("50014984")
+        p._search()
+        self.assertTrue(p.products)
+        p._main()
+        self.assertEqual(p.page, "kind" if p.env.get("set_kind") and p.env.get("chosen_kind_fn") else "unit")   # もう一度聞かない
+        p._prev()
+        self.assertEqual(p.page, "order")
+
+    def test_other_goes_to_the_manual_pages(self):
+        p = self._start()
+        p._how_pick("other")
+        p._main()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._main()
+        self.assertIn(p.page, ("mparams", "mprog"))
+        p._prev()
+        self.assertEqual(p.page, "order")

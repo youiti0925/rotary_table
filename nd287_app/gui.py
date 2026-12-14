@@ -18561,7 +18561,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_model.setText(m)
                 self.easy_reset_conditions()      # 前の製品の条件を残さない（登録があれば、このあと入る）
                 self.on_model_entered()
-        return {"settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
+        return {"how_first": True,                          # 「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん）
+                "settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
                 "client_factory": getattr(self, "_rz_client_factory", None), "port_open": getattr(self, "_rz_port_open", None),
                 "model_fn": lambda: self.e_model.text().strip(),
                 "kind_fn": lambda tilt=None: (self.active_kind(tilt), self.measure_scale),

@@ -695,6 +695,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 out["backup_folder"] = str(self._bk["folder"])
         except Exception:
             pass
+        out["manual_orig"] = {int(k): v for k, v in (getattr(self, "_mp_orig", None) or {}).items() if v}   # 手で 0 にする前に書き写した補正の元の値（あとしまつで打ち直す）
         out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
             out["query"] = self.e_seiban.text().strip() or str(self.seiban or "")       # 2軸のもう片方を測るとき、同じものを入れ直す（型式でさがして選んだときは、見つかった伝票番号）
@@ -1060,8 +1061,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self._btn("号機を選び直す", lambda: self._go("unit"), "back")
             if self.env.get("skip_machine"):
                 self._btn("機械に入れずに進む（もう入っている）", self.env["skip_machine"], "back")
-            if self.env.get("params_manual"):            # どうしてもつながらない: 手で打つ流れへ（洗い出し C10）
-                self._btn("つながらないので、パラメータは手で打つ", self.env["params_manual"], "back")
+            # どうしてもつながらない: LAN でつながずに手で打つ道へ（洗い出し C10。2026-12-14 画面にパラメータとプログラムを出して手で打つ）
+            self._btn("つながずに、画面を見て手で打つ（パラメータとプログラム）", self._manual_start, "back")
             self.b_main.setEnabled(False)
             return
         probe, alarms = rd["probe"], rd["alarms"]
@@ -2022,7 +2023,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             other = list(getattr(self.planner, "other_systems", []) or [])
             if other:
                 self._msg(f"この番号の製品は {'・'.join(other)} 用です。ここ（FANUC の製品だけ）では機械に入れられません。"
-                          "下の「パラメータは手で打つ」で、パラメータ表（紙）を見ながら機械で打つ流れに切り替えます。", AMBER)
+                          "下の「型式でさがす」→「製品データなしで進む」で型式を入れると、測り方・規格は引けます。"
+                          "パラメータは、パラメータ表（紙）を見ながら機械で打ちます。", AMBER)
                 if self.env.get("params_manual"):        # 言うだけでなく、切り替えるボタンを出す（洗い出し A7）
                     self._btn("パラメータは手で打つ（この画面を閉じて進む）", self.env["params_manual"], "back")
             elif not getattr(self.planner, "data_folder_seen", lambda: True)():

@@ -1672,6 +1672,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if c.get("saved_path"):
                 ob = self._act_button("保存した場所を開く", self._open_folder)
                 ob.setObjectName("fallback")              # オレンジ（次にやること）が3つ並んでいた。開くだけのボタンは白（2026-12-13 流れの写真）
+            if c.get("skip_machine") and c.get("manual_orig"):       # 手で 0 にした補正は、測り終えたら元の値に打ち直す（2026-12-14）
+                self._small_note("機械で 0 にした補正を、元の値に打ち直してください: "
+                                 + "　".join(f"N{int(n):05d}＝{v}" for n, v in sorted(c["manual_orig"].items())))
             if c.get("skip_machine") and not c.get("drive_unit"):   # 「そのほか（客先の制御装置）」: 社内で書かないので、補正は表にして印刷して渡す（2026-12-14 ゆうさん）
                 pb = self._act_button("客先に渡すピッチ補正表を印刷…", lambda: self.host.show_pitch_correction())
                 pb.setObjectName("fallback")
@@ -3924,6 +3927,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         self._rz_skip_machine()
         self.ctx["skip_machine"] = True
+        if res.get("manual_orig"):                           # 手で 0 にした補正の元の値（測り終えたあと、打ち直しを出す）
+            self.ctx["manual_orig"] = dict(res["manual_orig"])
         self._keep_wiz_choice(res)
         if res:                                            # 画面の中の「機械に入れずに進む」: 次の手順へ（同じ頁に戻ると、また選ぶように見えた）
             QtCore.QTimer.singleShot(0, self._next)

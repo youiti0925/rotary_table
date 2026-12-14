@@ -130,7 +130,7 @@ class TestPanel(PanelBase):
         p = self.panel()
         self.to_how(p)
         self.assertIn("temp", p._how_btns)
-        self.assertIn("仮モーター", p._how_btns["temp"].text())
+        self.assertIn("仮モーター", p._how_btns["temp"][0].text())          # 値は (ボタン, 見出し)
         p._how_choose("temp")
         self.assertEqual(p.page, "motor")
         self.assertFalse(p.b_main.isEnabled())                               # 選ぶまで進めない
@@ -168,7 +168,7 @@ class TestPanel(PanelBase):
         self.assertIn("容量で絞りません", p.lbl_tm.text())
         p._prev()
         self.assertEqual(p.page, "how")
-        self.assertIn("選ばれています", p._how_btns["temp"].text())
+        self.assertIn("✓", p._how_btns["temp"][0].text())                 # 選ばれた物には ✓（12-14 作り直し）
         p._how_choose("unit")                                                # 製品のモーターに言い直す
         self.assertFalse(p.temp_on)
         self.assertIsNone(p.motors())

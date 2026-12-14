@@ -651,7 +651,20 @@ def run(settings, out, say, pump, inside, Poller):
             F.did(f"{did}「{txt}」を押した")
         return h
 
+    def manual_go(F, did):
+        """機械につながない道: 機械から読めないので、人が「やりました」を押して進める。"""
+        F.did("（機械の案内の頁）")
+        F.tick(3)
+        bm = getattr(F.d, "b_manual", None)
+        if bm is not None and bm.isVisible() and bm.isEnabled():
+            bm.click()
+            pump(8)
+        txt, _i = F.press_next()
+        F.did(f"{did} → 「{txt}」を押した（機械につながないので、人が押す）")
+
     def run_start1(F):
+        if not F.poller.online:
+            return manual_go(F, "緑の起動ボタンを押した（振り動作）")
         F.did("（機械の案内の頁）")
         F.poller.set(run=3)
         F.tick(3)
@@ -660,6 +673,8 @@ def run(settings, out, say, pump, inside, Poller):
         F.did("緑の起動ボタンを押した（振り動作→M00で止まる） → 機械の様子を読んで、自動で次の頁へ進んだ")
 
     def run_start2(F):
+        if not F.poller.online:
+            return manual_go(F, "もう一度、緑の起動ボタンを押した")
         F.did("（機械の案内の頁）")
         F.poller.set(run=3)
         F.tick(5)

@@ -245,6 +245,9 @@ class TestZeroToCw0(unittest.TestCase):
                 self.assertAlmostEqual(single(a), single(b), places=9)
                 self.assertAlmostEqual(adjacent(a), adjacent(b), places=9)
                 self.assertAlmostEqual(slope(a), slope(b), places=9)
-            # CCW は CW と同じ量だけずれる（バックラッシ＝CCW−CW は変わらない）
-            sh = np.array(devs[f"{grp}_cw"][1])[0] - np.array(z[f"{grp}_cw"][1])[0]
-            self.assertAlmostEqual(np.array(devs[f"{grp}_ccw"][1])[0] - np.array(z[f"{grp}_ccw"][1])[0], sh, places=9)
+            if grp == "wheel":   # ホイールのCCWはCWと同じ量だけずれる
+                sh = np.array(devs["wheel_cw"][1])[0] - np.array(z["wheel_cw"][1])[0]
+                self.assertAlmostEqual(np.array(devs["wheel_ccw"][1])[0] - np.array(z["wheel_ccw"][1])[0], sh, places=9)
+        # ウォームCCWの0°の値＝ホイールCCWの0°の値
+        tw = np.array(z["wheel_ccw"][0]); tm = np.array(z["worm_ccw"][0])
+        self.assertAlmostEqual(z["wheel_ccw"][1][int(np.argmin(np.abs(tw)))], z["worm_ccw"][1][int(np.argmin(np.abs(tm)))], places=9)

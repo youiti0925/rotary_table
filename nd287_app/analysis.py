@@ -110,6 +110,13 @@ def zero_to_cw0(devs):
             if key in devs:
                 t, d = devs[key]
                 out[key] = (list(t), [float(x) - shift for x in d])
+    # CCW: ウォームCCWの0°の値をホイールCCWの0°の値に一致させる（ウォームCCWだけをずらす。2026-12-14 利用者）
+    wc, mc = out.get("wheel_ccw"), out.get("worm_ccw")
+    if wc is not None and mc is not None and len(wc[0]) and len(mc[0]):
+        iw = int(np.argmin(np.abs(np.asarray(wc[0], dtype=float))))
+        im = int(np.argmin(np.abs(np.asarray(mc[0], dtype=float))))
+        sh = float(mc[1][im]) - float(wc[1][iw])
+        out["worm_ccw"] = (list(mc[0]), [float(x) - sh for x in mc[1]])
     for key, v in devs.items():
         out.setdefault(key, v)
     return out

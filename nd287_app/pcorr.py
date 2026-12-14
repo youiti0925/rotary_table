@@ -37,6 +37,18 @@ def _wheel_devs_zeroed(data):
     return t_cw, dev_cw, t_ccw, dev_ccw
 
 
+def zeroed_wheel_series(data):
+    """0°合わせをかけたホイールの偏差（補正前）: {"wheel_cw": (角度列, 偏差列), "wheel_ccw": …}。
+    補正表・補正後と同じ土台で「補正前」を描くための関数（前後で0°合わせの分がずれて見えないように）。"""
+    t_cw, dev_cw, t_ccw, dev_ccw = _wheel_devs_zeroed(data)
+    out = {}
+    if t_cw:
+        out["wheel_cw"] = (list(t_cw), list(dev_cw))
+    if t_ccw:
+        out["wheel_ccw"] = (list(t_ccw), list(dev_ccw))
+    return out
+
+
 def compensation_table(data, interval_deg, unit_deg):
     """補正表の行リストを返す。
 

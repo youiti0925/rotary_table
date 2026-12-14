@@ -65,5 +65,15 @@ class TestZeroAlignment(unittest.TestCase):
         self.assertAlmostEqual(first["cw"], -4.5, places=6)    # -5.5 +1.0（傾きは直さない）
 
 
+    def test_before_series_uses_same_zero_base(self):
+        """補正表のグラフの「補正前」も0°合わせ済み（補正後と同じ土台）。"""
+        from pathlib import Path
+        from nd287_app.ks_format import parse_ks, doc_to_data
+        from nd287_app.pcorr import zeroed_wheel_series
+        d = doc_to_data(parse_ks((Path(__file__).parent / "fixtures" / "261166ITY.ks").read_text(encoding="utf-8")))
+        z = zeroed_wheel_series(d)
+        t, v = z["wheel_cw"]
+        self.assertAlmostEqual(v[min(range(len(t)), key=lambda i: abs(t[i]))], 0.0, places=6)
+
 if __name__ == "__main__":
     unittest.main()

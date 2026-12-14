@@ -50,7 +50,7 @@ from .analysis import (
 from . import iso230
 from . import outbox as OB
 from . import axis_gate
-from .pcorr import apply_compensation, compensation_table
+from .pcorr import apply_compensation, compensation_table, zeroed_wheel_series
 from .bs_format import (SECTION_TO_SERIES, data_to_doc, doc_to_data, load_bs,
                         save_bs, unpack_dms)
 from .ks_format import (
@@ -13302,7 +13302,11 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.sp_unit.valueChanged.connect(self.recompute)
 
         self.plot = pg.PlotWidget(title="ホイール偏差（補正前＝破線／補正後＝実線）")
-        self.plot.addLegend(offset=(10, 10))
+        legend = self.plot.addLegend(offset=(10, 10))
+        try:
+            legend.setColumnCount(2)        # 凡例を2列にして、波形に重なる面積を減らす
+        except Exception:
+            pass
         self.plot.setLabel("bottom", "指令角度", units="°")
         self.plot.setLabel("left", "偏差", units='"')
         self.plot.showGrid(x=True, y=True, alpha=0.3)
@@ -13361,11 +13365,12 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
     def _draw(self):
         self.plot.clear()
         data = self.win.data or {}
+        before = zeroed_wheel_series(data)      # 0°合わせをかけた補正前（補正後と同じ土台）
         for key, color in (("wheel_cw", "#1f77b4"), ("wheel_ccw", "#d62728")):
-            t, m = data.get(key, ([], []))
+            t, m = before.get(key, ([], []))
             if t:
                 self.plot.plot(
-                    np.asarray(t, dtype=float), deviation_sec(t, m),
+                    np.asarray(t, dtype=float), np.asarray(m, dtype=float),
                     pen=pg.mkPen(color, width=1, style=QtCore.Qt.DashLine),
                     name=f"{SERIES_LABELS[key]}（前）")
         for key, color in (("wheel_cw", "#1f77b4"), ("wheel_ccw", "#d62728")):

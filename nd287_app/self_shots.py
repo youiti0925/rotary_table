@@ -143,6 +143,15 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         d._after_measuring()
         snap("summary")
         say(f"　結果の画面: {d.v_summary.lbl_verdict.text()}　表のセル {len(d.v_summary.cells)}　赤 {sum(1 for _t, r in d.v_summary.cells if r)}")
+        try:                                                     # ［原点を押す］（0°合わせ）を押したあとの画面
+            if d.v_summary.b_zero.isVisible():
+                d.v_summary.b_zero.click()
+                snap("summary_origin")
+                say(f"　原点を押したあと: {d.v_summary.b_zero.text()}　補正後={w.show_corrected}")
+                d.v_summary.b_zero.click()                       # 保存の前に、補正前にもどす（保存の中身を変えない）
+                pump()
+        except Exception as e:
+            say(f"　原点の写真は撮れませんでした: {e}")
         d._next()
         snap("save")
         if tag.startswith("2") and hasattr(w, "_on_kind_button"):  # 種類を選ぶと、終わりの頁に「この測定条件で登録する」の長いボタンが出る

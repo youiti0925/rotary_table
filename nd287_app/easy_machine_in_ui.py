@@ -1995,6 +1995,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         return lines
 
     def _search(self):
+        if getattr(self, "e_seiban", None) is None or self.page != "order":      # 伝票番号の欄は「次の頁」。先に「何で回しますか」にいるときに呼ばれても落とさない
+            if self.page == "how":
+                self._main()
+            if getattr(self, "e_seiban", None) is None:
+                return
         sb = self.e_seiban.text().strip()
         if not sb:
             self._msg("受注伝票番号を入れてください", AMBER)

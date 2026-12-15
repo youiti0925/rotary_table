@@ -15936,6 +15936,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         try:
             name = self.save_file_no()
+            try:
+                if self.is_tilt():
+                    name += "_傾斜"           # 実際に保存されるCSVの名前の最後に付く（export.build_save_path）。表示と食い違わせない
+            except Exception:
+                pass
             undecided = not self.chosen_kind() and not getattr(self, "suffix_semi", False) and not getattr(self, "_suffix_confirmed", False)
             tail = "種類を選ぶと決まります" if undecided and not self.suffix_sel.suffix() else (self.suffix_sel.suffix() or 'なし')
             if not self.e_machine.text().strip():
@@ -18169,7 +18174,8 @@ class MainWindow(QtWidgets.QMainWindow):
             tilt = self.is_tilt()
             self.now.set(tilt=tilt, what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
             st = self.easy_cond_state()
-            src = st["div"] if st["div"] in ("登録", "会社の一覧") else None
+            base = st["rep"] if self.is_repeat() and not self.is_combined() else st["div"]       # 再現性だけを測るときは、再現性の登録を見る（分割の登録を見て「登録から」と出していた）
+            src = base if base in ("登録", "会社の一覧") else None
             if src is None and self.now.cond_once and self.now.cond_once == self.e_model.text().strip():
                 src = "手(今回だけ)"
             self.now.set(cond_source=(tilt, src))
@@ -19027,6 +19033,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.counts.setText("")
             self._sync_start_button()
             return
+        try:
+            if self.is_tilt():                       # 傾斜の分割は、行の名前も「傾斜」にそろえる（測る前の「測る中身」と同じ。ウォームはそのまま）
+                parts = [x.replace("ホイール", "傾斜") for x in parts]
+        except Exception:
+            pass
         self.counts.setText("データ数:  " + "　".join(parts))
         self._sync_start_button()
 
@@ -19409,7 +19420,9 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         judge = self.master_judge or {}
         groups = []  # (glabel, slope_limit, specs[4], series[(label,pp,single,adj,slope)])
-        for grp, glabel in (("wheel", "ホイール"), ("worm", "ウォーム")):
+        _t = bool(self.is_tilt())          # 傾斜の結果は、進みの行・凡例と同じ「傾斜」の名前で出す（ホイールのままだと回転の用語に見えた）
+        _tn = (lambda t: t.replace("ホイール", "傾斜")) if _t else (lambda t: t)
+        for grp, glabel in (("wheel", _tn("ホイール")), ("worm", "ウォーム")):
             keys = [k for k in (f"{grp}_cw", f"{grp}_ccw")
                     if k in devs and (allowed is None or k in allowed)]
             if not keys:
@@ -19420,7 +19433,7 @@ class MainWindow(QtWidgets.QMainWindow):
             series = []
             for key in keys:
                 d = np.asarray(devs[key][1], dtype=float)
-                series.append((SERIES_LABELS[key], f'{pp(d):.1f}"', f'{single(d):.1f}"',
+                series.append((_tn(SERIES_LABELS[key]), f'{pp(d):.1f}"', f'{single(d):.1f}"',
                                f'{adjacent(d):.1f}"', f'{slope(d):+.1f}"'))
             groups.append((glabel, slope_limit, specs, series))
 

@@ -48,6 +48,9 @@ def run(settings, out, say, pump, inside, Poller):
     def mk_settings():
         st = dict(settings)
         src = KR.resolve_path(settings)
+        repo_x = Path(__file__).resolve().parent.parent / "マスタ" / src.name
+        if repo_x.exists():                      # 前の撮影の一時フォルダや、同時に動く別の流れが書いている途中の物を写さない（zip の読めない赤い帯が出た）
+            src = repo_x
         if src.exists():
             shutil.copy2(str(src), str(work / src.name))
             st["kind_conditions_xlsx"] = str(work / src.name)
@@ -351,6 +354,9 @@ def run(settings, out, say, pump, inside, Poller):
     def seiban_in(F, p, no):
         F.snap()
         F.machine_no = no
+        if getattr(p, "page", "") == "how":                      # 12-14: 「何で回しますか」が先（伝票番号の欄は次の頁）。選ばれている答えで進む
+            p._main()
+            pump(10)
         p.e_seiban.setText(no)
         p._search()
         pump(25)
@@ -365,6 +371,7 @@ def run(settings, out, say, pump, inside, Poller):
             sid = F.sid
             if sid in stop:
                 return
+            F.tick(2)                                  # 機械の見張りが1回りしてから撮る（窓を閉じた直後の「見えていません」を写さない）
             F.snap()
             h = handlers.get(sid)
             if h is not None:
@@ -750,10 +757,15 @@ def run(settings, out, say, pump, inside, Poller):
     def register_only(F):
         """保存後の頁の「この測定条件で登録する」を押す（登録した知らせまで写す）。"""
         F.snap()
-        try:
-            t = click(F, "この測定条件で登録")
-        except Stuck:
-            F.did("（「この測定条件で登録」は出ていない: 登録済みの測り方のため）")
+        t = None
+        for key in ("この測定条件で登録", "再現性を、登録に足す"):       # 分割がまだなら「で登録する」、分割は登録済みで再現性だけなら「登録に足す」
+            try:
+                t = click(F, key)
+                break
+            except Stuck:
+                continue
+        if t is None:
+            F.did("（登録のボタンは出ていない: 登録済みの測り方のため）")
             return
         pump(20)
         F.did(f"「{t.split('（')[0]}」を押した")
@@ -958,6 +970,9 @@ def run(settings, out, say, pump, inside, Poller):
             q = os.environ.get("FLOW2_MODEL", "TWA-160")
             p._render()
             pump()
+            if getattr(p, "page", "") == "how":
+                p._main()
+                pump(10)
             p.e_kata.setText(q)
             p._kata_search()
             t0 = time.time()

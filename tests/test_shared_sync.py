@@ -386,5 +386,26 @@ class TestBasic(Base):
         self.assertFalse(shared_ui.use_shared_basic(s, self.pc2, save=False))   # 写したものが無ければ触らない
 
 
+class TestHungSharedDoesNotBlock(unittest.TestCase):
+    """切れた共有の場所を触っても、起動が20秒止まらない（is_dir_fast は timeout で「無い」とみなす）。"""
+
+    def test_is_dir_fast_gives_up_on_a_hung_path(self):
+        from unittest import mock
+        real = Path.is_dir
+
+        def hung(self_):
+            time.sleep(3)
+            return True
+        with mock.patch.object(Path, "is_dir", hung):
+            t0 = time.monotonic()
+            self.assertFalse(SS.is_dir_fast("K:\\hung", timeout=0.3))
+            self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertTrue(SS.is_dir_fast(tempfile.gettempdir(), timeout=2.0))
+        self.assertIs(Path.is_dir, real)
+
+    def test_reach_timeout_is_short(self):
+        self.assertLessEqual(SS.REACH_TIMEOUT, 3.0)
+
+
 if __name__ == "__main__":
     unittest.main()

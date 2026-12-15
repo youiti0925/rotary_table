@@ -51,7 +51,7 @@ LOG_NAME = "共有サーバーとのやり取り.txt"
 SERVER_BACKUP_KEEP = 30
 LOCK_STALE_SEC = 120                 # これより古い札は、止まったPCの残りとみなして取り直す
 STABLE_SEC = 3                       # 書いている途中のファイルを送らない（最後に書いてからこの秒数待つ）
-REACH_TIMEOUT = 5.0
+REACH_TIMEOUT = 3.0          # つながらない起動で待つ上限（outbox と同じ。以前は5秒）
 
 
 # ---------------------------------------------------------------------------
@@ -81,6 +81,21 @@ def reachable(root, timeout=REACH_TIMEOUT):
     def probe():
         try:
             out["ok"] = Path(root).is_dir()
+        except OSError:
+            out["ok"] = False
+    t = threading.Thread(target=probe, daemon=True)
+    t.start()
+    t.join(timeout)
+    return bool(out.get("ok"))
+
+
+def is_dir_fast(path, timeout=2.0):
+    """is_dir の、待たされない版。切れた共有（\\\\サーバー や K:）を触ると Windows は20秒以上待つことがあるので、別の糸で待ち、timeout で「無い」とみなす。"""
+    out = {}
+
+    def probe():
+        try:
+            out["ok"] = Path(path).is_dir()
         except OSError:
             out["ok"] = False
     t = threading.Thread(target=probe, daemon=True)

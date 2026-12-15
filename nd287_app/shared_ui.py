@@ -33,8 +33,13 @@ def startup(settings, app=None):
         splash.show()
         app.processEvents()
     try:
+        import time as _t
+        t0 = _t.monotonic()
         rep = SS.sync(settings, app_dir(), data=False)
+        t1 = _t.monotonic()
         use_shared_basic(settings, app_dir())
+        t2 = _t.monotonic()
+        SS.log(app_dir(), f"起動時の共有の待ち: 合わせる {t1 - t0:.1f}秒・BASICの場所 {t2 - t1:.1f}秒（{'つながった' if rep.connected else 'つながらない'}）")
         return rep
     finally:
         if splash is not None:
@@ -46,7 +51,7 @@ def use_shared_basic(settings, folder, save=True):
     ほかに在る場所を自分で決めている PC はそのまま。変えたら True。"""
     local = Path(folder) / SS.BASIC_DIR
     cur = str(settings.get("param_basic_dir") or "").strip()
-    if not local.is_dir() or (cur and Path(cur).is_dir()):
+    if not local.is_dir() or (cur and SS.is_dir_fast(cur)):       # 切れた共有の場所を直に触ると、起動が20秒止まる
         return False
     settings["param_basic_dir"] = str(local)
     if save:

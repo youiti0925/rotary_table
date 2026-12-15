@@ -1290,7 +1290,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         text = ("この測定条件で登録を書き換える" if r.get("had") else "この測定条件で登録する")
         if r.get("had") and "再現" in str(r.get("what") or "") and "分割" not in str(r.get("what") or ""):
-            text = "この測定条件（再現性）を、登録に足す"     # 分割はもう登録してあり、再現性はまだ: 「書き換える」と言わない
+            text = "この測定条件の再現性を、登録に足す"     # 分割はもう登録してあり、再現性はまだ: 「書き換える」と言わない
         b = self._act_button(f"{text}（{head}。次から型式と種類を選ぶだけで入ります）", self._finish_register_go)
         self._extra_widgets["reg"] = b
         if tail:

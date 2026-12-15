@@ -75,8 +75,8 @@ STEPS = [
          lines=["操作盤で、番号と値を1つずつ打ちます。", "打つ値の一覧は、下のボタンで見られます。"], art="params_manual",
          button="打つ値の一覧を見る…"),
     dict(id="axis_on", ch=2, kind="machine", title="使う軸の「軸取り外し」を、有効にする",
-         lines=["操作盤の「軸取り外し」の列で、製品をつないだ軸のスイッチを、有効の向きにします。",
-                "ほかの軸（測らない軸）は、送る前に取り外した状態のままにします。"], art="axis_detach", detect="used_on"),
+         lines=["操作盤の「軸取り外し」の列で、測る軸のスイッチを、有効の向きにします。",
+                "ほかの軸（測らない軸）は、取り外した状態のままにします。"], art="axis_detach", detect="used_on"),
     dict(id="cycle_power", ch=2, fl={"program": 1}, kind="machine", title="電源を入れ直す",
          lines=["「切」を押して、画面が消えたら「入」を押します。"], part="power", zoom="power_cycle", detect="cycled"),
     dict(id="estop_release", ch=2, fl={"program": 1}, kind="machine", title="非常停止をもどす",
@@ -281,8 +281,8 @@ def detach_lines(axes=()):
     side = DETACH_ON_SIDE
     if not axes:
         return ("使う軸の「軸取り外し」を、有効にする",
-                [f"操作盤の「軸取り外し」の列で、製品をつないだ軸のスイッチを、{side}向き（有効）にします。",
-                 "ほかの軸（測らない軸）は、送る前に取り外した状態のままにします。"])
+                [f"操作盤の「軸取り外し」の列で、測る軸のスイッチを、{side}向き（有効）にします。",
+                 "ほかの軸（測らない軸）は、取り外した状態のままにします。"])
     names = "・".join(f"{a}軸" for _k, a in axes)
     what = "と".join(f"「{a}軸」{('（' + k + '）') if k else ''}" for k, a in axes)
     return (f"{names}の「軸取り外し」を、有効にする",

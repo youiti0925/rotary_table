@@ -278,7 +278,7 @@ def axis_detach(axis="", done=False, phase=0.0, on_side="下", wide=False, off="
         body += _t(150, 256 + tag, 15, f"「{names}」だけ、{on_side}へ倒す（有効）")
         body += _t(150, 280 + tag // 2 + 2 if tag else 280, 12, "ほかの軸は、そのまま")
     else:
-        body += _t(150, 256 + tag, 15, f"製品をつないだ軸を、{on_side}へ倒す（有効）")
+        body += _t(150, 256 + tag, 15, f"測る軸を、{on_side}へ倒す（有効）")
         body += _t(150, 280 + tag // 2 + 2 if tag else 280, 12, "ほかの軸は、そのまま")
     panel = f'<rect width="520" height="240" rx="16" fill="#B4BAC1"/><g transform="translate(110,-58)">{body}</g>'
     if which is not None:                               # 2軸テーブル: 上に「どちらを動かすか」の絵、下にスイッチ

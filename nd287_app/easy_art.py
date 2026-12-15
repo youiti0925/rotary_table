@@ -661,6 +661,21 @@ def choice_tilt(tilt):
     return _svg(200, 86, body, "傾斜" if tilt else "回転")
 
 
+def choice_place(vertical):
+    """回転テーブルの置き方: 横置き（円盤が上を向く）か縦置き（円盤が横を向いて立つ）。"""
+    if vertical:
+        body = (f'<rect x="60" y="68" width="80" height="12" rx="3" fill="{PANEL_EDGE}"/>'
+                f'<rect x="92" y="14" width="22" height="56" rx="4" fill="{KEY}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+                f'<ellipse cx="86" cy="42" rx="10" ry="27" fill="{KEY}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+                f'<circle cx="86" cy="42" r="4" fill="{INK}"/>')
+    else:
+        body = (f'<rect x="60" y="58" width="80" height="14" rx="3" fill="{PANEL_EDGE}"/>'
+                f'<rect x="76" y="44" width="48" height="16" rx="3" fill="{KEY}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+                f'<ellipse cx="100" cy="34" rx="40" ry="11" fill="{KEY}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+                f'<circle cx="100" cy="34" r="3" fill="{INK}"/>')
+    return _svg(200, 86, body, "縦置き" if vertical else "横置き")
+
+
 def cond_dial(pitch=10.0, marks=None, hot=None):
     """円盤に目盛り。pitch ごとの目盛りを描く（多すぎるときは間引く）。marks があれば、止まる所の印（橙の丸）を描く。"""
     cx, cy, r = 260, 150, 110

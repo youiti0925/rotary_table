@@ -109,7 +109,8 @@ class TestAddStep(unittest.TestCase):
         dlg.cur = "add501"
         dlg._load_panel()
         self.assertTrue(dlg.grp_added.isVisibleTo(dlg))
-        self.assertEqual(dlg.cmb_tag1.currentText(), "傾斜を測るとき")
+        self.assertTrue(dlg.chk_dest[("測るもの", "傾斜")].isChecked())              # 足した手順の出し先も同じ枠で選ぶ
+        self.assertFalse(dlg.chk_dest[("測るもの", "横置き回転")].isChecked())
         self.assertEqual(dlg.b_base.text(), "この手順を消す")
         dlg._publish()
         self.assertIn(501, S.load(dlg.shared_file))
@@ -244,3 +245,88 @@ class TestRequestsUi(unittest.TestCase):
             dlg.who = "管理"
             dlg._request_done()
             self.assertEqual(dlg.reqs, {})
+
+
+class TestDestPanel(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_edit_ui as U
+        self.td = tempfile.TemporaryDirectory()
+        self.dlg = U.EditDialog({"admin_password": "pw"}, Path(self.td.name), start_step="ws_tools")
+        self.dlg.who = "管理"
+        self.dlg._load_panel()
+
+    def tearDown(self):
+        from nd287_app import easy_flow as F
+        F.set_assignments({})
+        self.td.cleanup()
+
+    def test_panel_only_for_roster(self):
+        self.assertFalse(self.dlg.grp_dest.isHidden())
+        self.assertTrue(self.dlg.chk_dest[("測るもの", "傾斜")].isChecked())
+        self.assertFalse(self.dlg.chk_dest[("測るもの", "縦置き回転")].isChecked())
+        self.dlg._open("start1")
+        self.assertTrue(self.dlg.grp_dest.isHidden())
+
+    def test_checking_vertical_changes_diagram_and_row(self):
+        from nd287_app import easy_routes as R, easy_flow as F
+        self.dlg.cmb_kind.setCurrentIndex(2)                        # 縦置き回転
+        self.assertEqual(self.dlg.kind_opt, "vertical")
+        self.assertNotIn("ws_tools", [r["id"] for r in self.dlg._diagram()["rows"]])
+        self.dlg.chk_dest[("測るもの", "縦置き回転")].setChecked(True)
+        self.assertIn("ws_tools", [r["id"] for r in self.dlg._diagram()["rows"]])
+        self.assertEqual(self.dlg._dest_text(), "測るもの=傾斜+縦置き回転")
+        row = self.dlg._current_row()
+        self.assertEqual(row["出す条件"], "測るもの=傾斜+縦置き回転")
+        self.assertIn("縦置き回転", R.label_of("ws_tools"))
+
+    def test_never_and_original(self):
+        self.dlg.chk_never.setChecked(True)
+        self.assertEqual(self.dlg._current_row()["出す条件"], "出さない")
+        self.assertFalse(any(c.isChecked() for c in self.dlg.chk_dest.values()))     # 他のチェックは外れて見える
+        self.dlg.chk_never.setChecked(False)
+        self.assertEqual(self.dlg._current_row()["出す条件"], "")        # 元と同じ→空
+
+
+class TestCopyAndPick(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_edit_ui as U
+        self.td = tempfile.TemporaryDirectory()
+        self.dlg = U.EditDialog({"admin_password": "pw"}, Path(self.td.name), start_step="ws_tools")
+        self.dlg.who = "管理"
+        self.dlg._load_panel()
+
+    def tearDown(self):
+        from nd287_app import easy_flow as F
+        F.set_assignments({})
+        F.set_added_steps([])
+        self.td.cleanup()
+
+    def test_builtin_photo_is_found_by_name_and_users_listed(self):
+        from nd287_app import easy_steps_store as S
+        nm = S.builtin_photos()[0]
+        self.assertIsNotNone(S.photo_file(self.dlg.photo_dir, nm))
+        self.assertIsNone(S.photo_file(self.dlg.photo_dir, "../x.jpg"))
+        users = S.photo_users({})
+        self.assertIn(20, users["ws_tilt_01_tools.jpg"])            # ws_tools（No.020）が元から使っている
+
+    def test_copy_step_keeps_text_photo_and_dest(self):
+        from nd287_app import easy_flow as F
+        self.dlg.chk_dest[("測るもの", "縦置き回転")].setChecked(True)
+        self.dlg._copy_step()
+        self.assertEqual(self.dlg.cur, "add501")
+        row = self.dlg._row_of("add501")
+        self.assertEqual(row["場所"], "No.020 の後")
+        self.assertEqual(row["出す条件"], "測るもの=傾斜+縦置き回転")
+        self.assertTrue(row["題"])
+        self.assertTrue(row["なぜ"])
+        self.assertTrue(self.dlg.chk_dest[("測るもの", "縦置き回転")].isChecked())
+        self.assertIn("add501", F.INDEX)
+
+    def test_pick_dialog_lists_builtin(self):
+        from nd287_app import easy_edit_ui as U, easy_steps_store as S
+        d = U.PhotoPickDialog(self.dlg.photo_dir, S.photo_users({}), None)
+        self.assertGreaterEqual(d.lw.count(), 7)

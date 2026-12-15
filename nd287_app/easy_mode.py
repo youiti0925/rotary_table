@@ -872,6 +872,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             axes = [str(a).upper()[:1] for _k, a in (self.ctx.get("axes") or []) if a]
             used = axes if len(axes) == 1 else []
         out["ws_axes"] = used
+        out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
+        out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
         rz = getattr(self, "rz", None)
         out["ws_last"] = not c.get("next_mode") and (rz is None or bool(getattr(rz, "is_last", True)))
         return out
@@ -933,6 +935,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.track["run0"] = self.st.get("run") if self.st.get("online") else None
         if s["id"] == "power":
             self.ctx["powered_on"] = True
+        if s["id"] == "placement":                       # 前に同じ型式で選んだ答えを先に選んでおく（人が見て押す）
+            try:
+                mem = self.host.remembered_vertical()
+            except Exception:
+                mem = None
+            self.ctx["vertical_remembered"] = mem is not None
+            self.ctx["vertical"] = bool(mem)
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
@@ -1187,6 +1196,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if s["id"] == "rz_plan":
             self._rz_confirm()
             return
+        if s["id"] == "placement":                       # 選んだ置き方を覚える（次から先に選んでおく）
+            self.ctx["vertical_known"] = True
+            try:
+                self.host.note_vertical(bool(self.ctx.get("vertical")))
+            except Exception:
+                pass
         if s["id"] == "finish" and self.rz is not None and not self.rz.is_last and not self.ctx.get("rz_return_mode"):
             self._rz_advance()
             return
@@ -1621,6 +1636,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             title = ov["title"]
         if ov["lines"]:
             lines = list(ov["lines"])
+        if sid == "placement" and c.get("vertical_remembered"):          # 覚えがあるときだけ「先に選んである」と言う
+            lines = list(lines) + ["前に同じ型式で選んだ答えが、先に選んであります。"]
         lines = list(lines) + list(ov["extra"])
         self.lbl_no.setText(easy_step_numbers.label(sid))
         self.lbl_no.setVisible(sid != "home")
@@ -1641,6 +1658,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._build_choose()
         elif sid == "cond_check":
             self._build_cond_check()
+        elif sid == "placement":
+            self._build_placement()
         elif sid == "cond_kind":
             self._build_cond_kind()
         elif sid in ("cond_div", "cond_rep"):
@@ -2434,6 +2453,19 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.flow = "cond"
         self.history.append(self.i)
         self._enter(easy_flow.first_index(self.st, self._all_ctx(), "cond"))
+
+    def _build_placement(self):
+        A = easy_art
+        self._choice_btns = {}
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(10)
+        for val, text in ((False, "横置き（ふつう）"), (True, "縦置き")):
+            b = ChoiceButton(text, A.choice_place(val))
+            b.setChecked(bool(self.ctx.get("vertical")) == val)
+            b.clicked.connect(lambda _c=False, v=val: self._choose("vertical", v))
+            row.addWidget(b)
+            self._choice_btns[("vertical", val)] = b
+        self.extra.addLayout(row)
 
     def _build_cond_kind(self):
         A = easy_art
@@ -4266,6 +4298,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
+        if res.get("drive_area"):                          # 駆動装置で選んだエリア（出し先の札・縦置きの判定に使う）
+            self.ctx["drive_area"] = str(res["drive_area"])
+            self.ctx["drive_program"] = int(res.get("drive_program") or 0)
         if res.get("how_choice"):
             self.ctx["how_choice"] = str(res["how_choice"])   # 最初の問い（社内の号機か・駆動装置か）。測定の種類で聞き直さない
         self.ctx["params_written"] = bool(res.get("params_written"))   # 書いた＝補正は 0 で書いてある。確かめの頁は出さない

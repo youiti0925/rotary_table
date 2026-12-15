@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+"""出し先（easy_dest・easy_flow.set_assignments・easy_steps_store の読み書き）の試験。2026-12-15 設計 §2。"""
+import itertools
+import unittest
+
+from nd287_app import easy_dest as D
+from nd287_app import easy_flow as F
+from nd287_app import easy_routes as R
+from nd287_app import easy_steps_store as S
+from nd287_app import easy_step_numbers as N
+
+
+def all_ctx():
+    keys = dict(tilt=(False, True), vertical=(False, True), axis_other=([], ["Y"]), skip_machine=(False, True),
+                drive_unit=(False, True), cond_kind=("", "division", "repeat", "one"), rz_unit=(1, 2), rz_pos=(0, 1))
+    names = list(keys)
+    for vals in itertools.product(*[keys[k] for k in names]):
+        yield dict(zip(names, vals))
+
+
+class TestFacets(unittest.TestCase):
+    def test_exactly_one_label_per_closed_facet(self):
+        for ctx in all_ctx():
+            for f in ("測るもの", "軸の数", "道", "回"):
+                hit = [l for l, fn in dict(D.FACETS)[f] if fn(ctx)]
+                self.assertEqual(len(hit), 1, (f, ctx, hit))
+
+    def test_old_tags_same_as_new_labels(self):
+        for tag, (f, ls) in D.OLD_TAGS.items():
+            for ctx in all_ctx():
+                old = F.ADDED_TAGS[tag](ctx)
+                new = D.evaluate([{f: ls}], ctx)
+                self.assertEqual(old, new, (tag, ctx))
+        self.assertEqual(set(D.OLD_TAGS) | {"いつも", "駆動装置でないとき"} , set(F.ADDED_TAGS) | set(D.OLD_TAGS))
+
+    def test_parse_format_roundtrip(self):
+        for t in ("測るもの=傾斜+縦置き回転;道=つなぐ+つながない | 軸の数=2軸", "測るもの=傾斜", "出さない", "いつも"):
+            g = D.parse(t)
+            self.assertIsNotNone(g, t)
+            self.assertEqual(D.format(D.parse(D.format(g))), D.format(g))
+        self.assertEqual(D.format(D.parse("道=つなぐ+つながない+駆動装置")), "いつも")     # 全部＝どれでも
+        for bad in ("道=ほげ", "ほげ=傾斜", "測るもの=", "傾斜", "測るもの=傾斜|測るもの=傾斜|測るもの=傾斜|測るもの=傾斜"):
+            self.assertIsNone(D.parse(bad), bad)
+
+    def test_store_text_keeps_old_form_when_possible(self):
+        self.assertEqual(D.store_text(D.parse("測るもの=傾斜;道=つなぐ")), "傾斜を測るとき,機械につなぐ道")
+        self.assertEqual(D.store_text(D.parse("測るもの=傾斜+縦置き回転")), "測るもの=傾斜+縦置き回転")
+        for t in ("傾斜を測るとき,機械につなぐ道", "測るもの=傾斜+縦置き回転"):
+            self.assertEqual(D.format(D.read_text(D.store_text(D.read_text(t)))), D.format(D.read_text(t)))
+
+    def test_never_matches(self):
+        self.assertTrue(D.never_matches(D.parse("出さない")))
+        self.assertFalse(D.never_matches(D.parse("測るもの=傾斜")))
+        self.assertTrue(D.never_matches([{"測るもの": frozenset({"傾斜"})}, ][:0]))
+
+    def test_label(self):
+        self.assertEqual(D.label(D.parse("測るもの=傾斜+縦置き回転;道=駆動装置")), "傾斜・縦置き回転かつ駆動装置")
+        self.assertEqual(D.label(D.parse("いつも")), "いつも")
+
+
+class TestAssignments(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+
+    def test_roster_is_the_ws_steps(self):
+        ws = [s["id"] for s in F.STEPS if s["id"].startswith("ws_") and s["id"] != "ws_backlash"]
+        self.assertEqual(sorted(ws), sorted(F.ASSIGNABLE))
+        for sid in F.ASSIGNABLE:
+            st = F.step(sid)
+            self.assertEqual(st["kind"], "machine", sid)
+            self.assertFalse(st.get("detect"), sid)
+            self.assertIsNotNone(N.number(sid), sid)
+        self.assertEqual(D.format(D.parse(F.DEFAULT_DEST)), F.DEFAULT_DEST)
+
+    def test_default_is_unchanged(self):
+        before = {(r, o): R.run(r, o) for r in R.ROUTES for o in ((), ("tilt",), ("tilt", "two_axis"))}
+        F.set_assignments({s: D.parse(F.DEFAULT_DEST) for s in F.ASSIGNABLE})
+        after = {(r, o): R.run(r, o) for r in R.ROUTES for o in ((), ("tilt",), ("tilt", "two_axis"))}
+        self.assertEqual(before, after)
+
+    def test_vertical_rotation_gets_the_standard_when_assigned(self):
+        self.assertNotIn("ws_tools", R.run("connect", ("vertical",)))
+        F.set_assignments({s: D.parse("測るもの=傾斜+縦置き回転") for s in F.ASSIGNABLE})
+        self.assertIn("ws_tools", R.run("connect", ("vertical",)))
+        self.assertIn("ws_tools", R.run("connect", ("tilt",)))
+        self.assertNotIn("ws_tools", R.run("connect", ()))              # 横置き回転には出ない
+
+    def test_nowhere_and_always_reach_finish(self):
+        for text in ("出さない", "いつも", "道=駆動装置", "測るもの=縦置き回転;軸の数=2軸"):
+            F.set_assignments({s: D.parse(text) for s in F.ASSIGNABLE})
+            for r in R.ROUTES:
+                for o in ((), ("tilt",), ("vertical",), ("two_axis", "tilt")):
+                    self.assertEqual(R.run(r, o)[-1], "finish", (text, r, o))
+
+    def test_non_roster_is_ignored(self):
+        F.set_assignments({"start1": D.parse("出さない"), "ws_backlash": D.parse("出さない")})
+        self.assertIn("start1", R.run("connect"))
+        self.assertEqual(F._ASSIGN, {})
+
+    def test_label_follows_assignment(self):
+        self.assertTrue(R.label_of("ws_tools").startswith("傾斜を測るとき"))
+        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転")})
+        self.assertIn("縦置き回転", R.label_of("ws_tools"))
+        self.assertIn("1つの製品で最初の1回だけ", R.label_of("ws_tools"))
+
+
+class TestStore(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+        F.set_added_steps([])
+
+    def test_row_roundtrip_for_builtin(self):
+        n = N.number("ws_tools")
+        row = S.make_row("ws_tools", {"出す条件": "測るもの=傾斜+縦置き回転"}, "管理", "PC", "t")
+        self.assertEqual(row["出す条件"], "測るもの=傾斜+縦置き回転")
+        self.assertFalse(S.is_empty(row))
+        self.assertEqual(S.validate("ws_tools", row), [])
+        ov = S.dest_overrides({n: row})
+        self.assertEqual(D.format(ov["ws_tools"]), "測るもの=傾斜+縦置き回転")
+        same = S.make_row("ws_tools", {"出す条件": "測るもの=傾斜"}, "管理", "PC", "t")      # 元と同じ→空
+        self.assertEqual(same["出す条件"], "")
+        self.assertTrue(S.is_empty(same))
+
+    def test_never_matching_is_reported(self):
+        row = S.make_row("ws_tools", {"出す条件": "測るもの=傾斜"}, "", "", "")
+        row["出す条件"] = "測るもの=傾斜"
+        self.assertEqual(S.validate("ws_tools", row), [])
+        row["出す条件"] = "ほげ=1"
+        self.assertTrue(S.validate("ws_tools", row))
+
+    def test_added_step_new_form(self):
+        spec = {"number": 501, "kind": "やりました", "anchor": "start1", "side": "後", "tags": [],
+                "dest": D.parse("測るもの=縦置き回転"), "title": "試し", "lines": ["x"], "why": "y", "state": ""}
+        F.set_added_steps([spec])
+        self.assertNotIn("add501", R.run("connect", ()))
+        self.assertIn("add501", R.run("connect", ("vertical",)))
+
+    def test_old_tags_still_read(self):
+        rows = {501: {"足した手順の種類": "やりました", "場所": "No.%03d の後" % N.number("start1"), "題": "a", "なぜ": "b",
+                      "出す条件": "傾斜を測るとき,機械につなぐ道", "文1": "c"}}
+        sp = S.added_specs(rows)
+        self.assertEqual(sp[0]["tags"], ["傾斜を測るとき", "機械につなぐ道"])
+        self.assertIsNone(sp[0]["dest"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestPlacementStep(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+
+    def test_asked_only_when_a_dest_separates_the_placements(self):
+        self.assertNotIn("placement", R.run("connect", ("vertical",)))              # 今のまま: 頁は増えない
+        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転")})
+        self.assertIn("placement", R.run("connect", ("vertical",)))
+        self.assertNotIn("placement", R.run("connect", ("tilt",)))                  # 傾斜では聞かない
+        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転+横置き回転")})   # 回転は置き方に関係なく出す
+        self.assertNotIn("placement", R.run("connect", ("vertical",)))
+        F.set_assignments({"ws_tools": D.parse("つなぐ".join(["道=", ""]))})          # 置き方に触れない出し先
+        self.assertNotIn("placement", R.run("connect", ("vertical",)))
+
+    def test_placement_is_before_the_standard_and_numbered(self):
+        self.assertLess(F.INDEX["placement"], F.INDEX["ws_tools"])
+        self.assertEqual(N.number("placement"), 55)
+
+    def test_known_or_drive_area_skips_asking(self):
+        F.set_assignments({"ws_tools": D.parse("測るもの=縦置き回転")})
+        self.assertIn("placement", R.run("connect", ("vertical",)))
+        self.assertNotIn("placement", R.run("connect", ("vertical",), extra={"vertical_known": True}))
+
+
+    def test_next_is_enabled_once_an_answer_is_selected(self):
+        self.assertTrue(F.done_now("placement", F.machine_state(None, None, online=False), {"vertical": False}))
+        self.assertFalse(F.done_now("placement", F.machine_state(None, None, online=False), {}))
+
+
+class TestAreaFacet(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+        F.set_added_steps([])
+
+    def test_area_only_matches_when_set(self):
+        g = D.parse("エリア=中間分割縦")
+        self.assertTrue(D.evaluate(g, {"drive_area": "中間分割縦"}))
+        self.assertFalse(D.evaluate(g, {"drive_area": "中間分割1"}))
+        self.assertFalse(D.evaluate(g, {}))
+
+    def test_area_before_machine_in_is_reported(self):
+        base = dict(kind="やりました", 題="a", なぜ="b", 出す条件="エリア=中間分割縦")
+        row = S.make_row("add501", {"足した手順の種類": "やりました", "題": "a", "なぜ": "b", "場所": "No.002 の後", "出す条件": "エリア=中間分割縦"}, "", "", "")
+        self.assertTrue(any("No.007" in p for p in S.validate_added(row, {})))
+        row["場所"] = "No.020 の後"
+        self.assertEqual(S.validate_added(row, {}), [])

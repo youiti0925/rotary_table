@@ -1715,6 +1715,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.v_summary.read_requested.connect(self._read_result)
                 self.v_summary.remeasure_requested.connect(self._remeasure_asked)
                 self.v_summary.correction_requested.connect(self._apply_correction)
+                self.v_summary.corrected_requested.connect(self._set_corrected)
                 self.wide_lay.addWidget(self.v_summary)
         except Exception as e:
             self._notice = f"グラフの画面を出せませんでした: {e}"
@@ -3781,6 +3782,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.v_main.set_svg(svg)
 
     # ------------------------------------------------------------ 0.5秒ごと
+    def _set_corrected(self, on):
+        """結果の画面の［原点を押す］: 通常画面の［補正後］/［補正前］と同じ処理（gui.set_corrected。傾きを直す＋0°合わせ）。"""
+        try:
+            self.host.set_corrected(bool(on))
+        except Exception as e:
+            self._notice = f"原点（0°合わせ）を切り替えられませんでした: {e}"
+        self._refresh()
+
     def _apply_correction(self, value):
         """結果の画面の［補正適用］: 通常画面の「バックラッシ補正」欄に入れて、同じ処理（gui.apply_correction）を呼ぶ。"""
         try:

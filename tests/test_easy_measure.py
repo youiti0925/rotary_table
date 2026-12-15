@@ -208,6 +208,37 @@ class TestRealScreens(unittest.TestCase):
         self.assertGreater(v.graph.points, 0)
         self.assertEqual(d.b_next.text(), "保存へ進む ▶")
 
+    def test_summary_has_origin_button_that_switches_to_zeroed_values(self):
+        """作業標準「測定終了後 原点を押す」＝0°合わせ。結果の画面の［原点を押す］は通常画面の［補正後］と同じ（0°の点が0になる）。"""
+        from nd287_app.analysis import zero_to_cw0
+        w, d = self.w, self.dlg
+        d._enter(F.INDEX["measuring"])
+        w.start()
+        while w.seq is not None and not w.seq.done():
+            w.take_manual()
+        self.app.processEvents()
+        d._pending_next = False
+        d._after_measuring()
+        d._refresh()
+        v = d.v_summary
+        self.assertFalse(v.b_zero.isChecked())
+        self.assertFalse(w.show_corrected)
+        v.b_zero.click()
+        self.assertTrue(w.show_corrected)
+        self.assertTrue(v.b_zero.isChecked())
+        devs = w.display_series_devs()
+        for key in ("wheel_cw", "worm_cw"):
+            if key in devs and len(devs[key][0]):
+                t, y = devs[key]
+                i = min(range(len(t)), key=lambda j: abs(t[j]))
+                self.assertAlmostEqual(y[i], 0.0, places=6)
+        v.b_zero.click()
+        self.assertFalse(w.show_corrected)
+
+    def test_summary_text_tells_to_press_origin(self):
+        self.assertIn("原点", F.WHY["summary"])
+        self.assertIn("原点", " ".join(F.STEPS[F.INDEX["ws_record"]]["lines"]))
+
 
 
 class TestSelfShotsEntry(unittest.TestCase):

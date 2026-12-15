@@ -663,6 +663,8 @@ def validate_added(row, rows_all):
             out.append("決まっていない条件が入っています")
         elif D.never_matches(g):
             out.append("この出し先では、どんなときにも出ません")
+        elif any("エリア" in x for x in g) and sid in F.INDEX and sid != "home" and F.INDEX[sid] + (0 if side == "前" else 1) <= F.INDEX["machine_in"]:
+            out.append("エリアは「機械に入れる」（No.007）で決まります。それより前の手順には、エリアの出し先は付けられません")
         return out
     tags = [t for t in row.get("出す条件", "").replace("、", ",").split(",") if t.strip()]
     if len(tags) > 2:

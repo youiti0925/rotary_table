@@ -41,6 +41,10 @@ FACETS = [
             ("駆動装置", lambda c: bool(c.get("drive_unit")))]),
     ("測り方", [("分割", lambda c: _kind(c) in ("division", "one", "")),
                 ("再現性", lambda c: _kind(c) in ("repeat", "one"))]),
+    # 駆動装置のエリア: 「機械に入れる」(No.007)で決まる＝それより前の手順には付けられない（validate が知らせる）。駆動装置でないときはどれにも当たらない
+    ("エリア", [("中間分割1", lambda c: c.get("drive_area") == "中間分割1"),
+                ("中間分割2", lambda c: c.get("drive_area") == "中間分割2"),
+                ("中間分割縦", lambda c: c.get("drive_area") == "中間分割縦")]),
     ("回", [("最初の1回", lambda c: (c.get("rz_unit") or 1) < 2 and not c.get("rz_pos")),
             ("2回目以降", lambda c: not ((c.get("rz_unit") or 1) < 2 and not c.get("rz_pos")))]),
 ]

@@ -378,27 +378,37 @@ class EditDialog(QtWidgets.QDialog):
         self.b_admin.setObjectName("plain")
         self.b_admin.clicked.connect(self._admin)
         top.addWidget(self.b_admin)
+        self.b_drive = QtWidgets.QPushButton("駆動装置の表…")
+        self.b_drive.setObjectName("plain")
+        self.b_drive.clicked.connect(self._drive_table)
         self.b_req = QtWidgets.QPushButton("ここを直してほしい…")
         self.b_req.setObjectName("plain")
         self.b_req.setToolTip("開いている手順について、直してほしい所を一言書いて管理者に伝えます（誰でも書けます）")
         self.b_req.clicked.connect(self._request)
-        top.addWidget(self.b_req)
         self.b_req_done = QtWidgets.QPushButton("頼みを済にする")
         self.b_req_done.setObjectName("plain")
         self.b_req_done.clicked.connect(self._request_done)
-        top.addWidget(self.b_req_done)
         root.addLayout(top)
         self.chap_row = QtWidgets.QHBoxLayout()
-        root.addLayout(self.chap_row)
+        chapw = QtWidgets.QHBoxLayout()                     # 章のボタン（左）と、手順ごとの道具（右）。上の段が長くならないよう2段目に置く
+        chapw.addLayout(self.chap_row, 1)
+        for b in (self.b_drive, self.b_req, self.b_req_done):
+            chapw.addWidget(b)
+        root.addLayout(chapw)
 
         mid = QtWidgets.QHBoxLayout()
         root.addLayout(mid, 1)
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.scroll.setMinimumWidth(520)
-        mid.addWidget(self.scroll, 3)
-        mid.addWidget(self._build_panel(), 2)
+        self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        self.scroll.setMinimumWidth(440)
+        mid.addWidget(self.scroll, 5)
+        self.panel_scroll = QtWidgets.QScrollArea()        # 右の欄は縦に長いので、窓が低いときは中だけ動く
+        self.panel_scroll.setWidgetResizable(True)
+        self.panel_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.panel_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.panel_scroll.setWidget(self._build_panel())
+        mid.addWidget(self.panel_scroll, 4)
 
     def _build_panel(self):
         fr = QtWidgets.QFrame()
@@ -962,6 +972,10 @@ class EditDialog(QtWidgets.QDialog):
         tip = "\n".join("・%s（%s %s）" % (r["頼み"], r["頼んだ人"] or "名前なし", r["日時"]) for r in mine)
         self.b_req_done.setToolTip(tip or "この手順への頼みはありません")
         self.lb_req.setText(("頼み %d件: " % len(mine) + " / ".join(r["頼み"] for r in mine)) if mine else "")
+
+    def _drive_table(self):
+        from .drive_programs_ui import DriveProgramsDialog
+        DriveProgramsDialog(self.settings, self.app_dir, self.who, self).exec()
 
     def _request(self):
         n = N.number(self.cur)

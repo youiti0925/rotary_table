@@ -174,3 +174,22 @@ class TestPlacementStep(unittest.TestCase):
     def test_next_is_enabled_once_an_answer_is_selected(self):
         self.assertTrue(F.done_now("placement", F.machine_state(None, None, online=False), {"vertical": False}))
         self.assertFalse(F.done_now("placement", F.machine_state(None, None, online=False), {}))
+
+
+class TestAreaFacet(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+        F.set_added_steps([])
+
+    def test_area_only_matches_when_set(self):
+        g = D.parse("エリア=中間分割縦")
+        self.assertTrue(D.evaluate(g, {"drive_area": "中間分割縦"}))
+        self.assertFalse(D.evaluate(g, {"drive_area": "中間分割1"}))
+        self.assertFalse(D.evaluate(g, {}))
+
+    def test_area_before_machine_in_is_reported(self):
+        base = dict(kind="やりました", 題="a", なぜ="b", 出す条件="エリア=中間分割縦")
+        row = S.make_row("add501", {"足した手順の種類": "やりました", "題": "a", "なぜ": "b", "場所": "No.002 の後", "出す条件": "エリア=中間分割縦"}, "", "", "")
+        self.assertTrue(any("No.007" in p for p in S.validate_added(row, {})))
+        row["場所"] = "No.020 の後"
+        self.assertEqual(S.validate_added(row, {}), [])

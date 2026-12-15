@@ -4294,6 +4294,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
+        if res.get("drive_area"):                          # 駆動装置で選んだエリア（出し先の札・縦置きの判定に使う）
+            self.ctx["drive_area"] = str(res["drive_area"])
+            self.ctx["drive_program"] = int(res.get("drive_program") or 0)
         if res.get("how_choice"):
             self.ctx["how_choice"] = str(res["how_choice"])   # 最初の問い（社内の号機か・駆動装置か）。測定の種類で聞き直さない
         self.ctx["params_written"] = bool(res.get("params_written"))   # 書いた＝補正は 0 で書いてある。確かめの頁は出さない

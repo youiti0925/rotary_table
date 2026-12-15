@@ -214,35 +214,12 @@ class ManualPagesMixin:
             self._render()
 
     def _dp_edit(self):
-        """エリア・番号・測定条件の表を、画面で編集して保存する（中身はあとから入れる）。"""
-        rows = self._drive_rows()
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("駆動装置のプログラム表")
-        lay = QtWidgets.QVBoxLayout(dlg)
-        lay.addWidget(QtWidgets.QLabel("エリアは 中間分割1／中間分割2／中間分割縦 のどれか。番号は数字（例 9001）。"))
-        tb = QtWidgets.QTableWidget(max(len(rows) + 5, 8), 3)
-        tb.setHorizontalHeaderLabels(list(DP.HEADER))
-        tb.horizontalHeader().setStretchLastSection(True)
-        for i, r in enumerate(rows):
-            for c, v in enumerate((r["area"], str(r["number"]), r["cond"])):
-                tb.setItem(i, c, QtWidgets.QTableWidgetItem(v))
-        lay.addWidget(tb)
-        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
-        bb.accepted.connect(dlg.accept)
-        bb.rejected.connect(dlg.reject)
-        lay.addWidget(bb)
-        dlg.resize(640, 420)
+        """エリア・番号・測定条件の表を編集する窓を開く（編集画面と同じ窓。直せるのは管理者だけ）。"""
+        from .drive_programs_ui import DriveProgramsDialog
+        dlg = DriveProgramsDialog(self.settings, None, "", self)
         self._dp_dialog = dlg
-        if dlg.exec() == QtWidgets.QDialog.Accepted:
-            new = []
-            for i in range(tb.rowCount()):
-                g = lambda c: (tb.item(i, c).text() if tb.item(i, c) else "")
-                new.append({"area": g(0), "number": g(1), "cond": g(2)})
-            try:
-                DP.save(DP.path(self.settings), DP.clean(new))
-            except OSError as e:
-                self._msg(f"保存できませんでした: {e}", "color:#B02A20; font-weight:bold;")
-            self._render()
+        dlg.exec()
+        self._render()
 
     def _page_mprog(self):
         self._set_bands([])

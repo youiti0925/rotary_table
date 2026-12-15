@@ -95,6 +95,8 @@ STEPS = [
     # ---- 社内の作業標準「クレードルタイプ傾斜作業手順」（K30-099 2版）の準備（2026-12-12 利用者「作業標準も入れて、誰でもできるように」）。
     # 傾斜を測るときだけ出す（needed）。人が機械でやること（機械から読めない）なので「やりました」で進む。写真は作業標準の写真（help_images/ws_tilt_*.jpg）。
     # 1つの製品で最初の1回だけ（分割のあとの再現性・フル→セミの2つ目では出さない。ctx["ws_done"]）。
+    dict(id="placement", ch=3, kind="pc", title="テーブルの置き方を選ぶ",
+         lines=["回転テーブルが、横置き（ふつう）か縦置きかを選びます。", "前に同じ型式で選んだ答えが、先に選んであります。"], art="table", button="このまま進む ▶"),
     dict(id="ws_tools", ch=3, kind="machine", title="傾斜を測る道具をそろえる",
          lines=["縦型の分割測定機・ベース・分割用の面板の組（シャフト・面板・インロー）と締め付けボルト。",
                 "ダイヤルゲージ（1目盛り 0.002mm）と長いスタンド・白ブロックゲージ（10mm か 7mm）・スケアブロックゲージ・長いスケアブロックゲージ。",
@@ -234,6 +236,7 @@ WHY = {
     "axis_on": "「取り外し」（その軸を使わない）のままだと、その軸は使えず、動きません。使う軸だけ、有効にします。",
     "jog_origin": "軸選択のつまみと「＋送り」は、人が手で軸を動かすときだけ使います。この操作盤は6つの軸で「＋送り」を1組だけ共用しているので、"
                   "動かす軸をつまみで選びます。測定が始まると、プログラムが軸を動かすので、どちらも使いません。",
+    "placement": "置き方によって、作業標準のうち出す手順が変わります。違うと、要る手順が出ない・要らない手順が出ることがあります。",
     "ws_tools": "途中で取りに行くと、取り付けた分割測定機にさわったり、時間がたって温度が変わったりします。最初に全部そろえます。",
     "ws_check": "使う角度の範囲で、このあとの振れの合わせ方と測る範囲が決まります。キズや汚れは、取り付けと値をくるわせます。",
     "ws_plate": "分割測定機の軸を、傾斜の回る中心にそろえてつなぐための台です。振れを見ながら動かせるよう、まだ仮締めにします。",
@@ -301,6 +304,17 @@ def set_assignments(assign):
     for sid, groups in (assign or {}).items():
         if sid in ASSIGNABLE and groups is not None:
             _ASSIGN[sid] = groups
+
+
+def vertical_asked():
+    """出し先に「横置きと縦置きを分ける」ものが1つでもあるか（あるときだけ置き方を聞く。無ければ頁は増えない）。"""
+    both = {"横置き回転", "縦置き回転"}
+    for groups in _ASSIGN.values():
+        for g in groups:
+            ls = g.get("測るもの")
+            if ls and len(ls & both) == 1:
+                return True
+    return False
 
 
 def dest_ok(step_id, ctx):
@@ -694,6 +708,9 @@ def needed(step_id, st, ctx):
         return bool(ctx.get("ref_needed")) and origin
     if step_id in ("counter0", "start2"):
         return bool(ctx.get("counter_reset", True))
+    if step_id == "placement":                       # 置き方（横置き・縦置き）: 区別する出し先があるときの、回転の最初の1回だけ
+        return (bool(ctx.get("ws_on", True)) and not ctx.get("tilt") and not ctx.get("rz_return_mode") and not ctx.get("ws_done")
+                and not ctx.get("ws_skip") and not ctx.get("vertical_known") and vertical_asked())
     if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
         if step_id == "ws_backlash":                 # 分割・再現性はバックラッシ補正を 0 にして測る決まり: 回転でも、2回目（再現性）でも、測る前に機械を読んで確かめる（2026-12-14 利用者の頼み）
             if ctx.get("params_written"):            # つなぐ道でパラメータを書いた: 1850〜1852 は 0 で書いて読み戻し済み（書く表にまとめた。2026-12-14 ゆうさん）
@@ -749,6 +766,8 @@ def done_now(step_id, st, ctx, track=None):
         return bool(ctx.get("params")) and bool(ctx.get("prog"))
     if step_id == "cond_check":                       # 登録が無い型式は、「登録する」か「今回だけ手で入れる」を済ませてから
         return not ctx.get("cond_missing") and not ctx.get("kind_missing") and not ctx.get("cond_unreg")
+    if step_id == "placement":                        # 先に選んである（前の答え・横置き）。人が見て「このまま進む」を押す
+        return ctx.get("vertical") is not None
     if step_id == "rz_plan":
         return bool(ctx.get("rz_order")) and not ctx.get("rz_problems")
     if step_id == "rz_return":

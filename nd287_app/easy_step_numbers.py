@@ -25,7 +25,7 @@ NUMBERS = {
     "ws_record": 41, "result": 42, "rz_return": 43, "ws_after": 44,
     "finish": 45, "open_past": 46, "view_result": 47, "output": 48,
     "alarm_look": 49, "cond_kind": 50, "cond_div": 51, "cond_rep": 52,
-    "cond_reg": 53, "cond_done": 54,
+    "cond_reg": 53, "cond_done": 54, "placement": 55,
 }
 
 # 「機械に入れる」の中の頁（easy_machine_in_ui.PAGES）。キーは "page:<名前>"

@@ -145,3 +145,32 @@ class TestStore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlacementStep(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+
+    def test_asked_only_when_a_dest_separates_the_placements(self):
+        self.assertNotIn("placement", R.run("connect", ("vertical",)))              # 今のまま: 頁は増えない
+        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転")})
+        self.assertIn("placement", R.run("connect", ("vertical",)))
+        self.assertNotIn("placement", R.run("connect", ("tilt",)))                  # 傾斜では聞かない
+        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転+横置き回転")})   # 回転は置き方に関係なく出す
+        self.assertNotIn("placement", R.run("connect", ("vertical",)))
+        F.set_assignments({"ws_tools": D.parse("つなぐ".join(["道=", ""]))})          # 置き方に触れない出し先
+        self.assertNotIn("placement", R.run("connect", ("vertical",)))
+
+    def test_placement_is_before_the_standard_and_numbered(self):
+        self.assertLess(F.INDEX["placement"], F.INDEX["ws_tools"])
+        self.assertEqual(N.number("placement"), 55)
+
+    def test_known_or_drive_area_skips_asking(self):
+        F.set_assignments({"ws_tools": D.parse("測るもの=縦置き回転")})
+        self.assertIn("placement", R.run("connect", ("vertical",)))
+        self.assertNotIn("placement", R.run("connect", ("vertical",), extra={"vertical_known": True}))
+
+
+    def test_next_is_enabled_once_an_answer_is_selected(self):
+        self.assertTrue(F.done_now("placement", F.machine_state(None, None, online=False), {"vertical": False}))
+        self.assertFalse(F.done_now("placement", F.machine_state(None, None, online=False), {}))

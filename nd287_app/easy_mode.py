@@ -872,6 +872,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             axes = [str(a).upper()[:1] for _k, a in (self.ctx.get("axes") or []) if a]
             used = axes if len(axes) == 1 else []
         out["ws_axes"] = used
+        out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
+        out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
         rz = getattr(self, "rz", None)
         out["ws_last"] = not c.get("next_mode") and (rz is None or bool(getattr(rz, "is_last", True)))
         return out
@@ -933,6 +935,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.track["run0"] = self.st.get("run") if self.st.get("online") else None
         if s["id"] == "power":
             self.ctx["powered_on"] = True
+        if s["id"] == "placement":                       # 前に同じ型式で選んだ答えを先に選んでおく（人が見て押す）
+            try:
+                self.ctx["vertical"] = bool(self.host.remembered_vertical())
+            except Exception:
+                self.ctx.setdefault("vertical", False)
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
@@ -1187,6 +1194,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if s["id"] == "rz_plan":
             self._rz_confirm()
             return
+        if s["id"] == "placement":                       # 選んだ置き方を覚える（次から先に選んでおく）
+            self.ctx["vertical_known"] = True
+            try:
+                self.host.note_vertical(bool(self.ctx.get("vertical")))
+            except Exception:
+                pass
         if s["id"] == "finish" and self.rz is not None and not self.rz.is_last and not self.ctx.get("rz_return_mode"):
             self._rz_advance()
             return
@@ -1641,6 +1654,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._build_choose()
         elif sid == "cond_check":
             self._build_cond_check()
+        elif sid == "placement":
+            self._build_placement()
         elif sid == "cond_kind":
             self._build_cond_kind()
         elif sid in ("cond_div", "cond_rep"):
@@ -2434,6 +2449,19 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.flow = "cond"
         self.history.append(self.i)
         self._enter(easy_flow.first_index(self.st, self._all_ctx(), "cond"))
+
+    def _build_placement(self):
+        A = easy_art
+        self._choice_btns = {}
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(10)
+        for val, text in ((False, "横置き（ふつう）"), (True, "縦置き")):
+            b = ChoiceButton(text, A.choice_place(val))
+            b.setChecked(bool(self.ctx.get("vertical")) == val)
+            b.clicked.connect(lambda _c=False, v=val: self._choose("vertical", v))
+            row.addWidget(b)
+            self._choice_btns[("vertical", val)] = b
+        self.extra.addLayout(row)
 
     def _build_cond_kind(self):
         A = easy_art

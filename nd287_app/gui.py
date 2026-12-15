@@ -17029,6 +17029,25 @@ class MainWindow(QtWidgets.QMainWindow):
             pass
         return False
 
+    def remembered_vertical(self):
+        """この型式で前に選んだ置き方（縦置きなら True）。覚えが無ければ横置き。"""
+        key = self.e_model.text().strip().upper()
+        return bool(key) and key in {str(x).strip().upper() for x in (self.settings.get("vertical_models") or [])}
+
+    def note_vertical(self, vertical):
+        """選んだ置き方を型式ごとに覚える（settings の vertical_models）。"""
+        key = self.e_model.text().strip().upper()
+        if not key:
+            return
+        cur = [str(x).strip().upper() for x in (self.settings.get("vertical_models") or [])]
+        new = [x for x in cur if x != key] + ([key] if vertical else [])
+        if new != cur:
+            self.settings["vertical_models"] = new
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
+
     def note_two_axis(self, model, kinds):
         """製品の種別（"傾斜"/"回転" の並び）から、2軸テーブルの型式を覚える（次からは登録が無くても赤い帯を出す）。"""
         key = str(model or "").strip().upper()

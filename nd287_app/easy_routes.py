@@ -91,6 +91,7 @@ COND_LABELS = {
     "start2": "表示器を 0 にしてから測るとき",
     "cond_div": "分割を測るとき",
     "cond_rep": "再現性を測るとき",
+    "placement": "回転を測るとき・出し先に横置き／縦置きを分けるものがあるとき（1つの製品で最初の1回だけ）",
     "ws_backlash": "つながない道では出ません（機械を読めないため）／書いたときは書く表にまとめる",
 }
 for _s in ("ws_tools", "ws_check", "ws_plate", "ws_base", "ws_runout", "ws_height", "ws_air", "ws_lever", "ws_parallel",

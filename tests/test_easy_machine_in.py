@@ -1568,3 +1568,13 @@ class TestOneQuestion(PanelBase):
         self.assertEqual(out["chosen"], "")
         d.ctx = {"how_choice": "drive"}
         self.assertEqual(len(d._drop_drive(st)["all"]), 3)
+
+    def test_second_axis_pass_also_drops_drive(self):
+        """2軸の2回目（伝票番号と答えを引き継ぐ。_how_first_on でない）でも外す。"""
+        p = self.panel(how_first=True, set_kind=lambda k, t=None: None, chosen_kind_fn=lambda tilt=None: "",
+                       preset={"query": "50014984", "how": "temp"})
+        p.start()
+        self.assertFalse(p._how_first_on)
+        self.assertEqual(p._how_pre, "temp")
+        self.assertNotIn("セミ・駆動装置", p._cond_state()["choices"])
+        self.assertEqual(p.result().get("how_choice"), "temp")

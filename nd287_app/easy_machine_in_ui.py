@@ -698,7 +698,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 out["backup_folder"] = str(self._bk["folder"])
         except Exception:
             pass
-        if getattr(self, "_how_first_on", False) and getattr(self, "_how_touched", False):
+        if getattr(self, "_how_touched", False):            # 2軸の2回目（_how_first_on でない）も、引き継いだ答えを返す
             out["how_choice"] = getattr(self, "_how_pre", "")
         if getattr(self, "_dp_area", ""):
             out["drive_area"], out["drive_program"] = self._dp_area, int(getattr(self, "_dp_program", 0) or 0)
@@ -1328,7 +1328,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         choices = list(KC.KINDS)
         if detector == "semi":
             choices = [k for k in choices if k in KR.SEMI_KINDS]
-        if getattr(self, "_how_first_on", False) and getattr(self, "_how_touched", False) \
+        if getattr(self, "_how_touched", False) \
                 and getattr(self, "_how_pre", "") in ("unit", "temp"):
             choices = [k for k in choices if k != "セミ・駆動装置"]     # 駆動装置は最初の問いだけで決める
         chosen = kind

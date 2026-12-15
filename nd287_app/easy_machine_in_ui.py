@@ -1378,7 +1378,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         chosen = cs.get("chosen") or cs["kind"]
         if choices and cs.get("detector") != "full":
             if chosen:
-                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else "　この種類の登録はまだありません（今は会社の一覧の値で測ります）"),
+                self._lab(f"測定の種類: {KR.label(chosen)}（{axis}）" + ("" if chosen in cs["kinds"] else ("　この種類の登録はまだありません（今回だけ手で入れた値で測ります）" if self._cond_once() else "　この種類の登録はまだありません（今は会社の一覧の値で測ります）" if not cs["tilt"] else "　この種類の登録はまだありません（測る範囲は、次の頁で入れます）")),
                           "color:#17212B; font-size:15px; font-weight:bold;")
             else:
                 self._lab(f"測定の種類を選んでください（{axis}）" + ("　● は登録がある種類です" if cs["kinds"] else ""), AMBER)
@@ -1429,7 +1429,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self._lab("今回だけ、手で入れた値で測ります（登録していません）。", AMBER)
             return
         self._lab(f"この型式（{self._model() or '型式なし'}）の{axis}の測り方が登録されていません。"
-                  + ("このまま［次へ］で進むと、会社の一覧（今まで）の値で測ります。" if chosen else "")
+                  + (("このまま［次へ］で進むと、測る範囲は次の頁で入れます。" if cs["tilt"] else "このまま［次へ］で進むと、会社の一覧（今まで）の値で測ります。") if chosen else "")
                   + (f"（{div.get('error')}）" if div.get("error") else ""), AMBER if chosen else RED)
         if self.env.get("cond_flow"):                    # 型式を先に入れたときと同じ頁（登録する／今回だけ手で入れる）へ（2026-12-12）
             self._lab("登録するか、今回だけ手で入れるかを選びます。選んだら、この製品の画面にもどります。", GREY)
@@ -2085,7 +2085,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self.right_scroll.ensureWidgetVisible(w, 0, 60)
             else:
                 sb = self.right_scroll.verticalScrollBar()
-                if sb.maximum() > 24:                      # はみ出しがわずかなときは動かさない（上の見出しが半分切れていた）
+                if sb.maximum() > 48:                      # はみ出しがわずかなときは動かさない（上の見出しが半分切れていた）
                     sb.setValue(sb.maximum())
         except (RuntimeError, AttributeError):
             pass

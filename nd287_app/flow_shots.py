@@ -754,10 +754,15 @@ def run(settings, out, say, pump, inside, Poller):
     def register_only(F):
         """保存後の頁の「この測定条件で登録する」を押す（登録した知らせまで写す）。"""
         F.snap()
-        try:
-            t = click(F, "この測定条件で登録")
-        except Stuck:
-            F.did("（「この測定条件で登録」は出ていない: 登録済みの測り方のため）")
+        t = None
+        for key in ("この測定条件で登録", "再現性を、登録に足す"):       # 分割がまだなら「で登録する」、分割は登録済みで再現性だけなら「登録に足す」
+            try:
+                t = click(F, key)
+                break
+            except Stuck:
+                continue
+        if t is None:
+            F.did("（登録のボタンは出ていない: 登録済みの測り方のため）")
             return
         pump(20)
         F.did(f"「{t.split('（')[0]}」を押した")

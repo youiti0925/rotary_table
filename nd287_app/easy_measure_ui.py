@@ -540,8 +540,8 @@ class SummaryView(QtWidgets.QWidget):
         # 0°合わせ（旧アプリの「原点」ボタン。作業標準「測定終了後 原点を押す」）。通常画面の［補正後］と同じ処理（gui.set_corrected）
         zh = QtWidgets.QHBoxLayout()
         zh.setSpacing(8)
-        zh.addWidget(_label("0°合わせ（原点）", "cap", wrap=False))
-        self.b_zero = QtWidgets.QPushButton("原点を押す（補正後にする）")
+        zh.addWidget(_label("補正前／補正後", "cap", wrap=False))
+        self.b_zero = QtWidgets.QPushButton("補正後にする（原点を押す）")
         self.b_zero.setObjectName("second")
         self.b_zero.setCheckable(True)
         self.b_zero.setCursor(QtCore.Qt.PointingHandCursor)
@@ -582,10 +582,10 @@ class SummaryView(QtWidgets.QWidget):
         except Exception:
             on = False
         self.b_zero.setChecked(on)
-        self.b_zero.setText("原点を押しました（補正前にもどす）" if on else "原点を押す（補正後にする）")
+        self.b_zero.setText("いまは補正後です（補正前にもどす）" if on else "補正後にする（原点を押す）")
         self.lbl_zero.setText(
-            "傾きを直し、CWの0°の点を0に合わせました（CCWも同じ量ずらします）。合否・保存もこの値です。" if on else
-            "測定が終わったら押します。傾きを直し、CWの0°の点を0に合わせます。押す前は、機械から来た値のままです。")
+            "補正後＝傾きを直し、CWの0°の点を0に合わせました（CCWも同じ量ずらします）。合否・保存もこの値です。" if on else
+            "いまは補正前（機械から来た値のまま）です。測定が終わったら［補正後にする］＝旧アプリの「原点」。傾きを直し、CWの0°の点を0に合わせます。")
         self.lbl_zero.setToolTip("通常画面の［補正後］ボタンと同じ処理です。ホイール・ウォームとも0°の点を0にし、"
                                  "CCWはCWと同じ量だけずらします（往復の差＝バックラッシは残ります）。機械には書きません。")
         self.lbl_corr.setToolTip("入れたあと［補正適用］を押すと、判定・保存・印刷も補正後の値になります。0 は補正なしです。機械には書きません。"

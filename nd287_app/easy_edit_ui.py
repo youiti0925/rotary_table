@@ -258,6 +258,49 @@ class AddStepDialog(QtWidgets.QDialog):
         return f
 
 
+class PhotoPickDialog(QtWidgets.QDialog):
+    """ある写真（はじめて写真フォルダ・アプリに入れてある作業標準の写真）から選ぶ。使っている手順の番号を出す。"""
+
+    def __init__(self, photo_dir, users, parent=None, limit=3):
+        super().__init__(parent)
+        self.setWindowTitle("ある写真から選ぶ")
+        self.resize(760, 520)
+        lay = QtWidgets.QVBoxLayout(self)
+        lb = QtWidgets.QLabel("使いたい写真を選びます（%d枚まで）。写真のファイルは複製されず、同じ写真を別の手順でも使えます。" % limit)
+        lb.setWordWrap(True)
+        lay.addWidget(lb)
+        self.lw = QtWidgets.QListWidget()
+        self.lw.setViewMode(QtWidgets.QListView.IconMode)
+        self.lw.setIconSize(QtCore.QSize(150, 110))
+        self.lw.setResizeMode(QtWidgets.QListView.Adjust)
+        self.lw.setSelectionMode(QtWidgets.QAbstractItemView.MultiSelection)
+        self.lw.setGridSize(QtCore.QSize(190, 170))
+        self.lw.setWordWrap(True)
+        names = []
+        try:
+            names += sorted(p.name for p in Path(photo_dir).glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+        except OSError:
+            pass
+        for nm in S.builtin_photos():
+            if nm not in names:
+                names.append(nm)
+        for nm in names:
+            f = S.photo_file(photo_dir, nm)
+            used = users.get(nm) or []
+            it = QtWidgets.QListWidgetItem(QtGui.QIcon(QtGui.QPixmap(str(f)).scaled(150, 110, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
+                                           if f else QtGui.QIcon(), "%s\n使っている手順: %s" % (nm, "・".join("No.%03d" % n for n in used) if used else "まだ無し"))
+            it.setData(QtCore.Qt.UserRole, nm)
+            self.lw.addItem(it)
+        lay.addWidget(self.lw, 1)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def names(self):
+        return [i.data(QtCore.Qt.UserRole) for i in self.lw.selectedItems()]
+
+
 class EditDialog(QtWidgets.QDialog):
     def __init__(self, settings=None, app_dir=None, parent=None, start_step=None, practice=False):
         super().__init__(parent)
@@ -403,10 +446,14 @@ class EditDialog(QtWidgets.QDialog):
         self.b_photo_del = QtWidgets.QPushButton("写真を外す")
         self.b_photo_del.setObjectName("plain")
         self.b_photo_del.clicked.connect(self._del_photo)
+        self.b_pick = QtWidgets.QPushButton("ある写真から選ぶ…")
+        self.b_pick.setObjectName("plain")
+        self.b_pick.clicked.connect(self._pick_photo)
         self.b_mark = QtWidgets.QPushButton("印をつける…")
         self.b_mark.setObjectName("plain")
         self.b_mark.clicked.connect(self._mark_photo)
         col.addWidget(self.b_photo)
+        col.addWidget(self.b_pick)
         col.addWidget(self.b_mark)
         col.addWidget(self.b_photo_del)
         ph.addLayout(col)
@@ -427,9 +474,9 @@ class EditDialog(QtWidgets.QDialog):
         ga.addWidget(self.lb_place, 0, 0, 1, 3)
         ga.addWidget(QtWidgets.QLabel("種類"), 1, 0)
         ga.addWidget(self.cmb_akind, 1, 1, 1, 2)
-        ga.addWidget(QtWidgets.QLabel("出す条件"), 2, 0)
-        ga.addWidget(self.cmb_tag1, 2, 1)
-        ga.addWidget(self.cmb_tag2, 2, 2)
+        # 出す条件は下の「出し先」の枠で選ぶ（ここの2つの選びは使わない。画面から外す）
+        for w in (self.cmb_tag1, self.cmb_tag2):
+            w.hide()
         ga.addWidget(self.chk_rest, 3, 0, 1, 3)
         for w in (self.cmb_akind, self.cmb_tag1, self.cmb_tag2):
             w.currentIndexChanged.connect(self._edited)
@@ -764,9 +811,6 @@ class EditDialog(QtWidgets.QDialog):
             row = self._row_of(sid) or {}
             self.lb_place.setText("入れた場所: " + (row.get("場所", "") or "—"))
             self.cmb_akind.setCurrentText(row.get("足した手順の種類", "やりました") or "やりました")
-            tags = [t.strip() for t in row.get("出す条件", "").replace("、", ",").split(",") if t.strip()]
-            for c, t in zip((self.cmb_tag1, self.cmb_tag2), tags + ["", ""]):
-                c.setCurrentIndex(max(0, c.findText(t)) if t else 0)
             self.chk_rest.setChecked(row.get("状態", "") == "休み")
         self._load_dest(sid)
         self.ed_title.setText(v["title"])
@@ -785,24 +829,30 @@ class EditDialog(QtWidgets.QDialog):
         self._check()
 
     def _load_dest(self, sid):
-        """組み込みの名簿の手順だけ、出し先の枠を出す（足した手順は今の「出す条件」の選び）。"""
-        on = sid in F.ASSIGNABLE
+        """出し先の枠: 組み込みの名簿の手順と、足した手順（足した手順は元の出し先が「いつも」）。"""
+        added = bool(self._sd(sid).get("added")) if self._known(sid) else False
+        on = sid in F.ASSIGNABLE or added
         self.grp_dest.setVisible(on)
         self._dest_multi = None
         if not on:
             return
         row = self._row_of(sid) or {}
-        g = D.read_text(row.get("出す条件", "")) if str(row.get("出す条件", "")).strip() else D.parse(F.DEFAULT_DEST)
+        default = D.parse(F.DEFAULT_DEST) if not added else D.ALWAYS
+        txt = str(row.get("出す条件", "")).strip()
+        g = D.read_text(txt) if txt else default
         if g is None:
-            g = D.parse(F.DEFAULT_DEST)
+            g = default
         if len(g) > 1:
             self._dest_multi = g
-        one = g[0] if len(g) == 1 else (D.parse(F.DEFAULT_DEST)[0] if not g else {})      # 「出さない」を外したら元の出し先にもどる
+        one = g[0] if len(g) == 1 else (default[0] if not g and default else {})      # 「出さない」を外したら元の出し先にもどる
         for (f, lab), c in self.chk_dest.items():
             c.setChecked(lab in one.get(f, ()))
         self.chk_never.setChecked(not g)
-        self.lb_dest.setText("元の出し先: %s。このほか: 1つの製品で最初の1回だけ・傾斜の作業標準を使う設定のとき" % D.label(D.parse(F.DEFAULT_DEST))
-                             + ("\n組が複数あります（%s）。ここでは直せません。" % D.label(g) if self._dest_multi else ""))
+        self.chk_never.setVisible(not added)
+        self.lb_dest.setText(("元の出し先: %s。このほか: 1つの製品で最初の1回だけ・傾斜の作業標準を使う設定のとき" % D.label(default)) if not added
+                             else "何もチェックしなければ、いつも出ます。休みにすると出ません。")
+        if self._dest_multi:
+            self.lb_dest.setText(self.lb_dest.text() + "\n組が複数あります（%s）。ここでは直せません。" % D.label(g))
 
     def _dest_text(self):
         if self._dest_multi is not None:
@@ -833,8 +883,9 @@ class EditDialog(QtWidgets.QDialog):
             f["出す条件"] = self._dest_text()
         if self._sd(self.cur).get("added"):
             row = self._row_of(self.cur) or {}
-            tags = [c.currentText() for c in (self.cmb_tag1, self.cmb_tag2) if c.currentIndex() > 0]
-            f.update({"足した手順の種類": self.cmb_akind.currentText(), "場所": row.get("場所", ""), "出す条件": ",".join(tags),
+            g = D.parse(self._dest_text())
+            f.update({"足した手順の種類": self.cmb_akind.currentText(), "場所": row.get("場所", ""),
+                      "出す条件": D.store_text(g) if g is not None else "",
                       "状態": "休み" if self.chk_rest.isChecked() else ""})
         return f
 
@@ -890,7 +941,7 @@ class EditDialog(QtWidgets.QDialog):
             w.setReadOnly(not can or fixed)
         for w in (self.ed_extra, self.ed_why):
             w.setReadOnly(not can or card)
-        for w in (self.b_photo, self.b_photo_del, self.b_mark, self.cmb_first, self.lw_photos, self.b_add):
+        for w in (self.b_photo, self.b_pick, self.b_photo_del, self.b_mark, self.cmb_first, self.lw_photos, self.b_add):
             w.setEnabled(can and not card)
         self.grp_dest.setEnabled(can and self._dest_multi is None)
         ok = can and not S.validate(self.cur, self._current_row()) if can else False
@@ -964,6 +1015,8 @@ class EditDialog(QtWidgets.QDialog):
         menu = QtWidgets.QMenu(self)
         menu.addAction("この手順の前に足す").triggered.connect(lambda: self._add_step("前"))
         menu.addAction("この手順の後に足す").triggered.connect(lambda: self._add_step("後"))
+        menu.addSeparator()
+        menu.addAction("この手順を写して、すぐ後ろに足す").triggered.connect(self._copy_step)
         menu.exec(self.b_add.mapToGlobal(QtCore.QPoint(0, self.b_add.height())))
 
     def _add_step(self, side):
@@ -981,6 +1034,47 @@ class EditDialog(QtWidgets.QDialog):
         sid = "add%d" % n
         fields = dlg.fields()
         fields["場所"] = S.format_place(n0, side)
+        row = S.make_row(sid, fields, self.who, self.pc, _now())
+        probs = S.validate_added(row, self._all_rows())
+        if probs:
+            QtWidgets.QMessageBox.warning(self, "手順を足す", "\n".join(probs))
+            return
+        self.drafts = S.save_draft(self.draft_file, self.shared_file, {n: row})
+        self._sync_added()
+        self.cur = sid
+        self._load_panel()
+        self._refresh_flow()
+
+    def _copy_step(self):
+        """題・文・なぜ・写真・印を写した手順を、すぐ後ろに足す（出し先は元の手順の今の出し先。あとで出し先・文を直す）。"""
+        if not self.who:
+            QtWidgets.QMessageBox.information(self, "手順を足す", "足すには、先に「直す（管理者）」を押してください。")
+            return
+        n0 = N.number(self.cur)
+        if n0 is None or self.cur == "home" or S.is_card(self.cur) or self.cur in S.PAGE_BASE:
+            QtWidgets.QMessageBox.information(self, "手順を足す", "この手順は写せません（手順の画面から選んでください）。")
+            return
+        self._stash()
+        fields = self._collect()
+        if self.cur in S.APP_MADE and self.cur not in S.TEMPLATED:
+            fields["題"] = fields["題"] or self._sd(self.cur)["title"]
+        v = self._view(self.cur)
+        fields["題"] = fields.get("題") or v["title"]
+        for i, ln in enumerate(v["lines"][:S.NLINES], 1):
+            fields.setdefault("文%d" % i, ln)
+        fields["なぜ"] = fields.get("なぜ") or v["why"] or "元の手順を写した手順です。何のためかを書き直してください。"
+        for i, (nm, cap) in enumerate(v["photos"][:S.NPHOTO], 1):
+            fields["写真%d" % i], fields["写真の説明%d" % i] = nm, cap
+        n = S.next_added_number(self._all_rows())
+        sid = "add%d" % n
+        fields["足した手順の種類"] = "見るだけ" if self._sd(self.cur).get("kind") == "info" else "やりました"
+        fields["場所"] = S.format_place(n0, "後")
+        cond = ""
+        if self.cur in F.ASSIGNABLE:
+            cond = self._dest_text()
+        elif self._sd(self.cur).get("added"):
+            cond = (self._row_of(self.cur) or {}).get("出す条件", "")
+        fields["出す条件"] = cond
         row = S.make_row(sid, fields, self.who, self.pc, _now())
         probs = S.validate_added(row, self._all_rows())
         if probs:
@@ -1030,6 +1124,20 @@ class EditDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.warning(self, "写真", str(e))
                 continue
             self.lw_photos.addItem(name)
+            self._pmarks.append("")
+        self._check()
+
+    def _pick_photo(self):
+        dlg = PhotoPickDialog(self.photo_dir, S.photo_users(self._all_rows()), self, S.NPHOTO - self.lw_photos.count())
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return
+        have = {self.lw_photos.item(i).text().partition("|")[0].strip() for i in range(self.lw_photos.count())}
+        for nm in dlg.names():
+            if self.lw_photos.count() >= S.NPHOTO:
+                break
+            if nm in have:
+                continue
+            self.lw_photos.addItem(nm)
             self._pmarks.append("")
         self._check()
 

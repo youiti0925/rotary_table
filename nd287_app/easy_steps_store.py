@@ -545,7 +545,41 @@ def photo_file(photo_dir, name):
     if not name or "/" in name or "\\" in name or ".." in name:
         return None
     p = Path(photo_dir) / name
-    return p if p.is_file() else None
+    if p.is_file():
+        return p
+    b = BUILTIN_PHOTO_DIR / name                      # アプリに入れてある写真（作業標準など）も名前で引ける（使い回し）
+    return b if b.is_file() else None
+
+
+BUILTIN_PHOTO_DIR = Path(__file__).resolve().parent / "help_images"
+
+
+def builtin_photos():
+    """アプリに入れてある作業標準の写真の名前（選ぶ画面に出す）。"""
+    try:
+        return sorted(p.name for p in BUILTIN_PHOTO_DIR.glob("ws_*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+    except OSError:
+        return []
+
+
+def photo_users(rows):
+    """{写真の名前: [使っている手順の番号]}。行の写真1〜3と、組み込みの作業標準の手順が元から使う写真（ws_photo）。"""
+    from . import easy_step_numbers as N
+    out = {}
+    for s in F.STEPS:
+        ws = s.get("ws_photo")
+        n = N.number(s["id"])
+        if ws and n:
+            for nm in builtin_photos():
+                if Path(nm).stem == ws:
+                    out.setdefault(nm, []).append(n)
+    for n, r in sorted(rows.items()):
+        for nm in _cells(r, "写真", NPHOTO):
+            if nm:
+                out.setdefault(nm, [])
+                if n not in out[nm]:
+                    out[nm].append(n)
+    return out
 
 
 # ------------------------------------------------------------------ 現場で足した手順（段3）

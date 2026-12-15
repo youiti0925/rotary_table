@@ -20,6 +20,7 @@ ROUTES = {
 # 道に重ねる切り替え（名前 → (画面に出す名前, ctx に足すもの)）
 OPTIONS = {
     "tilt": ("傾斜", {"tilt": True, "ws_on": True, "ws_axes": ["X"]}),
+    "vertical": ("縦置き回転", {"vertical": True}),
     "two_axis": ("2軸", {"axis_other": ["Y"], "axis_used": ["X"]}),
     "division": ("分割だけ", {"cond_kind": "division"}),
     "repeat": ("再現性だけ", {"cond_kind": "repeat"}),
@@ -104,7 +105,14 @@ COND_LABELS["rz_skip_write"] = "（載せ替えで同じ状態なら書く手順
 
 
 def label_of(step_id):
-    return COND_LABELS.get(step_id, "")
+    """条件の文。名簿の手順は、出し先を直してあればその出し先から作る（元のままなら手で書いた文）。"""
+    base = COND_LABELS.get(step_id, "")
+    g = F._ASSIGN.get(step_id)
+    if step_id in F.ASSIGNABLE and g is not None:
+        from . import easy_dest as D
+        tail = base[len("傾斜を測るとき"):] if base.startswith("傾斜を測るとき") else ""
+        return D.label(g) + tail
+    return base
 
 
 def unlabeled(routes=("connect", "manual", "drive"), option_sets=((), ("tilt",), ("two_axis",), ("tilt", "two_axis"),

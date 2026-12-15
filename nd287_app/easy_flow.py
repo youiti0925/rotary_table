@@ -16,6 +16,8 @@
 モードの数値の読み（メモリ=1・原点復帰=9 など）は仕様の知識で、実機では未確認。
 """
 
+from . import easy_dest
+
 CHAPTERS = ("用意", "測り方", "製品と号機・機械に入れる", "測る準備", "測る", "結果と保存")
 # 2026-12-12 利用者「どの制御装置を使うか分からないのに、最初に LAN と電源を求めるのはおかしい」:
 # 製品（伝票番号・型式）→ 動かせる号機の一覧から人が選ぶ → その号機の電源・LAN → 読んで確かめる、の順（11-25 に決めた流れ）。
@@ -285,11 +287,43 @@ ADDED_TAGS = {
     "再現性を測るとき": lambda c: (c.get("cond_kind") or "") in ("repeat", "one"),
     "その製品で最初の1回だけ": lambda c: (c.get("rz_unit") or 1) < 2 and not c.get("rz_pos"),
 }
+# ------------------------------------------------------------------ 出し先（2026-12-15 設計 §2。easy_dest.py）
+# 組み込みの手順で出し先を変えられるのは ASSIGNABLE だけ（人が「やりました」で進む作業標準 ws_*。機械を読む ws_backlash は入れない）。
+ASSIGNABLE = ("ws_tools", "ws_check", "ws_plate", "ws_base", "ws_runout", "ws_height", "ws_air", "ws_lever",
+              "ws_parallel", "ws_counter", "ws_record", "ws_after")
+DEFAULT_DEST = "測るもの=傾斜"                      # 元の出し先（今までの「傾斜を測るとき」）
+_ASSIGN = {}
+
+
+def set_assignments(assign):
+    """{手順の名前: 組のリスト(easy_dest)}。流れに入るとき1回（set_added_steps と同じ）。名簿に無い手順は無視する。"""
+    _ASSIGN.clear()
+    for sid, groups in (assign or {}).items():
+        if sid in ASSIGNABLE and groups is not None:
+            _ASSIGN[sid] = groups
+
+
+def dest_ok(step_id, ctx):
+    """名簿の手順の出し先に、今の状態が当たるか（直していなければ元の出し先＝傾斜を測るとき）。"""
+    g = _ASSIGN.get(step_id)
+    if g is None:
+        return bool((ctx or {}).get("tilt"))
+    return easy_dest.evaluate(g, ctx)
+
+
+def dest_text(step_id):
+    """いまの出し先の書き方（元のままなら元の書き方）。"""
+    g = _ASSIGN.get(step_id)
+    return easy_dest.format(g) if g is not None else DEFAULT_DEST
+
+
 ADDED_START = 501
 ADDED_KINDS = {"やりました": "machine", "見るだけ": "info"}
 
 
 def added_needed(s, ctx):
+    if s.get("dest") is not None:                    # 新しい書き方の出し先（easy_dest）
+        return easy_dest.evaluate(s["dest"], ctx)
     return all(ADDED_TAGS[t](ctx or {}) for t in s.get("tags", ()) if t in ADDED_TAGS)
 
 
@@ -309,7 +343,7 @@ def set_added_steps(specs):
         base = STEPS[idx[a]]
         sid = "add%d" % sp["number"]
         d = dict(id=sid, ch=base.get("ch"), fl=dict(base.get("fl") or {}), kind=ADDED_KINDS[sp["kind"]], added=True, art="scene",
-                 title=sp["title"], lines=list(sp.get("lines") or []), why=sp.get("why", ""), tags=tuple(sp.get("tags") or ()))
+                 title=sp["title"], lines=list(sp.get("lines") or []), why=sp.get("why", ""), tags=tuple(sp.get("tags") or ()), dest=sp.get("dest"))
         if sp["kind"] == "見るだけ":
             d["button"] = "次へ ▶"
         STEPS.insert(idx[a] + (0 if sp.get("side") == "前" else 1), d)
@@ -665,7 +699,7 @@ def needed(step_id, st, ctx):
             if ctx.get("params_written"):            # つなぐ道でパラメータを書いた: 1850〜1852 は 0 で書いて読み戻し済み（書く表にまとめた。2026-12-14 ゆうさん）
                 return False
             return bool(ctx.get("ws_on", True)) and not ctx.get("rz_return_mode") and not ctx.get("skip_machine")   # 機械につながない「そのほか」「駆動装置」では読めないので出さない
-        if not (ctx.get("tilt") and ctx.get("ws_on", True)) or ctx.get("rz_return_mode"):
+        if not (dest_ok(step_id, ctx) and ctx.get("ws_on", True)) or ctx.get("rz_return_mode"):
             return False
         if step_id == "ws_record":
             return True

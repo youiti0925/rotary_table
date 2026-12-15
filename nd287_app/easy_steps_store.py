@@ -14,6 +14,7 @@ import hashlib
 import io
 from pathlib import Path
 
+from . import easy_dest as D
 from . import easy_flow as F
 
 FILE = "はじめて手順.csv"
@@ -245,6 +246,12 @@ def validate(step_id, row):
             if any(w in t for t in [v["title"], *v["lines"]]):
                 out.append("使わないと決めた言葉「%s」が入っています" % w.strip())
         return out
+    if step_id in F.ASSIGNABLE and str((row or {}).get("出す条件", "")).strip():
+        g = D.read_text(row.get("出す条件", ""))
+        if g is None:
+            out.append("決まっていない出し先が入っています")
+        elif D.never_matches(g) and D.format(g) != D.NEVER_WORD:
+            out.append("この出し先では、どんなときにも出ません")
     bad = unknown_marks(step_id, [v["title"], *v["lines"], *v["extra"], v["why"]])
     if bad:
         out.append("使えない差し込みの印があります: " + "・".join("{%s}" % b for b in bad)
@@ -285,12 +292,16 @@ def make_row(step_id, fields, who="", pc="", now=""):
         for i in range(1, NLINES + 1):
             row["文%d" % i] = ""
     row["元の文の印"] = fingerprint(step_id)
+    if step_id in F.ASSIGNABLE:                      # 出し先を変えられる組み込みの手順は「出す条件」も持つ（元と同じなら空）
+        c = str(fields.get("出す条件", "") or "").strip()
+        g = D.read_text(c) if c else None
+        row["出す条件"] = "" if g is None or D.format(g) == D.format(D.parse(F.DEFAULT_DEST)) else D.store_text(g)
     row["直した人"], row["PC"], row["日時"] = who, pc, now
     return row
 
 
 def is_empty(row):
-    return not any(row.get(k, "").strip() for k in EDITABLE)
+    return not any(row.get(k, "").strip() for k in EDITABLE) and not row.get("出す条件", "").strip()
 
 
 # ------------------------------------------------------------------ 管理者
@@ -513,6 +524,10 @@ def load_for_run(settings=None, app_dir=None):
     except Exception:
         F.set_added_steps([])
     try:
+        F.set_assignments(dest_overrides(rows))        # 作業標準などの出し先（直していなければ元のまま）
+    except Exception:
+        F.set_assignments({})
+    try:
         from . import easy_words
         easy_words.set_overrides(card_overrides(rows))     # 直したカード（題・文）
     except Exception:
@@ -546,6 +561,27 @@ def format_place(number, side):
     return "No.%03d の%s" % (number, side)
 
 
+def _new_dest(text):
+    """新しい書き方（仲間=札）のときだけ組のリスト。今の札の書き方・読めないときは None（今の動き）。"""
+    t = str(text or "").strip()
+    if "=" in t or t == D.NEVER_WORD:
+        return D.parse(t)
+    return None
+
+
+def dest_overrides(rows):
+    """{手順の名前: 組のリスト}。名簿（F.ASSIGNABLE）の手順で「出す条件」が読めて、休みでない行だけ。"""
+    from . import easy_step_numbers as N
+    out = {}
+    for n, r in rows.items():
+        sid = N.step_of(n)
+        if sid in F.ASSIGNABLE and str(r.get("出す条件", "")).strip() and r.get("状態", "").strip() != "休み":
+            g = D.read_text(r.get("出す条件", ""))
+            if g is not None:
+                out[sid] = g
+    return out
+
+
 def added_specs(rows):
     """行（{番号: 行}）から、足した手順の仕様（easy_flow.set_added_steps に渡す）を作る。"""
     from . import easy_step_numbers as N
@@ -556,6 +592,7 @@ def added_specs(rows):
         an, side = parse_place(r.get("場所", ""))
         out.append({"number": n, "kind": r["足した手順の種類"], "anchor": N.step_of(an) if an else None, "side": side,
                     "tags": [t for t in r.get("出す条件", "").replace("、", ",").split(",") if t.strip() in F.ADDED_TAGS and t.strip()],
+                    "dest": _new_dest(r.get("出す条件", "")),
                     "title": r["題"].strip(), "lines": [x for x in _cells(r, "文", NLINES) if x], "why": r.get("なぜ", "").strip(),
                     "state": r.get("状態", "").strip()})
     for sp in out:
@@ -585,6 +622,14 @@ def validate_added(row, rows_all):
         out.append("入れる場所（どの手順の前・後か）を選んでください")
     elif sid == "home":
         out.append("ホームの前には入れられません")
+    cond = str(row.get("出す条件", "")).strip()
+    if "=" in cond or cond == D.NEVER_WORD:           # 新しい書き方（仲間=札）
+        g = D.parse(cond)
+        if g is None:
+            out.append("決まっていない条件が入っています")
+        elif D.never_matches(g):
+            out.append("この出し先では、どんなときにも出ません")
+        return out
     tags = [t for t in row.get("出す条件", "").replace("、", ",").split(",") if t.strip()]
     if len(tags) > 2:
         out.append("出す条件は2つまでです")

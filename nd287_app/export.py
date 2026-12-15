@@ -126,11 +126,30 @@ def result_rows(summary, judgements=None):
     return series_rows(summary) + misc_rows(summary, judgements)
 
 
-def save_csv(path, data, summary, meta=None, judgements=None):
+def write_record_section(writer, record):
+    """いちばん後ろに「作業の記録」を足す。record が空なら何も足さない。書けなくても保存は止めない。"""
+    if not record:
+        return
+    try:
+        from . import work_record
+        work_record.write_section(writer, record)
+    except Exception:
+        pass
+
+
+def load_record(path):
+    """保存したCSVの「作業の記録」を [(区分, 項目, 値)] で返す。区画の無い古いCSVは []。"""
+    from . import work_record
+    return work_record.read_section(_read_rows(path))
+
+
+def save_csv(path, data, summary, meta=None, judgements=None, record=None):
     """測定生データと結果サマリを1つのCSVに保存する。
 
     meta: 型式・機番・日付・名前・測定温度・測定条件などの dict（ロード時に復元される）
     judgements: judgement_texts() の返り値（結果サマリに含めて保存）
+    record: work_record.collect() の返り値。ファイルのいちばん後ろに「作業の記録」の区画として足す
+            （読み戻しは「項目」の行で止まるので、足しても今までの読み方は壊れない）
     """
     with open(path, "w", newline="", encoding="cp932", errors="replace") as f:
         w = csv.writer(f)
@@ -151,6 +170,7 @@ def save_csv(path, data, summary, meta=None, judgements=None):
         w.writerow(["項目", "値"])
         for item, value in result_rows(summary, judgements):
             w.writerow([item, value])
+        write_record_section(w, record)
 
 
 def repeat_result_rows(rsum):
@@ -173,7 +193,7 @@ def repeat_result_rows(rsum):
     return rows
 
 
-def save_repeat_csv(path, points, data, rsum, meta=None):
+def save_repeat_csv(path, points, data, rsum, meta=None, record=None):
     """再現性測定の生データと結果サマリをCSVに保存する。
 
     points/data: RepeatabilitySequence の points / data
@@ -197,6 +217,7 @@ def save_repeat_csv(path, points, data, rsum, meta=None):
         w.writerow(["項目", "値"])
         for item, value in repeat_result_rows(rsum):
             w.writerow([item, value])
+        write_record_section(w, record)
 
 
 def _read_rows(path):

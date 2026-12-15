@@ -546,7 +546,8 @@ class TestEasyStep(TestHost):
             for panel, label in ((w.suffix_panel, w.lbl_save_name), (dlg._suffix_panel, dlg._save_name_lbl)):
                 suf = panel.picker.suffix()
                 self.assertEqual(suf, w.suffix_sel.suffix())
-                self.assertTrue(label.text().startswith(f"保存する名前: 555{suf}（"), (label.text(), suf))
+                mark = "_傾斜" if w.is_tilt() else ""         # 傾斜のCSVは名前の最後に「_傾斜」が付く（表示も同じにする）
+                self.assertTrue(label.text().startswith(f"保存する名前: 555{suf}{mark}（"), (label.text(), suf))
                 self.assertIn(f"末尾: {suf or '（なし）'}", panel.picker.lbl.text())
         check()
         dlg._suffix_panel.picker._clicked(2, 1)                    # 傾斜単品

@@ -151,25 +151,62 @@ if __name__ == "__main__":
 class TestMachineInPages(unittest.TestCase):
     """「機械に入れる」の中の頁（No.301〜）。"""
 
-    def test_every_page_is_in_some_route_and_order_matches_back_table(self):
+    def test_pages_come_from_the_real_transition_function(self):
         import re
+        from nd287_app import easy_machine_pages as MP
         src = (Path(__file__).resolve().parent.parent / "nd287_app" / "easy_machine_in_ui.py").read_text(encoding="utf-8")
         pages = re.search(r"^PAGES = \((.*?)\)", src, re.M).group(1).replace('"', "").replace(" ", "").split(",")
-        back = dict(re.findall(r'"(\w+)": "(\w+)"', re.search(r"^BACK = \{(.*?)\}", src, re.M).group(1)))
+        self.assertEqual(sorted(MP.PAGES), sorted(pages))                       # 頁の名前が画面と同じ
         seen = set()
-        for name, order in R.MACHINE_IN_ORDER.items():
-            seen |= set(order)
-            for i, pg in enumerate(order):
-                b = back.get(pg)
-                if pg in ("how", "order") or b in ("how", "order"):
-                    continue                                              # 「何で回すか」が先の流れ（_how_first_on）では、この2頁の前後が BACK と逆
-                if b and b in order:
-                    self.assertLess(order.index(b), i, (name, pg, b))      # 「ひとつ前」が、並びの前にある
-        self.assertEqual(seen, set(pages))                                  # 抜けた頁・余った頁が無い
+        for key in ("unit", "temp", "drive", "other"):
+            for hf in (True, False):
+                for sk in (True, False):
+                    seen |= set(MP.run(key, how_first=hf, set_kind=sk))
+        self.assertEqual(seen, set(pages))                                      # 抜けた頁・余った頁が無い
         for pg in pages:
             self.assertIn("page:" + pg, S.PAGE_BASE)
             self.assertIsNotNone(N.number("page:" + pg))
 
+    def test_screen_uses_the_function_for_every_simple_transition(self):
+        """画面のコードに、移り先を直書きした _go("頁") が残っていない（残るのは「もどる」と最初の頁だけ）。"""
+        import re
+        root = Path(__file__).resolve().parent.parent / "nd287_app"
+        left = []
+        for f in ("easy_machine_in_ui.py", "easy_manual_ui.py"):
+            for i, ln in enumerate((root / f).read_text(encoding="utf-8").splitlines(), 1):
+                m = re.search(r'self\._go\("(\w+)"\)', ln)
+                if m and "もどる" not in ln and "選び直す" not in ln:
+                    left.append((f, i, m.group(1)))
+        # 残っていてよいのは、機械の読み・状態で決まる分かれ目（決まった移り先を持たないもの）
+        self.assertLessEqual(len(left), 12, left)
+
+    def test_real_routes_match_expected_orders(self):
+        self.assertEqual(R.pages_for("manual"), ["how", "order", "mparams", "mprog"])
+        self.assertEqual(R.pages_for("drive"), ["how", "order", "drive", "dprog"])
+        c = R.pages_for("connect")
+        self.assertEqual(c[:4], ["how", "order", "kind", "motor"])
+        self.assertEqual(c[-4:], ["decide", "write", "power", "prog"])
+
     def test_page_base_text_obeys_rules(self):
         for sid in S.PAGE_BASE:
             self.assertEqual(S.validate(sid, {}), [], sid)
+
+
+class TestRequests(unittest.TestCase):
+    def test_add_close_roundtrip(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_steps_store as S
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "頼み.csv"
+            S.add_request(p, 12, "  写真が\n古い ", "田中", "PC1", "2026-12-15 10:00")
+            S.add_request(p, 12, "字が小さい", "", "PC2", "2026-12-15 10:05")
+            self.assertEqual(len(S.open_requests(p)[12]), 2)
+            self.assertEqual(S.open_requests(p)[12][0]["頼み"], "写真が 古い")
+            with self.assertRaises(ValueError):
+                S.add_request(p, 12, "  ", "", "PC", "x")
+            with self.assertRaises(ValueError):
+                S.add_request(p, 12, "あ" * 121, "", "PC", "x")
+            self.assertEqual(S.close_request(p, 12, "t", "PC1", "管理"), 2)
+            self.assertEqual(S.open_requests(p), {})
+            self.assertEqual(len(S.load_requests(p)), 2)       # 行は消さない

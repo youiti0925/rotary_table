@@ -166,3 +166,81 @@ class TestCards(unittest.TestCase):
         self.assertEqual(easy_words.card("graph")["title"], "グラフを読むコツ")
         self.assertEqual(easy_words.CARDS["graph"]["title"], "グラフの見方")         # 元の文はコードに残る
         self.assertEqual(easy_words.card("graph")["art"], easy_words.CARDS["graph"]["art"])
+
+
+class TestPhotoMarks(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow
+        easy_flow.set_added_steps([])
+
+    def test_marks_roundtrip_and_burn_only_on_copy(self):
+        from nd287_app import easy_photo_marks as PM
+        txt = "o:0.500,0.400,0.100;a:0.200,0.300,0.600,0.700;n:1,0.400,0.200"
+        self.assertEqual(S.format_marks(S.parse_marks(txt)), txt)
+        self.assertEqual(S.parse_marks("o:2,2,1;z:1"), [])               # 範囲の外・知らない種類は捨てる
+        d = Path(tempfile.mkdtemp())
+        img = QtGui.QImage(400, 300, QtGui.QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        src = d / "a.png"
+        img.save(str(src))
+        out = PM.marked_path(src, S.parse_marks(txt))
+        self.assertNotEqual(out, src)
+        self.assertEqual(QtGui.QImage(str(src)).pixel(200, 120), 0xFFFFFFFF)           # 元の写真は変わらない
+        self.assertNotEqual(QtGui.QImage(str(out)).pixel(240, 120), 0xFFFFFFFF)        # 丸の線（x=0.5・y=0.4 から半径 0.1×400=40 だけ右）に橙が乗る
+        self.assertEqual(PM.marked_path(src, []), src)
+
+    def test_edit_marks_publish_and_show_in_run(self):
+        from nd287_app import easy_flow as F
+        d = Path(tempfile.mkdtemp())
+        img = QtGui.QImage(400, 300, QtGui.QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        (d / "はじめて写真").mkdir()
+        img.save(str(d / "はじめて写真" / "p.jpg"))
+        dlg = U.EditDialog({"admin_password": "pw"}, d, start_step="dial_mem")
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.lw_photos.addItem("p.jpg")
+        dlg._pmarks = ["o:0.500,0.400,0.100"]
+        dlg._save_draft()
+        dlg._publish()
+        row = S.load(dlg.shared_file)[N.number("dial_mem")]
+        self.assertEqual(row["写真の印1"], "o:0.500,0.400,0.100")
+        v = S.view("dial_mem", row)
+        self.assertEqual(v["photo_marks"][0][0]["t"], "o")
+        ov = S.overrides("dial_mem", row)
+        self.assertEqual(ov["photo_marks"], v["photo_marks"])
+
+    def test_mark_canvas_tools(self):
+        img = QtGui.QImage(200, 100, QtGui.QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        c = U.MarkCanvas(img, [])
+        c.marks.append(c._build((0.5, 0.5), (0.6, 0.5)))                  # 丸
+        c.tool = "a"
+        c.marks.append(c._build((0.1, 0.1), (0.5, 0.5)))
+        c.tool = "n"
+        c.marks.append(c._build((0.9, 0.9), (0.9, 0.9)))
+        self.assertEqual([m["t"] for m in c.marks], ["o", "a", "n"])
+        c.undo()
+        self.assertEqual(len(c.marks), 2)
+
+
+class TestRequestsUi(unittest.TestCase):
+    def test_non_admin_can_ask_and_admin_sees_mark(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_steps_store as S, easy_edit_ui as U
+        with tempfile.TemporaryDirectory() as d:
+            st = {"admin_password": "pw"}
+            dlg = U.EditDialog(st, Path(d))
+            self.assertFalse(dlg.who)
+            n = dlg.cur and __import__("nd287_app.easy_step_numbers", fromlist=["x"]).number(dlg.cur)
+            S.add_request(dlg.req_file, n, "ここが分かりにくい", "A", "PC", "t")
+            dlg.reqs = S.open_requests(dlg.req_file)
+            dlg._refresh_req_buttons()
+            self.assertIn("ここが分かりにくい", dlg.lb_req.text())
+            self.assertTrue(dlg.b_req.isEnabled())
+            self.assertFalse(dlg.b_req_done.isVisibleTo(dlg))
+            self.assertIn("頼み1件", "".join(dlg._marks(dlg.cur)))
+            dlg.who = "管理"
+            dlg._request_done()
+            self.assertEqual(dlg.reqs, {})

@@ -149,7 +149,8 @@ class ManualPagesMixin:
         self.b_main.setEnabled(all(cb.isChecked() for cb in getattr(self, "_mp_checks", [])) and not self._busy)
 
     def _mp_skip_marks(self):
-        self._go("mprog")
+        from . import easy_machine_pages as MP
+        self._go(MP.after("mparams"))
 
     # ---------------------------------------------------------------- プログラムを手で打つ頁
     # ---------------------------------------------------------------- 駆動装置: エリア → 入っているプログラムを選ぶ

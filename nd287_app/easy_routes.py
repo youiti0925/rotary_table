@@ -122,18 +122,18 @@ def unlabeled(routes=("connect", "manual", "drive"), option_sets=((), ("tilt",),
     return sorted(s for s in varying if s not in COND_LABELS and s not in pre_done())
 
 
-# 「機械に入れる」の中の頁の順。**手で書いた順**（頁の順は easy_machine_in_ui の画面のコードの中にあり、画面なしで回せない。
-# 流れ図には「手で書いた順」と印を付けて出す）。BACK（ひとつ前の表）と食い違わないことは試験が見る。
-MACHINE_IN_ORDER = {
-    "connect": ["how", "order", "kind", "motor", "unit", "connect", "decide", "write", "power", "prog"],
-    "manual": ["how", "order", "mparams", "mprog"],
-    "drive": ["how", "order", "kind", "drive", "dprog"],
-}
+# 「機械に入れる」の中の頁の順は、画面と同じ関数（easy_machine_pages）を回して作る（2026-12-15。以前は手で書いた順だった）。
+HOW_KEY = {"connect": "unit", "manual": "other", "drive": "drive"}
 ROUTE_PAGES = {"connect": "connect", "manual": "manual", "drive": "drive"}
 PAGE_COND = {"motor": "仮モーターで回すときだけ", "kind": "測り方を決めていないときだけ", "power": "電源の入れ直しが要るとき・書いたあと",
              "mparams": "パラメータを手で打つとき", "dprog": "駆動装置のプログラムを選ぶとき"}
 
 
 def pages_for(route):
-    """その道で「機械に入れる」の中に出る頁（名前の並び。手で書いた順）。"""
-    return list(MACHINE_IN_ORDER.get(ROUTE_PAGES.get(route, route), []))
+    """その道で「機械に入れる」の中に出る頁（名前の並び。本物の移り先の関数を回した結果）。
+    つなぐ道には、仮モーターのときだけ出る頁（motor）も入れる（PAGE_COND で「仮モーターで回すときだけ」と印を付ける）。"""
+    from . import easy_machine_pages as MP
+    pages = MP.run(HOW_KEY.get(route, route))
+    if route == "connect":
+        pages = list(dict.fromkeys(pages[:pages.index("unit")] + [p for p in MP.run("temp") if p == "motor"] + pages[pages.index("unit"):]))
+    return pages

@@ -23,11 +23,12 @@ NLINES, NEXTRA, NPHOTO = 6, 2, 3
 
 FIELDS = (["番号", "題"] + ["文%d" % i for i in range(1, NLINES + 1)] + ["ひとこと%d" % i for i in range(1, NEXTRA + 1)]
           + ["なぜ"] + ["写真%d" % i for i in range(1, NPHOTO + 1)] + ["写真の説明%d" % i for i in range(1, NPHOTO + 1)]
-          + ["先に出すもの", "状態", "足した手順の種類", "場所", "出す条件", "直した人", "日時", "PC", "元の文の印"])
+          + ["写真の印%d" % i for i in range(1, NPHOTO + 1)] + ["先に出すもの", "状態", "足した手順の種類", "場所", "出す条件", "直した人", "日時", "PC", "元の文の印"])
 DRAFT_FIELDS = FIELDS + ["元の行の日時"]         # 下書きを始めたときに共有にあった行の日時（出すときの食い違い検出用）
 HISTORY_HEAD = ("日時", "人", "PC", "番号", "項目", "前", "後")
 EDITABLE = (["題"] + ["文%d" % i for i in range(1, NLINES + 1)] + ["ひとこと%d" % i for i in range(1, NEXTRA + 1)] + ["なぜ"]
-            + ["写真%d" % i for i in range(1, NPHOTO + 1)] + ["写真の説明%d" % i for i in range(1, NPHOTO + 1)] + ["先に出すもの"])
+            + ["写真%d" % i for i in range(1, NPHOTO + 1)] + ["写真の説明%d" % i for i in range(1, NPHOTO + 1)]
+            + ["写真の印%d" % i for i in range(1, NPHOTO + 1)] + ["先に出すもの"])
 
 ADDED_COLS = ("足した手順の種類", "場所", "出す条件", "状態")
 
@@ -183,6 +184,37 @@ def _cells(row, prefix, n):
     return [row.get("%s%d" % (prefix, i), "").strip() for i in range(1, n + 1)]
 
 
+# 写真の上の印（丸・矢印・番号）。写真には焼き込まず、位置（0〜1の割合）を表に持つ（やり直せるように）。
+# 書き方: "o:x,y,r;a:x1,y1,x2,y2;n:番号,x,y"（o=丸 a=矢印 n=番号の丸）
+def parse_marks(text):
+    out = []
+    for part in str(text or "").split(";"):
+        kind, _, vals = part.strip().partition(":")
+        try:
+            v = [float(x) for x in vals.split(",")]
+        except ValueError:
+            continue
+        if kind == "o" and len(v) == 3:
+            out.append({"t": "o", "x": v[0], "y": v[1], "r": v[2]})
+        elif kind == "a" and len(v) == 4:
+            out.append({"t": "a", "x": v[0], "y": v[1], "x2": v[2], "y2": v[3]})
+        elif kind == "n" and len(v) == 3:
+            out.append({"t": "n", "n": int(v[0]), "x": v[1], "y": v[2]})
+    return [m for m in out if all(0.0 <= m[k] <= 1.0 for k in ("x", "y") if k in m)][:20]
+
+
+def format_marks(marks):
+    out = []
+    for m in marks or []:
+        if m["t"] == "o":
+            out.append("o:%.3f,%.3f,%.3f" % (m["x"], m["y"], m["r"]))
+        elif m["t"] == "a":
+            out.append("a:%.3f,%.3f,%.3f,%.3f" % (m["x"], m["y"], m["x2"], m["y2"]))
+        elif m["t"] == "n":
+            out.append("n:%d,%.3f,%.3f" % (m["n"], m["x"], m["y"]))
+    return ";".join(out)
+
+
 def view(step_id, row=None):
     """画面に出す中身。row=直した行（無ければ元の文）。
     {"title","lines","extra","why","photos":[(名前,説明)],"photo_first","stale","edited"}。"""
@@ -195,7 +227,9 @@ def view(step_id, row=None):
     photos = [(n, caps[i]) for i, n in enumerate(_cells(row, "写真", NPHOTO)) if n]
     stale = bool(row.get("元の文の印", "").strip()) and row.get("元の文の印", "").strip() != fingerprint(step_id)
     edited = any(row.get(k, "").strip() for k in EDITABLE)
-    return {"title": title, "lines": lines or b["lines"], "extra": [x for x in _cells(row, "ひとこと", NEXTRA) if x],
+    marks = [parse_marks(x) for x in _cells(row, "写真の印", NPHOTO)]
+    pm = [marks[i] for i, n in enumerate(_cells(row, "写真", NPHOTO)) if n]
+    return {"photo_marks": pm, "title": title, "lines": lines or b["lines"], "extra": [x for x in _cells(row, "ひとこと", NEXTRA) if x],
             "why": why, "photos": photos, "photo_first": row.get("先に出すもの", "").strip() == "写真",
             "stale": stale and edited, "edited": edited}
 
@@ -349,6 +383,77 @@ def requests_path(settings=None, app_dir=None):
     return master_path(settings, app_dir, "はじめて手順_頼み.csv")
 
 
+# 「ここを直してほしい」の頼み（管理者でなくても書ける）。先頭3列が 番号・日時・PC＝shared_sync が行ごとに合わせられる
+REQ_FIELDS = ("番号", "日時", "PC", "頼んだ人", "頼み", "済")
+MAX_REQ = 120
+
+
+def load_requests(path):
+    """[{番号(int), 日時, PC, 頼んだ人, 頼み, 済}] 古い順。無い・読めない行は飛ばす。"""
+    p = Path(path)
+    if not p.exists():
+        return []
+    try:
+        text = _decode(p.read_bytes())
+    except OSError:
+        return []
+    out = []
+    for r in csv.DictReader(io.StringIO(text)):
+        n = str(r.get("番号", "")).strip()
+        if n.isdigit():
+            d = {k: str(r.get(k, "") or "") for k in REQ_FIELDS}
+            d["番号"] = int(n)
+            out.append(d)
+    return out
+
+
+def _save_requests(path, rows):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(REQ_FIELDS)
+        for r in rows:
+            w.writerow([r.get(k, "") for k in REQ_FIELDS])
+    tmp.replace(p)
+
+
+def add_request(path, number, text, who, pc, when):
+    """頼みを1行足す（消さない）。空・長すぎは ValueError。"""
+    text = " ".join(str(text).split())
+    if not text:
+        raise ValueError("頼みの文が空です")
+    if len(text) > MAX_REQ:
+        raise ValueError("頼みは%d字までです（今 %d字）" % (MAX_REQ, len(text)))
+    rows = load_requests(path)
+    rows.append({"番号": int(number), "日時": when, "PC": pc, "頼んだ人": (who or "").strip(), "頼み": text, "済": ""})
+    _save_requests(path, rows)
+    return rows
+
+
+def close_request(path, number, when, pc, by):
+    """その番号の未済の頼みを全部「済」にする（行は残す）。直した件数を返す。"""
+    rows = load_requests(path)
+    k = 0
+    for r in rows:
+        if r["番号"] == int(number) and not r["済"]:
+            r["済"] = "%s %s" % (when, by)
+            k += 1
+    if k:
+        _save_requests(path, rows)
+    return k
+
+
+def open_requests(path):
+    """{番号: [未済の頼み,…]}"""
+    out = {}
+    for r in load_requests(path):
+        if not r["済"]:
+            out.setdefault(r["番号"], []).append(r)
+    return out
+
+
 # ------------------------------------------------------------------ 本番の画面（easy_mode）が使う
 # アプリが文をその場で作る手順（設計 §1-3）。題・文は作り直すので直せない。ひとこと・なぜ・写真だけ使う（差し込み式にするのは段5）
 APP_MADE = ("axis_on", "axis_off", "jog_origin", "prog_select", "result", "summary", "view_result", "finish", "rz_plan",
@@ -391,6 +496,7 @@ def overrides(step_id, row):
             "extra": [x for x in _cells(row, "ひとこと", NEXTRA) if x],
             "why": row.get("なぜ", "").strip() or None,
             "photos": [(n, caps) for n, caps in view(step_id, row)["photos"]],
+            "photo_marks": view(step_id, row)["photo_marks"],
             "photo_first": row.get("先に出すもの", "").strip() == "写真"}
 
 

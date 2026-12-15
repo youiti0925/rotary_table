@@ -77,6 +77,106 @@ def add_photo(src, dest_dir, number, pc, now=None):
     return name
 
 
+class MarkCanvas(QtWidgets.QLabel):
+    """写真の上に、丸（押して引っぱる）・矢印（始めから終わりまで引く）・番号（押す）を置く。位置は 0〜1 の割合で持つ。"""
+
+    def __init__(self, image, marks, parent=None):
+        super().__init__(parent)
+        self.src = image
+        self.marks = list(marks)
+        self.tool = "o"
+        self.drag = None
+        self.setCursor(QtCore.Qt.CrossCursor)
+        self.setFixedSize(image.size())
+        self._paint()
+
+    def _paint(self, extra=None):
+        from . import easy_photo_marks
+        img = self.src.copy()
+        easy_photo_marks.draw(img, self.marks + ([extra] if extra else []))
+        self.setPixmap(QtGui.QPixmap.fromImage(img))
+
+    def _pos(self, e):
+        p = e.position()
+        return min(1.0, max(0.0, p.x() / self.width())), min(1.0, max(0.0, p.y() / self.height()))
+
+    def _build(self, a, b):
+        base = max(self.width(), self.height())
+        if self.tool == "o":
+            r = ((a[0] - b[0]) ** 2 * self.width() ** 2 + (a[1] - b[1]) ** 2 * self.height() ** 2) ** 0.5 / base
+            return {"t": "o", "x": a[0], "y": a[1], "r": max(0.02, r)}
+        if self.tool == "a":
+            return {"t": "a", "x": a[0], "y": a[1], "x2": b[0], "y2": b[1]}
+        return {"t": "n", "n": 1 + sum(1 for m in self.marks if m["t"] == "n"), "x": a[0], "y": a[1]}
+
+    def mousePressEvent(self, e):
+        self.drag = self._pos(e)
+        if self.tool == "n":
+            self.marks.append(self._build(self.drag, self.drag))
+            self.drag = None
+            self._paint()
+
+    def mouseMoveEvent(self, e):
+        if self.drag and self.tool in ("o", "a"):
+            self._paint(self._build(self.drag, self._pos(e)))
+
+    def mouseReleaseEvent(self, e):
+        if self.drag and self.tool in ("o", "a"):
+            b = self._pos(e)
+            if abs(b[0] - self.drag[0]) + abs(b[1] - self.drag[1]) > 0.01 or self.tool == "o":
+                self.marks.append(self._build(self.drag, b if self.tool == "a" or abs(b[0] - self.drag[0]) > 0.005 else (self.drag[0] + 0.06, self.drag[1])))
+            self.drag = None
+            self._paint()
+
+    def undo(self):
+        if self.marks:
+            self.marks.pop()
+            self._paint()
+
+    def clear_all(self):
+        self.marks = []
+        self._paint()
+
+
+class MarkDialog(QtWidgets.QDialog):
+    """写真に印をつける（丸・矢印・番号）。写真そのものは変えない。"""
+
+    def __init__(self, photo_path, marks_text, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("写真に印をつける")
+        img = QtGui.QImage(str(photo_path))
+        if img.width() > 760 or img.height() > 440:
+            img = img.scaled(760, 440, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
+        lay = QtWidgets.QVBoxLayout(self)
+        bar = QtWidgets.QHBoxLayout()
+        self.canvas = MarkCanvas(img, S.parse_marks(marks_text))
+        grp = QtWidgets.QButtonGroup(self)
+        for key, name in (("o", "丸（押して引っぱる）"), ("a", "矢印（始めから終わりまで引く）"), ("n", "番号（押す）")):
+            r = QtWidgets.QRadioButton(name)
+            r.setChecked(key == "o")
+            r.toggled.connect(lambda on, k=key: on and setattr(self.canvas, "tool", k))
+            grp.addButton(r)
+            bar.addWidget(r)
+        bar.addStretch(1)
+        b1 = QtWidgets.QPushButton("ひとつ消す")
+        b1.clicked.connect(self.canvas.undo)
+        b2 = QtWidgets.QPushButton("全部消す")
+        b2.clicked.connect(self.canvas.clear_all)
+        bar.addWidget(b1)
+        bar.addWidget(b2)
+        lay.addLayout(bar)
+        lay.addWidget(self.canvas, 0, QtCore.Qt.AlignCenter)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.button(QtWidgets.QDialogButtonBox.Ok).setText("この印にする")
+        bb.button(QtWidgets.QDialogButtonBox.Cancel).setText("やめる")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def marks_text(self):
+        return S.format_marks(self.canvas.marks)
+
+
 class PreviewDialog(QtWidgets.QDialog):
     """この文で見る（はじめてモードの手順の見え方に近い形。機械にはつながない）。"""
 
@@ -94,8 +194,10 @@ class PreviewDialog(QtWidgets.QDialog):
             lb.setWordWrap(True)
             lb.setStyleSheet("font-size:17px; color:#17212B;")
             lay.addWidget(lb)
-        for name, cap in v["photos"]:
-            p = QtGui.QPixmap(str(Path(photo_dir) / name))
+        from . import easy_photo_marks
+        pmarks = list(v.get("photo_marks") or []) + [[]] * 3
+        for i, (name, cap) in enumerate(v["photos"]):
+            p = QtGui.QPixmap(str(easy_photo_marks.marked_path(Path(photo_dir) / name, pmarks[i])))
             if p.isNull():
                 lay.addWidget(QtWidgets.QLabel("（写真 %s が見つかりません）" % name))
                 continue
@@ -181,8 +283,11 @@ class EditDialog(QtWidgets.QDialog):
         self.cur = start_step or "start1"
         self.pending = {}                               # 手順の名前 → 画面で直している最中の行（まだ下書きに入れていない）
         self._loading = False
+        self._pmarks = []
         self.shared = S.load(self.shared_file)
         self.drafts = S.load(self.draft_file)
+        self.req_file = S.requests_path(self.settings, self.app_dir)
+        self.reqs = S.open_requests(self.req_file)
         self._sync_added()
         self._build()
         self._refresh_flow()
@@ -227,6 +332,15 @@ class EditDialog(QtWidgets.QDialog):
         self.b_admin.setObjectName("plain")
         self.b_admin.clicked.connect(self._admin)
         top.addWidget(self.b_admin)
+        self.b_req = QtWidgets.QPushButton("ここを直してほしい…")
+        self.b_req.setObjectName("plain")
+        self.b_req.setToolTip("開いている手順について、直してほしい所を一言書いて管理者に伝えます（誰でも書けます）")
+        self.b_req.clicked.connect(self._request)
+        top.addWidget(self.b_req)
+        self.b_req_done = QtWidgets.QPushButton("頼みを済にする")
+        self.b_req_done.setObjectName("plain")
+        self.b_req_done.clicked.connect(self._request_done)
+        top.addWidget(self.b_req_done)
         root.addLayout(top)
         self.chap_row = QtWidgets.QHBoxLayout()
         root.addLayout(self.chap_row)
@@ -286,7 +400,11 @@ class EditDialog(QtWidgets.QDialog):
         self.b_photo_del = QtWidgets.QPushButton("写真を外す")
         self.b_photo_del.setObjectName("plain")
         self.b_photo_del.clicked.connect(self._del_photo)
+        self.b_mark = QtWidgets.QPushButton("印をつける…")
+        self.b_mark.setObjectName("plain")
+        self.b_mark.clicked.connect(self._mark_photo)
         col.addWidget(self.b_photo)
+        col.addWidget(self.b_mark)
         col.addWidget(self.b_photo_del)
         ph.addLayout(col)
         lay.addWidget(QtWidgets.QLabel("写真（3枚まで）"))
@@ -329,6 +447,10 @@ class EditDialog(QtWidgets.QDialog):
         self.lb_check = QtWidgets.QLabel()
         self.lb_check.setWordWrap(True)
         lay.addWidget(self.lb_check)
+        self.lb_req = QtWidgets.QLabel()
+        self.lb_req.setWordWrap(True)
+        self.lb_req.setStyleSheet("color:#b45309;")
+        lay.addWidget(self.lb_req)
         lay.addStretch(1)
         r1 = QtWidgets.QHBoxLayout()
         self.b_preview = QtWidgets.QPushButton("この文で見る")
@@ -361,7 +483,7 @@ class EditDialog(QtWidgets.QDialog):
         self.lb_who.setWordWrap(True)
         lay.addWidget(self.lb_who)
         self._fields = (self.ed_title, self.ed_lines, self.ed_extra, self.ed_why, self.b_photo, self.b_photo_del, self.cmb_first,
-                        self.lw_photos)
+                        self.lw_photos, self.b_mark)
         return fr
 
     def _sd(self, sid):
@@ -479,13 +601,13 @@ class EditDialog(QtWidgets.QDialog):
         self.scroll.setWidget(host)
 
     def _pages_box(self, routes):
-        """「機械に入れる」の中の頁。道ごとに、手で書いた順で並べる（頁の順は画面のコードの中にあり、画面なしで回せないため。印を付ける）。"""
+        """「機械に入れる」の中の頁。道ごとに並べる（画面と同じ移り先の関数 easy_machine_pages を回した順）。"""
         w = QtWidgets.QFrame()
         w.setStyleSheet("QFrame{background:#F4F6F8; border:1px dashed #9AA6B2; border-radius:6px;}")
         v = QtWidgets.QVBoxLayout(w)
         v.setContentsMargins(6, 4, 6, 4)
         v.setSpacing(3)
-        cap = QtWidgets.QLabel("この箱の中の頁（手で書いた順。本物の動きとずれていたら、アプリの直しで合わせます）")
+        cap = QtWidgets.QLabel("この箱の中の頁（画面と同じ決め方で並べています。仮モーターの頁は、仮モーターのときだけ出ます）")
         cap.setObjectName("muted")
         cap.setStyleSheet("border:0;")
         v.addWidget(cap)
@@ -526,13 +648,15 @@ class EditDialog(QtWidgets.QDialog):
             marks.append("元の文が新しくなった")
         s = self._sd(sid)
         if sid in S.PAGE_BASE:
-            marks.append("機械に入れる中の頁（手で書いた順）")
+            marks.append("機械に入れる中の頁")
         if s.get("added"):
             marks.append("現場で足した手順")
         if s.get("detect") or s["kind"] in ("auto", "run", "input"):
             marks.append("アプリが決める手順")
         if n is None:
             marks.append("番号なし")
+        elif self.reqs.get(n):
+            marks.append("頼み%d件" % len(self.reqs[n]))
         return marks
 
     def _box(self, sid, branch):
@@ -617,6 +741,7 @@ class EditDialog(QtWidgets.QDialog):
         self.ed_extra.setPlainText("\n".join(v["extra"]))
         self.ed_why.setPlainText(v["why"])
         self.lw_photos.clear()
+        self._pmarks = [S.format_marks(m) for m in v["photo_marks"]]
         for name, cap in v["photos"]:
             self.lw_photos.addItem("%s | %s" % (name, cap) if cap else name)
         self.cmb_first.setCurrentIndex(1 if v["photo_first"] else 0)
@@ -637,6 +762,7 @@ class EditDialog(QtWidgets.QDialog):
             name, _, cap = self.lw_photos.item(i).text().partition("|")
             f["写真%d" % (i + 1)] = name.strip()
             f["写真の説明%d" % (i + 1)] = cap.strip()
+            f["写真の印%d" % (i + 1)] = self._pmarks[i] if i < len(self._pmarks) else ""
         f["先に出すもの"] = self.cmb_first.currentText() if self.cmb_first.currentText() == "写真" else ""
         if self._sd(self.cur).get("added"):
             row = self._row_of(self.cur) or {}
@@ -685,7 +811,7 @@ class EditDialog(QtWidgets.QDialog):
             w.setReadOnly(not can or fixed)
         for w in (self.ed_extra, self.ed_why):
             w.setReadOnly(not can or card)
-        for w in (self.b_photo, self.b_photo_del, self.cmb_first, self.lw_photos, self.b_add):
+        for w in (self.b_photo, self.b_photo_del, self.b_mark, self.cmb_first, self.lw_photos, self.b_add):
             w.setEnabled(can and not card)
         ok = can and not S.validate(self.cur, self._current_row()) if can else False
         self.b_draft.setEnabled(can)
@@ -693,6 +819,46 @@ class EditDialog(QtWidgets.QDialog):
         self.b_base.setEnabled(can)
         self.b_prev.setEnabled(can)
         self.b_admin.setText("直す（%s）" % self.who if self.who else "直す（管理者）")
+        self._refresh_req_buttons()
+
+    # ------------------------------------------------------------------ 「ここを直してほしい」の頼み
+    def _refresh_req_buttons(self):
+        n = N.number(self.cur)
+        mine = self.reqs.get(n, []) if n is not None else []
+        self.b_req.setEnabled(n is not None)
+        self.b_req_done.setVisible(bool(self.who))
+        self.b_req_done.setEnabled(bool(mine))
+        tip = "\n".join("・%s（%s %s）" % (r["頼み"], r["頼んだ人"] or "名前なし", r["日時"]) for r in mine)
+        self.b_req_done.setToolTip(tip or "この手順への頼みはありません")
+        self.lb_req.setText(("頼み %d件: " % len(mine) + " / ".join(r["頼み"] for r in mine)) if mine else "")
+
+    def _request(self):
+        n = N.number(self.cur)
+        if n is None:
+            return
+        name, ok = QtWidgets.QInputDialog.getText(self, "ここを直してほしい", "あなたの名前（空でもよい）:", text=self.who or "")
+        if not ok:
+            return
+        text, ok = QtWidgets.QInputDialog.getText(self, "ここを直してほしい", "No.%03d のどこをどう直してほしいか（%d字まで）:" % (n, S.MAX_REQ))
+        if not ok:
+            return
+        try:
+            S.add_request(self.req_file, n, text, name, self.pc, _now())
+        except ValueError as e:
+            QtWidgets.QMessageBox.warning(self, "ここを直してほしい", str(e))
+            return
+        self.reqs = S.open_requests(self.req_file)
+        self._refresh_req_buttons()
+        self._refresh_flow()
+
+    def _request_done(self):
+        n = N.number(self.cur)
+        if n is None or not self.who:
+            return
+        S.close_request(self.req_file, n, _now(), self.pc, self.who)
+        self.reqs = S.open_requests(self.req_file)
+        self._refresh_req_buttons()
+        self._refresh_flow()
 
     # ------------------------------------------------------------------ 手順を足す（段3）
     def _all_rows(self):
@@ -780,12 +946,34 @@ class EditDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.warning(self, "写真", str(e))
                 continue
             self.lw_photos.addItem(name)
+            self._pmarks.append("")
         self._check()
+
+    def _mark_photo(self):
+        r = self.lw_photos.currentRow()
+        if r < 0 and self.lw_photos.count():
+            r = 0
+        if r < 0:
+            QtWidgets.QMessageBox.information(self, "印をつける", "先に写真を足してください。")
+            return
+        name = self.lw_photos.item(r).text().partition("|")[0].strip()
+        f = S.photo_file(self.photo_dir, name)
+        if f is None:
+            QtWidgets.QMessageBox.warning(self, "印をつける", "写真のファイルが見つかりません: %s" % name)
+            return
+        while len(self._pmarks) <= r:
+            self._pmarks.append("")
+        dlg = MarkDialog(f, self._pmarks[r], self)
+        if dlg.exec() == QtWidgets.QDialog.Accepted:
+            self._pmarks[r] = dlg.marks_text()
+            self._check()
 
     def _del_photo(self):
         r = self.lw_photos.currentRow()
         if r >= 0:
             self.lw_photos.takeItem(r)           # 写真のファイルは消さない（前の版へ戻せるように）
+            if r < len(self._pmarks):
+                self._pmarks.pop(r)
             self._check()
 
     def _preview(self):

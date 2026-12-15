@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_client, focas_find, focas_ops
+from . import controllers, easy_art, easy_machine_in as M, easy_machine_pages as MP, first_unit, focas_client, focas_find, focas_ops
 from . import temp_motor as TM
 from . import wizard_programs as WP
 from .easy_manual_ui import ManualPagesMixin
@@ -661,7 +661,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
         pre0 = self.env.get("preset") or {}
         self._how_first_on = bool(self.env.get("how_first")) and not (pre0.get("query") or pre0.get("no_data") is not None)
-        self._go("how" if self._how_first_on else "order")
+        self._go(MP.first(self._how_first_on))
         if not self.sync:                                 # 型式でさがすための索引を、裏で作っておく（読むだけ。初回は数分）
             try:
                 from . import product_search as PS
@@ -793,7 +793,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         elif self.page == "kind":
             if self._semi_busy or self._kind_missing():
                 return
-            self._go("motor" if self.temp_on else "unit")
+            self._go(MP.after("kind", temp=self.temp_on))
         elif self.page == "motor":
             if not self._motor_ready():
                 return
@@ -809,15 +809,15 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             if self.unit and self.unit not in self.cand["units"]:
                 self.unit = ""
                 self.rd, self._rd_unit = None, ""
-            self._go("unit")
+            self._go(MP.after("motor"))
         elif self.page == "drive":
-            self._go("dprog")                                    # 駆動装置: 制御装置にプログラムは入っている。エリア→プログラムを選ぶ（2026-12-14 ゆうさん）
+            self._go(MP.after("drive"))                                    # 駆動装置: 制御装置にプログラムは入っている。エリア→プログラムを選ぶ（2026-12-14 ゆうさん）
         elif self.page == "unit":
             pa, pr = self._prep()
             if pa == "manual" and pr == "manual" and self.env.get("params_manual"):
                 self.env["params_manual"]()                  # 両方手で: 機械には書かない。号機・製品は残して次の手順へ
                 return
-            self._go("connect")
+            self._go(MP.after("unit"))
         elif self.page == "connect":
             if self.rd and self.rd.get("ok") and self._rd_unit == self.unit:
                 self._go("order" if not self.products else "decide")
@@ -846,7 +846,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             else:
                 self._do_check()
         elif self.page == "mparams":
-            self._go("mprog")
+            self._go(MP.after("mparams"))
         elif self.page in ("mprog", "dprog"):
             self.env["skip_machine"]()                           # 機械に書かない・送らない道の終わり（そのほか・駆動装置と同じ入口）
         elif self.page == "prog":
@@ -1001,9 +1001,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 w.setWordWrap(True)
                 w.setObjectName("why")
                 self.extra.insertWidget(0, w)
-            for name, cap in ov["photos"]:
+            from . import easy_photo_marks
+            marks = list(ov.get("photo_marks") or []) + [[]] * 3
+            for i, (name, cap) in enumerate(ov["photos"]):
                 f = SS.photo_file(Path(app_dir()) / "はじめて写真", name)
-                pm = QtGui.QPixmap(str(f)) if f else QtGui.QPixmap()
+                pm = QtGui.QPixmap(str(easy_photo_marks.marked_path(f, marks[i]))) if f else QtGui.QPixmap()
                 if not pm.isNull():
                     im = QtWidgets.QLabel()
                     im.setPixmap(pm.scaledToWidth(360, QtCore.Qt.SmoothTransformation))
@@ -2160,7 +2162,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         if getattr(self, "_how_first_on", False) and getattr(self, "_how_touched", False):
             self._how_choose(getattr(self, "_how_pre", "unit"))
             return
-        self._go("how")
+        self._go(MP.after("order", how_first=False))
 
     # ---------------------------------------------------------------- ② 何で回しますか（社内の号機／駆動装置／そのほか。案5）
     def _how_kinds(self):
@@ -2256,12 +2258,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self._prog_set_kind("セミ・モーター", self._prog_tilt_now())
             except Exception:
                 pass
-        if key == "drive":
-            self._go("drive")
-        elif self.env.get("set_kind") and self.env.get("chosen_kind_fn"):
-            self._go("kind")                                     # 社内の号機で測るときは、次に測定の種類と測り方を決める
-        else:
-            self._go("motor" if key == "temp" else "unit")       # 種類を選べない所（覚える先が無い）では、この頁は飛ばす
+        # 次の頁は easy_machine_pages が決める（流れ図と同じ関数）。社内の号機は、次に測定の種類と測り方を決める。
+        # 種類を選べない所（覚える先が無い）では、その頁は飛ばす
+        self._go(MP.after("how", key=key, set_kind=bool(self.env.get("set_kind") and self.env.get("chosen_kind_fn")),
+                          has_products=True, how_first=False))
 
     def _page_kind(self):
         """何で回すかを決めたあと: 測定の種類（モーター／フルクロ等）と測り方（登録）を決める。決めると「次へ」が押せる。"""
@@ -3173,7 +3173,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self.power_needed = self.power_needed or r.power_cycle
                 if r.ref_return and not self.ref_axes:
                     self.ref_axes = [""]
-                self._go("power")
+                self._go(MP.after("write"))
                 return
             self._render()
         self._spawn(work, done)
@@ -3305,7 +3305,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._prog_tilt, self._prog_choice = self.measure_tilt if self.two_axis() else None, None   # 製品の頁で選んだもの（聞き直さない）
         self._prog_axis = ""                     # パラメータを書かなかったとき、人が選んだ動かす軸
         self._prog_make_plan()
-        self._go("prog")
+        self._go(MP.after("power"))
 
     def _prog_axes(self):
         """測定プログラムで動かす軸の候補 [(種別, 軸の文字)]。書いた軸（rows）。書いていなければ、人が選んだ軸。"""

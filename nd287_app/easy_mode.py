@@ -3592,7 +3592,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _add_step_photos(self, sid, ov):
         """直した写真（2枚目以降は、右の列に並べる。1枚目は絵の場所に出す: _refresh の _step_photo_path）。"""
         self._step_photo = None
-        files = [(easy_steps_store.photo_file(self._step_photo_dir(), n), cap) for n, cap in ov["photos"]]
+        from . import easy_photo_marks
+        marks = list(ov.get("photo_marks") or []) + [[]] * 3
+        files = [(easy_steps_store.photo_file(self._step_photo_dir(), n), cap, marks[i]) for i, (n, cap) in enumerate(ov["photos"])]
+        files = [(easy_photo_marks.marked_path(p, mk) if p is not None else None, cap) for p, cap, mk in files]       # 印（丸・矢印・番号）を重ねる。元の写真は変えない
         files = [(p, cap) for p, cap in files if p is not None]
         if not files:
             return

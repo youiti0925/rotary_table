@@ -15,12 +15,13 @@ from PySide6 import QtCore, QtWidgets
 from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_client, focas_find, focas_ops
 from . import temp_motor as TM
 from . import wizard_programs as WP
+from .easy_manual_ui import ManualPagesMixin
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog", "mparams", "mprog", "dprog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
 STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
-            "write": "書く", "power": "書く", "prog": "プログラム"}
-BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide"}                 # ひとつ前
+            "write": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム", "dprog": "プログラム"}
+BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams", "dprog": "drive"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
 GREY = "color:#5A6876; font-size:12px;"
@@ -388,7 +389,7 @@ SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color
                 " border-radius:8px; padding:4px 12px;}")
 
 
-class MachineInPanel(QtWidgets.QWidget):
+class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
     """「機械に入れる」の画面一式。終わると finished(1) を出し、result() に結果を入れる。"""
     finished = QtCore.Signal(int)
     progress_sig = QtCore.Signal(str)
@@ -652,8 +653,11 @@ class MachineInPanel(QtWidgets.QWidget):
         return False
 
     def start(self):
-        """伝票番号から始める。すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
-        self._go("order")
+        """「何で回しますか」から始める（how_first。2026-12-14 ゆうさん）。伝票番号は、その答えに合わせて要る物だけ出す。
+        すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
+        pre0 = self.env.get("preset") or {}
+        self._how_first_on = bool(self.env.get("how_first")) and not (pre0.get("query") or pre0.get("no_data") is not None)
+        self._go("how" if self._how_first_on else "order")
         if not self.sync:                                 # 型式でさがすための索引を、裏で作っておく（読むだけ。初回は数分）
             try:
                 from . import product_search as PS
@@ -694,6 +698,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 out["backup_folder"] = str(self._bk["folder"])
         except Exception:
             pass
+        if getattr(self, "_dp_area", ""):
+            out["drive_area"], out["drive_program"] = self._dp_area, int(getattr(self, "_dp_program", 0) or 0)
+        out["params_written"] = bool(self._outcome.get("state") == "done" and self.job is not None and not self.params_skipped)   # 書いて読み戻しまで済んだ（1850〜1852 は 0 で書いた＝補正の確かめの頁は要らない）
+        out["manual_orig"] = {int(k): v for k, v in (getattr(self, "_mp_orig", None) or {}).items() if v}   # 手で 0 にする前に書き写した補正の元の値（あとしまつで打ち直す）
         out["kinds"] = [str(p.get("kind") or "") for p in (getattr(self, "products_all", None) or self.products or [])]   # 製品としての種別（1軸だけつないでも2軸の製品と覚える）
         try:
             out["query"] = self.e_seiban.text().strip() or str(self.seiban or "")       # 2軸のもう片方を測るとき、同じものを入れ直す（型式でさがして選んだときは、見つかった伝票番号）
@@ -753,10 +761,20 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._go("connect")
             return
         back = BACK.get(self.page)
+        if getattr(self, "_how_first_on", False):               # 先に聞く流れ: 「何で回しますか」は伝票番号の前
+            if self.page == "how":
+                return
+            if self.page == "order":
+                self._go("how")
+                return
+        if self.page == "mprog" and getattr(self, "_mp_from", "") in ("drive", "how"):
+            back = "drive" if self._mp_from == "drive" else "how"
         if self.page == "unit" and self.temp_on:        # 仮モーターを選んでから来た: ひとつ前は、仮モーターを選ぶ頁
             back = "motor"
         if back == "kind" and not (self.env.get("set_kind") and self.env.get("chosen_kind_fn")):
             back = "how"
+        if back == "how" and getattr(self, "_how_first_on", False):
+            back = "order"
         if back:
             self._go(back)
 
@@ -768,6 +786,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 return
             self._after_order()
         elif self.page == "how":
+            if getattr(self, "_how_first_on", False) and not self.products:
+                self._how_touched = True                         # 先に答えた。伝票番号（製品）が決まったら、その答えで先へ進む
+                self._go("order")
+                return
             self._how_choose(getattr(self, "_how_pre", "unit"))
         elif self.page == "kind":
             if self._semi_busy or self._kind_missing():
@@ -790,7 +812,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.rd, self._rd_unit = None, ""
             self._go("unit")
         elif self.page == "drive":
-            self.env["skip_machine"]()
+            self._go("dprog")                                    # 駆動装置: 制御装置にプログラムは入っている。エリア→プログラムを選ぶ（2026-12-14 ゆうさん）
         elif self.page == "unit":
             pa, pr = self._prep()
             if pa == "manual" and pr == "manual" and self.env.get("params_manual"):
@@ -824,6 +846,10 @@ class MachineInPanel(QtWidgets.QWidget):
                 self._enter_prog()
             else:
                 self._do_check()
+        elif self.page == "mparams":
+            self._go("mprog")
+        elif self.page in ("mprog", "dprog"):
+            self.env["skip_machine"]()                           # 機械に書かない・送らない道の終わり（そのほか・駆動装置と同じ入口）
         elif self.page == "prog":
             if self.prog_sent and M.prog_all_in(self.prog_plan, self.prog_rd["states"] if self.prog_rd else {}, self.prog_results):
                 self._finish()
@@ -934,11 +960,14 @@ class MachineInPanel(QtWidgets.QWidget):
         self._clear(self.extra)
         self._msg("")
         self.lbl_text.setStyleSheet("")
-        self._art_small(self.page in ("order", "how", "kind", "unit", "motor"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
+        self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog", "dprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
         self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
-        self.lbl_stage.setVisible(self.page != "drive")         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
-        self.b_prev.setVisible(self.page in BACK
+        self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog")
+                                  and not (getattr(self, "_how_first_on", False)
+                                           and (self.page == "how" or (self.page == "order" and getattr(self, "_how_pre", "") in ("drive", "other")))))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
+        self.b_prev.setVisible((self.page in BACK and not (self.page == "how" and getattr(self, "_how_first_on", False)))
+                               or (self.page == "order" and getattr(self, "_how_first_on", False))
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         self.lbl_text.setVisible(True)
         getattr(self, "_page_" + self.page)()
@@ -1057,8 +1086,8 @@ class MachineInPanel(QtWidgets.QWidget):
             self._btn("号機を選び直す", lambda: self._go("unit"), "back")
             if self.env.get("skip_machine"):
                 self._btn("機械に入れずに進む（もう入っている）", self.env["skip_machine"], "back")
-            if self.env.get("params_manual"):            # どうしてもつながらない: 手で打つ流れへ（洗い出し C10）
-                self._btn("つながらないので、パラメータは手で打つ", self.env["params_manual"], "back")
+            # どうしてもつながらない: LAN でつながずに手で打つ道へ（洗い出し C10。2026-12-14 画面にパラメータとプログラムを出して手で打つ）
+            self._btn("つながずに、画面を見て手で打つ（パラメータとプログラム）", self._manual_start, "back")
             self.b_main.setEnabled(False)
             return
         probe, alarms = rd["probe"], rd["alarms"]
@@ -1224,7 +1253,10 @@ class MachineInPanel(QtWidgets.QWidget):
             self.b_main.setEnabled(False)
             return
         self.lbl_title.setText("受注伝票番号を入れてください")
-        self.lbl_text.setText("型式は、製品のデータから自動で入ります。")
+        how = getattr(self, "_how_pre", "") if getattr(self, "_how_first_on", False) else ""
+        self.lbl_text.setText({"drive": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。",
+                               "other": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。"}.get(
+                                  how, "型式・モーター・機械に書く値は、製品のデータから自動で入ります。"))
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
         e.setMaximumWidth(340)
@@ -1968,6 +2000,11 @@ class MachineInPanel(QtWidgets.QWidget):
         return lines
 
     def _search(self):
+        if getattr(self, "e_seiban", None) is None or self.page != "order":      # 伝票番号の欄は「次の頁」。先に「何で回しますか」にいるときに呼ばれても落とさない
+            if self.page == "how":
+                self._main()
+            if getattr(self, "e_seiban", None) is None:
+                return
         sb = self.e_seiban.text().strip()
         if not sb:
             self._msg("受注伝票番号を入れてください", AMBER)
@@ -2020,7 +2057,8 @@ class MachineInPanel(QtWidgets.QWidget):
             other = list(getattr(self.planner, "other_systems", []) or [])
             if other:
                 self._msg(f"この番号の製品は {'・'.join(other)} 用です。ここ（FANUC の製品だけ）では機械に入れられません。"
-                          "下の「パラメータは手で打つ」で、パラメータ表（紙）を見ながら機械で打つ流れに切り替えます。", AMBER)
+                          "下の「型式でさがす」→「製品データなしで進む」で型式を入れると、測り方・規格は引けます。"
+                          "パラメータは、パラメータ表（紙）を見ながら機械で打ちます。", AMBER)
                 if self.env.get("params_manual"):        # 言うだけでなく、切り替えるボタンを出す（洗い出し A7）
                     self._btn("パラメータは手で打つ（この画面を閉じて進む）", self.env["params_manual"], "back")
             elif not getattr(self.planner, "data_folder_seen", lambda: True)():
@@ -2076,7 +2114,11 @@ class MachineInPanel(QtWidgets.QWidget):
             pass
 
     def _after_order(self):
-        """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。"""
+        """製品が決まった。合う号機の一覧を出す（選ぶのは人）。駆動装置で測るときは、号機を使わない頁へ。
+        先に「何で回しますか」に答えてあれば（how_first）、その答えで先へ進む。"""
+        if getattr(self, "_how_first_on", False) and getattr(self, "_how_touched", False):
+            self._how_choose(getattr(self, "_how_pre", "unit"))
+            return
         self._go("how")
 
     # ---------------------------------------------------------------- ② 何で回しますか（社内の号機／駆動装置／そのほか。案5）
@@ -2155,8 +2197,9 @@ class MachineInPanel(QtWidgets.QWidget):
         if self._busy or self._writing:
             return
         if key == "other":
-            self.env["skip_machine"]()
+            self._manual_start()                                 # 機械に書かない・送らない。画面を見て手で打つ頁へ（2026-12-14）
             return
+        self._manual_off()
         was = self.temp_on
         self.temp_on = key == "temp"
         if was != self.temp_on:                                # 号機の候補・決めた軸は、モーターが変われば作り直す
@@ -2968,6 +3011,9 @@ class MachineInPanel(QtWidgets.QWidget):
         self._semi_notes()
         for line in needs["lines"]:
             self._lab(line, AMBER)
+        zl = self._zero_lines(job["items"])
+        if zl:
+            self._lab(zl, GREY)
         from . import focas_ops
         emode = focas_ops.estop_mode()                       # 非常停止を押して書く（estop_only）／もどして書く（released_only）／どちらでも
         if emode == "released_only":
@@ -3009,6 +3055,16 @@ class MachineInPanel(QtWidgets.QWidget):
             self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
                       "全部を書き直します（書き終わった項目は同じ値なので変わりません）。"
                       "元に戻したいときは、書く前の控えから戻せます。", AMBER)
+
+    @staticmethod
+    def _zero_lines(items):
+        """書く表の「測るあいだ 0 にする物」（1850・1851・1852）。分割はバックラッシ補正を 0 にして測る決まりなので、書くときにまとめて 0 にする
+        （専用の確かめの頁は出さない。2026-12-14 ゆうさん）。0 になる行だけ「今の値 → 0」を出す。"""
+        rows = [it for it in items or [] if int(it["no"]) in (1850, 1851, 1852)]
+        if not rows:
+            return "測るあいだ 0 にする物（1850・1851・1852）: 機械の値がもう 0 なので、書きません。"
+        return "測るあいだ 0 にする物も、いっしょに書きます: " + "　".join(
+            f"N{int(it['no']):05d} {it.get('label') or ''} {it['old']} → {it['new']}" for it in rows)
 
     def _log_path(self):
         return self.settings.get("focas_write_log_csv") or None
@@ -3253,7 +3309,7 @@ class MachineInPanel(QtWidgets.QWidget):
                                       "programs": [], "slots": [], "allowed": [], "choice": "", "ambiguous": False,
                                       "tilt": bool(tilt_now)}
                     return
-            self.prog_plan = M.prog_plan(dict(self.settings, **(getattr(self, "_prog_custom", None) or {})),
+            self.prog_plan = M.prog_plan(self._prog_settings(),
                                          self._model(), [p["kind"] for p in self.products],
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),

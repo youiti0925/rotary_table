@@ -5,7 +5,9 @@ import unittest
 from nd287_app.fanuc import (
     DEFAULT_EOB,
     EOB_CRLF,
+    DIV_SUB_KEYS,
     FanucConfig,
+    division_sub_number,
     expected_signal_count,
     fmt_num,
     generate,
@@ -487,3 +489,43 @@ class TestMidFilePercentInProgram(unittest.TestCase):
                         wheel_end=360, worm_pitch=1.0, worm_range=2.0,
                         include_repeat=False)
         self.assertFalse(any("途中に %" in p for p in validate(text, cfg)))
+
+
+class TestDivisionSubs(unittest.TestCase):
+    """手で打つ用: 分割もサブ4本にする（2026-12-14 ゆうさん「サブプロ使う前提」）。動きと完了信号の回数は今の形と同じ。"""
+
+    ROT = dict(wheel_pitch=10.0, wheel_start=0, wheel_end=360, worm_pitch=0.5, worm_range=5.0,
+               blocks=[0, 90, 180, 270], repeats=7)
+    TILT = dict(wheel_pitch=6, wheel_start=-180, wheel_end=180, worm_pitch=0.6, worm_range=6, blocks=[0, 90], repeats=7)
+
+    def _both(self, kw, **cfgkw):
+        a = FanucConfig(axis="X", main_number=7900, rep_sub_number=7910, **cfgkw)
+        b = FanucConfig(axis="X", main_number=7900, rep_sub_number=7910, division_subs=True, **cfgkw)
+        return a, b, generate(a, **kw), generate(b, **kw)
+
+    def test_signal_count_same_rotary_and_tilt(self):
+        for kw, rot in ((self.ROT, True), (self.TILT, False)):
+            a, b, ta, tb = self._both({**kw, "rotary": rot})
+            self.assertEqual(expand_runtime_signals(ta, a), expand_runtime_signals(tb, b))
+
+    def test_signal_count_same_with_clamp(self):
+        a, b, ta, tb = self._both(self.ROT, clamp_enabled=True)
+        self.assertEqual(expand_runtime_signals(ta, a), expand_runtime_signals(tb, b))
+
+    def test_short_enough_to_type(self):
+        _, _, ta, tb = self._both(self.ROT)
+        self.assertGreater(len(ta.splitlines()), 300)
+        self.assertLess(len(tb.splitlines()), 100)
+        _, _, _, tt = self._both(self.TILT)
+        self.assertLess(len(tt.splitlines()), 100)                # 点が増えても行数はほぼ同じ
+
+    def test_sub_numbers_follow_rep_sub(self):
+        b = FanucConfig(rep_sub_number=7910, division_subs=True)
+        self.assertEqual([division_sub_number(b, k) for k in DIV_SUB_KEYS], [7911, 7912, 7913, 7914])
+
+    def test_default_is_unchanged(self):
+        self.assertNotIn("M98P7911", generate(FanucConfig(axis="X", rep_sub_number=7910), **self.ROT))
+
+    def test_valid_and_no_protected_area(self):
+        _, b, _, tb = self._both(self.ROT)
+        self.assertEqual(validate(tb, b), [])

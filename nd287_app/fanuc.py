@@ -91,6 +91,9 @@ class FanucConfig:
     # 書き込めない機械が多い。ここに入れると転送そのものが弾かれるので 1000番台。
     rep_sub_number: int = 1000
     return_to_start: bool = True
+    # True: 分割の「ピッチ送り＋読む」の繰り返しをサブ4本（rep_sub_number の次から。ホイール正転・逆転・ウォーム正転・逆転）にして
+    # 本体は M98 P… L… で回す。手で打つ用（334行→約80行。2026-12-14 ゆうさん「サブプロ使う前提」）。完了信号の回数・動きは変わらない。
+    division_subs: bool = False
     counter_reset: bool = True   # 先頭でバックラッシュ消し→M00（作業者がカウンターを0に）
     reset_swing: float = 10.0    # カウンターリセットの振り量[°]（測定の前振りとは別）
     # クランプ分割: 各測定点でクランプ→読取→アンクランプする（軸ロックして測る）
@@ -113,6 +116,7 @@ class FanucConfig:
             main_number=int(s.get("fanuc_main_number", 7900)),
             rep_sub_number=int(s.get("fanuc_rep_sub_number", 7910)),
             return_to_start=bool(s.get("fanuc_return_to_start", True)),
+            division_subs=bool(s.get("fanuc_division_subs", False)),
             counter_reset=bool(s.get("fanuc_counter_reset", True)),
             reset_swing=float(s.get("fanuc_reset_swing", s.get("fanuc_preswing", 10.0))),
             clamp_enabled=bool(s.get("fanuc_clamp_enabled", False)),
@@ -175,11 +179,29 @@ def _point_with_preswing(cfg: FanucConfig, direction: int) -> list:
     return moves + _read(cfg)
 
 
+DIV_SUB_KEYS = ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw")
+
+
+def division_sub_number(cfg: FanucConfig, key: str) -> int:
+    """分割のサブの番号（再現性サブの次から4本。例 7911〜7914）。"""
+    return int(cfg.rep_sub_number) + 1 + DIV_SUB_KEYS.index(key)
+
+
+def division_sub_body(cfg: FanucConfig, step: float) -> list:
+    """分割のサブ1本の中身: ピッチ送り → 読む（完了信号1回）。"""
+    return [f"G91 G00 {cfg.axis}{fmt_num(step)}"] + _read(cfg)
+
+
 def _division_pass(cfg: FanucConfig, n_points: int, pitch: float,
-                   direction: int) -> list:
-    """1パス（n_points点）。先頭で前振り、以降はピッチ送り＋ _read（測定/クランプ読取）。"""
+                   direction: int, subs=None, key=None) -> list:
+    """1パス（n_points点）。先頭で前振り、以降はピッチ送り＋ _read（測定/クランプ読取）。
+    subs（辞書）と key を渡し cfg.division_subs のときは、2点目以降を M98 のサブ呼びにして、サブの中身を subs に入れる。"""
     lines = list(_point_with_preswing(cfg, direction))  # 先頭点（n_points のうち1点目）
     step = pitch * direction
+    if cfg.division_subs and subs is not None and key and n_points > 1:
+        no = division_sub_number(cfg, key)
+        subs[no] = division_sub_body(cfg, step)
+        return lines + [f"M98 P{no} L{n_points - 1}"]  # 完了信号 n_points 回
     for _ in range(max(n_points - 1, 0)):
         lines += [f"G00 {cfg.axis}{fmt_num(step)}"] + _read(cfg)
     return lines  # 完了信号 n_points 回
@@ -249,6 +271,7 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
 
     # プログラムは 0°（カウンターの基準＝リセット位置）から始まる前提
     main = []
+    div_subs = {}
     cur = 0.0
     if include_division and cfg.counter_reset:
         # コメントにカッコを入れ子にしない（最初の ) でコメントが終わるため）
@@ -263,20 +286,20 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
         main += _goto(cfg, wheel_start - cur)
         cur = wheel_start
         main.append("(WHEEL CW)")
-        main += _division_pass(cfg, n_wheel, wheel_pitch, +1)
+        main += _division_pass(cfg, n_wheel, wheel_pitch, +1, div_subs, "wheel_cw")
         cur = wheel_end
         main.append("(WHEEL CCW)")
-        main += _division_pass(cfg, n_wheel, wheel_pitch, -1)
+        main += _division_pass(cfg, n_wheel, wheel_pitch, -1, div_subs, "wheel_ccw")
         cur = wheel_start
         if n_worm:
             # ウォームは0°（基準）で測定
             main += _goto(cfg, worm_start - cur)
             cur = worm_start
             main.append("(WORM CW)")
-            main += _division_pass(cfg, n_worm, worm_pitch, +1)
+            main += _division_pass(cfg, n_worm, worm_pitch, +1, div_subs, "worm_cw")
             cur = worm_start + worm_range
             main.append("(WORM CCW)")
-            main += _division_pass(cfg, n_worm, worm_pitch, -1)
+            main += _division_pass(cfg, n_worm, worm_pitch, -1, div_subs, "worm_ccw")
             cur = worm_start
 
     rep_sub_lines = None
@@ -305,16 +328,20 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
         cur = 0.0
     main.append("M30")
 
-    return _format_program(cfg, title, main, rep_sub_lines)
+    return _format_program(cfg, title, main, rep_sub_lines, div_subs)
 
 
 def _format_program(cfg: FanucConfig, title: str, main: list,
-                    rep_sub_lines) -> str:
+                    rep_sub_lines, div_subs=None) -> str:
     out = ["%", _prog_head(cfg.main_number, title)]
     out += [_block(line) for line in main]
     if rep_sub_lines:
         out.append(_prog_head(cfg.rep_sub_number, "ND287 SAIGEN SUB"))
         out += [_block(line) for line in rep_sub_lines]
+        out.append("M99")
+    for no in sorted(div_subs or {}):
+        out.append(_prog_head(no, "ND287 BUNKATSU SUB"))
+        out += [_block(line) for line in div_subs[no]]
         out.append("M99")
     out.append("%")
     # 改行は「行の区切り」を表すだけ。実際にファイルへ書くときの EOB は

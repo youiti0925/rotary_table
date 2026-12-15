@@ -1125,7 +1125,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False,
+            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False,
                             ws_done=False, ws_skip=False, pre_backups=[], bl_seen={})
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
@@ -1669,6 +1669,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if c.get("saved_path"):
                 ob = self._act_button("保存した場所を開く", self._open_folder)
                 ob.setObjectName("fallback")              # オレンジ（次にやること）が3つ並んでいた。開くだけのボタンは白（2026-12-13 流れの写真）
+            if c.get("skip_machine") and c.get("manual_orig"):       # 手で 0 にした補正は、測り終えたら元の値に打ち直す（2026-12-14）
+                self._small_note("機械で 0 にした補正を、元の値に打ち直してください: "
+                                 + "　".join(f"N{int(n):05d}＝{v}" for n, v in sorted(c["manual_orig"].items())))
             if c.get("skip_machine") and not c.get("drive_unit"):   # 「そのほか（客先の制御装置）」: 社内で書かないので、補正は表にして印刷して渡す（2026-12-14 ゆうさん）
                 pb = self._act_button("客先に渡すピッチ補正表を印刷…", lambda: self.host.show_pitch_correction())
                 pb.setObjectName("fallback")
@@ -3941,6 +3944,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         self._rz_skip_machine()
         self.ctx["skip_machine"] = True
+        if res.get("manual_orig"):                           # 手で 0 にした補正の元の値（測り終えたあと、打ち直しを出す）
+            self.ctx["manual_orig"] = dict(res["manual_orig"])
         self._keep_wiz_choice(res)
         if res:                                            # 画面の中の「機械に入れずに進む」: 次の手順へ（同じ頁に戻ると、また選ぶように見えた）
             QtCore.QTimer.singleShot(0, self._next)
@@ -4098,6 +4103,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
+        self.ctx["params_written"] = bool(res.get("params_written"))   # 書いた＝補正は 0 で書いてある。確かめの頁は出さない
         if res.get("program_manual"):                      # 測定プログラムを送らなかったときは、機械で用意する
             self.ctx["prog"] = "manual"
         if not res.get("program_handoff"):                 # 送らなかったとき: 伝票番号で決まった製品を、測定の画面に入れる（帯が「まだ決まっていません」に戻った）

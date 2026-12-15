@@ -377,6 +377,8 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
             say(f"★ はじめてモードの機械に入れる画面が開きませんでした（{type(p).__name__}）")
             return 1
         p.sync = True
+        if getattr(p, "page", "") == "how":                         # 12-14: 何で回すかが先。答えのまま次の頁（伝票番号）へ
+            p._main()
         p.e_kata.setText(query)
         p._kata_search()
         pump(12)
@@ -401,6 +403,8 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
             snap("号機の一覧")
             p._prev()                                   # 伝票番号の画面へもどって、型式を入れるだけ（標準が入る）
             pump()
+            if getattr(p, "page", "") == "how":                         # 12-14: 何で回すかが先。答えのまま次の頁（伝票番号）へ
+                p._main()
             p.e_seiban.setText(query)
             p._search()
             pump(12)
@@ -802,6 +806,8 @@ def fix_shots(settings, out, say, pump, inside, Poller, seiban="50015213"):
         pump(20)
         p = getattr(d, "_wiz", None)
         if p is not None and type(p).__name__ == "MachineInPanel":
+            if getattr(p, "page", "") == "how":                         # 12-14: 何で回すかが先。答えのまま次の頁（伝票番号）へ
+                p._main()
             p.e_seiban.setText(seiban)
             p._search()
             pump(20)
@@ -944,6 +950,8 @@ def scene_shots(settings, out, say, pump, inside, Poller):
         return p
 
     def seiban(p, no):
+        if getattr(p, "page", "") == "how":                         # 12-14: 何で回すかが先。答えのまま次の頁（伝票番号）へ
+            p._main()
         p.e_seiban.setText(no)
         p._search()
         pump(20)
@@ -951,6 +959,8 @@ def scene_shots(settings, out, say, pump, inside, Poller):
     def kata(p, q, wait=900):
         p._render()
         pump()
+        if getattr(p, "page", "") == "how":                         # 12-14: 何で回すかが先。答えのまま次の頁（伝票番号）へ
+            p._main()
         p.e_kata.setText(q)
         p._kata_search()
         t0 = time.time()

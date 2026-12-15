@@ -354,6 +354,9 @@ def run(settings, out, say, pump, inside, Poller):
     def seiban_in(F, p, no):
         F.snap()
         F.machine_no = no
+        if getattr(p, "page", "") == "how":                      # 12-14: 「何で回しますか」が先（伝票番号の欄は次の頁）。選ばれている答えで進む
+            p._main()
+            pump(10)
         p.e_seiban.setText(no)
         p._search()
         pump(25)
@@ -967,6 +970,9 @@ def run(settings, out, say, pump, inside, Poller):
             q = os.environ.get("FLOW2_MODEL", "TWA-160")
             p._render()
             pump()
+            if getattr(p, "page", "") == "how":
+                p._main()
+                pump(10)
             p.e_kata.setText(q)
             p._kata_search()
             t0 = time.time()

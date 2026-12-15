@@ -16,6 +16,7 @@ fanuc.nc_bytes() を通した中身まで作る。画面は値を出し入れす
 
 import csv
 import dataclasses
+import re
 import hashlib
 import time
 from pathlib import Path
@@ -406,11 +407,18 @@ def build_programs(choice, slots, *, settings, div, rep, model, tilt, eob=None):
                          include_repeat=include_repeat, title=f"ND287 {name} {tag}".replace("  ", " ").strip())
         has_sub = bool(include_repeat and cfg.use_subprogram and rep and rep["blocks"] and rep["repeats"])
         nums = [main] + ([sub] if has_sub else [])
+        if include_division and cfg.division_subs:               # 手で打つ用: 分割のサブ（再現性サブの次から最大4本）
+            used = sorted(int(m.group(1)) for m in re.finditer(r"^O(\d+)", text, re.M)
+                          if int(m.group(1)) not in (main, sub))
+            nums += used
         lines = {main: summarize(main, tilt=tilt, params=(div or {}).get("params") or {}, rep=rep,
                                  include_division=include_division, include_repeat=include_repeat,
                                  return_to_start=cfg.return_to_start)}
         if has_sub:
             lines[sub] = f"O{sub:04d}：再現性の繰り返し部分（本体から呼ばれます。本体といっしょに送ります）"
+        for n in nums:
+            if n not in lines:
+                lines[n] = f"O{n:04d}：分割の「送って読む」の繰り返し部分（本体から呼ばれます）"
         out.append({"key": key, "label": label, "text": text, "nc": fanuc.nc_bytes(text, eob),
                     "numbers": nums, "lines": lines})
 
@@ -514,6 +522,15 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     plan["slots"] = slots
     problems, notes = check_numbers(slots)
     plan["notes"] = notes
+    if settings.get("fanuc_division_subs"):               # 手で打つ形: 分割のサブ（再現性サブの次から4本）が本体の番号とぶつからないか
+        base = int(settings.get("fanuc_rep_sub_number", 7910))
+        taken = {s["number"]: s["label"] for s in slots}
+        for k, key in enumerate(fanuc.DIV_SUB_KEYS, 1):
+            n = base + k
+            if n in taken:
+                problems.append(f"O{n} が {taken[n]} と分割のサブで重なっています")
+            elif PROTECTED[0] <= n <= PROTECTED[1]:
+                notes.append(f"O{n}（分割のサブ）は保護されている番号の範囲です。機械が書き込みを断ることがあります")
     if problems:
         plan["problems"] += problems
         return plan

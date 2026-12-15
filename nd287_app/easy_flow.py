@@ -571,6 +571,8 @@ def needed(step_id, st, ctx):
         return bool(ctx.get("counter_reset", True))
     if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
         if step_id == "ws_backlash":                 # 分割・再現性はバックラッシ補正を 0 にして測る決まり: 回転でも、2回目（再現性）でも、測る前に機械を読んで確かめる（2026-12-14 利用者の頼み）
+            if ctx.get("params_written"):            # つなぐ道でパラメータを書いた: 1850〜1852 は 0 で書いて読み戻し済み（書く表にまとめた。2026-12-14 ゆうさん）
+                return False
             return bool(ctx.get("ws_on", True)) and not ctx.get("rz_return_mode") and not ctx.get("skip_machine")   # 機械につながない「そのほか」「駆動装置」では読めないので出さない
         if not (ctx.get("tilt") and ctx.get("ws_on", True)) or ctx.get("rz_return_mode"):
             return False

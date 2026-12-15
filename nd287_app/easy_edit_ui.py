@@ -24,7 +24,7 @@ LONG_SIDE = 1600
 MIN_PT = 10                                       # 字の下限（11-26 に結果を読む窓で決めた）
 ROUTE_NAMES = {k: v[0] for k, v in R.ROUTES.items()}
 FLOW_NAMES = (("measure", "測る"), ("program", "プログラムだけ入れる"), ("results", "結果を見る"), ("alarm", "アラーム"),
-              ("cond", "測り方を登録"))
+              ("cond", "測り方を登録"), ("cards", "ことばのカード"))
 
 QSS = """
 QDialog#editor { background:#EEF1F4; font-size:%dpt; }
@@ -368,15 +368,20 @@ class EditDialog(QtWidgets.QDialog):
         """手順（または「機械に入れる」の中の頁）の定義。"""
         if sid in S.PAGE_BASE:
             return {"title": S.PAGE_BASE[sid][0], "fl": {"measure": 2, "program": 1}, "kind": "page"}
+        if S.is_card(sid):
+            return {"title": S.base_view(sid)["title"], "fl": {"cards": 0}, "kind": "card"}
         return F.step(sid)
 
     def _known(self, sid):
-        return sid in F.INDEX or sid in S.PAGE_BASE
+        return sid in F.INDEX or sid in S.PAGE_BASE or S.is_card(sid)
 
     # ------------------------------------------------------------------ 流れ図
     def _flow_changed(self):
         self.flow = self.cmb_flow.currentData()
         self.chapter = None
+        if self.flow == "cards" and not S.is_card(self.cur):
+            self._open(next(iter(N.CARD_NUMBERS)))
+            return
         self._refresh_flow()
 
     def _routes_changed(self):
@@ -388,7 +393,37 @@ class EditDialog(QtWidgets.QDialog):
         opts = ("tilt",) if self.tilt else ()
         return R.diagram(tuple(self.routes), opts, self.flow)
 
+    def _refresh_cards(self):
+        while self.chap_row.count():
+            it = self.chap_row.takeAt(0)
+            w = it.widget()
+            if w:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        lb = QtWidgets.QLabel("ことばの説明のカード（使い方・ことばの説明のタイルと、各手順の「？ことば」に出ます。題と文3行まで。絵は直せません）")
+        lb.setObjectName("muted")
+        self.chap_row.addWidget(lb)
+        host = QtWidgets.QWidget()
+        g = QtWidgets.QGridLayout(host)
+        g.setSpacing(4)
+        self.boxes = {}
+        for i, sid in enumerate(N.CARD_NUMBERS):
+            b = QtWidgets.QPushButton()
+            b.setObjectName("box")
+            v = self._view(sid)
+            b.setText("%s  %s%s" % (N.label(sid)[3:], v["title"], "\n直してある" if v["edited"] else ""))
+            b.setProperty("picked", sid == self.cur)
+            b.clicked.connect(lambda _=False, sid=sid: self._open(sid))
+            self.boxes[sid] = b
+            g.addWidget(b, i // 2, i % 2)
+        g.setRowStretch(len(N.CARD_NUMBERS) // 2 + 1, 1)
+        self.scroll.setWidget(host)
+
     def _refresh_flow(self):
+        if self.flow == "cards":
+            self._refresh_cards()
+            return
         d = self._diagram()
         chs = R.chapter_names(self.flow)
         rows = [r for r in d["rows"]]
@@ -554,6 +589,13 @@ class EditDialog(QtWidgets.QDialog):
         t = "出る道: " + ("・".join(inn) if inn else "（いまの選びでは出ません）")
         if lab:
             t += "\n出る条件: " + lab
+        if S.is_card(sid):
+            t = "ことばの説明のカード。出る所: 使い方・ことばの説明のタイルと、各手順の「？ことば」"
+        elif sid in S.TEMPLATED:
+            t += "\nこの手順の文は、機械の様子で変わります。文に入れられる差し込みの印: " + "　".join(
+                "{%s}＝%s" % (k, v) for k, v in S.TEMPLATED[sid].items())
+        elif sid in S.APP_MADE:
+            t += "\nこの手順の題・文はアプリが状況に合わせて作るので、ここでは直せません。ひとこと・なぜ・写真は直せます。"
         self.lb_routes.setText(t)
         self.lb_stale.setVisible(bool(v["stale"]))
         added = bool(self._sd(sid).get("added"))
@@ -634,8 +676,14 @@ class EditDialog(QtWidgets.QDialog):
         can = bool(self.who) and N.number(self.cur) is not None
         for w in self._fields:
             w.setEnabled(can)
-        for w in (self.ed_title, self.ed_lines, self.ed_extra, self.ed_why):
-            w.setReadOnly(not can)
+        card = S.is_card(self.cur)
+        fixed = self.cur in S.APP_MADE and self.cur not in S.TEMPLATED     # アプリが作る文は、題・文を直せない
+        for w in (self.ed_title, self.ed_lines):
+            w.setReadOnly(not can or fixed)
+        for w in (self.ed_extra, self.ed_why):
+            w.setReadOnly(not can or card)
+        for w in (self.b_photo, self.b_photo_del, self.cmb_first, self.lw_photos, self.b_add):
+            w.setEnabled(can and not card)
         ok = can and not S.validate(self.cur, self._current_row()) if can else False
         self.b_draft.setEnabled(can)
         self.b_pub.setEnabled(can and ok)

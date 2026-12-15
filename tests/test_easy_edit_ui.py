@@ -137,3 +137,32 @@ class TestPages(unittest.TestCase):
         dlg._publish()
         self.assertEqual(S.load(dlg.shared_file)[301]["題"], "受注の伝票番号を入れます")
         self.assertEqual(S.view("page:order", S.load(dlg.shared_file)[301])["title"], "受注の伝票番号を入れます")
+
+
+class TestCards(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow, easy_words
+        easy_flow.set_added_steps([])
+        easy_words.set_overrides({})
+
+    def test_every_card_has_a_number(self):
+        from nd287_app import easy_words
+        self.assertEqual(sorted("card:" + k for k in easy_words.CARDS), sorted(N.CARD_NUMBERS))
+
+    def test_edit_card_shows_on_real_words(self):
+        from nd287_app import easy_words
+        d = Path(tempfile.mkdtemp())
+        dlg = U.EditDialog({"admin_password": "pw"}, d)
+        dlg.cmb_flow.setCurrentIndex([k for k, _ in U.FLOW_NAMES].index("cards"))
+        self.assertIn("card:graph", dlg.boxes)
+        dlg.who = "清水"
+        dlg._open("card:graph")
+        self.assertFalse(dlg.ed_why.isEnabled() and not dlg.ed_why.isReadOnly())
+        dlg.ed_title.setText("グラフを読むコツ")
+        dlg._save_draft()
+        dlg._publish()
+        from nd287_app import easy_steps_store
+        easy_steps_store.load_for_run({}, d)
+        self.assertEqual(easy_words.card("graph")["title"], "グラフを読むコツ")
+        self.assertEqual(easy_words.CARDS["graph"]["title"], "グラフの見方")         # 元の文はコードに残る
+        self.assertEqual(easy_words.card("graph")["art"], easy_words.CARDS["graph"]["art"])

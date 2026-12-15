@@ -140,11 +140,33 @@ PAGE_BASE = {
 }
 
 
+def is_card(step_id):
+    from . import easy_words
+    return str(step_id).startswith("card:") and step_id[5:] in easy_words.CARDS
+
+
+def card_overrides(rows):
+    """行（{番号: 行}）から、直したカード {カードの名前: {"title","lines"}}。"""
+    from . import easy_step_numbers as N
+    out = {}
+    for n, r in rows.items():
+        sid = N.step_of(n)
+        if sid and is_card(sid) and r.get("状態", "").strip() != "休み":
+            lines = [x for x in _cells(r, "文", NLINES) if x][:3]
+            if r.get("題", "").strip() or lines:
+                out[sid[5:]] = {"title": r.get("題", "").strip(), "lines": lines}
+    return out
+
+
 def base_view(step_id):
     """アプリの元の文。{"title","lines","why","button"}。"""
     if step_id in PAGE_BASE:
         t, w = PAGE_BASE[step_id]
         return {"title": t, "lines": [], "why": w, "button": ""}
+    if is_card(step_id):
+        from . import easy_words
+        c = easy_words.CARDS[step_id[5:]]
+        return {"title": c["title"], "lines": list(c["lines"]), "why": "", "button": ""}
     if step_id not in F.INDEX:                     # まだ並びに入っていない足した手順
         return {"title": "", "lines": [], "why": "", "button": ""}
     s = F.step(step_id)
@@ -182,6 +204,17 @@ def validate(step_id, row):
     """保存の前の確かめ。返り値: 問題の文のリスト（空なら出せる）。字がはみ出すかは画面側（本物の幅で測る）でも確かめる。"""
     v = view(step_id, row)
     out = []
+    if is_card(step_id):                           # ことばのカード: 題と文3行まで（「なぜ」は無い。絵は直せない）
+        if len([x for x in _cells(row, "文", NLINES) if x]) > 3:
+            out.append("カードの文は3行までです")
+        for w in BAD_WORDS:
+            if any(w in t for t in [v["title"], *v["lines"]]):
+                out.append("使わないと決めた言葉「%s」が入っています" % w.strip())
+        return out
+    bad = unknown_marks(step_id, [v["title"], *v["lines"], *v["extra"], v["why"]])
+    if bad:
+        out.append("使えない差し込みの印があります: " + "・".join("{%s}" % b for b in bad)
+                   + ("（この手順で使える印: " + "・".join("{%s}" % k for k in TEMPLATED[step_id]) + "）" if step_id in TEMPLATED else "（この手順には差し込みの印はありません）"))
     if step_id.startswith("add"):
         out += validate_added(row, {})
     elif not v["why"].strip():
@@ -322,12 +355,37 @@ APP_MADE = ("axis_on", "axis_off", "jog_origin", "prog_select", "result", "summa
             "start1", "start2", "ws_backlash", "cond_done", "ws_record", "measuring")
 
 
+# アプリが文を作る手順のうち、「{軸}」のような差し込みの印を使って直せるもの（段5）。印の名前 → 説明
+TEMPLATED = {
+    "axis_on": {"軸": "使う軸（例: X軸・Y軸）"},
+    "axis_off": {"測らない軸": "取り外しにする軸（例: Y軸）", "測る軸": "測る軸（例: X軸）"},
+    "jog_origin": {"軸": "原点にもどす軸"},
+    "prog_select": {"プログラム": "呼び出すプログラムの番号（例: O1000）"},
+    "result": {"件数": "規格を超えた項目の件数"},
+    "finish": {"保存先": "保存したフォルダとファイル名"},
+}
+
+
+def fill(text, values):
+    """文の中の {印} を値に置き換える（印だけを置き換える。それ以外の { } はそのまま）。"""
+    for k, v in (values or {}).items():
+        text = text.replace("{" + k + "}", str(v))
+    return text
+
+
+def unknown_marks(step_id, texts):
+    """使えない印（その手順に無い {…}）のリスト。"""
+    import re
+    ok = set(TEMPLATED.get(step_id, {}))
+    return sorted({m for t in texts for m in re.findall(r"\{([^{}]*)\}", t) if m not in ok})
+
+
 def overrides(step_id, row):
     """本番の画面に重ねる直した分。直していない項目は None / 空。
     {"title","lines","extra","why","photos","photo_first"}。アプリが作る文の手順では title / lines は使わない（None）。"""
     row = row or {}
     own_lines = [x for x in _cells(row, "文", NLINES) if x]
-    made = step_id in APP_MADE
+    made = step_id in APP_MADE and step_id not in TEMPLATED          # 差し込み式の手順は、題・文も直せる
     return {"title": (row.get("題", "").strip() or None) if not made else None,
             "lines": (own_lines or None) if not made else None,
             "extra": [x for x in _cells(row, "ひとこと", NEXTRA) if x],
@@ -348,6 +406,11 @@ def load_for_run(settings=None, app_dir=None):
         F.set_added_steps(added_specs(rows))           # 足した手順を並びに入れる（ホームにいるとき）
     except Exception:
         F.set_added_steps([])
+    try:
+        from . import easy_words
+        easy_words.set_overrides(card_overrides(rows))     # 直したカード（題・文）
+    except Exception:
+        pass
     out = {}
     for n, r in rows.items():
         sid = N.step_of(n)

@@ -1604,6 +1604,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 lines = (lines[:1] if c.get("saved_path") else []) + lines2
         self._rz_band(sid)
         ov = easy_steps_store.overrides(sid, self.step_rows.get(sid))
+        if sid in easy_steps_store.TEMPLATED and (ov["title"] or ov["lines"]):      # 差し込み式: 直した文の {軸} などを、いまの値に置き換える
+            try:
+                vals = self._step_marks(sid, c)
+                ov = dict(ov, title=easy_steps_store.fill(ov["title"], vals) if ov["title"] else None,
+                          lines=[easy_steps_store.fill(x, vals) for x in ov["lines"]] if ov["lines"] else None)
+            except Exception:
+                ov = dict(ov, title=None, lines=None)                 # 値が決まらないときは、アプリの文のまま
         if ov["title"]:
             title = ov["title"]
         if ov["lines"]:
@@ -3604,6 +3611,25 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._extra_widgets["step_photo_%s" % p.name] = im
             if cap:
                 self._small_note(cap)
+
+    def _step_marks(self, sid, c):
+        """直した文の {印} に入れる、いまの値（アプリが文を作る手順。easy_steps_store.TEMPLATED と同じ名前）。"""
+        axes = lambda xs: "・".join(f"{a}軸" for a in xs)
+        if sid == "axis_on":
+            return {"軸": axes([a for _k, a in self._axis_on_axes()])}
+        if sid == "axis_off":
+            return {"測らない軸": axes(self._axis_gate_other()), "測る軸": axes(self._axis_gate_used())}
+        if sid == "jog_origin":
+            return {"軸": axes([a for _k, a in (self.ctx.get("axes") or []) if a])}
+        if sid == "prog_select":
+            return {"プログラム": flow_guide._o((c.get("programs") or ())[:1])}
+        if sid == "result":
+            return {"件数": c.get("ng", 0)}
+        if sid == "finish":
+            import ntpath
+            p = c.get("saved_path") or ""
+            return {"保存先": (ntpath.basename(ntpath.dirname(p)) + " フォルダ（" + ntpath.basename(p) + "）") if p else ""}
+        return {}
 
     def _open_step_editor(self, home=False):
         try:

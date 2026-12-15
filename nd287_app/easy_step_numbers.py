@@ -4,7 +4,8 @@
 手順1つに番号を1つ。**並び順とは無関係で、一度付けたら変えない。消した番号は使い回さない。**
   001〜  組み込みの手順（easy_flow.STEPS。下の NUMBERS）
   301〜  「機械に入れる」の中の頁（easy_machine_in_ui.PAGES。下の PAGE_NUMBERS）
-  501〜  現場で足した手順（easy_steps_store の「足した手順」。番号は表に書く）
+  901〜  「ことばの説明」カード（下の CARD_NUMBERS）
+  501〜899 現場で足した手順（easy_steps_store の「足した手順」。番号は表に書く）
 新しい手順を STEPS に足したら、NUMBERS に1行足す（足し忘れても止まらない。missing() が知らせ、試験が落ちる）。
 """
 from __future__ import annotations
@@ -34,6 +35,19 @@ PAGE_NUMBERS = {
     "page:prog": 311, "page:mparams": 312, "page:mprog": 313, "page:dprog": 314,
 }
 
+# 「ことばの説明」カード（easy_words.CARDS）。901〜999。新しいカードを足したら、ここにも1行足す（試験が知らせる）
+CARD_NUMBERS = {
+    "card:capture": 901, "card:value_in": 902, "card:accuracy": 903,
+    "card:graph": 904, "card:pp": 905, "card:single": 906,
+    "card:adjacent": 907, "card:tilt": 908, "card:tilt_big": 909,
+    "card:main": 910, "card:backlash": 911, "card:repeat": 912,
+    "card:verdict": 913, "card:hand_move": 914, "card:saved": 915,
+    "card:why_backup": 916, "card:why_estop": 917, "card:why_power": 918,
+    "card:why_fields": 919, "card:why_mem": 920, "card:why_counter0": 921,
+    "card:why_first": 922, "card:why_no_touch": 923, "card:why_both": 924,
+    "card:why_worm": 925, "card:why_detach": 926,
+}
+
 # 使い終わった（消した）番号。使い回さない
 RETIRED = ()
 
@@ -46,7 +60,7 @@ def number(step_id):
         return NUMBERS[step_id]
     if str(step_id).startswith("add") and str(step_id)[3:].isdigit():      # 現場で足した手順（add501）
         return int(str(step_id)[3:])
-    return PAGE_NUMBERS.get(step_id)
+    return PAGE_NUMBERS.get(step_id) or CARD_NUMBERS.get(step_id)
 
 
 def label(step_id):
@@ -67,11 +81,11 @@ def parse(text):
 
 def step_of(n):
     """番号 → 手順の名前（組み込み・頁）。無ければ None。"""
-    for d in (NUMBERS, PAGE_NUMBERS):
+    for d in (NUMBERS, PAGE_NUMBERS, CARD_NUMBERS):
         for k, v in d.items():
             if v == n:
                 return k
-    if isinstance(n, int) and n >= FIELD_START:
+    if isinstance(n, int) and FIELD_START <= n < 900:
         return "add%d" % n
     return None
 
@@ -84,7 +98,7 @@ def missing(step_ids):
 def problems():
     """表そのものの食い違い（同じ番号が2つ・範囲外・使い終わりの再利用）。空なら正常。"""
     out, seen = [], {}
-    for k, v in list(NUMBERS.items()) + list(PAGE_NUMBERS.items()):
+    for k, v in list(NUMBERS.items()) + list(PAGE_NUMBERS.items()) + list(CARD_NUMBERS.items()):
         if v in seen:
             out.append("番号 %d が %s と %s で重なっています" % (v, seen[v], k))
         seen[v] = k
@@ -93,6 +107,9 @@ def problems():
     for k, v in NUMBERS.items():
         if not 1 <= v < 301:
             out.append("%s の番号 %d が組み込みの範囲（1〜300）の外です" % (k, v))
+    for k, v in CARD_NUMBERS.items():
+        if not 901 <= v < 1000:
+            out.append("%s の番号 %d がカードの範囲（901〜999）の外です" % (k, v))
     for k, v in PAGE_NUMBERS.items():
         if not 301 <= v < FIELD_START:
             out.append("%s の番号 %d が頁の範囲（301〜500）の外です" % (k, v))

@@ -57,9 +57,9 @@ class TestRun(unittest.TestCase):
         self.assertEqual(dlg.lbl_no.text(), "No.%03d" % N.number("dial_mem"))
 
     def test_app_made_step_keeps_its_own_text_but_gets_extra(self):
-        self.publish("finish", 題="書き換えようとした題", ひとこと1="片付けを忘れずに")
+        self.publish("start1", 題="書き換えようとした題", ひとこと1="片付けを忘れずに")
         h, dlg = make(self.d)
-        self.goto(dlg, "finish")
+        self.goto(dlg, "start1")
         self.assertNotEqual(dlg.lbl_title.text(), "書き換えようとした題")      # アプリが作る文の題は直せない（段5まで）
         self.assertIn("片付けを忘れずに", dlg.lbl_lines.text())
 
@@ -160,3 +160,32 @@ class TestAdded(unittest.TestCase):
         F.set_added_steps(S.added_specs(S.load(S.master_path(None, self.d))))
         self.assertIn("add501", R.run("connect", ("tilt",)))
         self.assertNotIn("add501", R.run("connect"))
+
+
+class TestTemplated(unittest.TestCase):
+    """アプリが文を作る手順も、差し込みの印を使って直せる（段5）。"""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+
+    def test_unknown_marks_are_rejected(self):
+        row = S.make_row("axis_on", {"題": "{軸}を有効にする", "なぜ": "測るため"}, "a", "p", "t")
+        self.assertEqual(S.validate("axis_on", row), [])
+        row = S.make_row("axis_on", {"題": "{じく}を有効にする", "なぜ": "測るため"}, "a", "p", "t")
+        self.assertTrue(any("{じく}" in p for p in S.validate("axis_on", row)))
+        row = S.make_row("fields", {"題": "{軸}", "なぜ": "x"}, "a", "p", "t")
+        self.assertTrue(S.validate("fields", row))
+
+    def test_axis_on_title_filled_on_real_screen(self):
+        S.save(S.master_path(None, self.d), {N.number("axis_on"): S.make_row(
+            "axis_on", {"題": "測る軸（{軸}）の取り外しを有効にする", "なぜ": "有効にしないと動かないためです"}, "清水", "PC1", "t")})
+        h, dlg = make(self.d)
+        dlg.step_rows = dlg._load_step_rows()
+        dlg.flow = "measure"
+        dlg.ctx["axes"] = [("回転", "X")]
+        dlg._enter(F.INDEX["axis_on"])
+        t = dlg.lbl_title.text()
+        self.assertIn("測る軸（", t)
+        self.assertNotIn("{", t)
+        self.assertIn("X軸", t)
+        self.assertEqual(S.fill("{件数}件", {"件数": 3}), "3件")

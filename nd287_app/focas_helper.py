@@ -38,6 +38,8 @@ ALLOWED_FUNCS = (
     "cnc_allclibhndl3", "cnc_freelibhndl",
     "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
     "cnc_statinfo", "cnc_rdalmmsg",
+    # いま呼び出してあるプログラム番号（実行中・メイン）を読むだけ（はじめてモードの「プログラムを呼び出す」を機械から確かめる。2026-12-15。実機未確認）
+    "cnc_rdprgnum",
     # ソフトの系列・版数（サーボソフトの版数を読む。読むだけ。2026-11-25 23号機で確認）
     "cnc_rdsyssoft3",
     "cnc_rdproginfo", "cnc_rdpdf_subdir", "cnc_rdpdf_alldir",
@@ -1135,12 +1137,23 @@ class Helper:
         data = list(buf.raw[8:8 + n])
         return {"area": area, "start": s, "end": e, "bytes": data}
 
+    def cmd_prog_number(self, a, emit):
+        """いま呼び出してあるプログラム番号を読むだけ（cnc_rdprgnum。ODBPRO: short dummy[2]・long data（実行中）・long mdata（メイン））。
+        はじめてモードの「プログラムを呼び出す」が済んだかを、機械から確かめるために使う。読むだけ。
+        構造体の並びは FOCAS の説明書の知識で、実機（23号機）では未確認（2026-12-15）。"""
+        self.need_handle()
+        buf = ctypes.create_string_buffer(16)
+        self.check("cnc_rdprgnum", self.read_rc("cnc_rdprgnum", self.h, buf))
+        running, main = struct.unpack("<4xii", buf.raw[:12])
+        return {"running": running, "main": main}
+
     def cmd_quit(self, a, emit):
         self.close()
         return {"bye": True}
 
     COMMANDS = {
         "pmc_read": cmd_pmc_read,
+        "prog_number": cmd_prog_number,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,

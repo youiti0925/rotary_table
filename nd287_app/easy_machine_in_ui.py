@@ -3015,8 +3015,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
 
     def _render_keep(self):
         """描き直しても、見ていた所のまま（上に戻さない）。札の大きさが決まってから戻す（型式でさがすの _kata_reveal と同じ間）。"""
-        sb = self.right_scroll.verticalScrollBar()
-        pos = sb.value()
+        try:
+            pos = self.right_scroll.verticalScrollBar().value()
+        except RuntimeError:                           # 窓の中の画面が作り直されて、この画面が消えたあと（押せる画面は残っていないので何もしない）
+            return
         self._render()
         for ms in (0, 30, 200):
             QtCore.QTimer.singleShot(ms, lambda: self._keep_scroll(pos))

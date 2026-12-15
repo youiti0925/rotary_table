@@ -450,6 +450,7 @@ class SummaryView(QtWidgets.QWidget):
     read_requested = QtCore.Signal()
     remeasure_requested = QtCore.Signal()
     correction_requested = QtCore.Signal(float)      # 通常画面の「バックラッシ補正」欄と［補正適用］（gui.apply_correction）を呼ぶ
+    corrected_requested = QtCore.Signal(bool)        # 「補正後」（傾きを直す＋0°合わせ）/「補正前」の切り替え（gui.set_corrected）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -536,6 +537,19 @@ class SummaryView(QtWidgets.QWidget):
         self.lbl_corr = _label("", "small")
         ch.addWidget(self.lbl_corr, 1)
         cv.addLayout(ch)
+        # 0°合わせ（旧アプリの「原点」ボタン。作業標準「測定終了後 原点を押す」）。通常画面の［補正後］と同じ処理（gui.set_corrected）
+        zh = QtWidgets.QHBoxLayout()
+        zh.setSpacing(8)
+        zh.addWidget(_label("0°合わせ（原点）", "cap", wrap=False))
+        self.b_zero = QtWidgets.QPushButton("原点を押す（補正後にする）")
+        self.b_zero.setObjectName("second")
+        self.b_zero.setCheckable(True)
+        self.b_zero.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_zero.clicked.connect(lambda _c=False: self.corrected_requested.emit(self.b_zero.isChecked()))
+        zh.addWidget(self.b_zero)
+        self.lbl_zero = _label("", "small")
+        zh.addWidget(self.lbl_zero, 1)
+        cv.addLayout(zh)
         root.addWidget(self.corr_w)
         self.corr_w.setVisible(False)
         self._key = None
@@ -563,6 +577,17 @@ class SummaryView(QtWidgets.QWidget):
         self.lbl_corr.setText(
             "傾斜: 減らす量（秒）を入れます。例 今20秒・実測12秒 なら「8」。機械には書きません。" if tilt else
             "回転: 0°位置の実測バックラッシ（秒）を入れます。例 今10秒・実測15秒 なら「15」。機械には書きません。")
+        try:
+            on = bool(host.show_corrected)
+        except Exception:
+            on = False
+        self.b_zero.setChecked(on)
+        self.b_zero.setText("原点を押しました（補正前にもどす）" if on else "原点を押す（補正後にする）")
+        self.lbl_zero.setText(
+            "傾きを直し、CWの0°の点を0に合わせました（CCWも同じ量ずらします）。合否・保存もこの値です。" if on else
+            "測定が終わったら押します。傾きを直し、CWの0°の点を0に合わせます。押す前は、機械から来た値のままです。")
+        self.lbl_zero.setToolTip("通常画面の［補正後］ボタンと同じ処理です。ホイール・ウォームとも0°の点を0にし、"
+                                 "CCWはCWと同じ量だけずらします（往復の差＝バックラッシは残ります）。機械には書きません。")
         self.lbl_corr.setToolTip("入れたあと［補正適用］を押すと、判定・保存・印刷も補正後の値になります。0 は補正なしです。機械には書きません。"
                                  "押さずに保存しようとすると、確認が出ます。")
 

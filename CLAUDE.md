@@ -48,9 +48,13 @@ FANUCの測定プログラムとパラメータファイルも作る。
 ## テスト
 
 ```bash
-QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -q
-rm -f settings.json settings.json.bak      # ★必ず消す
+python tests/run_tests.py                  # 全部。ファイルごとに別プロセス・4本同時（約70秒。settings.json も消す）
+python tests/run_tests.py focas            # 名前に focas を含むファイルだけ
+# 1ファイルだけ: QT_QPA_PLATFORM=offscreen python -m unittest tests.test_xxx -q ; rm -f settings.json settings.json.bak   # ★必ず消す
 ```
+- **`unittest discover` で全部を1プロセスで流さない**（約30分かかる。前の試験が放った窓が溜まり、後の試験ごとに全部の窓が引き直される）。
+- 試験で窓を作ったら閉じたあと `app.sendPostedEvents(None, QEvent.Type.DeferredDelete)` まで呼ぶ（`deleteLater` だけでは消えない）。
+- Linux の環境で動かすには `pip install -r requirements.txt` と `libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`。
 
 - 現在 **約1490件**（Linux 環境では focas_backup 2・ftpserver 32 の計34件が環境要因で落ちる）。1件でも落ちたら先に進まない。
 - offscreen実行が `settings.json` を作る（gitignore対象）。

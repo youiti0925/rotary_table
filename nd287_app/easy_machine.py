@@ -29,6 +29,7 @@ class MachinePoller:
         self._want_bl = None             # バックラッシ補正（1851・1852）を読む軸の文字。None=読まない（作業標準の手順にいるときだけ読む）
         self._bl = None
         self._bl_at = 0.0
+        self._want_read = frozenset()    # 手順に入っているあいだだけ読むもの: "prog"（呼び出し中のプログラム番号）・"rapid"（早送りオーバーライド G0014）
         self.last_error = ""
 
     # --- 画面から使う
@@ -73,6 +74,10 @@ class MachinePoller:
         axes=軸の文字の並び（空なら、つないだ機械の全部の軸）。None でやめる。"""
         self._want_bl = None if axes is None else [str(a).upper()[:1] for a in axes if a]
         self._bl, self._bl_at = None, 0.0
+
+    def want_read(self, kinds):
+        """「プログラムを呼び出す」「早送りを合わせる」の手順にいる間だけ、機械から読む（読むだけ。書かない）。kinds={"prog","rapid"} の一部。None で読まない。"""
+        self._want_read = frozenset(kinds or ())
 
     def axis_names(self):
         """つないだときに読んだ軸の名前（読めていなければ None）。"""
@@ -128,8 +133,29 @@ class MachinePoller:
         except Exception:
             alarms = None                 # 読めなかった（「アラームなし」とは別。推測で空にしない）
         self._set(easy_flow.machine_state(status, alarms, online=True, detached=self._read_detached(),
-                                          backlash=self._read_backlash()))
+                                          backlash=self._read_backlash(),
+                                          prog=self._read_prog(), rapid=self._read_rapid()))
         return self.state()
+
+    def _read_prog(self):
+        """いま呼び出してあるメインのプログラム番号。頼まれていない・読めなければ None（実機未確認の読み方。読めなくても人が「やりました」で進める）。"""
+        if "prog" not in self._want_read:
+            return None
+        try:
+            r = self._client.call("prog_number") or {}
+            return int(r.get("main"))
+        except Exception:
+            return None
+
+    def _read_rapid(self):
+        """早送りオーバーライド（%）。PMC の G0014 の下2ビット。頼まれていない・読めなければ None。"""
+        if "rapid" not in self._want_read:
+            return None
+        try:
+            g = (self._client.call("pmc_read", {"area": "G", "start": easy_flow.RAPID_G, "end": easy_flow.RAPID_G}) or {}).get("bytes") or []
+            return easy_flow.rapid_from_g14(g[0]) if g else None
+        except Exception:
+            return None
 
     def _read_detached(self):
         """操作盤の軸取り外しのスイッチ（PMC G0124・F0110）から、取り外し中の軸。読めなければ None（写真で人が確かめる）。"""

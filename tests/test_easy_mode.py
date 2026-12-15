@@ -1527,6 +1527,40 @@ class TestLayoutAndModeMismatch(TestDialog):
         dlg.close()
 
 
+class TestReadProgAndRapid(TestDialog):
+    """操作性の案4（2026-12-15）: 呼び出したプログラム番号と早送りを機械から読んで見せる。実機未確認。"""
+
+    def test_prog_select_shows_reading_and_advances_by_itself_only_when_it_changes(self):
+        dlg, host, poller = self.make(S(aut=1))
+        dlg._enter(F.INDEX["prog_select"])
+        self.assertEqual(dlg.b_next.text(), "やりました ▶")                       # 読めなくても、これまでどおり人が押せる
+        self.assertTrue(dlg.b_next.isEnabled())
+        poller.st = dict(S(aut=1), prog_main=1)
+        dlg._tick()
+        self.assertIn("O0100", dlg.lbl_watch.text())
+        self.assertEqual(self.sid(dlg), "prog_select")
+        poller.st = dict(S(aut=1), prog_main=100)
+        for _ in range(F.AUTO_NEXT_TICKS + 1):
+            dlg._tick()
+        self.app.processEvents()
+        self.assertEqual(self.sid(dlg), "override")
+        dlg.close()
+
+    def test_override_shows_the_reading_but_waits_for_the_person(self):
+        dlg, host, poller = self.make(S(aut=1))
+        dlg._enter(F.INDEX["override"])
+        poller.st = dict(S(aut=1), rapid=100)
+        dlg._tick()
+        self.assertIn("100%", dlg.lbl_watch.text())
+        poller.st = dict(S(aut=1), rapid=25)
+        for _ in range(F.AUTO_NEXT_TICKS + 2):
+            dlg._tick()
+        self.app.processEvents()
+        self.assertEqual(self.sid(dlg), "override")                         # 信用の設定が無いうちは、勝手に進めない
+        self.assertIn("25%", dlg.lbl_watch.text())
+        dlg.close()
+
+
 class TestKindConditionsButton(unittest.TestCase):
     """測り方の段から、種類別の登録画面を型式つきで開ける（ホストに入口があるときだけ）。"""
     setUpClass = TestDialog.__dict__["setUpClass"]

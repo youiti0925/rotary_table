@@ -2052,7 +2052,7 @@ class MachineInPanel(QtWidgets.QWidget):
                 self.right_scroll.ensureWidgetVisible(w, 0, 60)
             else:
                 sb = self.right_scroll.verticalScrollBar()
-                if sb.maximum() > 24:                      # はみ出しがわずかなときは動かさない（上の見出しが半分切れていた）
+                if sb.maximum() > 48:                      # はみ出しがわずかなときは動かさない（上の見出しが半分切れていた）
                     sb.setValue(sb.maximum())
         except (RuntimeError, AttributeError):
             pass

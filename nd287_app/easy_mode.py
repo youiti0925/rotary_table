@@ -1826,6 +1826,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         ctx = self.ctx
         if self._wiz is not None and self.poller is not None and getattr(getattr(self.poller, "_paused", None), "is_set", lambda: False)():
             ctx = dict(ctx, machine_paused=True)             # 機械に入れる画面が自分でつなぐ間
+            try:
+                _rd = getattr(self._wiz, "rd", None)
+                if _rd and _rd.get("ok"):
+                    ctx["machine_wiz_connected"] = True     # その画面が機械を読めた: 「この画面でつなぎます」のままにしない
+            except Exception:
+                pass
         note = self._machine_note()
         if note:
             ctx = dict(ctx, machine_note=note)

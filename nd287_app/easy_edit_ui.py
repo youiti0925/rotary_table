@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from . import easy_dest as D
 from . import easy_flow as F
 from . import easy_routes as R
 from . import easy_step_numbers as N
@@ -279,6 +280,7 @@ class EditDialog(QtWidgets.QDialog):
         self.flow = "measure"
         self.routes = ["connect", "manual"]
         self.tilt = False
+        self.kind_opt = ""
         self.chapter = None
         self.cur = start_step or "start1"
         self.pending = {}                               # 手順の名前 → 画面で直している最中の行（まだ下書きに入れていない）
@@ -318,8 +320,9 @@ class EditDialog(QtWidgets.QDialog):
             self.chk_routes[k] = c
             top.addWidget(c)
         self.cmb_kind = QtWidgets.QComboBox()
-        self.cmb_kind.addItem("回転", False)
-        self.cmb_kind.addItem("傾斜", True)
+        self.cmb_kind.addItem("回転（横置き）", "")
+        self.cmb_kind.addItem("傾斜", "tilt")
+        self.cmb_kind.addItem("回転（縦置き）", "vertical")
         self.cmb_kind.currentIndexChanged.connect(self._routes_changed)
         top.addWidget(self.cmb_kind)
         top.addStretch(1)
@@ -432,6 +435,30 @@ class EditDialog(QtWidgets.QDialog):
             w.currentIndexChanged.connect(self._edited)
         self.chk_rest.toggled.connect(self._edited)
         lay.addWidget(self.grp_added)
+        self.grp_dest = QtWidgets.QGroupBox("出し先（チェックしたときに出ます。何もチェックしない仲間は「どれでも」）")
+        gd = QtWidgets.QGridLayout(self.grp_dest)
+        gd.setContentsMargins(6, 4, 6, 4)
+        gd.setVerticalSpacing(2)
+        self.chk_dest = {}
+        for r, (fname, labels) in enumerate(D.FACETS):
+            gd.addWidget(QtWidgets.QLabel(fname), r, 0)
+            hb = QtWidgets.QHBoxLayout()
+            for lab, _fn in labels:
+                c = QtWidgets.QCheckBox(lab)
+                c.toggled.connect(self._dest_edited)
+                self.chk_dest[(fname, lab)] = c
+                hb.addWidget(c)
+            hb.addStretch(1)
+            gd.addLayout(hb, r, 1)
+        self.chk_never = QtWidgets.QCheckBox("どこにも出さない")
+        self.chk_never.toggled.connect(self._dest_edited)
+        gd.addWidget(self.chk_never, len(D.FACETS), 0, 1, 2)
+        self.lb_dest = QtWidgets.QLabel()
+        self.lb_dest.setObjectName("muted")
+        self.lb_dest.setWordWrap(True)
+        gd.addWidget(self.lb_dest, len(D.FACETS) + 1, 0, 1, 2)
+        self._dest_multi = None
+        lay.addWidget(self.grp_dest)
         fl = QtWidgets.QHBoxLayout()
         fl.addWidget(QtWidgets.QLabel("先に出すもの"))
         self.cmb_first = QtWidgets.QComboBox()
@@ -508,11 +535,12 @@ class EditDialog(QtWidgets.QDialog):
 
     def _routes_changed(self):
         self.routes = [k for k, c in self.chk_routes.items() if c.isChecked()] or ["connect"]
-        self.tilt = bool(self.cmb_kind.currentData())
+        self.tilt = bool(self.cmb_kind.currentData() == "tilt")
+        self.kind_opt = self.cmb_kind.currentData() or ""
         self._refresh_flow()
 
     def _diagram(self):
-        opts = ("tilt",) if self.tilt else ()
+        opts = (self.kind_opt,) if self.kind_opt else ()
         return R.diagram(tuple(self.routes), opts, self.flow)
 
     def _refresh_cards(self):
@@ -712,7 +740,7 @@ class EditDialog(QtWidgets.QDialog):
         v = self._view(sid)
         self._loading = True
         self.lb_head.setText("%s  %s" % (N.label(sid), self._sd(sid)["title"]))
-        d = R.diagram(tuple(R.ROUTES), ("tilt",) if self.tilt else (), self.flow)
+        d = R.diagram(tuple(R.ROUTES), (self.kind_opt,) if self.kind_opt else (), self.flow)
         inn = [ROUTE_NAMES[r] for r in R.ROUTES if any(x["id"] == sid and r in x["in"] for x in d["rows"])]
         if sid in S.PAGE_BASE:
             inn = [ROUTE_NAMES[r] for r in R.ROUTES if sid[5:] in R.pages_for(r)]
@@ -740,6 +768,7 @@ class EditDialog(QtWidgets.QDialog):
             for c, t in zip((self.cmb_tag1, self.cmb_tag2), tags + ["", ""]):
                 c.setCurrentIndex(max(0, c.findText(t)) if t else 0)
             self.chk_rest.setChecked(row.get("状態", "") == "休み")
+        self._load_dest(sid)
         self.ed_title.setText(v["title"])
         self.ed_lines.setPlainText("\n".join(v["lines"]))
         self.ed_extra.setPlainText("\n".join(v["extra"]))
@@ -755,6 +784,38 @@ class EditDialog(QtWidgets.QDialog):
         self._apply_enabled()
         self._check()
 
+    def _load_dest(self, sid):
+        """組み込みの名簿の手順だけ、出し先の枠を出す（足した手順は今の「出す条件」の選び）。"""
+        on = sid in F.ASSIGNABLE
+        self.grp_dest.setVisible(on)
+        self._dest_multi = None
+        if not on:
+            return
+        row = self._row_of(sid) or {}
+        g = D.read_text(row.get("出す条件", "")) if str(row.get("出す条件", "")).strip() else D.parse(F.DEFAULT_DEST)
+        if g is None:
+            g = D.parse(F.DEFAULT_DEST)
+        if len(g) > 1:
+            self._dest_multi = g
+        one = g[0] if len(g) == 1 else {}
+        for (f, lab), c in self.chk_dest.items():
+            c.setChecked(lab in one.get(f, ()))
+        self.chk_never.setChecked(not g)
+        self.lb_dest.setText("元の出し先: %s。このほか: 1つの製品で最初の1回だけ・傾斜の作業標準を使う設定のとき" % D.label(D.parse(F.DEFAULT_DEST))
+                             + ("\n組が複数あります（%s）。ここでは直せません。" % D.label(g) if self._dest_multi else ""))
+
+    def _dest_text(self):
+        if self._dest_multi is not None:
+            return D.format(self._dest_multi)
+        if self.chk_never.isChecked():
+            return D.NEVER_WORD
+        g = {}
+        for f, labels in D.FACETS:
+            ls = frozenset(l for l, _ in labels if self.chk_dest[(f, l)].isChecked())
+            if ls:
+                g[f] = ls
+        return D.format([g])
+
     def _collect(self):
         """画面の入力 → 保存する項目（EDITABLE）。"""
         f = {"題": self.ed_title.text().strip(), "なぜ": self.ed_why.toPlainText().strip()}
@@ -768,6 +829,8 @@ class EditDialog(QtWidgets.QDialog):
             f["写真の説明%d" % (i + 1)] = cap.strip()
             f["写真の印%d" % (i + 1)] = self._pmarks[i] if i < len(self._pmarks) else ""
         f["先に出すもの"] = self.cmb_first.currentText() if self.cmb_first.currentText() == "写真" else ""
+        if self.cur in F.ASSIGNABLE:
+            f["出す条件"] = self._dest_text()
         if self._sd(self.cur).get("added"):
             row = self._row_of(self.cur) or {}
             tags = [c.currentText() for c in (self.cmb_tag1, self.cmb_tag2) if c.currentIndex() > 0]
@@ -787,6 +850,15 @@ class EditDialog(QtWidgets.QDialog):
         same = S.view(self.cur, row) == S.view(self.cur, old) if old is not None else S.is_empty(row)
         if not same:
             self.pending[self.cur] = row
+
+    def _dest_edited(self, *_):
+        """出し先を変えたら、流れ図も変える（今の入力を「直している最中」に入れて、本物の needed で描き直す）。"""
+        if self._loading:
+            return
+        self._stash()
+        self._sync_added()
+        self._refresh_flow()
+        self._load_panel()                  # 「出る道」「出る条件」の文も新しい出し先で出し直す
 
     def _edited(self, *_):
         if self._loading:
@@ -817,6 +889,7 @@ class EditDialog(QtWidgets.QDialog):
             w.setReadOnly(not can or card)
         for w in (self.b_photo, self.b_photo_del, self.b_mark, self.cmb_first, self.lw_photos, self.b_add):
             w.setEnabled(can and not card)
+        self.grp_dest.setEnabled(can and self._dest_multi is None)
         ok = can and not S.validate(self.cur, self._current_row()) if can else False
         self.b_draft.setEnabled(can)
         self.b_pub.setEnabled(can and ok)
@@ -879,6 +952,10 @@ class EditDialog(QtWidgets.QDialog):
             F.set_added_steps(S.added_specs(self._all_rows()))
         except Exception:
             F.set_added_steps([])
+        try:
+            F.set_assignments(S.dest_overrides(self._all_rows()))
+        except Exception:
+            F.set_assignments({})
 
     def _add_menu(self):
         menu = QtWidgets.QMenu(self)

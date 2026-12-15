@@ -244,3 +244,44 @@ class TestRequestsUi(unittest.TestCase):
             dlg.who = "管理"
             dlg._request_done()
             self.assertEqual(dlg.reqs, {})
+
+
+class TestDestPanel(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_edit_ui as U
+        self.td = tempfile.TemporaryDirectory()
+        self.dlg = U.EditDialog({"admin_password": "pw"}, Path(self.td.name), start_step="ws_tools")
+        self.dlg.who = "管理"
+        self.dlg._load_panel()
+
+    def tearDown(self):
+        from nd287_app import easy_flow as F
+        F.set_assignments({})
+        self.td.cleanup()
+
+    def test_panel_only_for_roster(self):
+        self.assertFalse(self.dlg.grp_dest.isHidden())
+        self.assertTrue(self.dlg.chk_dest[("測るもの", "傾斜")].isChecked())
+        self.assertFalse(self.dlg.chk_dest[("測るもの", "縦置き回転")].isChecked())
+        self.dlg._open("start1")
+        self.assertTrue(self.dlg.grp_dest.isHidden())
+
+    def test_checking_vertical_changes_diagram_and_row(self):
+        from nd287_app import easy_routes as R, easy_flow as F
+        self.dlg.cmb_kind.setCurrentIndex(2)                        # 縦置き回転
+        self.assertEqual(self.dlg.kind_opt, "vertical")
+        self.assertNotIn("ws_tools", [r["id"] for r in self.dlg._diagram()["rows"]])
+        self.dlg.chk_dest[("測るもの", "縦置き回転")].setChecked(True)
+        self.assertIn("ws_tools", [r["id"] for r in self.dlg._diagram()["rows"]])
+        self.assertEqual(self.dlg._dest_text(), "測るもの=傾斜+縦置き回転")
+        row = self.dlg._current_row()
+        self.assertEqual(row["出す条件"], "測るもの=傾斜+縦置き回転")
+        self.assertIn("縦置き回転", R.label_of("ws_tools"))
+
+    def test_never_and_original(self):
+        self.dlg.chk_never.setChecked(True)
+        self.assertEqual(self.dlg._current_row()["出す条件"], "出さない")
+        self.dlg.chk_never.setChecked(False)
+        self.assertEqual(self.dlg._current_row()["出す条件"], "")        # 元と同じ→空

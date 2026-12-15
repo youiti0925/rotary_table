@@ -73,8 +73,25 @@ def cards_for(step_id):
     return tuple(ids) if ids else ALL
 
 
+_OVERRIDES = {}                      # 現場で直したカード（題・文）。easy_steps_store.load_for_run が流れに入るとき入れる（2026-12-15）
+
+
+def set_overrides(d):
+    _OVERRIDES.clear()
+    _OVERRIDES.update(d or {})
+
+
 def card(card_id):
-    return CARDS[card_id]
+    c = CARDS[card_id]
+    o = _OVERRIDES.get(card_id)
+    if not o:
+        return c
+    out = dict(c)                    # 絵は直せない（コードで描いている）。題と文だけ重ねる
+    if o.get("title"):
+        out["title"] = o["title"]
+    if o.get("lines"):
+        out["lines"] = list(o["lines"])
+    return out
 
 
 def ng_lines(items, limit=8):

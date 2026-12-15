@@ -269,6 +269,54 @@ WHY = {
 for _s in STEPS:
     _s.setdefault("why", WHY.get(_s["id"], ""))
 
+# ------------------------------------------------------------------ 現場で足した手順（2026-12-15 設計 §5。段3）
+# 足せるのは「やりました」を押して進む手順（kind=machine・detect なし）と「見るだけ」（kind=info）の2種類だけ。
+# 出す条件は札から選ぶ（自由な式は書けない＝出ない手順・行き止まりを現場で作れない）。
+ADDED_TAGS = {
+    "いつも": lambda c: True,
+    "傾斜を測るとき": lambda c: bool(c.get("tilt")),
+    "回転を測るとき": lambda c: not c.get("tilt"),
+    "2軸のとき": lambda c: bool(c.get("axis_other")),
+    "機械につなぐ道": lambda c: not c.get("skip_machine") and not c.get("drive_unit"),
+    "つながない道": lambda c: bool(c.get("skip_machine")) and not c.get("drive_unit"),
+    "駆動装置のとき": lambda c: bool(c.get("drive_unit")),
+    "駆動装置でないとき": lambda c: not c.get("drive_unit"),
+    "分割を測るとき": lambda c: (c.get("cond_kind") or "") in ("division", "one", ""),
+    "再現性を測るとき": lambda c: (c.get("cond_kind") or "") in ("repeat", "one"),
+    "その製品で最初の1回だけ": lambda c: (c.get("rz_unit") or 1) < 2 and not c.get("rz_pos"),
+}
+ADDED_START = 501
+ADDED_KINDS = {"やりました": "machine", "見るだけ": "info"}
+
+
+def added_needed(s, ctx):
+    return all(ADDED_TAGS[t](ctx or {}) for t in s.get("tags", ()) if t in ADDED_TAGS)
+
+
+def set_added_steps(specs):
+    """現場で足した手順を STEPS の中に入れる（前に入れたものは外す）。流れに入るとき（ホームにいるとき）だけ呼ぶこと。
+    spec: {"number","kind"(やりました/見るだけ),"anchor"(手順の名前),"side"(前/後),"tags","title","lines","why","state"}。
+    置く場所の手順が無い・ホームより前・休みのものは入れない。番号の順に入れる（足した手順を目印にもできる）。
+    STEPS・INDEX は同じ物のまま中身を入れ替える（ほかのファイルが持っている参照を壊さない）。"""
+    STEPS[:] = [x for x in STEPS if not x.get("added")]
+    for sp in sorted(specs or [], key=lambda x: x["number"]):
+        if sp.get("state") == "休み" or sp.get("kind") not in ADDED_KINDS:
+            continue
+        idx = {x["id"]: i for i, x in enumerate(STEPS)}
+        a = sp.get("anchor")
+        if a not in idx or a == "home":
+            continue
+        base = STEPS[idx[a]]
+        sid = "add%d" % sp["number"]
+        d = dict(id=sid, ch=base.get("ch"), fl=dict(base.get("fl") or {}), kind=ADDED_KINDS[sp["kind"]], added=True, art="scene",
+                 title=sp["title"], lines=list(sp.get("lines") or []), why=sp.get("why", ""), tags=tuple(sp.get("tags") or ()))
+        if sp["kind"] == "見るだけ":
+            d["button"] = "次へ ▶"
+        STEPS.insert(idx[a] + (0 if sp.get("side") == "前" else 1), d)
+    INDEX.clear()
+    INDEX.update({x["id"]: i for i, x in enumerate(STEPS)})
+
+
 KIND_MARK = {"回転": "R", "傾斜": "T"}      # 操作盤の軸選択のつまみの上の、手書きの印
 
 # 「軸取り外し」のスイッチの、有効（軸を使う）の向き。下向きが有効（利用者が確かめた。2026-11-26 14:05）。
@@ -507,6 +555,8 @@ def needed(step_id, st, ctx):
     ctx: {"powered_on"（電源の手順を出した）,"cycled"（入れ直した）,"cycled_in_wizard","handoff","skip_machine","counter_reset","finished","saved","missing"}。"""
     ctx = ctx or {}
     s = step(step_id)
+    if s.get("added"):
+        return added_needed(s, ctx)
     d = s.get("detect")
     if step_id in ("home", "prog_intro", "prog_done", "open_past", "view_result", "output", "alarm_look", "choose",
                    "cond_kind", "cond_done"):

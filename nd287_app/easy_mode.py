@@ -11,10 +11,11 @@
 手順の決め方は easy_flow（Qt なし）。絵は easy_art（SVG。Qt なし）。
 """
 import threading
+from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
-from . import easy_art, easy_flow, easy_live, easy_photo, easy_sound, easy_words, flow_guide, op_log, recent_work
+from . import easy_art, easy_flow, easy_live, easy_photo, easy_step_numbers, easy_steps_store, easy_sound, easy_words, flow_guide, op_log, recent_work
 from . import kind_runtime as KR
 from . import renzoku as RZ
 from .easy_renzoku import RenzokuMixin, RZ_CTX_RESET
@@ -132,6 +133,18 @@ class SvgView(QtWidgets.QWidget):
         k = min(self.width() / size.width(), self.height() / size.height())
         w, h = size.width() * k, size.height() * k
         self._r.render(p, QtCore.QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h))
+
+
+class ClickLabel(QtWidgets.QLabel):
+    """押せる小さな字（ボタンの数に数えない）。"""
+    clicked = QtCore.Signal()
+
+    def mousePressEvent(self, e):
+        self.clicked.emit()
+
+    def enterEvent(self, e):
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        super().enterEvent(e)
 
 
 class ElideLabel(QtWidgets.QLabel):
@@ -479,6 +492,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.poller = poller
         self.i = 0
         self.flow = "home"               # home / measure / program / results / alarm
+        self.step_rows = self._load_step_rows()          # 現場で直した文・写真（流れに入るたびに読む。測っている途中は変えない）
         self.history = []
         self.ctx = {"powered_on": False, "cycled": False, "cycled_in_wizard": False, "handoff": False,
                     "skip_machine": False, "counter_reset": True, "offline_go": False}
@@ -570,6 +584,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.lbl_who.setObjectName("who")
         self.lbl_who.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Fixed)
         right.addWidget(self.lbl_who)
+        # 手順の番号（口で伝えられる。押すと、その手順を直す画面が開く。2026-12-15）。場所を取らないよう、右の列の右上に重ねて置く
+        self.lbl_no = ClickLabel("", self.right_w)
+        self.lbl_no.setStyleSheet("color:#8A96A3; font-size:12px; padding:2px 4px;")
+        self.lbl_no.setToolTip("この手順の番号です。押すと、この手順の文を見る・直す画面が開きます")
+        self.lbl_no.clicked.connect(lambda: self._open_step_editor())
+        self.right_w.installEventFilter(self)
         self.lbl_title = QtWidgets.QLabel("")
         self.lbl_title.setObjectName("title")
         self.lbl_title.setWordWrap(True)
@@ -673,6 +693,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.recent_box.setSpacing(6)
         hg.addLayout(self.recent_box, (len(easy_flow.FLOWS) + 1) // 2, 0, 1, 2)
         self._recent_key = None
+        self.b_edit_steps = ClickLabel("手順の文・写真を見る・直す…")   # 直せるのは管理者だけ（見るのは誰でも）
+        self.b_edit_steps.setStyleSheet("color:#5A6876; font-size:13px; text-decoration:underline; padding:4px;")
+        self.b_edit_steps.clicked.connect(lambda: self._open_step_editor(home=True))
+        hg.addWidget(self.b_edit_steps, (len(easy_flow.FLOWS) + 1) // 2 + 1, 0, 1, 2, QtCore.Qt.AlignLeft)
         self.home.setVisible(False)
         mid.addWidget(self.home, 1)
         root.addLayout(mid, 1)
@@ -1114,6 +1138,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if flow == "words":                              # ことばの説明は手順ではなく、カードの窓を開く
             self._open_words(easy_words.ALL)
             return
+        self.step_rows = self._load_step_rows()          # 直した文・足した手順を、流れに入るとき1回読む（ホームにいる間に並びへ入れる）
         c = self._all_ctx()
         j = easy_flow.first_index(self.st, c, flow)
         if j is None:
@@ -1578,10 +1603,26 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if lines2:
                 lines = (lines[:1] if c.get("saved_path") else []) + lines2
         self._rz_band(sid)
+        ov = easy_steps_store.overrides(sid, self.step_rows.get(sid))
+        if sid in easy_steps_store.TEMPLATED and (ov["title"] or ov["lines"]):      # 差し込み式: 直した文の {軸} などを、いまの値に置き換える
+            try:
+                vals = self._step_marks(sid, c)
+                ov = dict(ov, title=easy_steps_store.fill(ov["title"], vals) if ov["title"] else None,
+                          lines=[easy_steps_store.fill(x, vals) for x in ov["lines"]] if ov["lines"] else None)
+            except Exception:
+                ov = dict(ov, title=None, lines=None)                 # 値が決まらないときは、アプリの文のまま
+        if ov["title"]:
+            title = ov["title"]
+        if ov["lines"]:
+            lines = list(ov["lines"])
+        lines = list(lines) + list(ov["extra"])
+        self.lbl_no.setText(easy_step_numbers.label(sid))
+        self.lbl_no.setVisible(sid != "home")
+        self._place_no()
         self.lbl_title.setText(title)
         self.lbl_lines.setText("\n".join(lines))
         self.lbl_lines.setVisible(bool(lines))
-        why = s.get("why") or ""
+        why = ov["why"] or s.get("why") or ""
         self.lbl_why.setText(("なぜ: " + why) if why else "")
         self.lbl_why.setVisible(bool(why))
         if sid == "machine_in":
@@ -1699,6 +1740,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._show_wide("measure")
         elif sid in ("summary", "view_result"):
             self._show_wide("summary")
+        left = [x for x in ov["extra"] if x not in self.lbl_lines.text()]
+        if left and sid != "fields":                         # 上の分岐で文を作り直した手順にも、足したひとことを出す
+            self.lbl_lines.setText((self.lbl_lines.text() + "\n" + "\n".join(left)).strip())
+            self.lbl_lines.setVisible(True)
+        self._add_step_photos(sid, ov)
         self._refresh()
 
     # ------------------------------------------------------------ 横いっぱいの画面（測っています／こういう結果でした）
@@ -3518,6 +3564,94 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.lbl_s_detail.setText(br["detail"])
         self.lbl_s_detail.setVisible(bool(br["detail"]))
 
+    # ------------------------------------------------------------ 手順の文・写真を直す画面（2026-12-15）
+    def eventFilter(self, obj, ev):
+        if obj is getattr(self, "right_w", None) and getattr(self, "lbl_no", None) is not None and ev.type() == QtCore.QEvent.Resize:
+            self._place_no()
+        return super().eventFilter(obj, ev)
+
+    def _place_no(self):
+        self.lbl_no.adjustSize()
+        self.lbl_no.move(max(0, self.right_w.width() - self.lbl_no.width() - 6), 2)
+        self.lbl_no.raise_()
+
+    def _app_settings(self):
+        st = getattr(self.host, "settings", None)
+        return st if isinstance(st, dict) else {}
+
+    def _load_step_rows(self):
+        try:
+            from .settings import app_dir
+            return easy_steps_store.load_for_run(self._app_settings(), getattr(self, "photo_base", None) or app_dir())
+        except Exception:
+            return {}                                      # 読めなければ元の文で動く（止まらない）
+
+    def _step_photo_dir(self):
+        return Path(self._photo_base()) / "はじめて写真"
+
+    def _add_step_photos(self, sid, ov):
+        """直した写真（2枚目以降は、右の列に並べる。1枚目は絵の場所に出す: _refresh の _step_photo_path）。"""
+        self._step_photo = None
+        from . import easy_photo_marks
+        marks = list(ov.get("photo_marks") or []) + [[]] * 3
+        files = [(easy_steps_store.photo_file(self._step_photo_dir(), n), cap, marks[i]) for i, (n, cap) in enumerate(ov["photos"])]
+        files = [(easy_photo_marks.marked_path(p, mk) if p is not None else None, cap) for p, cap, mk in files]       # 印（丸・矢印・番号）を重ねる。元の写真は変えない
+        files = [(p, cap) for p, cap in files if p is not None]
+        if not files:
+            return
+        self._step_photo = files[0][0]
+        if ov["photo_first"]:
+            self.show_photo = True
+        if files[0][1]:
+            self._small_note(files[0][1])
+        for p, cap in files[1:]:
+            pm = QtGui.QPixmap(str(p))
+            if pm.isNull():
+                continue
+            im = QtWidgets.QLabel()
+            im.setPixmap(pm.scaledToWidth(360, QtCore.Qt.SmoothTransformation))
+            self.extra.addWidget(im)
+            self._extra_widgets["step_photo_%s" % p.name] = im
+            if cap:
+                self._small_note(cap)
+
+    def _step_marks(self, sid, c):
+        """直した文の {印} に入れる、いまの値（アプリが文を作る手順。easy_steps_store.TEMPLATED と同じ名前）。"""
+        axes = lambda xs: "・".join(f"{a}軸" for a in xs)
+        if sid == "axis_on":
+            return {"軸": axes([a for _k, a in self._axis_on_axes()])}
+        if sid == "axis_off":
+            return {"測らない軸": axes(self._axis_gate_other()), "測る軸": axes(self._axis_gate_used())}
+        if sid == "jog_origin":
+            return {"軸": axes([a for _k, a in (self.ctx.get("axes") or []) if a])}
+        if sid == "prog_select":
+            return {"プログラム": flow_guide._o((c.get("programs") or ())[:1])}
+        if sid == "result":
+            return {"件数": c.get("ng", 0)}
+        if sid == "finish":
+            import ntpath
+            p = c.get("saved_path") or ""
+            return {"保存先": (ntpath.basename(ntpath.dirname(p)) + " フォルダ（" + ntpath.basename(p) + "）") if p else ""}
+        return {}
+
+    def _open_step_editor(self, home=False):
+        try:
+            from . import easy_edit_ui
+            sid = None if home else STEPS[self.i]["id"]
+            from .settings import app_dir
+            dlg = easy_edit_ui.EditDialog(self._app_settings(), getattr(self, "photo_base", None) or app_dir(), self,
+                                          start_step=sid or "start1")
+            dlg.exec()
+            if STEPS[self.i]["id"] != "measuring":         # 直した直後の文・足した手順は、この画面にも反映する（測っている最中は変えない）
+                cur = STEPS[self.i]["id"]
+                hist = [STEPS[j]["id"] for j in self.history]
+                self.step_rows = self._load_step_rows()    # 足した手順が入ると番号（位置）がずれるので、名前で戻す
+                self.i = INDEX.get(cur, INDEX["home"])
+                self.history = [INDEX[h] for h in hist if h in INDEX]
+                self._render()
+        except Exception as e:
+            self._notice = f"手順の編集画面を開けませんでした: {e}"
+
     def _photo_base(self):
         try:
             from .settings import app_dir
@@ -3647,7 +3781,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._set_art_svg(s, st, c, done, ph)
         path = None
         try:
-            path = easy_photo.step_photo(s, self._photo_base())
+            path = getattr(self, "_step_photo", None) or easy_photo.step_photo(s, self._photo_base())   # 直した写真があればそれを先に
         except Exception:
             path = None
         self.b_photo.setVisible(path is not None)

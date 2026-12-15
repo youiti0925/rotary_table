@@ -1,0 +1,246 @@
+# -*- coding: utf-8 -*-
+"""手順の編集画面（段1）。offscreen で開いて、直す→下書き→出す→履歴を通す。"""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6 import QtGui, QtWidgets
+
+from nd287_app import easy_edit_ui as U
+from nd287_app import easy_step_numbers as N
+from nd287_app import easy_steps_store as S
+
+_app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+class TestEditDialog(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.dlg = U.EditDialog({"admin_password": "pw"}, self.d, start_step="start1")
+
+    def test_view_only_until_admin(self):
+        self.assertFalse(self.dlg.ed_title.isEnabled())
+        self.assertFalse(self.dlg.b_pub.isEnabled())
+        self.dlg.who = "清水"
+        self.dlg._load_panel()
+        self.assertTrue(self.dlg.ed_title.isEnabled())
+
+    def test_edit_draft_publish_and_other_route_shares_it(self):
+        dlg = self.dlg
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.ed_title.setText("緑のボタンを押す")
+        dlg._save_draft()
+        n = N.number("start1")
+        self.assertIn(n, S.load(dlg.draft_file))
+        self.assertFalse(dlg.shared_file.exists())                    # 下書きはまだ共有に行かない
+        dlg._publish()
+        self.assertEqual(S.load(dlg.shared_file)[n]["題"], "緑のボタンを押す")
+        # 別の道の箱でも同じ手順（同じ番号）が開く＝直した文が全部の道に効く
+        dlg2 = U.EditDialog({"admin_password": "pw"}, self.d, start_step="start1")
+        for r in ("connect", "manual", "drive"):
+            self.assertEqual(dlg2._view("start1")["title"], "緑のボタンを押す")
+        self.assertIn("緑のボタンを押す", dlg2.boxes["start1"].text())
+
+    def test_unpublishable_text_blocks_publish(self):
+        dlg = self.dlg
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.ed_lines.setPlainText("FOCAS で読みます")
+        dlg._check()
+        self.assertFalse(dlg.b_pub.isEnabled())
+
+    def test_switching_box_keeps_pending_edit(self):
+        dlg = self.dlg
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.ed_title.setText("X題")
+        dlg._open("fields")
+        self.assertIn("start1", dlg.pending)
+        dlg._open("start1")
+        self.assertEqual(dlg.ed_title.text(), "X題")
+
+    def test_every_chapter_renders_for_every_flow(self):
+        for k, _ in U.FLOW_NAMES:
+            dlg = U.EditDialog({}, self.d)
+            dlg.cmb_flow.setCurrentIndex([x for x, _ in U.FLOW_NAMES].index(k))
+            for ch in range(len(U.R.chapter_names(k))):
+                dlg._pick_chapter(ch)
+
+    def test_add_photo_never_overwrites_and_shrinks(self):
+        img = QtGui.QImage(3200, 2000, QtGui.QImage.Format_RGB32)
+        img.fill(0x336699)
+        src = self.d / "a.png"
+        img.save(str(src))
+        n1 = U.add_photo(src, self.d / "ph", 36, "PC1")
+        n2 = U.add_photo(src, self.d / "ph", 36, "PC1")
+        self.assertNotEqual(n1, n2)
+        out = QtGui.QImage(str(self.d / "ph" / n1))
+        self.assertEqual(max(out.width(), out.height()), 1600)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestAddStep(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow
+        easy_flow.set_added_steps([])
+
+    def test_add_step_via_dialog_publish_and_remove(self):
+        from nd287_app import easy_flow as F
+        d = Path(tempfile.mkdtemp())
+        dlg = U.EditDialog({"admin_password": "pw"}, d, start_step="start1")
+        dlg.who = "清水"
+        dlg._load_panel()
+        # 画面の窓は出さず、足す処理そのものを通す（_add_step の中身）
+        n = S.next_added_number(dlg._all_rows())
+        self.assertEqual(n, 501)
+        row = S.make_row("add501", {"題": "エアーの元栓を開ける", "なぜ": "エアーが無いと動かないため", "足した手順の種類": "やりました",
+                                    "場所": S.format_place(N.number("start1"), "前"), "出す条件": "傾斜を測るとき"}, "清水", "PC", "t")
+        self.assertEqual(S.validate_added(row, dlg._all_rows()), [])
+        dlg.drafts = S.save_draft(dlg.draft_file, dlg.shared_file, {n: row})
+        dlg._sync_added()
+        self.assertIn("add501", F.INDEX)
+        dlg._refresh_flow()
+        dlg.cur = "add501"
+        dlg._load_panel()
+        self.assertTrue(dlg.grp_added.isVisibleTo(dlg))
+        self.assertEqual(dlg.cmb_tag1.currentText(), "傾斜を測るとき")
+        self.assertEqual(dlg.b_base.text(), "この手順を消す")
+        dlg._publish()
+        self.assertIn(501, S.load(dlg.shared_file))
+        dlg._to_base()                                               # 足した手順を消す
+        self.assertNotIn("add501", F.INDEX)
+        self.assertNotIn(501, S.load(dlg.shared_file))
+
+
+class TestPages(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow
+        easy_flow.set_added_steps([])
+
+    def test_page_box_edits_and_machine_in_panel_uses_it(self):
+        d = Path(tempfile.mkdtemp())
+        dlg = U.EditDialog({"admin_password": "pw"}, d, start_step="machine_in")
+        dlg._refresh_flow()
+        self.assertIn("page:order", dlg.boxes)                          # 中の頁の箱が出る
+        dlg.who = "清水"
+        dlg._open("page:order")
+        self.assertEqual(dlg.lb_head.text(), "No.301  受注伝票番号を入れてください")
+        self.assertIn("つなぐ", dlg.lb_routes.text())
+        dlg.ed_title.setText("受注の伝票番号を入れます")
+        dlg._save_draft()
+        dlg._publish()
+        self.assertEqual(S.load(dlg.shared_file)[301]["題"], "受注の伝票番号を入れます")
+        self.assertEqual(S.view("page:order", S.load(dlg.shared_file)[301])["title"], "受注の伝票番号を入れます")
+
+
+class TestCards(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow, easy_words
+        easy_flow.set_added_steps([])
+        easy_words.set_overrides({})
+
+    def test_every_card_has_a_number(self):
+        from nd287_app import easy_words
+        self.assertEqual(sorted("card:" + k for k in easy_words.CARDS), sorted(N.CARD_NUMBERS))
+
+    def test_edit_card_shows_on_real_words(self):
+        from nd287_app import easy_words
+        d = Path(tempfile.mkdtemp())
+        dlg = U.EditDialog({"admin_password": "pw"}, d)
+        dlg.cmb_flow.setCurrentIndex([k for k, _ in U.FLOW_NAMES].index("cards"))
+        self.assertIn("card:graph", dlg.boxes)
+        dlg.who = "清水"
+        dlg._open("card:graph")
+        self.assertFalse(dlg.ed_why.isEnabled() and not dlg.ed_why.isReadOnly())
+        dlg.ed_title.setText("グラフを読むコツ")
+        dlg._save_draft()
+        dlg._publish()
+        from nd287_app import easy_steps_store
+        easy_steps_store.load_for_run({}, d)
+        self.assertEqual(easy_words.card("graph")["title"], "グラフを読むコツ")
+        self.assertEqual(easy_words.CARDS["graph"]["title"], "グラフの見方")         # 元の文はコードに残る
+        self.assertEqual(easy_words.card("graph")["art"], easy_words.CARDS["graph"]["art"])
+
+
+class TestPhotoMarks(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow
+        easy_flow.set_added_steps([])
+
+    def test_marks_roundtrip_and_burn_only_on_copy(self):
+        from nd287_app import easy_photo_marks as PM
+        txt = "o:0.500,0.400,0.100;a:0.200,0.300,0.600,0.700;n:1,0.400,0.200"
+        self.assertEqual(S.format_marks(S.parse_marks(txt)), txt)
+        self.assertEqual(S.parse_marks("o:2,2,1;z:1"), [])               # 範囲の外・知らない種類は捨てる
+        d = Path(tempfile.mkdtemp())
+        img = QtGui.QImage(400, 300, QtGui.QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        src = d / "a.png"
+        img.save(str(src))
+        out = PM.marked_path(src, S.parse_marks(txt))
+        self.assertNotEqual(out, src)
+        self.assertEqual(QtGui.QImage(str(src)).pixel(200, 120), 0xFFFFFFFF)           # 元の写真は変わらない
+        self.assertNotEqual(QtGui.QImage(str(out)).pixel(240, 120), 0xFFFFFFFF)        # 丸の線（x=0.5・y=0.4 から半径 0.1×400=40 だけ右）に橙が乗る
+        self.assertEqual(PM.marked_path(src, []), src)
+
+    def test_edit_marks_publish_and_show_in_run(self):
+        from nd287_app import easy_flow as F
+        d = Path(tempfile.mkdtemp())
+        img = QtGui.QImage(400, 300, QtGui.QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        (d / "はじめて写真").mkdir()
+        img.save(str(d / "はじめて写真" / "p.jpg"))
+        dlg = U.EditDialog({"admin_password": "pw"}, d, start_step="dial_mem")
+        dlg.who = "清水"
+        dlg._load_panel()
+        dlg.lw_photos.addItem("p.jpg")
+        dlg._pmarks = ["o:0.500,0.400,0.100"]
+        dlg._save_draft()
+        dlg._publish()
+        row = S.load(dlg.shared_file)[N.number("dial_mem")]
+        self.assertEqual(row["写真の印1"], "o:0.500,0.400,0.100")
+        v = S.view("dial_mem", row)
+        self.assertEqual(v["photo_marks"][0][0]["t"], "o")
+        ov = S.overrides("dial_mem", row)
+        self.assertEqual(ov["photo_marks"], v["photo_marks"])
+
+    def test_mark_canvas_tools(self):
+        img = QtGui.QImage(200, 100, QtGui.QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        c = U.MarkCanvas(img, [])
+        c.marks.append(c._build((0.5, 0.5), (0.6, 0.5)))                  # 丸
+        c.tool = "a"
+        c.marks.append(c._build((0.1, 0.1), (0.5, 0.5)))
+        c.tool = "n"
+        c.marks.append(c._build((0.9, 0.9), (0.9, 0.9)))
+        self.assertEqual([m["t"] for m in c.marks], ["o", "a", "n"])
+        c.undo()
+        self.assertEqual(len(c.marks), 2)
+
+
+class TestRequestsUi(unittest.TestCase):
+    def test_non_admin_can_ask_and_admin_sees_mark(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_steps_store as S, easy_edit_ui as U
+        with tempfile.TemporaryDirectory() as d:
+            st = {"admin_password": "pw"}
+            dlg = U.EditDialog(st, Path(d))
+            self.assertFalse(dlg.who)
+            n = dlg.cur and __import__("nd287_app.easy_step_numbers", fromlist=["x"]).number(dlg.cur)
+            S.add_request(dlg.req_file, n, "ここが分かりにくい", "A", "PC", "t")
+            dlg.reqs = S.open_requests(dlg.req_file)
+            dlg._refresh_req_buttons()
+            self.assertIn("ここが分かりにくい", dlg.lb_req.text())
+            self.assertTrue(dlg.b_req.isEnabled())
+            self.assertFalse(dlg.b_req_done.isVisibleTo(dlg))
+            self.assertIn("頼み1件", "".join(dlg._marks(dlg.cur)))
+            dlg.who = "管理"
+            dlg._request_done()
+            self.assertEqual(dlg.reqs, {})

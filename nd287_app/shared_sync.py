@@ -39,6 +39,7 @@ MASTER_DIR = "マスタ"
 DATA_DIR = "測定データ"
 BASIC_DIR = "BASIC"                 # 号機ごとの基本パラメータ（F10BASIC.dat など）
 MACHINE_BASIC_DIR = "機械から取ったBASIC"
+PHOTO_DIR = "はじめて写真"             # はじめてモードの手順の写真（足すだけ。同じ名前で上書きしない）
 MACHINE_BACKUP_DIR = "機械バックアップ"   # 機械から取った控え（初めての制御装置の登録・書き込む前）
 BACKUP_DIR = "控え"
 VERSION_FILE = "版.txt"
@@ -445,6 +446,8 @@ class Report:
         self.notes = []           # 知らせたいこと（合わせ方・重なり）
         self.data_up = 0
         self.data_down = 0
+        self.photo_up = 0
+        self.photo_down = 0
         self.basic_up = 0
         self.basic_down = 0
         self.backup_up = 0
@@ -711,6 +714,7 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
             local_data = data_folder(settings, app_dir)
             if local_data is not None:
                 sync_data(local_data, root / DATA_DIR, state, rep)
+        sync_data(app_dir / PHOTO_DIR, root / PHOTO_DIR, state, rep, key="photos", kind=PHOTO_DIR, count="photo")   # はじめての写真
         for d in (BASIC_DIR, MACHINE_BASIC_DIR):            # BASIC も（どちらの向きも。消さない）
             sync_data(app_dir / d, root / d, state, rep, key=f"basic:{d}", kind=d, count="basic")
         if data:
@@ -740,6 +744,8 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         log(app_dir, t)
     if rep.data_up or rep.data_down:
         log(app_dir, f"測定データ: 送った {rep.data_up} 件・写した {rep.data_down} 件")
+    if rep.photo_up or rep.photo_down:
+        log(app_dir, f"はじめての写真: 送った {rep.photo_up} 件・写した {rep.photo_down} 件")
     if rep.basic_up or rep.basic_down:
         log(app_dir, f"BASIC: 送った {rep.basic_up} 件・写した {rep.basic_down} 件")
     if rep.backup_up or rep.backup_down:
@@ -771,6 +777,7 @@ def pending_data(settings, app_dir):
     out = []
     pairs = [(data_folder(settings, app_dir), "data")]
     pairs += [(app_dir / d, f"basic:{d}") for d in (BASIC_DIR, MACHINE_BASIC_DIR)]
+    pairs.append((app_dir / PHOTO_DIR, "photos"))
     pairs.append((backup_folder(settings, app_dir), "backup"))
     for local, key in pairs:
         if local is None:

@@ -1,0 +1,107 @@
+;   System Versio
+System Version=Ver.1.10
+;   Select PrintForm parameters
+PrintForm=1
+;   Model parameters
+Model=TWA-160
+;   Seiban parameters
+Seiban=50015114
+;   Motor RPM parameters
+Motor RPM=2000
+;   Gear Rate parameters
+Gear Rate='1/120
+;   Axis parameters
+Axis=T
+;   Direction parameters
+Direction=CCW
+;   ZRN Direction parameters
+ZRN Direction=N
+;   Motor Number parameters
+Motor Number=A06B-0205-B000
+;   Motor Model parameters
+Motor Model=ƒ¿iF2/5000
+;   Motor Detector parameters
+Motor Detector=ƒ¿iA1000
+;   Separate Detector parameters
+Separate Detector=
+;   Separate Convert. parameters
+Separate Convert.=
+;   Servo Amp Model parameters
+Servo Amp Model=
+;   Date parameters
+DATE=
+;   Check parameters
+CHECK=
+;   Note1 parameters
+Note1=
+;   Note2 parameters
+Note2=
+"1001","---","","","*******0","’¼ü²ˆÚ“®’PˆÊ
+INM"
+"1005","---","","","******01","ÚÌ§Úİ½“_İ’è‹@”\
+DLZ"
+"1006","---","","","**1*****","ZRN•ûŒü
+ZRN DIRECTION"
+"1013","---","","","'00000000","İ’è’PˆÊ
+IS-C"
+"1260","---","","","'360.000","ˆê‰ñ“]ˆÚ“®—Ê
+IS-C"
+"1320","---","","","'+111.000","+½Ä±°ÄŞ½ÄÛ°¸Áª¯¸1
++STORED STROKE CHECK1"
+"1321","---","","","'-31.000","-½Ä±°ÄŞ½ÄÛ°¸Áª¯¸1
+-STORED STROKE CHECK1"
+"1420","---","","","'6000.000","G0‘¬“x
+G0 SPEED"
+"1425","---","","","'286.000","ZRNFL‘¬“x
+FL SPEED AT ZRN"
+"1620","---","","","150","G0’¼üTAŠÔ
+GO ACC/DEC TIME"
+"1800","---","","","***1****","Øí‘‘—‚è•ÊÊŞ¯¸×¯¼•â³
+"
+"1815","---","","","'00000000","•Ê’uŒŸoŠí
+SEPARATE DETECTOR"
+"1820","---","","","2","‚b‚l‚q
+"
+"1821","---","","","3000","ÚÌ§Úİ½¶³İÀ
+REFERENCE COUNTER"
+"1825","---","","","3000","ˆÊ’uÙ°Ìß¹Ş²İ
+POS.LOOP GAIN"
+"1826","---","","","10","²İÎß¼Ş¼®İ•
+INPOSITION WIDTH"
+"1828","---","","","5000","“®ˆÊ’u•Î·ŒÀŠE’l
+G0 SERVO ERR.LIMIT"
+"1829","---","","","500","’â~ˆÊ’u•Î·ŒÀŠE’l
+STOP SERVO ERR.LIMIT"
+"1850","---","","","","¸ŞØ¯ÄŞ¼ÌÄ—Ê
+GRID SHIFT"
+"1851","---","","","","ÊŞ¯¸×¯¼—Ê(N1852“¯ˆê’l)
+BACKLASH"
+"1852","---","","","","‘‘—‚èÊŞ¯¸×¯¼—Ê
+G0 BACKLASH"
+"2000","---","","","***0***0","Êß×Ò°Àİ’è
+PARAMETER SETTING"
+"2017","---","","","1******0","”ñí’â~‹——£’ZkÀ²Ìß1
+‚‘¬Ù°Ìß”ä—á€‚‘¬ˆ—"
+"2020","---","","","255","Ó°ÀŒ^®
+MOTOR MODEL"
+"2021","---","","","256","•‰‰×²Å°¼¬°
+LOAD INERTIA"
+"2022","---","","","-111","Ó°À‰ñ“]•ûŒü
+MOTOR DIRECTION"
+"2023","---","","","8192","‚o‚t‚k‚b‚n
+"
+"2024","---","","","12500","‚o‚o‚k‚r
+"
+"2066","---","","","0","‰ÁŒ¸‘¬Ì¨°ÄŞÊŞ¯¸¹Ş²İ
+ACCELERATION FEEDBACK"
+"2084","---","","","3","·ŞÔ•ªq
+NUMERATOR RATIO"
+"2085","---","","","1000","·ŞÔ•ª•ê
+DENOMINATOR RATIO"
+"","","","","",""
+"2200","---","","","*******0","–\‘–ŒŸo
+"
+"2204","---","","","0*******","”ñí’â~‹——£’ZkÀ²Ìß2
+"
+"2209","---","","","*0******","Îß¼Ş¼®İ¹Ş²İ“à•”¸“xŒüã
+"

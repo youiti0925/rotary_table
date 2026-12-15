@@ -1,0 +1,117 @@
+;   System Versio
+System Version=Ver.1.10
+;   Select PrintForm parameters
+PrintForm=1
+;   Model parameters
+Model=TWA-160
+;   Seiban parameters
+Seiban=50013149
+;   Motor RPM parameters
+Motor RPM=3000
+;   Gear Rate parameters
+Gear Rate='1/72
+;   Axis parameters
+Axis=R
+;   Direction parameters
+Direction=CCW
+;   ZRN Direction parameters
+ZRN Direction=P
+;   Motor Number parameters
+Motor Number=A06B-0212-B000
+;   Motor Model parameters
+Motor Model=αiS2/5000
+;   Motor Detector parameters
+Motor Detector=αiA1000
+;   Separate Detector parameters
+Separate Detector=
+;   Separate Convert. parameters
+Separate Convert.=
+;   Servo Amp Model parameters
+Servo Amp Model=
+;   Date parameters
+DATE=
+;   Check parameters
+CHECK=
+;   Note1 parameters
+Note1=
+;   Note2 parameters
+Note2=
+"1001","---","","","*******0","直線軸移動単位
+INM"
+"1005","---","","","******01","ﾚﾌｧﾚﾝｽ点設定機能
+DLZ"
+"1006","---","","","**0***01","ZRN方向
+ZRN DIRECTION"
+"1013","---","","","'00000000","設定単位
+IS-C"
+"1260","---","","","'360.000","一回転移動量
+IS-C"
+"1320","---","","","9999.999","+ｽﾄｱｰﾄﾞｽﾄﾛｰｸﾁｪｯｸ1 座標値Ⅰ
++STORED STROKE CHECK1"
+"1321","---","","","-9999.999","-ｽﾄｱｰﾄﾞｽﾄﾛｰｸﾁｪｯｸ1 座標値Ⅰ
+-STORED STROKE CHECK1"
+"1326","---","","","9999.999","+ｽﾄｱｰﾄﾞｽﾄﾛｰｸﾁｪｯｸ1 座標値Ⅱ
++STORED STROKE CHECK1"
+"1327","---","","","-9999.999","-ｽﾄｱｰﾄﾞｽﾄﾛｰｸﾁｪｯｸ1 座標値Ⅱ
+-STORED STROKE CHECK1"
+"1420","---","","","'15000.000","G0速度
+G0 SPEED"
+"1425","---","","","'286.000","ZRN時FL速度
+FL SPEED AT ZRN"
+"1620","---","","","150","G0直線TA時間
+GO ACC/DEC TIME"
+"1671","---","","","'1667.000","許容最大加速度
+"
+"1800","---","","","***1****","切削早送り別ﾊﾞｯｸﾗｯｼ補正
+"
+"1815","---","","","'001*0000","別置検出器
+SEPARATE DETECTOR"
+"1820","---","","","20","ＣＭＲ
+"
+"1821","---","","","50000","ﾚﾌｧﾚﾝｽｶｳﾝﾀ
+REFERENCE COUNTER"
+"1825","---","","","3000","位置ﾙｰﾌﾟｹﾞｲﾝ
+POS.LOOP GAIN"
+"1826","---","","","100","ｲﾝﾎﾟｼﾞｼｮﾝ幅
+INPOSITION WIDTH"
+"1828","---","","","125000","動位置偏差限界値
+G0 SERVO ERR.LIMIT"
+"1829","---","","","5000","停止位置偏差限界値
+STOP SERVO ERR.LIMIT"
+"1850","---","","","","ｸﾞﾘｯﾄﾞｼﾌﾄ量
+GRID SHIFT"
+"1851","---","","","","ﾊﾞｯｸﾗｯｼ量(N1852同一値)
+BACKLASH"
+"1852","---","","","","早送り時ﾊﾞｯｸﾗｯｼ量
+G0 BACKLASH"
+"2000","---","","","***1***0","ﾊﾟﾗﾒｰﾀ設定
+PARAMETER SETTING"
+"2017","---","","","1******0","非常停止距離短縮ﾀｲﾌﾟ1
+高速ﾙｰﾌﾟ比例項高速処理"
+"2020","---","","","262","ﾓｰﾀ型式
+MOTOR MODEL"
+"2021","---","","","0","負荷ｲﾅｰｼｬｰ
+LOAD INERTIA"
+"2022","---","","","-111","ﾓｰﾀ回転方向
+MOTOR DIRECTION"
+"2023","---","","","8192","ＰＵＬＣＯ
+"
+"2024","---","","","12500","ＰＰＬＳ
+"
+"2066","---","","","0","加減速ﾌｨｰﾄﾞﾊﾞｯｸｹﾞｲﾝ
+ACCELERATION FEEDBACK"
+"2078","---","","","1","ﾃﾞｭｱﾙ位置ﾌｨｰﾄﾞﾊﾞｯｸ
+変換係数分子"
+"2079","---","","","20","ﾃﾞｭｱﾙ位置ﾌｨｰﾄﾞﾊﾞｯｸ
+変換係数分母"
+"2084","---","","","1","ｷﾞﾔ分子
+NUMERATOR RATIO"
+"2085","---","","","20","ｷﾞﾔ分母
+DENOMINATOR RATIO"
+"","","","","",""
+"2200","---","","","*******0","暴走検出
+"
+"2204","---","","","0*******","非常停止距離短縮ﾀｲﾌﾟ2
+"
+"2209","---","","","*0******","ﾎﾟｼﾞｼｮﾝｹﾞｲﾝ内部精度向上
+"

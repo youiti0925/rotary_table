@@ -292,7 +292,7 @@ class EditDialog(QtWidgets.QDialog):
         self._build()
         self._refresh_flow()
         self._open(self.cur)
-        self.resize(1240, 640)
+        self.resize(1240, 600)
 
     # ------------------------------------------------------------------ 部品
     def _build(self):
@@ -634,6 +634,10 @@ class EditDialog(QtWidgets.QDialog):
 
     def _pick_chapter(self, i):
         self.chapter = i
+        first = next((x["id"] for x in F.STEPS if x["fl"].get(self.flow) == i and self._known(x["id"])), None)
+        if first and not (self._known(self.cur) and self._sd(self.cur)["fl"].get(self.flow) == i):
+            self._open(first)          # 章を替えたら右も、その章の最初の手順に変わる
+            return
         self._refresh_flow()
 
     def _marks(self, sid):

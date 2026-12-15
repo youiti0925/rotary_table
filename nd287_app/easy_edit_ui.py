@@ -797,7 +797,7 @@ class EditDialog(QtWidgets.QDialog):
             g = D.parse(F.DEFAULT_DEST)
         if len(g) > 1:
             self._dest_multi = g
-        one = g[0] if len(g) == 1 else {}
+        one = g[0] if len(g) == 1 else (D.parse(F.DEFAULT_DEST)[0] if not g else {})      # 「出さない」を外したら元の出し先にもどる
         for (f, lab), c in self.chk_dest.items():
             c.setChecked(lab in one.get(f, ()))
         self.chk_never.setChecked(not g)
@@ -847,7 +847,10 @@ class EditDialog(QtWidgets.QDialog):
             return
         row = self._current_row()
         old = self._row_of(self.cur)
-        same = S.view(self.cur, row) == S.view(self.cur, old) if old is not None else S.is_empty(row)
+        same = (S.view(self.cur, row) == S.view(self.cur, old) and row.get("出す条件", "") == old.get("出す条件", "")) if old is not None else S.is_empty(row)
+        if not same and old is not None and self.cur in self.pending and S.is_empty(row) and self.cur not in self.drafts and N.number(self.cur) not in self.shared:
+            self.pending.pop(self.cur, None)           # 直しをぜんぶ元にもどした
+            return
         if not same:
             self.pending[self.cur] = row
 

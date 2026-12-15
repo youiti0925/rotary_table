@@ -1126,7 +1126,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
             self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False,
-                            ws_done=False, ws_skip=False, pre_backups=[], bl_seen={})
+                            ws_done=False, ws_skip=False, pre_backups=[], bl_seen={}, how_choice="")
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
             self.ctx["cond_once_flow"] = False
@@ -2111,9 +2111,23 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         except Exception as e:
             self._notice = f"機番の末尾の表を出せませんでした: {e}"
 
+    DRIVE_KIND = "セミ・駆動装置"
+
+    def _drop_drive(self, st):
+        """最初の問いで社内の号機（製品／仮モーター）と答えたら、測定の種類に「駆動装置」は出さない（駆動装置は最初の問いだけで決める）。"""
+        if self.ctx.get("how_choice") not in ("unit", "temp") or not isinstance(st, dict):
+            return st
+        st = dict(st)
+        for key in ("kinds", "all"):
+            if st.get(key):
+                st[key] = [k for k in st[key] if k.get("kind") != self.DRIVE_KIND]
+        if st.get("chosen") == self.DRIVE_KIND:
+            st["chosen"] = ""
+        return st
+
     def _kind_state(self):
         try:
-            return self.host.easy_kind_state() or {}
+            return self._drop_drive(self.host.easy_kind_state() or {})
         except Exception:
             return {}
 
@@ -2236,7 +2250,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _kind_axes(self):
         """種類の登録がある軸ごとの状態。ホストが軸ごとに答えられないとき（古い形）は、今の軸だけ。"""
         try:
-            return list(self.host.easy_kind_axes())
+            return [dict(a, state=self._drop_drive(a.get("state"))) for a in self.host.easy_kind_axes()]
         except AttributeError:
             st = self._kind_state()
             return [{"axis": "rotary", "label": "", "state": st}] if st.get("kinds") else []
@@ -4085,6 +4099,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["axes"] = list(res["axes"])
             self.ctx["ref_axes"] = list(res.get("ref_axes") or [])
         self.ctx["ref_needed"] = bool(res.get("ref_needed"))
+        if res.get("how_choice"):
+            self.ctx["how_choice"] = str(res["how_choice"])   # 最初の問い（社内の号機か・駆動装置か）。測定の種類で聞き直さない
         self.ctx["params_written"] = bool(res.get("params_written"))   # 書いた＝補正は 0 で書いてある。確かめの頁は出さない
         if res.get("program_manual"):                      # 測定プログラムを送らなかったときは、機械で用意する
             self.ctx["prog"] = "manual"

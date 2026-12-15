@@ -1523,3 +1523,48 @@ class TestHowFirst(PanelBase):
         self.assertIn(p.page, ("mparams", "mprog"))
         p._prev()
         self.assertEqual(p.page, "order")
+
+
+class TestOneQuestion(PanelBase):
+    """駆動装置かどうかは最初の問いだけで決める（2026-12-15 ゆうさん「同じ内容のがきてた」）。"""
+
+    def _go(self, how):
+        p = self.panel(how_first=True, set_kind=lambda k, t=None: None, chosen_kind_fn=lambda tilt=None: "")
+        p.start()
+        p._how_pick(how)
+        p._main()
+        p.e_seiban.setText("50014984")
+        p._search()
+        return p
+
+    def test_unit_answer_hides_drive_in_kind_choices(self):
+        for how in ("unit", "temp"):
+            p = self._go(how)
+            self.assertNotIn("セミ・駆動装置", p._cond_state()["choices"])
+            self.assertEqual(p.result().get("how_choice"), how)
+
+    def test_drive_answer_keeps_it(self):
+        p = self._go("drive")
+        self.assertEqual(p.result().get("how_choice"), "drive")
+
+    def test_prep_block_is_collapsed_and_supplementary(self):
+        p = self.panel(set_prep=lambda k, v: None, prep=lambda: ("auto", "auto"))
+        p._prep_choice()
+        self.assertTrue(p.prep_box.isHidden())               # 初めは畳んである（両方「自動」）
+        self.assertIn("一部だけ手で打つとき", p.prep_toggle.text())
+        self.assertNotIn("準備の仕方", p.prep_toggle.text())
+        self.assertIn(("params", "auto"), p.prep_btns)        # 開けば今までどおり選べる
+
+    def test_flow_drops_drive_from_kind_state_after_unit_answer(self):
+        from nd287_app.easy_mode import EasyModeDialog
+        d = EasyModeDialog.__new__(EasyModeDialog)
+        d.ctx = {"how_choice": "unit"}
+        st = {"kinds": [{"kind": "セミ・駆動装置"}, {"kind": "セミ・モーター"}],
+              "all": [{"kind": "セミ・駆動装置"}, {"kind": "セミ・モーター"}, {"kind": "フルクロ"}],
+              "chosen": "セミ・駆動装置"}
+        out = d._drop_drive(st)
+        self.assertEqual([k["kind"] for k in out["all"]], ["セミ・モーター", "フルクロ"])
+        self.assertEqual([k["kind"] for k in out["kinds"]], ["セミ・モーター"])
+        self.assertEqual(out["chosen"], "")
+        d.ctx = {"how_choice": "drive"}
+        self.assertEqual(len(d._drop_drive(st)["all"]), 3)

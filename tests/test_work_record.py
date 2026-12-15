@@ -47,6 +47,10 @@ class _Panel:
     semi_report = []
     measure_tilt = True
     connect_both = False
+    _dp_area = "中間分割2"
+    _dp_program = 7001
+    _mp_orig = {1851: "12", 1852: ""}
+    settings = {}
 
     def two_axis(self):
         return True
@@ -75,6 +79,10 @@ class TestRows(unittest.TestCase):
         self.assertEqual(d[(WR.S_WRITE, "控えを取った場所")], "C:/backup/1")
         self.assertEqual(d[(WR.S_PROG, "プログラム番号")], "O9001／O9002")
         self.assertEqual(d[(WR.S_WRITE, "電源の入れ直しが要った")], "はい")
+        self.assertEqual(d[(WR.S_PROG, "駆動装置のエリア")], "中間分割2")
+        self.assertEqual(d[(WR.S_PROG, "駆動装置のプログラム番号")], "O7001")
+        self.assertEqual(d[(WR.S_FIX, "手で0にする前に書き写したバックラッシ補正 N01851")], "12")
+        self.assertNotIn((WR.S_FIX, "手で0にする前に書き写したバックラッシ補正 N01852"), d)
 
     def test_missing_attributes_never_raise(self):
         class Bare:
@@ -223,6 +231,28 @@ class TestMainWindowSave(unittest.TestCase):
             sections = [s for s, _i, _v in rec]
             order = {s: n for n, s in enumerate(WR.SECTIONS)}
             self.assertEqual(sections, sorted(sections, key=lambda s: order.get(s, 99)))
+        finally:
+            w.close()
+
+    def test_viewer_shows_the_saved_record(self):
+        from nd287_app.work_record_ui import WorkRecordDialog
+        w = self._window()
+        try:
+            self._measure(w)
+            w.work_rec.merge_rows(WR.machine_in_rows(_Panel()))
+            w.save()
+            path = sorted((self.t / "save").rglob("*.csv"))[0]
+            dlg = WorkRecordDialog(w, str(path))
+            self.assertGreater(dlg.tbl.rowCount(), 20)
+            dlg.e_find.setText("コメント")
+            self.assertEqual(dlg.tbl.rowCount(), 1)
+            self.assertIn("試験のコメント", dlg.text())
+            self.assertIn("<h3>", __import__("nd287_app.work_record_ui", fromlist=["x"]).html_of(dlg.rows))
+            old = self.t / "old.csv"
+            old.write_bytes(path.read_bytes().split(WR.SECTION.encode("cp932"))[0])   # 区画の無い古いCSV
+            dlg.load(str(old))
+            self.assertEqual(dlg.tbl.rowCount(), 0)
+            self.assertIn("入っていません", dlg.lbl.text())
         finally:
             w.close()
 

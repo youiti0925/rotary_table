@@ -228,6 +228,21 @@ def machine_in_rows(panel):
             ("書いた" if it.get("written") else "書かなかった（機械に同じ中身が入っていた等）")
             + ("・読み戻し一致" if it.get("match") else ("・読み戻しが違う" if it.get("match") is False else "")))
     add(S_PROG, "測定プログラムを機械に送った", g("prog_sent"))
+    area = g("_dp_area")
+    if area:                                    # 駆動装置: 制御装置に初めから入っている測定プログラムを、エリア→番号で選んだ
+        no = int(g("_dp_program") or 0)
+        add(S_PROG, "駆動装置のエリア", area)
+        add(S_PROG, "駆動装置のプログラム番号", f"O{no}" if no else "")
+        cond = ""
+        try:
+            from . import drive_programs as DP
+            cond = next((r["cond"] for r in DP.load(DP.path(g("settings") or {})) if r["area"] == area and r["number"] == no), "")
+        except Exception:
+            pass
+        add(S_PROG, "駆動装置のプログラムの測定条件(登録の中身)", cond)
+    orig = g("_mp_orig") or {}
+    for k, v in sorted((int(k), v) for k, v in orig.items() if v):
+        add(S_FIX, f"手で0にする前に書き写したバックラッシ補正 N{k:05d}", v)
     return out
 
 

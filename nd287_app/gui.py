@@ -15087,6 +15087,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見たり直したりします。種類別の登録が無い型式だけ、こちらの値が入ります"),
             ("ピッチエラー補正…", self.show_pitch_correction,
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
+            ("保存した作業の記録を見る…", self.show_work_record,
+             "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
              "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
             ("型式ごとに一括作成…", self.show_batch_dialog,
@@ -20239,6 +20241,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.is_tilt() and self.master_cond:
             self.e_evald.setValue(int(self.master_cond.get("div1") or 0))
 
+    def show_work_record(self, path=None):
+        """保存したCSVの「作業の記録」を見る。path が無ければ、いま保存した／ロードしたCSV。無ければ選ぶ。"""
+        from .work_record_ui import WorkRecordDialog
+        path = path or getattr(self, "_flow_saved_path", "") or getattr(self, "_loaded_csv", "")
+        if not path or not Path(path).exists():
+            root = resolve_save_root(self.settings)
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "保存したCSVを開く", str(root), "CSV (*.csv)")
+            if not path:
+                return
+        WorkRecordDialog(self, path).exec()
+
     def load(self):
         root = resolve_save_root(self.settings)
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -20263,6 +20276,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "ロード", f"読み込みに失敗しました:\n{e}")
             return
+        self._loaded_csv = path                            # 「保存した作業の記録を見る」が開くファイル
 
         # モードを合わせる（on_mode_changed が状態をリセットする）
         mode = meta.get(MODE_KEY)

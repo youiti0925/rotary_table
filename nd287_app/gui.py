@@ -19414,7 +19414,9 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         judge = self.master_judge or {}
         groups = []  # (glabel, slope_limit, specs[4], series[(label,pp,single,adj,slope)])
-        for grp, glabel in (("wheel", "ホイール"), ("worm", "ウォーム")):
+        _t = bool(self.is_tilt())          # 傾斜の結果は、進みの行・凡例と同じ「傾斜」の名前で出す（ホイールのままだと回転の用語に見えた）
+        _tn = (lambda t: t.replace("ホイール", "傾斜")) if _t else (lambda t: t)
+        for grp, glabel in (("wheel", _tn("ホイール")), ("worm", "ウォーム")):
             keys = [k for k in (f"{grp}_cw", f"{grp}_ccw")
                     if k in devs and (allowed is None or k in allowed)]
             if not keys:
@@ -19425,7 +19427,7 @@ class MainWindow(QtWidgets.QMainWindow):
             series = []
             for key in keys:
                 d = np.asarray(devs[key][1], dtype=float)
-                series.append((SERIES_LABELS[key], f'{pp(d):.1f}"', f'{single(d):.1f}"',
+                series.append((_tn(SERIES_LABELS[key]), f'{pp(d):.1f}"', f'{single(d):.1f}"',
                                f'{adjacent(d):.1f}"', f'{slope(d):+.1f}"'))
             groups.append((glabel, slope_limit, specs, series))
 

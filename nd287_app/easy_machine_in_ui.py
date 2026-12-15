@@ -702,6 +702,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 out["backup_folder"] = str(self._bk["folder"])
         except Exception:
             pass
+        if getattr(self, "_how_touched", False):            # 2軸の2回目（_how_first_on でない）も、引き継いだ答えを返す
+            out["how_choice"] = getattr(self, "_how_pre", "")
         if getattr(self, "_dp_area", ""):
             out["drive_area"], out["drive_program"] = self._dp_area, int(getattr(self, "_dp_program", 0) or 0)
         out["params_written"] = bool(self._outcome.get("state") == "done" and self.job is not None and not self.params_skipped)   # 書いて読み戻しまで済んだ（1850〜1852 は 0 で書いた＝補正の確かめの頁は要らない）
@@ -1379,6 +1381,9 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         choices = list(KC.KINDS)
         if detector == "semi":
             choices = [k for k in choices if k in KR.SEMI_KINDS]
+        if getattr(self, "_how_touched", False) \
+                and getattr(self, "_how_pre", "") in ("unit", "temp"):
+            choices = [k for k in choices if k != "セミ・駆動装置"]     # 駆動装置は最初の問いだけで決める
         chosen = kind
         fn = self.env.get("chosen_kind_fn")
         if fn is not None:
@@ -2521,7 +2526,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
 
     def _prep_shown(self):
         try:
-            return bool(self.prep_btns) and all(b.isVisible() or not b.isHidden() for b in self.prep_btns.values())
+            return bool(self.prep_btns)
         except (AttributeError, RuntimeError):
             return False
 
@@ -2538,7 +2543,19 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         if not (isinstance(self.env, dict) and self.env.get("set_prep")):
             return
         cur = dict(zip(("params", "prog"), self._prep()))
-        self._lab("この号機の準備の仕方（ふつうは両方「自動」）", "color:#17212B; font-size:15px; font-weight:bold;")
+        open_now = bool(getattr(self, "_prep_open", False)) or cur["params"] != "auto" or cur["prog"] != "auto"
+        tg = QtWidgets.QPushButton(("▼ " if open_now else "▶ ") + "この号機で一部だけ手で打つとき（ふつうは触らず、両方「自動」のままで進みます）")
+        tg.setObjectName("back")
+        tg.setCursor(QtCore.Qt.PointingHandCursor)
+        tg.clicked.connect(self._prep_toggle)
+        self.extra.addWidget(tg)
+        self.prep_toggle = tg
+        box = QtWidgets.QWidget()
+        bl = QtWidgets.QVBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        self.prep_box = box
+        box.setVisible(open_now)
+        self.extra.addWidget(box)
         self.prep_btns = {}
         for key, head, opts in (("params", "パラメータ", (("auto", "自動で入れる"), ("manual", "手で打つ"))),
                                 ("prog", "測定プログラム", (("auto", "自動で作って入れる"), ("manual", "自分で作る")))):
@@ -2558,13 +2575,26 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 row.addWidget(b)
                 self.prep_btns[(key, val)] = b
             row.addStretch(1)
-            self.extra.addLayout(row)
+            bl.addLayout(row)
         if cur["params"] == "manual" and cur["prog"] == "manual":
-            self._lab("両方とも手で行うとき: この画面を閉じて、機械で打つ・作る手順へ進みます（PC は機械に書きません）。", AMBER)
+            self._prep_lab(bl, "両方とも手で行うとき: この画面を閉じて、機械で打つ・作る手順へ進みます（PC は機械に書きません）。", AMBER)
         elif cur["params"] == "manual":
-            self._lab("パラメータは書きません。つないで、測定プログラムだけ送ります。打つ値の一覧は、このあとの手順で出ます。", AMBER)
+            self._prep_lab(bl, "パラメータは書きません。つないで、測定プログラムだけ送ります。打つ値の一覧は、このあとの手順で出ます。", AMBER)
         elif cur["prog"] == "manual":
-            self._lab("パラメータを書いたあと、測定プログラムは送らずに進みます（機械で用意します）。", AMBER)
+            self._prep_lab(bl, "パラメータを書いたあと、測定プログラムは送らずに進みます（機械で用意します）。", AMBER)
+
+
+    def _prep_lab(self, lay, text, qss=""):
+        lb = QtWidgets.QLabel(text)
+        lb.setWordWrap(True)
+        if qss:
+            lb.setStyleSheet(qss)
+        lay.addWidget(lb)
+        return lb
+
+    def _prep_toggle(self):
+        self._prep_open = not getattr(self, "_prep_open", False)
+        self._render_keep()
 
     def _prep_pick(self, key, val):
         try:

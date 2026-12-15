@@ -148,7 +148,7 @@ STEPS = [
          lines=["キーを ①→②→③ の順に押します。"], part="keys", zoom="keys", read="prog_called"),
     dict(id="override", ch=3, kind="machine", title="早送りのつまみを 25% に合わせる",
          lines=["ふだんは 25% で測ります。",
-                "100% にするのは、製品にオイルが入っていると確かめたときだけです（注意）。"], part="rapid", zoom="knob", read="rapid_25"),
+                "100% にするのは、製品にオイルが入っていると確かめたときだけです。気をつけます。"], part="rapid", zoom="knob", read="rapid_25"),
     # 2軸テーブル（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）。測らない軸を「取り外し」にしてから起動する
     dict(id="axis_off", ch=3, kind="machine", title="測らない軸を「取り外し」にする",
          lines=["操作盤の「軸取り外し」の列で、測らない方の軸のスイッチを、取り外しの向きにします。",

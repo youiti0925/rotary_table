@@ -200,7 +200,7 @@ class _Fn:
 class FakeFwlib:
     FUNCS = ("cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid",
              "cnc_rdaxisname", "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo",
-             "cnc_rdsyssoft3",
+             "cnc_rdsyssoft3", "cnc_rdprgnum",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
              "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam", "pmc_rdpmcrng",
              "cnc_wrparam",     # 書く関数は cnc_wrparam と cnc_wrpitchr だけ（ヘルパーが呼べる）
@@ -313,6 +313,10 @@ class FakeFwlib:
         order = ("hdck", "tmmode", "aut", "run", "motion", "mstb", "emergency", "alarm", "edit")
         for i, k in enumerate(order):
             arr[i] = self.m.status[k]
+        return 0
+
+    def _cnc_rdprgnum(self, h, buf):
+        _put(buf, struct.pack("<4xii", int(self.sc.get("running_prog", 0)), int(self.sc.get("main_prog", 0))))
         return 0
 
     def _pmc_rdpmcrng(self, h, adr, dtype, s, e, length, buf):

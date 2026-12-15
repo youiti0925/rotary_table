@@ -759,6 +759,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _all_ctx(self):
         c = dict(self.ctx)
         c.update(self._hctx())
+        try:                                                    # 早送りを機械の信号 G0014 から読んで自動で進めてよいか（実機で確かめたら True にする。既定は見せるだけ）
+            c["rapid_trusted"] = bool((getattr(self.host, "settings", None) or {}).get("easy_rapid_g14_trusted", False))
+        except Exception:
+            c["rapid_trusted"] = False
         try:
             c["cond_missing"] = not self.host.e_model.text().strip()
         except Exception:
@@ -909,6 +913,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
             self.poller.want_backlash(self._all_ctx().get("ws_axes") or [] if s["id"] == "ws_backlash" else None)
+        if self.poller is not None and hasattr(self.poller, "want_read"):
+            self.poller.want_read({"prog_select": {"prog"}, "override": {"rapid"}}.get(s["id"], ()))
         if s["id"] == "rz_plan":
             self._rz_enter_plan()
         if s["id"] == "start1" or (s["id"] == "start2" and False):
@@ -3867,7 +3873,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         ✓ を 1.5 秒見せてから、［次へ］を押さなくても次の画面へ（2026-12-12）。
         入ったときにもう「できた」だった手順は、人が確かめて押す（勝手に飛ばさない）。
         人が「やりました」を押した・知らせが出ている・中の画面を出しているときは進めない。"""
-        if s.get("kind") != "machine" or s.get("detect") not in easy_flow.AUTO_NEXT_DETECTS:
+        if s.get("kind") != "machine" or (s.get("detect") or s.get("read")) not in easy_flow.AUTO_NEXT_DETECTS:
             return False
         if self.manual or self._notice or self.track.get("auto_sent") or self._wiz is not None:
             return False

@@ -145,10 +145,10 @@ STEPS = [
     dict(id="dial_mem", ch=3, kind="machine", title="つまみをメモリ運転に合わせる",
          lines=["測るときは、このモードです。"], part="dial", zoom="dial", to="メモリ運転", detect="aut_mem"),
     dict(id="prog_select", ch=3, kind="machine", title="プログラムを呼び出す",
-         lines=["キーを ①→②→③ の順に押します。"], part="keys", zoom="keys"),
+         lines=["キーを ①→②→③ の順に押します。"], part="keys", zoom="keys", read="prog_called"),
     dict(id="override", ch=3, kind="machine", title="早送りのつまみを 25% に合わせる",
          lines=["ふだんは 25% で測ります。",
-                "100% にするのは、製品にオイルが入っていると確かめたときだけです（注意）。"], part="rapid", zoom="knob"),
+                "100% にするのは、製品にオイルが入っていると確かめたときだけです（注意）。"], part="rapid", zoom="knob", read="rapid_25"),
     # 2軸テーブル（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）。測らない軸を「取り外し」にしてから起動する
     dict(id="axis_off", ch=3, kind="machine", title="測らない軸を「取り外し」にする",
          lines=["操作盤の「軸取り外し」の列で、測らない方の軸のスイッチを、取り外しの向きにします。",
@@ -327,7 +327,7 @@ def step(step_id):
 
 # ------------------------------------------------------------------ 機械の状態
 
-def machine_state(status=None, alarms=None, *, online=False, detached=None, backlash=None):
+def machine_state(status=None, alarms=None, *, online=False, detached=None, backlash=None, prog=None, rapid=None):
     """読んだ値から st を作る。status は cnc_statinfo の {"values":{…}}、alarms は [{"code":…}]。
     読めていないものは None。"""
     vals = (status or {}).get("values") or {}
@@ -343,6 +343,9 @@ def machine_state(status=None, alarms=None, *, online=False, detached=None, back
         "detached": None if detached is None else [str(a).upper() for a in detached],
         # 軸の文字 → {"1851": 値, "1852": 値}（作業標準の「バックラッシ補正が 0 か」で読むときだけ。None=読んでいない）
         "backlash": None if backlash is None else {str(k).upper(): dict(v or {}) for k, v in backlash.items()},
+        # いま呼び出してあるプログラム番号（メイン）と、早送りオーバーライド（%）。None=読めていない／読んでいない
+        "prog_main": None if prog is None else prog,
+        "rapid": None if rapid is None else rapid,
         "codes": codes,
         # None=読めていない（空の一覧=アラームなし とは別）
         "alarms": None if alarms is None else
@@ -372,6 +375,39 @@ def detach_status_line(axes, detached):
     if detached:
         return "機械から読んだ結果: いま取り外し中の軸は " + "・".join(f"{a}軸" for a in detached) + " です。"
     return "機械から読んだ結果: 取り外し中の軸はありません。"
+
+RAPID_G = 14                         # 早送りオーバーライドの PMC 信号 G0014（ROV1=bit0・ROV2=bit1）。標準の使い方で、機械ごとのラダーで違うことがある（実機未確認）
+RAPID_TEXT = {100: "100%", 50: "50%", 25: "25%", 0: "F0（ゼロ）"}
+
+
+def rapid_from_g14(byte):
+    """G0014 の1バイトから早送りオーバーライド（%）。ROV2 ROV1: 00=100%・01=50%・10=25%・11=F0（FANUC の標準。機械のラダーで違うことがある）。"""
+    return {0: 100, 1: 50, 2: 25, 3: 0}[int(byte or 0) & 3]
+
+
+def rapid_line(rapid, trusted=False):
+    """早送りの手順の「機械の様子」の1行 (kind, 文) か None。trusted でないうちは、読んだ値を見せるだけ（人が確かめて押す）。"""
+    if rapid is None:
+        return None
+    name = RAPID_TEXT.get(rapid, f"{rapid}%")
+    tail = "" if trusted else "（機械の信号を読んだ値です。つまみの目盛りも目で確かめてから「やりました」を押します）"
+    if rapid == 25:
+        return ("ok", f"機械を読んだ結果: 早送りは 25% です{tail}")
+    if rapid == 100:
+        return ("stop", f"機械を読んだ結果: 早送りが 100% です。ふだんは 25% です。100% にするのは、製品にオイルが入っていると確かめたときだけです{tail}")
+    return ("wait", f"機械を読んだ結果: 早送りは {name} です。25% に合わせます{tail}")
+
+
+def prog_line(expected, main):
+    """プログラムを呼び出す手順の「機械の様子」の1行 (kind, 文) か None。"""
+    if main is None:
+        return None
+    if expected is None:
+        return ("wait", f"機械を読んだ結果: いま呼び出してあるのは O{int(main):04d} です")
+    if int(main) == int(expected):
+        return ("ok", f"機械を読んだ結果: O{int(expected):04d} が呼び出されています")
+    return ("wait", f"機械を読んだ結果: いま呼び出してあるのは O{int(main):04d} です。O{int(expected):04d} を呼び出します")
+
 
 BACKLASH_PARAMS = ("1851", "1852")      # バックラッシ補正量／早送りのときのバックラッシ補正量（作業標準: 分割は 0 で測る）
 
@@ -459,6 +495,11 @@ def is_done(detect, st, track=None):
         return st["run"] == RUN_RUNNING or bool(track.get("ran"))
     if detect == "cycled":
         return bool(track.get("offline")) and not st["pw"]
+    if detect == "prog_called":                      # 呼び出してあるメインのプログラム番号が、アプリが送った番号（track["prog"]）と同じ
+        exp, main = track.get("prog"), st.get("prog_main")
+        return exp is not None and main is not None and int(main) == int(exp)
+    if detect == "rapid_25":                         # 早送りが 25%（機械の信号 G0014 を信じてよいと設定したときだけ。ふだんは人が押す）
+        return bool(track.get("rapid_trusted")) and st.get("rapid") == 25
     if detect == "backlash_zero":                    # 測る軸（track["axes"]）の 1851・1852 が、ぜんぶ 0
         return backlash_state(track.get("axes"), st.get("backlash"))[0] == "zero"
     if detect == "other_off":                        # 測らない軸（track["other"]）が、ぜんぶ取り外し中
@@ -591,6 +632,15 @@ def needed(step_id, st, ctx):
     return True
 
 
+def expected_prog(ctx):
+    """はじめてモードが機械に送った（呼び出す）測定プログラムの番号。分からなければ None。"""
+    progs = (ctx or {}).get("programs") or ()
+    try:
+        return int(progs[0]) if progs else None
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
 def done_now(step_id, st, ctx, track=None):
     """この手順の「次へ」を押せる状態か（自動で決められるものは機械から、決められないものは人が押す）。"""
     ctx = ctx or {}
@@ -599,13 +649,17 @@ def done_now(step_id, st, ctx, track=None):
     if k == "info":
         return True
     if k == "machine":
-        d = s.get("detect")
+        d = s.get("detect") or s.get("read")      # read=機械から読めるが、読めなくても人が「やりました」で進める手順（detect とは別）
         if d == "other_off":
             track = dict(track or {}, other=ctx.get("axis_other") or [])
         if d == "used_on":
             track = dict(track or {}, used=ctx.get("axis_used") or [])
         if d == "backlash_zero":
             track = dict(track or {}, axes=ctx.get("ws_axes") or [])
+        if d == "prog_called":
+            track = dict(track or {}, prog=expected_prog(ctx))
+        if d == "rapid_25":
+            track = dict(track or {}, rapid_trusted=bool(ctx.get("rapid_trusted")))
         return bool(d) and is_done(d, st, track)
     if step_id == "choose":
         return bool(ctx.get("params")) and bool(ctx.get("prog"))
@@ -698,14 +752,14 @@ def chapter_count(i, flow, shown):
 
 # 機械を読んで「できた」が分かったら、［次へ］を押さなくても進む手順（2026-12-12 利用者「起動後は機械を読んで自動で次の画面へ」を広げた）。
 # 起動（running）は easy_mode._auto_start_next が、取込の様子も見て進める。ここには入れない。
-AUTO_NEXT_DETECTS = ("online", "estop_off", "estop_on", "aut_mdi", "aut_mem", "aut_ref", "cycled", "other_off", "used_on")
+AUTO_NEXT_DETECTS = ("online", "estop_off", "estop_on", "aut_mdi", "aut_mem", "aut_ref", "cycled", "other_off", "used_on", "prog_called", "rapid_25")
 AUTO_NEXT_TICKS = 3            # 0.5 秒ごとの見張りで、つづけて何回「できた」なら進むか（1.5 秒。✓ を見せてから進む）
 
 
 def auto_next(step_id, done0, done_ticks):
     """この手順を、機械を読んで自動で進めるか。done0=入ったときもう「できた」だった（そのときは人が確かめて押す）。"""
     s = step(step_id)
-    if s.get("kind") != "machine" or s.get("detect") not in AUTO_NEXT_DETECTS:
+    if s.get("kind") != "machine" or (s.get("detect") or s.get("read")) not in AUTO_NEXT_DETECTS:
         return False
     return (not done0) and done_ticks >= AUTO_NEXT_TICKS
 
@@ -715,14 +769,24 @@ def auto_next(step_id, done0, done_ticks):
 def watch_line(step_id, st, ctx=None, track=None):
     """(kind, 文) か None。kind: wait / ok / stop。機械から読めるものだけ。読めなければ None。"""
     s = step(step_id)
-    d = s.get("detect")
+    d = s.get("detect") or s.get("read")
     if s["kind"] != "machine" or not d:
         return None
+    if not st["online"] and d in ("prog_called", "rapid_25"):
+        return None                                  # 読めないときは何も出さない（人が目で確かめて「やりました」）
+    if d == "prog_called":
+        track = dict(track or {}, prog=expected_prog(ctx))
+    if d == "rapid_25":
+        track = dict(track or {}, rapid_trusted=bool((ctx or {}).get("rapid_trusted")))
     done = is_done(d, st, track)
     if d == "backlash_zero":
         if not st["online"]:
             return ("wait", "機械が見えません。操作盤のパラメータの画面で 1851・1852 を見て、0 なら「やりました」を押します")
         return backlash_line((ctx or {}).get("ws_axes"), st.get("backlash"))
+    if d == "prog_called":
+        return prog_line(expected_prog(ctx), st.get("prog_main"))
+    if d == "rapid_25":
+        return rapid_line(st.get("rapid"), bool((ctx or {}).get("rapid_trusted")))
     if d == "online":
         return ("ok", "機械が見つかりました") if done else ("wait", "機械をさがしています…")
     if not st["online"]:

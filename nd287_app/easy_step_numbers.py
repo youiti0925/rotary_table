@@ -44,6 +44,8 @@ def number(step_id):
     """手順の名前 → 番号（int）。無ければ None。"""
     if step_id in NUMBERS:
         return NUMBERS[step_id]
+    if str(step_id).startswith("add") and str(step_id)[3:].isdigit():      # 現場で足した手順（add501）
+        return int(str(step_id)[3:])
     return PAGE_NUMBERS.get(step_id)
 
 
@@ -69,6 +71,8 @@ def step_of(n):
         for k, v in d.items():
             if v == n:
                 return k
+    if isinstance(n, int) and n >= FIELD_START:
+        return "add%d" % n
     return None
 
 

@@ -83,3 +83,36 @@ class TestEditDialog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAddStep(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow
+        easy_flow.set_added_steps([])
+
+    def test_add_step_via_dialog_publish_and_remove(self):
+        from nd287_app import easy_flow as F
+        d = Path(tempfile.mkdtemp())
+        dlg = U.EditDialog({"admin_password": "pw"}, d, start_step="start1")
+        dlg.who = "清水"
+        dlg._load_panel()
+        # 画面の窓は出さず、足す処理そのものを通す（_add_step の中身）
+        n = S.next_added_number(dlg._all_rows())
+        self.assertEqual(n, 501)
+        row = S.make_row("add501", {"題": "エアーの元栓を開ける", "なぜ": "エアーが無いと動かないため", "足した手順の種類": "やりました",
+                                    "場所": S.format_place(N.number("start1"), "前"), "出す条件": "傾斜を測るとき"}, "清水", "PC", "t")
+        self.assertEqual(S.validate_added(row, dlg._all_rows()), [])
+        dlg.drafts = S.save_draft(dlg.draft_file, dlg.shared_file, {n: row})
+        dlg._sync_added()
+        self.assertIn("add501", F.INDEX)
+        dlg._refresh_flow()
+        dlg.cur = "add501"
+        dlg._load_panel()
+        self.assertTrue(dlg.grp_added.isVisibleTo(dlg))
+        self.assertEqual(dlg.cmb_tag1.currentText(), "傾斜を測るとき")
+        self.assertEqual(dlg.b_base.text(), "この手順を消す")
+        dlg._publish()
+        self.assertIn(501, S.load(dlg.shared_file))
+        dlg._to_base()                                               # 足した手順を消す
+        self.assertNotIn("add501", F.INDEX)
+        self.assertNotIn(501, S.load(dlg.shared_file))

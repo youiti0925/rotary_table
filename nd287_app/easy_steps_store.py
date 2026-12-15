@@ -29,6 +29,8 @@ HISTORY_HEAD = ("日時", "人", "PC", "番号", "項目", "前", "後")
 EDITABLE = (["題"] + ["文%d" % i for i in range(1, NLINES + 1)] + ["ひとこと%d" % i for i in range(1, NEXTRA + 1)] + ["なぜ"]
             + ["写真%d" % i for i in range(1, NPHOTO + 1)] + ["写真の説明%d" % i for i in range(1, NPHOTO + 1)] + ["先に出すもの"])
 
+ADDED_COLS = ("足した手順の種類", "場所", "出す条件", "状態")
+
 # 使わないと決めた言葉（略語・内部の言葉）。tests/test_easy_mode.py の一覧と同じ
 BAD_WORDS = ("MDI を", "FOCAS", "DGPR", "PWE", "N2165", "BASIC")
 MAX_LINE = 80                                    # 1行の字数がこれを超えたら「長い」と知らせる（会社PC 150% の幅の目安）
@@ -120,6 +122,8 @@ def _append_history(path, entries):
 # ------------------------------------------------------------------ 元の文・見せる文
 def base_view(step_id):
     """アプリの元の文。{"title","lines","why","button"}。"""
+    if step_id not in F.INDEX:                     # まだ並びに入っていない足した手順
+        return {"title": "", "lines": [], "why": "", "button": ""}
     s = F.step(step_id)
     return {"title": s["title"], "lines": list(s["lines"]), "why": F.WHY.get(step_id, ""), "button": s.get("button", "")}
 
@@ -155,7 +159,9 @@ def validate(step_id, row):
     """保存の前の確かめ。返り値: 問題の文のリスト（空なら出せる）。字がはみ出すかは画面側（本物の幅で測る）でも確かめる。"""
     v = view(step_id, row)
     out = []
-    if not v["why"].strip():
+    if step_id.startswith("add"):
+        out += validate_added(row, {})
+    elif not v["why"].strip():
         out.append("「なぜ」が空です（手順には何のためかを書きます）")
     text = [v["title"], *v["lines"], *v["extra"], v["why"]]
     for w in BAD_WORDS:
@@ -175,6 +181,11 @@ def make_row(step_id, fields, who="", pc="", now=""):
     row = {k: "" for k in DRAFT_FIELDS}
     for k in EDITABLE:
         row[k] = str(fields.get(k, "") or "").strip()
+    if step_id.startswith("add"):                  # 現場で足した手順は、元の文が無い。入力をそのまま持つ
+        for k in ADDED_COLS:
+            row[k] = str(fields.get(k, "") or "").strip()
+        row["直した人"], row["PC"], row["日時"] = who, pc, now
+        return row
     if row["題"] == b["title"]:
         row["題"] = ""
     if row["なぜ"] == b["why"]:
@@ -310,6 +321,10 @@ def load_for_run(settings=None, app_dir=None):
     except Exception:
         return {}
     from . import easy_step_numbers as N
+    try:
+        F.set_added_steps(added_specs(rows))           # 足した手順を並びに入れる（ホームにいるとき）
+    except Exception:
+        F.set_added_steps([])
     out = {}
     for n, r in rows.items():
         sid = N.step_of(n)
@@ -324,3 +339,63 @@ def photo_file(photo_dir, name):
         return None
     p = Path(photo_dir) / name
     return p if p.is_file() else None
+
+
+# ------------------------------------------------------------------ 現場で足した手順（段3）
+def parse_place(text):
+    """'No.036 の前' → (36, '前')。読めなければ (None, '')。"""
+    t = str(text or "").replace("の", " ").replace("No.", "").replace("no.", "").split()
+    if len(t) >= 2 and t[0].isdigit() and t[1] in ("前", "後"):
+        return int(t[0]), t[1]
+    return None, ""
+
+
+def format_place(number, side):
+    return "No.%03d の%s" % (number, side)
+
+
+def added_specs(rows):
+    """行（{番号: 行}）から、足した手順の仕様（easy_flow.set_added_steps に渡す）を作る。"""
+    from . import easy_step_numbers as N
+    out = []
+    for n, r in sorted(rows.items()):
+        if n < N.FIELD_START or r.get("足した手順の種類", "") not in F.ADDED_KINDS or not r.get("題", "").strip():
+            continue
+        an, side = parse_place(r.get("場所", ""))
+        out.append({"number": n, "kind": r["足した手順の種類"], "anchor": N.step_of(an) if an else None, "side": side,
+                    "tags": [t for t in r.get("出す条件", "").replace("、", ",").split(",") if t.strip() in F.ADDED_TAGS and t.strip()],
+                    "title": r["題"].strip(), "lines": [x for x in _cells(r, "文", NLINES) if x], "why": r.get("なぜ", "").strip(),
+                    "state": r.get("状態", "").strip()})
+    for sp in out:
+        sp["tags"] = [t.strip() for t in sp["tags"]]
+    return out
+
+
+def next_added_number(*row_sets):
+    from . import easy_step_numbers as N
+    used = [n for rs in row_sets for n in rs] + [N.FIELD_START - 1]
+    return max(used) + 1
+
+
+def validate_added(row, rows_all):
+    """足す手順の確かめ（出せない理由のリスト）。"""
+    out = []
+    if row.get("足した手順の種類", "") not in F.ADDED_KINDS:
+        out.append("種類（やりました／見るだけ）を選んでください")
+    if not row.get("題", "").strip():
+        out.append("題が空です")
+    if not row.get("なぜ", "").strip():
+        out.append("「なぜ」が空です（手順には何のためかを書きます）")
+    an, side = parse_place(row.get("場所", ""))
+    from . import easy_step_numbers as N
+    sid = N.step_of(an) if an else None
+    if not side or sid is None or (sid not in F.INDEX and not any(k == an for k in rows_all)):
+        out.append("入れる場所（どの手順の前・後か）を選んでください")
+    elif sid == "home":
+        out.append("ホームの前には入れられません")
+    tags = [t for t in row.get("出す条件", "").replace("、", ",").split(",") if t.strip()]
+    if len(tags) > 2:
+        out.append("出す条件は2つまでです")
+    if any(t.strip() not in F.ADDED_TAGS for t in tags):
+        out.append("決まっていない条件が入っています")
+    return out

@@ -101,3 +101,62 @@ class TestRun(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAdded(unittest.TestCase):
+    """現場で足した手順（段3）。"""
+
+    def tearDown(self):
+        F.set_added_steps([])
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        row = S.make_row("add501", {"題": "エアーの元栓を開ける", "文1": "壁の元栓を開けます", "なぜ": "エアーが無いと、機械が動かないためです",
+                                    "足した手順の種類": "やりました", "場所": "No.036 の前", "出す条件": "傾斜を測るとき"}, "清水", "PC1", "t")
+        row2 = S.make_row("add502", {"題": "片付ける前に写真を撮る", "なぜ": "記録に残すためです", "足した手順の種類": "見るだけ",
+                                     "場所": "No.501 の後", "出す条件": "いつも", "状態": "休み"}, "清水", "PC1", "t")
+        S.save(S.master_path(None, self.d), {501: row, 502: row2})
+
+    def test_added_step_appears_only_when_condition_holds_and_rest_is_skipped(self):
+        h, dlg = make(self.d)
+        dlg.step_rows = dlg._load_step_rows()
+        self.assertIn("add501", F.INDEX)
+        self.assertNotIn("add502", F.INDEX)                          # 休みは入らない
+        ids = lambda ctx: [s["id"] for s in F.STEPS if "measure" in s["fl"] and F.needed(s["id"], F.OFFLINE, ctx)]
+        self.assertIn("add501", ids({"tilt": True}))
+        self.assertNotIn("add501", ids({}))
+        self.assertLess(F.INDEX["add501"], F.INDEX["start1"])
+        self.assertEqual(F.INDEX["add501"] + 1, F.INDEX["start1"])
+
+    def test_added_step_is_shown_and_can_be_passed_with_yarimashita(self):
+        h, dlg = make(self.d)
+        dlg.step_rows = dlg._load_step_rows()
+        dlg.flow = "measure"
+        dlg._enter(F.INDEX["add501"])
+        self.assertEqual(dlg.lbl_title.text(), "エアーの元栓を開ける")
+        self.assertIn("壁の元栓", dlg.lbl_lines.text())
+        self.assertEqual(dlg.lbl_no.text(), "No.501")
+        self.assertIn("エアーが無い", dlg.lbl_why.text())
+        dlg._manual_done()                                             # 人が「やりました」を押す
+        dlg._next()
+        self.assertNotEqual(dlg.i, F.INDEX["add501"])
+
+    def test_validate_added_blocks_bad_rows(self):
+        bad = S.make_row("add503", {"題": "x", "足した手順の種類": "やりました", "場所": "No.036 の前"}, "a", "p", "t")
+        self.assertTrue(any("なぜ" in p for p in S.validate("add503", bad)))
+        bad["なぜ"] = "y"
+        bad["出す条件"] = "いつも,傾斜を測るとき,2軸のとき"
+        self.assertTrue(any("2つまで" in p for p in S.validate("add503", bad)))
+        bad["出す条件"] = "でたらめ"
+        self.assertTrue(S.validate("add503", bad))
+        bad["出す条件"] = "いつも"
+        bad["場所"] = "No.001 の前"                                    # ホームの前
+        self.assertTrue(S.validate("add503", bad))
+        bad["場所"] = "No.036 の前"
+        self.assertEqual(S.validate("add503", bad), [])
+
+    def test_routes_show_added_step(self):
+        from nd287_app import easy_routes as R
+        F.set_added_steps(S.added_specs(S.load(S.master_path(None, self.d))))
+        self.assertIn("add501", R.run("connect", ("tilt",)))
+        self.assertNotIn("add501", R.run("connect"))

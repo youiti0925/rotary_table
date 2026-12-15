@@ -1138,12 +1138,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if flow == "words":                              # ことばの説明は手順ではなく、カードの窓を開く
             self._open_words(easy_words.ALL)
             return
+        self.step_rows = self._load_step_rows()          # 直した文・足した手順を、流れに入るとき1回読む（ホームにいる間に並びへ入れる）
         c = self._all_ctx()
         j = easy_flow.first_index(self.st, c, flow)
         if j is None:
             return
         self.flow = flow
-        self.step_rows = self._load_step_rows()
         self.history = [INDEX["home"]]
         self.ctx["offline_go"] = False
         if flow == "measure":
@@ -3613,8 +3613,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             dlg = easy_edit_ui.EditDialog(self._app_settings(), getattr(self, "photo_base", None) or app_dir(), self,
                                           start_step=sid or "start1")
             dlg.exec()
-            self.step_rows = self._load_step_rows()        # 直した直後の文は、この画面にも反映する（測っている最中でなければ）
-            if STEPS[self.i]["id"] != "measuring":
+            if STEPS[self.i]["id"] != "measuring":         # 直した直後の文・足した手順は、この画面にも反映する（測っている最中は変えない）
+                cur = STEPS[self.i]["id"]
+                hist = [STEPS[j]["id"] for j in self.history]
+                self.step_rows = self._load_step_rows()    # 足した手順が入ると番号（位置）がずれるので、名前で戻す
+                self.i = INDEX.get(cur, INDEX["home"])
+                self.history = [INDEX[h] for h in hist if h in INDEX]
                 self._render()
         except Exception as e:
             self._notice = f"手順の編集画面を開けませんでした: {e}"

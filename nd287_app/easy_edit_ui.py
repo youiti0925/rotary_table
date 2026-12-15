@@ -113,6 +113,48 @@ class PreviewDialog(QtWidgets.QDialog):
         lay.addWidget(b)
 
 
+class AddStepDialog(QtWidgets.QDialog):
+    """現場で手順を足す。足せるのは「やりました」を押して進む手順と、「見るだけ」の手順だけ（機械を読んで進む手順は足せない）。"""
+
+    def __init__(self, place, anchor_title, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("手順を足す")
+        self.setMinimumWidth(560)
+        lay = QtWidgets.QFormLayout(self)
+        lay.addRow(QtWidgets.QLabel("入れる場所: %s（%s）" % (place, anchor_title)))
+        self.kind = QtWidgets.QComboBox()
+        self.kind.addItems(list(F.ADDED_KINDS))
+        self.t1, self.t2 = QtWidgets.QComboBox(), QtWidgets.QComboBox()
+        for c in (self.t1, self.t2):
+            c.addItem("（なし）")
+            c.addItems(list(F.ADDED_TAGS))
+        self.title = QtWidgets.QLineEdit()
+        self.lines = QtWidgets.QPlainTextEdit()
+        self.lines.setFixedHeight(80)
+        self.why = QtWidgets.QPlainTextEdit()
+        self.why.setFixedHeight(60)
+        self.why.setPlaceholderText("何のためにやるのか（空では足せません）")
+        lay.addRow("種類", self.kind)
+        lay.addRow("出す条件（2つまで）", self.t1)
+        lay.addRow("", self.t2)
+        lay.addRow("題", self.title)
+        lay.addRow("文（1行が1つ）", self.lines)
+        lay.addRow("なぜ", self.why)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.button(QtWidgets.QDialogButtonBox.Ok).setText("足す")
+        bb.button(QtWidgets.QDialogButtonBox.Cancel).setText("やめる")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addRow(bb)
+
+    def fields(self):
+        f = {"題": self.title.text().strip(), "なぜ": self.why.toPlainText().strip(), "足した手順の種類": self.kind.currentText(),
+             "出す条件": ",".join(c.currentText() for c in (self.t1, self.t2) if c.currentIndex() > 0) or "いつも"}
+        for i, ln in enumerate([x.strip() for x in self.lines.toPlainText().splitlines() if x.strip()][:S.NLINES], 1):
+            f["文%d" % i] = ln
+        return f
+
+
 class EditDialog(QtWidgets.QDialog):
     def __init__(self, settings=None, app_dir=None, parent=None, start_step=None, practice=False):
         super().__init__(parent)
@@ -141,6 +183,7 @@ class EditDialog(QtWidgets.QDialog):
         self._loading = False
         self.shared = S.load(self.shared_file)
         self.drafts = S.load(self.draft_file)
+        self._sync_added()
         self._build()
         self._refresh_flow()
         self._open(self.cur)
@@ -248,6 +291,29 @@ class EditDialog(QtWidgets.QDialog):
         ph.addLayout(col)
         lay.addWidget(QtWidgets.QLabel("写真（3枚まで）"))
         lay.addLayout(ph)
+        self.grp_added = QtWidgets.QWidget()               # 現場で足した手順だけ（種類・出す条件・休み）
+        ga = QtWidgets.QGridLayout(self.grp_added)
+        ga.setContentsMargins(0, 0, 0, 0)
+        self.lb_place = QtWidgets.QLabel()
+        self.lb_place.setObjectName("muted")
+        self.cmb_akind = QtWidgets.QComboBox()
+        self.cmb_akind.addItems(list(F.ADDED_KINDS))
+        self.cmb_tag1, self.cmb_tag2 = QtWidgets.QComboBox(), QtWidgets.QComboBox()
+        for c in (self.cmb_tag1, self.cmb_tag2):
+            c.addItem("（なし）")
+            c.addItems(list(F.ADDED_TAGS))
+        self.chk_rest = QtWidgets.QCheckBox("休み（出さない）")
+        ga.addWidget(self.lb_place, 0, 0, 1, 3)
+        ga.addWidget(QtWidgets.QLabel("種類"), 1, 0)
+        ga.addWidget(self.cmb_akind, 1, 1, 1, 2)
+        ga.addWidget(QtWidgets.QLabel("出す条件"), 2, 0)
+        ga.addWidget(self.cmb_tag1, 2, 1)
+        ga.addWidget(self.cmb_tag2, 2, 2)
+        ga.addWidget(self.chk_rest, 3, 0, 1, 3)
+        for w in (self.cmb_akind, self.cmb_tag1, self.cmb_tag2):
+            w.currentIndexChanged.connect(self._edited)
+        self.chk_rest.toggled.connect(self._edited)
+        lay.addWidget(self.grp_added)
         fl = QtWidgets.QHBoxLayout()
         fl.addWidget(QtWidgets.QLabel("先に出すもの"))
         self.cmb_first = QtWidgets.QComboBox()
@@ -271,10 +337,13 @@ class EditDialog(QtWidgets.QDialog):
         self.b_prev = QtWidgets.QPushButton("前の文にもどす ▾")
         self.b_prev.setObjectName("plain")
         self.b_prev.clicked.connect(self._prev_menu)
+        self.b_add = QtWidgets.QPushButton("手順を足す ▾")
+        self.b_add.setObjectName("plain")
+        self.b_add.clicked.connect(self._add_menu)
         self.b_base = QtWidgets.QPushButton("アプリの元の文にもどす")
         self.b_base.setObjectName("plain")
         self.b_base.clicked.connect(self._to_base)
-        for b in (self.b_preview, self.b_prev, self.b_base):
+        for b in (self.b_preview, self.b_prev, self.b_add, self.b_base):
             r1.addWidget(b)
         lay.addLayout(r1)
         r2 = QtWidgets.QHBoxLayout()
@@ -377,6 +446,8 @@ class EditDialog(QtWidgets.QDialog):
         if v["stale"]:
             marks.append("元の文が新しくなった")
         s = F.step(sid)
+        if s.get("added"):
+            marks.append("現場で足した手順")
         if s.get("detect") or s["kind"] in ("auto", "run", "input"):
             marks.append("アプリが決める手順")
         if n is None:
@@ -438,6 +509,17 @@ class EditDialog(QtWidgets.QDialog):
             t += "\n出る条件: " + lab
         self.lb_routes.setText(t)
         self.lb_stale.setVisible(bool(v["stale"]))
+        added = bool(F.step(sid).get("added"))
+        self.grp_added.setVisible(added)
+        self.b_base.setText("この手順を消す" if added else "アプリの元の文にもどす")
+        if added:
+            row = self._row_of(sid) or {}
+            self.lb_place.setText("入れた場所: " + (row.get("場所", "") or "—"))
+            self.cmb_akind.setCurrentText(row.get("足した手順の種類", "やりました") or "やりました")
+            tags = [t.strip() for t in row.get("出す条件", "").replace("、", ",").split(",") if t.strip()]
+            for c, t in zip((self.cmb_tag1, self.cmb_tag2), tags + ["", ""]):
+                c.setCurrentIndex(max(0, c.findText(t)) if t else 0)
+            self.chk_rest.setChecked(row.get("状態", "") == "休み")
         self.ed_title.setText(v["title"])
         self.ed_lines.setPlainText("\n".join(v["lines"]))
         self.ed_extra.setPlainText("\n".join(v["extra"]))
@@ -464,6 +546,11 @@ class EditDialog(QtWidgets.QDialog):
             f["写真%d" % (i + 1)] = name.strip()
             f["写真の説明%d" % (i + 1)] = cap.strip()
         f["先に出すもの"] = self.cmb_first.currentText() if self.cmb_first.currentText() == "写真" else ""
+        if F.step(self.cur).get("added"):
+            row = self._row_of(self.cur) or {}
+            tags = [c.currentText() for c in (self.cmb_tag1, self.cmb_tag2) if c.currentIndex() > 0]
+            f.update({"足した手順の種類": self.cmb_akind.currentText(), "場所": row.get("場所", ""), "出す条件": ",".join(tags),
+                      "状態": "休み" if self.chk_rest.isChecked() else ""})
         return f
 
     def _current_row(self):
@@ -508,6 +595,54 @@ class EditDialog(QtWidgets.QDialog):
         self.b_base.setEnabled(can)
         self.b_prev.setEnabled(can)
         self.b_admin.setText("直す（%s）" % self.who if self.who else "直す（管理者）")
+
+    # ------------------------------------------------------------------ 手順を足す（段3）
+    def _all_rows(self):
+        rows = dict(self.shared)
+        rows.update(self.drafts)
+        for sid, r in self.pending.items():
+            if N.number(sid) is not None:
+                rows[N.number(sid)] = r
+        return rows
+
+    def _sync_added(self):
+        """足した手順を並びに入れる（下書き・直している最中のものも含めて、流れ図に見せる）。"""
+        try:
+            F.set_added_steps(S.added_specs(self._all_rows()))
+        except Exception:
+            F.set_added_steps([])
+
+    def _add_menu(self):
+        menu = QtWidgets.QMenu(self)
+        menu.addAction("この手順の前に足す").triggered.connect(lambda: self._add_step("前"))
+        menu.addAction("この手順の後に足す").triggered.connect(lambda: self._add_step("後"))
+        menu.exec(self.b_add.mapToGlobal(QtCore.QPoint(0, self.b_add.height())))
+
+    def _add_step(self, side):
+        if not self.who:
+            QtWidgets.QMessageBox.information(self, "手順を足す", "足すには、先に「直す（管理者）」を押してください。")
+            return
+        n0 = N.number(self.cur)
+        if n0 is None or self.cur == "home":
+            return
+        dlg = AddStepDialog(S.format_place(n0, side), F.step(self.cur)["title"], self)
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return
+        self._stash()
+        n = S.next_added_number(self._all_rows())
+        sid = "add%d" % n
+        fields = dlg.fields()
+        fields["場所"] = S.format_place(n0, side)
+        row = S.make_row(sid, fields, self.who, self.pc, _now())
+        probs = S.validate_added(row, self._all_rows())
+        if probs:
+            QtWidgets.QMessageBox.warning(self, "手順を足す", "\n".join(probs))
+            return
+        self.drafts = S.save_draft(self.draft_file, self.shared_file, {n: row})
+        self._sync_added()
+        self.cur = sid
+        self._load_panel()
+        self._refresh_flow()
 
     # ------------------------------------------------------------------ 操作
     def _admin(self):
@@ -567,6 +702,9 @@ class EditDialog(QtWidgets.QDialog):
         if n in self.shared:
             S.restore_to_base(self.shared_file, self.hist_file, n, self.who, self.pc, _now())
             self.shared = S.load(self.shared_file)
+        self._sync_added()
+        if self.cur not in F.INDEX:
+            self.cur = "start1"
         self._load_panel()
         self._refresh_flow()
 
@@ -657,6 +795,7 @@ class EditDialog(QtWidgets.QDialog):
         if force:
             S.publish(self.shared_file, self.hist_file, self.draft_file, self.who, self.pc, _now(), numbers=force, force=force)
         self.shared, self.drafts = S.load(self.shared_file), S.load(self.draft_file)
+        self._sync_added()
         self._load_panel()
         self._refresh_flow()
         self.lb_who.setText("みんなに出しました（共有のマスタに入り、次の同期でほかの PC に届きます）")

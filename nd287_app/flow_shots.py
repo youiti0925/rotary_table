@@ -26,6 +26,7 @@ class Stuck(Exception):
 
 def run(settings, out, say, pump, inside, Poller):
     from PySide6 import QtCore, QtGui, QtWidgets
+    import shiboken6
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
     from . import kind_runtime as KR
@@ -266,17 +267,23 @@ def run(settings, out, say, pump, inside, Poller):
             if wd is self.d and not tag:                 # 縦に長くて隠れている所があれば、下の方も写す（頁を飛ばさない）
                 scs = [sc for sc in [self.d.right_scroll] + self.d.findChildren(QtWidgets.QScrollArea)
                        if sc.isVisible() and sc.verticalScrollBar().maximum() > 40]
-                if scs:
+                def _scroll_all(to_bottom):
+                    # 頁を移す途中で中の札が作り直されて消えることがある（「QScrollArea already deleted」で撮影が止まった 2026-12-15）。消えた札は飛ばす
                     for sc in scs:
-                        sc.verticalScrollBar().setValue(sc.verticalScrollBar().maximum())
+                        try:
+                            if shiboken6.isValid(sc):
+                                sc.verticalScrollBar().setValue(sc.verticalScrollBar().maximum() if to_bottom else 0)
+                        except RuntimeError:
+                            pass
+                if scs:
+                    _scroll_all(True)
                     pump(10)
                     n2 = len(self.cards) + 1
                     f2 = self.dir / f"{n2:02d}_{self.sid}_下の方.png"
                     wd.grab().save(str(f2))
                     self.cards.append(dict(n=n2, file=f2, page=card["page"] + "（下の方）", did="", sid=self.sid))
                     say(f"[{self.tag}] {n2:02d} 　（同じ頁の下の方）")
-                    for sc in scs:
-                        sc.verticalScrollBar().setValue(0)
+                    _scroll_all(False)
                     pump(4)
             return card
 

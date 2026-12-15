@@ -64,4 +64,27 @@ shoot(ed, "4_編集画面_直した手順.png")
 for ch in range(len(F.FLOWS["measure"]["chapters"])):
     ed._pick_chapter(ch)
     shoot(ed, "5_編集画面_章%d.png" % ch)
+# 段3〜5
+ed2 = easy_edit_ui.EditDialog({"admin_password": "x"}, base, start_step="machine_in")
+ed2.who = "清水"
+S.save(S.draft_path(None, base), {})
+row = S.make_row("add501", {"題": "エアーの元栓を開ける", "文1": "壁の元栓を開けます。", "なぜ": "エアーが無いと、機械が動かないためです。",
+                            "足した手順の種類": "やりました", "場所": S.format_place(N.number("start1"), "前"), "出す条件": "傾斜を測るとき"},
+                 "清水", "PC1", "2026-12-15T09:00")
+ed2.drafts = S.save_draft(ed2.draft_file, ed2.shared_file, {501: row})
+ed2._sync_added()
+ed2.resize(1280, 672 - 40)
+ed2.show()
+ed2._refresh_flow()
+ed2._open("page:order")
+shoot(ed2, "6_編集画面_機械に入れる中の頁.png")
+ed2.cmb_kind.setCurrentIndex(1)
+ed2._open("add501")
+shoot(ed2, "7_編集画面_足した手順.png")
+ed2.cmb_flow.setCurrentIndex([k for k, _ in easy_edit_ui.FLOW_NAMES].index("cards"))
+shoot(ed2, "8_編集画面_ことばのカード.png")
+ed2._open("axis_on")
+ed2.cmb_flow.setCurrentIndex(0)
+ed2._open("axis_on")
+shoot(ed2, "9_編集画面_差し込み式の手順.png")
 print(out)

@@ -497,7 +497,8 @@ class EditDialog(QtWidgets.QDialog):
             c.addWidget(h)
             for pg in R.pages_for(r):
                 sid = "page:" + pg
-                b = QtWidgets.QPushButton("%s  %s" % (N.label(sid)[3:], self._view(sid)["title"]))
+                cond = R.PAGE_COND.get(pg)
+                b = QtWidgets.QPushButton("%s  %s%s" % (N.label(sid)[3:], self._view(sid)["title"], ("　（%s）" % cond) if cond and pg in ("motor", "mparams", "dprog") else ""))
                 b.setObjectName("box")
                 b.setProperty("picked", sid == self.cur)
                 b.setStyleSheet("")
@@ -544,6 +545,8 @@ class EditDialog(QtWidgets.QDialog):
         if m:
             txt += "\n" + " ・ ".join(m)
         lab = R.label_of(sid)
+        if self._sd(sid).get("added"):
+            lab = "・".join(self._sd(sid).get("tags") or ()) or "いつも"
         if branch and lab:
             txt += "\n条件: " + lab
         b.setToolTip(lab)

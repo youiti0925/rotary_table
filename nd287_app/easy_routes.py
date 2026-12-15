@@ -125,12 +125,13 @@ def unlabeled(routes=("connect", "manual", "drive"), option_sets=((), ("tilt",),
 # 「機械に入れる」の中の頁の順。**手で書いた順**（頁の順は easy_machine_in_ui の画面のコードの中にあり、画面なしで回せない。
 # 流れ図には「手で書いた順」と印を付けて出す）。BACK（ひとつ前の表）と食い違わないことは試験が見る。
 MACHINE_IN_ORDER = {
-    "connect": ["how", "order", "kind", "unit", "connect", "decide", "write", "power", "prog"],
-    "connect_temp": ["how", "order", "kind", "motor", "unit", "connect", "decide", "write", "power", "prog"],
-    "manual": ["how", "mparams", "mprog"],
+    "connect": ["how", "order", "kind", "motor", "unit", "connect", "decide", "write", "power", "prog"],
+    "manual": ["how", "order", "mparams", "mprog"],
     "drive": ["how", "order", "kind", "drive", "dprog"],
 }
 ROUTE_PAGES = {"connect": "connect", "manual": "manual", "drive": "drive"}
+PAGE_COND = {"motor": "仮モーターで回すときだけ", "kind": "測り方を決めていないときだけ", "power": "電源の入れ直しが要るとき・書いたあと",
+             "mparams": "パラメータを手で打つとき", "dprog": "駆動装置のプログラムを選ぶとき"}
 
 
 def pages_for(route):

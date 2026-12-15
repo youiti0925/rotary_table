@@ -937,9 +937,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["powered_on"] = True
         if s["id"] == "placement":                       # 前に同じ型式で選んだ答えを先に選んでおく（人が見て押す）
             try:
-                self.ctx["vertical"] = bool(self.host.remembered_vertical())
+                mem = self.host.remembered_vertical()
             except Exception:
-                self.ctx.setdefault("vertical", False)
+                mem = None
+            self.ctx["vertical_remembered"] = mem is not None
+            self.ctx["vertical"] = bool(mem)
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
@@ -1634,6 +1636,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             title = ov["title"]
         if ov["lines"]:
             lines = list(ov["lines"])
+        if sid == "placement" and c.get("vertical_remembered"):          # 覚えがあるときだけ「先に選んである」と言う
+            lines = list(lines) + ["前に同じ型式で選んだ答えが、先に選んであります。"]
         lines = list(lines) + list(ov["extra"])
         self.lbl_no.setText(easy_step_numbers.label(sid))
         self.lbl_no.setVisible(sid != "home")

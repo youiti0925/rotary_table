@@ -284,6 +284,7 @@ class TestDestPanel(unittest.TestCase):
     def test_never_and_original(self):
         self.dlg.chk_never.setChecked(True)
         self.assertEqual(self.dlg._current_row()["出す条件"], "出さない")
+        self.assertFalse(any(c.isChecked() for c in self.dlg.chk_dest.values()))     # 他のチェックは外れて見える
         self.dlg.chk_never.setChecked(False)
         self.assertEqual(self.dlg._current_row()["出す条件"], "")        # 元と同じ→空
 

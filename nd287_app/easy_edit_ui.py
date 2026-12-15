@@ -500,6 +500,7 @@ class EditDialog(QtWidgets.QDialog):
         for r, (fname, labels) in enumerate(D.FACETS):
             gd.addWidget(QtWidgets.QLabel(fname), r, 0)
             hb = QtWidgets.QHBoxLayout()
+            hb.setSpacing(26)                              # 項目の間を空ける（四角が前の文字に詰まって、どの文字の四角か読めなかった）
             for lab, _fn in labels:
                 c = QtWidgets.QCheckBox(lab)
                 c.toggled.connect(self._dest_edited)
@@ -854,7 +855,7 @@ class EditDialog(QtWidgets.QDialog):
             g = default
         if len(g) > 1:
             self._dest_multi = g
-        one = g[0] if len(g) == 1 else (default[0] if not g and default else {})      # 「出さない」を外したら元の出し先にもどる
+        one = g[0] if len(g) == 1 else {}                  # 「出さない」のときは、他のチェックは全部外れて見える
         for (f, lab), c in self.chk_dest.items():
             c.setChecked(lab in one.get(f, ()))
         self.chk_never.setChecked(not g)
@@ -919,6 +920,18 @@ class EditDialog(QtWidgets.QDialog):
         """出し先を変えたら、流れ図も変える（今の入力を「直している最中」に入れて、本物の needed で描き直す）。"""
         if self._loading:
             return
+        if self.sender() is self.chk_never:                  # 「どこにも出さない」を押したら他のチェックは外す／外したら元の出し先にもどす
+            self._loading = True
+            try:
+                if self.chk_never.isChecked():
+                    for c in self.chk_dest.values():
+                        c.setChecked(False)
+                else:
+                    one = (D.parse(F.DEFAULT_DEST) if self.cur in F.ASSIGNABLE else D.ALWAYS)[0]
+                    for (f, lab), c in self.chk_dest.items():
+                        c.setChecked(lab in one.get(f, ()))
+            finally:
+                self._loading = False
         self._stash()
         self._sync_added()
         self._refresh_flow()

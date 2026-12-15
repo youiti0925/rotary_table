@@ -17030,19 +17030,26 @@ class MainWindow(QtWidgets.QMainWindow):
         return False
 
     def remembered_vertical(self):
-        """この型式で前に選んだ置き方（縦置きなら True）。覚えが無ければ横置き。"""
+        """この型式で前に選んだ置き方。縦置きなら True・横置きなら False・覚えが無ければ None。"""
         key = self.e_model.text().strip().upper()
-        return bool(key) and key in {str(x).strip().upper() for x in (self.settings.get("vertical_models") or [])}
+        if not key:
+            return None
+        if key in {str(x).strip().upper() for x in (self.settings.get("vertical_models") or [])}:
+            return True
+        if key in {str(x).strip().upper() for x in (self.settings.get("horizontal_models") or [])}:
+            return False
+        return None
 
     def note_vertical(self, vertical):
-        """選んだ置き方を型式ごとに覚える（settings の vertical_models）。"""
+        """選んだ置き方を型式ごとに覚える（settings の vertical_models / horizontal_models）。"""
         key = self.e_model.text().strip().upper()
         if not key:
             return
-        cur = [str(x).strip().upper() for x in (self.settings.get("vertical_models") or [])]
-        new = [x for x in cur if x != key] + ([key] if vertical else [])
-        if new != cur:
-            self.settings["vertical_models"] = new
+        v = [str(x).strip().upper() for x in (self.settings.get("vertical_models") or []) if str(x).strip().upper() != key]
+        h = [str(x).strip().upper() for x in (self.settings.get("horizontal_models") or []) if str(x).strip().upper() != key]
+        (v if vertical else h).append(key)
+        if v != (self.settings.get("vertical_models") or []) or h != (self.settings.get("horizontal_models") or []):
+            self.settings["vertical_models"], self.settings["horizontal_models"] = v, h
             try:
                 save_settings(self.settings)
             except Exception:

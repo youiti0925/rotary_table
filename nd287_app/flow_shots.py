@@ -845,6 +845,7 @@ def run(settings, out, say, pump, inside, Poller):
             walk_front(F)
             p = panel(F)
             seiban_in(F, p, os.environ.get("FLOW3_SEIBAN", "50013149"))
+            p = panel(F)                                  # 「何で回しますか」から進むと窓の中の画面が作り直されることがある。古い p を触らない（QScrollArea already deleted）
             F.snap()
             if p.two_axis():
                 p._measure_pick(True)
@@ -873,6 +874,7 @@ def run(settings, out, say, pump, inside, Poller):
             walk_front(F)
             p = panel(F)
             seiban_in(F, p, seiban)
+            p = panel(F)
             F.snap()
             if p.two_axis():
                 p._measure_pick(True)

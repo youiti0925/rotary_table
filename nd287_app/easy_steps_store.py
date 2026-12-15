@@ -280,3 +280,47 @@ def effective(step_id, number, shared_rows, draft_rows=None):
 
 def requests_path(settings=None, app_dir=None):
     return master_path(settings, app_dir, "はじめて手順_頼み.csv")
+
+
+# ------------------------------------------------------------------ 本番の画面（easy_mode）が使う
+# アプリが文をその場で作る手順（設計 §1-3）。題・文は作り直すので直せない。ひとこと・なぜ・写真だけ使う（差し込み式にするのは段5）
+APP_MADE = ("axis_on", "axis_off", "jog_origin", "prog_select", "result", "summary", "view_result", "finish", "rz_plan",
+            "start1", "start2", "ws_backlash", "cond_done", "ws_record", "measuring")
+
+
+def overrides(step_id, row):
+    """本番の画面に重ねる直した分。直していない項目は None / 空。
+    {"title","lines","extra","why","photos","photo_first"}。アプリが作る文の手順では title / lines は使わない（None）。"""
+    row = row or {}
+    own_lines = [x for x in _cells(row, "文", NLINES) if x]
+    made = step_id in APP_MADE
+    return {"title": (row.get("題", "").strip() or None) if not made else None,
+            "lines": (own_lines or None) if not made else None,
+            "extra": [x for x in _cells(row, "ひとこと", NEXTRA) if x],
+            "why": row.get("なぜ", "").strip() or None,
+            "photos": [(n, caps) for n, caps in view(step_id, row)["photos"]],
+            "photo_first": row.get("先に出すもの", "").strip() == "写真"}
+
+
+def load_for_run(settings=None, app_dir=None):
+    """はじめてモードが流れに入るとき1回読む（その1回の作業のあいだは同じ文。測っている途中に変わらない）。
+    戻り値: {手順の名前: 行}。読めなければ空（元の文で動く＝止まらない）。休み・番号なしは含めない。"""
+    try:
+        rows = load(master_path(settings, app_dir))
+    except Exception:
+        return {}
+    from . import easy_step_numbers as N
+    out = {}
+    for n, r in rows.items():
+        sid = N.step_of(n)
+        if sid and sid in F.INDEX and r.get("状態", "").strip() != "休み":
+            out[sid] = r
+    return out
+
+
+def photo_file(photo_dir, name):
+    """写真の名前 → ファイル（無ければ None）。名前に道（..）は許さない。"""
+    if not name or "/" in name or "\\" in name or ".." in name:
+        return None
+    p = Path(photo_dir) / name
+    return p if p.is_file() else None

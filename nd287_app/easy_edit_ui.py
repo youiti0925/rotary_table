@@ -364,6 +364,15 @@ class EditDialog(QtWidgets.QDialog):
                         self.lw_photos)
         return fr
 
+    def _sd(self, sid):
+        """手順（または「機械に入れる」の中の頁）の定義。"""
+        if sid in S.PAGE_BASE:
+            return {"title": S.PAGE_BASE[sid][0], "fl": {"measure": 2, "program": 1}, "kind": "page"}
+        return F.step(sid)
+
+    def _known(self, sid):
+        return sid in F.INDEX or sid in S.PAGE_BASE
+
     # ------------------------------------------------------------------ 流れ図
     def _flow_changed(self):
         self.flow = self.cmb_flow.currentData()
@@ -395,7 +404,7 @@ class EditDialog(QtWidgets.QDialog):
                 w.deleteLater()
         self.chap_btns = []
         if self.chapter is None or not (0 <= self.chapter < len(chs)):
-            self.chapter = (F.step(self.cur)["fl"].get(self.flow) if self.cur in F.INDEX else None) or 0
+            self.chapter = (self._sd(self.cur)["fl"].get(self.flow) if self._known(self.cur) else None) or 0
         for i, n in enumerate(chs):
             b = QtWidgets.QPushButton(n)
             b.setObjectName("chap")
@@ -428,8 +437,42 @@ class EditDialog(QtWidgets.QDialog):
                     if rt in r["in"]:
                         g.addWidget(self._box(sid, True), row, c)
             row += 1
+            if sid == "machine_in":
+                g.addWidget(self._pages_box(d["routes"]), row, 0, 1, max(1, len(d["routes"])))
+                row += 1
         g.setRowStretch(row, 1)
         self.scroll.setWidget(host)
+
+    def _pages_box(self, routes):
+        """「機械に入れる」の中の頁。道ごとに、手で書いた順で並べる（頁の順は画面のコードの中にあり、画面なしで回せないため。印を付ける）。"""
+        w = QtWidgets.QFrame()
+        w.setStyleSheet("QFrame{background:#F4F6F8; border:1px dashed #9AA6B2; border-radius:6px;}")
+        v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(6, 4, 6, 4)
+        v.setSpacing(3)
+        cap = QtWidgets.QLabel("この箱の中の頁（手で書いた順。本物の動きとずれていたら、アプリの直しで合わせます）")
+        cap.setObjectName("muted")
+        cap.setStyleSheet("border:0;")
+        v.addWidget(cap)
+        cols = QtWidgets.QHBoxLayout()
+        for r in routes:
+            c = QtWidgets.QVBoxLayout()
+            h = QtWidgets.QLabel(ROUTE_NAMES[r])
+            h.setStyleSheet("border:0; font-weight:bold;")
+            c.addWidget(h)
+            for pg in R.pages_for(r):
+                sid = "page:" + pg
+                b = QtWidgets.QPushButton("%s  %s" % (N.label(sid)[3:], self._view(sid)["title"]))
+                b.setObjectName("box")
+                b.setProperty("picked", sid == self.cur)
+                b.setStyleSheet("")
+                b.clicked.connect(lambda _=False, sid=sid: self._open(sid))
+                c.addWidget(b)
+                self.boxes.setdefault(sid, b)
+            c.addStretch(1)
+            cols.addLayout(c, 1)
+        v.addLayout(cols)
+        return w
 
     def _pick_chapter(self, i):
         self.chapter = i
@@ -445,7 +488,9 @@ class EditDialog(QtWidgets.QDialog):
             marks.append("写真あり")
         if v["stale"]:
             marks.append("元の文が新しくなった")
-        s = F.step(sid)
+        s = self._sd(sid)
+        if sid in S.PAGE_BASE:
+            marks.append("機械に入れる中の頁（手で書いた順）")
         if s.get("added"):
             marks.append("現場で足した手順")
         if s.get("detect") or s["kind"] in ("auto", "run", "input"):
@@ -489,8 +534,8 @@ class EditDialog(QtWidgets.QDialog):
     def _open(self, sid):
         self._stash()
         self.cur = sid
-        if sid in F.INDEX:
-            ch = F.step(sid)["fl"].get(self.flow)
+        if self._known(sid):
+            ch = self._sd(sid)["fl"].get(self.flow)
             if ch is not None and ch != self.chapter:
                 self.chapter = ch
         self._load_panel()
@@ -500,16 +545,18 @@ class EditDialog(QtWidgets.QDialog):
         sid, n = self.cur, N.number(self.cur)
         v = self._view(sid)
         self._loading = True
-        self.lb_head.setText("%s  %s" % (N.label(sid), F.step(sid)["title"]))
+        self.lb_head.setText("%s  %s" % (N.label(sid), self._sd(sid)["title"]))
         d = R.diagram(tuple(R.ROUTES), ("tilt",) if self.tilt else (), self.flow)
         inn = [ROUTE_NAMES[r] for r in R.ROUTES if any(x["id"] == sid and r in x["in"] for x in d["rows"])]
+        if sid in S.PAGE_BASE:
+            inn = [ROUTE_NAMES[r] for r in R.ROUTES if sid[5:] in R.pages_for(r)]
         lab = R.label_of(sid)
         t = "出る道: " + ("・".join(inn) if inn else "（いまの選びでは出ません）")
         if lab:
             t += "\n出る条件: " + lab
         self.lb_routes.setText(t)
         self.lb_stale.setVisible(bool(v["stale"]))
-        added = bool(F.step(sid).get("added"))
+        added = bool(self._sd(sid).get("added"))
         self.grp_added.setVisible(added)
         self.b_base.setText("この手順を消す" if added else "アプリの元の文にもどす")
         if added:
@@ -546,7 +593,7 @@ class EditDialog(QtWidgets.QDialog):
             f["写真%d" % (i + 1)] = name.strip()
             f["写真の説明%d" % (i + 1)] = cap.strip()
         f["先に出すもの"] = self.cmb_first.currentText() if self.cmb_first.currentText() == "写真" else ""
-        if F.step(self.cur).get("added"):
+        if self._sd(self.cur).get("added"):
             row = self._row_of(self.cur) or {}
             tags = [c.currentText() for c in (self.cmb_tag1, self.cmb_tag2) if c.currentIndex() > 0]
             f.update({"足した手順の種類": self.cmb_akind.currentText(), "場所": row.get("場所", ""), "出す条件": ",".join(tags),
@@ -558,7 +605,7 @@ class EditDialog(QtWidgets.QDialog):
 
     def _stash(self):
         """いま開いている手順を、直していれば「直している最中」に覚える（別の箱を押しても消えない）。"""
-        if self._loading or not hasattr(self, "ed_title") or self.cur not in F.INDEX or not self.who or N.number(self.cur) is None:
+        if self._loading or not hasattr(self, "ed_title") or not self._known(self.cur) or not self.who or N.number(self.cur) is None:
             return
         row = self._current_row()
         old = self._row_of(self.cur)
@@ -625,7 +672,7 @@ class EditDialog(QtWidgets.QDialog):
         n0 = N.number(self.cur)
         if n0 is None or self.cur == "home":
             return
-        dlg = AddStepDialog(S.format_place(n0, side), F.step(self.cur)["title"], self)
+        dlg = AddStepDialog(S.format_place(n0, side), self._sd(self.cur)["title"], self)
         if dlg.exec() != QtWidgets.QDialog.Accepted:
             return
         self._stash()
@@ -666,7 +713,7 @@ class EditDialog(QtWidgets.QDialog):
         if sid is None:
             hit = [s["id"] for s in F.STEPS if t and (t in s["title"] or t in "".join(s["lines"]))]
             sid = hit[0] if hit else None
-        if sid and sid in F.INDEX:
+        if sid and self._known(sid):
             self._open(sid)
         else:
             self.lb_check.setText("見つかりません: %s" % t)
@@ -703,7 +750,7 @@ class EditDialog(QtWidgets.QDialog):
             S.restore_to_base(self.shared_file, self.hist_file, n, self.who, self.pc, _now())
             self.shared = S.load(self.shared_file)
         self._sync_added()
-        if self.cur not in F.INDEX:
+        if not self._known(self.cur):
             self.cur = "start1"
         self._load_panel()
         self._refresh_flow()
@@ -771,7 +818,7 @@ class EditDialog(QtWidgets.QDialog):
         self._save_draft(quiet=True)
         if not self.drafts:
             return
-        bad = [(k, S.validate(sid, row)) for sid, row in ((N.step_of(k), r) for k, r in self.drafts.items()) if sid in F.INDEX
+        bad = [(k, S.validate(sid, row)) for sid, row in ((N.step_of(k), r) for k, r in self.drafts.items()) if self._known(sid)
                for k in [N.number(sid)] if S.validate(sid, row)]
         if bad:
             QtWidgets.QMessageBox.warning(self, "みんなに出す", "出せない下書きがあります: " + ", ".join(N.format_no(k) for k, _ in bad))

@@ -10,7 +10,7 @@
 import threading
 from pathlib import Path
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import controllers, easy_art, easy_machine_in as M, first_unit, focas_client, focas_find, focas_ops
 from . import temp_motor as TM
@@ -492,6 +492,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         right = QtWidgets.QVBoxLayout(card)
         right.setContentsMargins(24, 20, 24, 20)
         right.setSpacing(8)
+        self.lbl_pageno = QtWidgets.QLabel("")              # 頁の番号（口で伝えられる。2026-12-15）
+        self.lbl_pageno.setAlignment(QtCore.Qt.AlignRight)
+        self.lbl_pageno.setStyleSheet("color:#8A96A3; font-size:12px;")
+        right.addWidget(self.lbl_pageno)
         self.lbl_title = QtWidgets.QLabel("")
         self.lbl_title.setObjectName("title")
         self.lbl_title.setWordWrap(True)
@@ -966,6 +970,48 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         self.lbl_text.setVisible(True)
         getattr(self, "_page_" + self.page)()
+        self._apply_page_text()
+
+    def _apply_page_text(self):
+        """現場で直した題・文・ひとこと・なぜ・写真を重ねる（2026-12-15。No.301〜）。読めない・無いときは何もしない（止まらない）。"""
+        try:
+            from . import easy_step_numbers, easy_steps_store as SS
+            from .settings import app_dir
+            sid = "page:" + self.page
+            n = easy_step_numbers.number(sid)
+            self.lbl_pageno.setText(easy_step_numbers.format_no(n) if n else "")
+            rows = getattr(self, "_page_rows", None)
+            if rows is None:
+                rows = self._page_rows = SS.load(SS.master_path(self.settings, app_dir()))       # この頁の画面を作ったとき1回読む
+            r = rows.get(n)
+            if not r or r.get("状態", "").strip() == "休み":
+                return
+            ov = SS.overrides(sid, r)
+            if ov["title"]:
+                self.lbl_title.setText(ov["title"])
+            if ov["lines"]:
+                self.lbl_text.setText("\n".join(ov["lines"]))
+                self.lbl_text.setVisible(True)
+            add = list(ov["extra"])
+            if add:
+                self.lbl_text.setText((self.lbl_text.text() + "\n" + "\n".join(add)).strip())
+                self.lbl_text.setVisible(True)
+            if ov["why"]:
+                w = QtWidgets.QLabel("なぜ: " + ov["why"])
+                w.setWordWrap(True)
+                w.setObjectName("why")
+                self.extra.insertWidget(0, w)
+            for name, cap in ov["photos"]:
+                f = SS.photo_file(Path(app_dir()) / "はじめて写真", name)
+                pm = QtGui.QPixmap(str(f)) if f else QtGui.QPixmap()
+                if not pm.isNull():
+                    im = QtWidgets.QLabel()
+                    im.setPixmap(pm.scaledToWidth(360, QtCore.Qt.SmoothTransformation))
+                    self.extra.addWidget(im)
+                    if cap:
+                        self.extra.addWidget(QtWidgets.QLabel(cap))
+        except Exception:
+            pass
 
     # ---------------------------------------------------------------- ③ つなぐ（④ 機械を読んで確かめる）
     def _on_probe(self, res):

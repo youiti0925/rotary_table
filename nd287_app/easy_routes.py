@@ -120,3 +120,19 @@ def unlabeled(routes=("connect", "manual", "drive"), option_sets=((), ("tilt",),
             b = {s for r in routes for s in run(r, opts_b)}
             varying |= (a ^ b)
     return sorted(s for s in varying if s not in COND_LABELS and s not in pre_done())
+
+
+# 「機械に入れる」の中の頁の順。**手で書いた順**（頁の順は easy_machine_in_ui の画面のコードの中にあり、画面なしで回せない。
+# 流れ図には「手で書いた順」と印を付けて出す）。BACK（ひとつ前の表）と食い違わないことは試験が見る。
+MACHINE_IN_ORDER = {
+    "connect": ["how", "order", "kind", "unit", "connect", "decide", "write", "power", "prog"],
+    "connect_temp": ["how", "order", "kind", "motor", "unit", "connect", "decide", "write", "power", "prog"],
+    "manual": ["how", "mparams", "mprog"],
+    "drive": ["how", "order", "kind", "drive", "dprog"],
+}
+ROUTE_PAGES = {"connect": "connect", "manual": "manual", "drive": "drive"}
+
+
+def pages_for(route):
+    """その道で「機械に入れる」の中に出る頁（名前の並び。手で書いた順）。"""
+    return list(MACHINE_IN_ORDER.get(ROUTE_PAGES.get(route, route), []))

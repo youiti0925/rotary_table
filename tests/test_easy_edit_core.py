@@ -146,3 +146,30 @@ class TestRoutes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMachineInPages(unittest.TestCase):
+    """「機械に入れる」の中の頁（No.301〜）。"""
+
+    def test_every_page_is_in_some_route_and_order_matches_back_table(self):
+        import re
+        src = (Path(__file__).resolve().parent.parent / "nd287_app" / "easy_machine_in_ui.py").read_text(encoding="utf-8")
+        pages = re.search(r"^PAGES = \((.*?)\)", src, re.M).group(1).replace('"', "").replace(" ", "").split(",")
+        back = dict(re.findall(r'"(\w+)": "(\w+)"', re.search(r"^BACK = \{(.*?)\}", src, re.M).group(1)))
+        seen = set()
+        for name, order in R.MACHINE_IN_ORDER.items():
+            seen |= set(order)
+            for i, pg in enumerate(order):
+                b = back.get(pg)
+                if pg in ("how", "order") or b in ("how", "order"):
+                    continue                                              # 「何で回すか」が先の流れ（_how_first_on）では、この2頁の前後が BACK と逆
+                if b and b in order:
+                    self.assertLess(order.index(b), i, (name, pg, b))      # 「ひとつ前」が、並びの前にある
+        self.assertEqual(seen, set(pages))                                  # 抜けた頁・余った頁が無い
+        for pg in pages:
+            self.assertIn("page:" + pg, S.PAGE_BASE)
+            self.assertIsNotNone(N.number("page:" + pg))
+
+    def test_page_base_text_obeys_rules(self):
+        for sid in S.PAGE_BASE:
+            self.assertEqual(S.validate(sid, {}), [], sid)

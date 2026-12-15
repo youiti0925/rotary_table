@@ -116,3 +116,24 @@ class TestAddStep(unittest.TestCase):
         dlg._to_base()                                               # 足した手順を消す
         self.assertNotIn("add501", F.INDEX)
         self.assertNotIn(501, S.load(dlg.shared_file))
+
+
+class TestPages(unittest.TestCase):
+    def tearDown(self):
+        from nd287_app import easy_flow
+        easy_flow.set_added_steps([])
+
+    def test_page_box_edits_and_machine_in_panel_uses_it(self):
+        d = Path(tempfile.mkdtemp())
+        dlg = U.EditDialog({"admin_password": "pw"}, d, start_step="machine_in")
+        dlg._refresh_flow()
+        self.assertIn("page:order", dlg.boxes)                          # 中の頁の箱が出る
+        dlg.who = "清水"
+        dlg._open("page:order")
+        self.assertEqual(dlg.lb_head.text(), "No.301  受注伝票番号を入れてください")
+        self.assertIn("つなぐ", dlg.lb_routes.text())
+        dlg.ed_title.setText("受注の伝票番号を入れます")
+        dlg._save_draft()
+        dlg._publish()
+        self.assertEqual(S.load(dlg.shared_file)[301]["題"], "受注の伝票番号を入れます")
+        self.assertEqual(S.view("page:order", S.load(dlg.shared_file)[301])["title"], "受注の伝票番号を入れます")

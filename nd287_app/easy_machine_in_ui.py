@@ -726,6 +726,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             out["ref_needed"] = bool(self.ref_axes)             # 書いた結果として、原点の決め直しが要る（APZ が変わる／DS0300 が出た）
         except Exception:
             pass
+        try:                                                  # 保存するCSVの後ろに残す記録（伝票・製品・何で回したか・読んだ値・書いたパラメータ・プログラム）
+            from . import work_record
+            out["record"] = work_record.machine_in_rows(self)
+        except Exception:
+            out["record"] = []
         if self.prog_sent and self.prog_plan:                 # 送ったプログラムに合わせて、測定の画面の型式・測り方を入れる
             out["program_handoff"] = WP.handoff(self._masters(), self._model(), self.prog_plan)
         return out

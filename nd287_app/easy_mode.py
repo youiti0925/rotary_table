@@ -2698,6 +2698,20 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if folder and folder not in pb:
             pb.append(folder)
 
+    def _bl_written(self, job, res, ok, zero):
+        """バックラッシ補正(1851・1852)を機械に書いた。何をいつ書いたかを、保存するCSVの「作業の記録」に残す。"""
+        try:
+            from . import work_record as WR
+            rec = self.host.work_rec
+            tag = "測る前に0にした" if zero else "測り終えて入れ直した"
+            for it in (job or {}).get("items") or []:
+                rec.put(WR.S_FIX, f"{tag}: N{int(it.get('no', 0)):05d} {it.get('label', '')}",
+                        f"元 {it.get('old')} → 書いた値 {it.get('new')}（読み戻し{'一致' if ok else '要確認'}）")
+            rec.put(WR.S_FIX, f"{tag}: 書いた時刻", __import__("time").strftime("%Y-%m-%d %H:%M:%S"))
+            rec.put(WR.S_FIX, f"{tag}: 控えの場所", (job or {}).get("backup_folder"))
+        except Exception:
+            pass
+
     def _bl_open(self, mode=""):
         from . import focas_client
         from .easy_backlash_ui import BacklashDialog
@@ -2724,7 +2738,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             lambda st: focas_client.make_client(st, log_path=str(app_dir() / "focas_helper.log")))
         env = dict(settings=self.host.settings, factory=factory, axes=axes, names=names, unit=str(self.ctx.get("unit") or ""),
                    seiban="", host=host, port=port, seen=self.ctx.get("bl_seen") or {}, folders=list(self.ctx.get("pre_backups") or []),
-                   measured=measured, kind_text="傾斜" if c.get("tilt") else "回転", mode=mode, on_zero=self._bl_zero_done)
+                   measured=measured, kind_text="傾斜" if c.get("tilt") else "回転", mode=mode, on_zero=self._bl_zero_done, on_written=self._bl_written)
         p.pause()
         try:
             BacklashDialog(self, env).exec()
@@ -4208,6 +4222,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception as e:
                 self._notice = f"機番の末尾を決められませんでした: {e}"
         self._drop_wizard()
+        try:                                               # 機械に入れた内容を、保存するCSVの後ろの「作業の記録」へ
+            self.host.work_rec.merge_rows(res.get("record"))
+        except Exception:
+            pass
         if res.get("backup_folder"):                       # 書く前の控え（バックラッシ補正を入れ直すときの、元の値の出どころ）
             pb = self.ctx.setdefault("pre_backups", [])
             if res["backup_folder"] not in pb:
@@ -4290,7 +4308,29 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._drop_wizard()
         return True
 
+    def _push_record(self):
+        """はじめてモードでたどった道（機械につないだか・手で打ったか・控えの場所…）を、保存するCSVの「作業の記録」に貯める。"""
+        try:
+            from . import work_record as WR
+            c, rec = self.ctx, self.host.work_rec
+            way = ("機械につながず、手で打つ・手順は人が「やりました」で進めた" if c.get("no_machine") else
+                   ("機械には入れず、製品の値だけ使った（機械は見ない）" if c.get("skip_machine") else
+                    ("機械につないで入れた" if c.get("handoff") else "")))
+            rec.put(WR.S_HOW, "はじめてモードのたどった道", way)
+            rec.put(WR.S_HOW, "社内の号機", c.get("unit"))
+            rec.put(WR.S_WRITE, "パラメータの扱い", {"auto": "アプリが書いた", "manual": "手で打った(アプリは書かない)"}.get(c.get("params"), c.get("params")))
+            rec.put(WR.S_PROG, "測定プログラムの扱い", {"auto": "アプリが送った", "manual": "手で用意した(アプリは送らない)"}.get(c.get("prog"), c.get("prog")))
+            rec.put(WR.S_WRITE, "書く前の控えの場所", c.get("pre_backups"))
+            rec.put(WR.S_WRITE, "機械に入れたあと電源を入れ直した", c.get("cycled_in_wizard") or c.get("cycled"))
+            rec.put(WR.S_WRITE, "原点の決め直しが要った", c.get("ref_needed"))
+            rec.put(WR.S_MACHINE, "割り当てた軸(種別, 軸)", [f"{k}:{a}" for k, a in (c.get("axes") or [])])
+            rec.put(WR.S_MACHINE, "測る前に機械から読んだバックラッシ補正(1851・1852)", c.get("bl_seen"))
+            rec.put(WR.S_ORDER, "2軸のうち測った方", c.get("two_axis_done"))
+        except Exception:
+            pass
+
     def _save(self):
+        self._push_record()
         try:
             self.host.easy_save()
             try:

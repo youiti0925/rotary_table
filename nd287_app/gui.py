@@ -89,6 +89,7 @@ from .export import (
     series_rows,
 )
 from . import excel_export, report
+from . import work_record as WR
 from .themes import (
     DEFAULT_FONT_PT,
     DEFAULT_THEME,
@@ -14577,6 +14578,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.suffix_motor = ""                    # モーターの種類: ""=自動（正規）／driver／temp／normal
         from .measure_now import MeasureNow
         self.now = MeasureNow()                       # 今回なにを測るか（1か所だけ。2026-12-12 洗い出しの原因1）
+        self.work_rec = WR.WorkRecord()               # 測るまでに分かったこと（伝票・製品・機械・書いたパラメータ…）。保存のCSVの後ろに残す
+        self.now.listeners.append(lambda ch: self.work_rec.clear() if "reset" in ch else None)   # 型式が変われば前の製品の記録は捨てる
         self.kind_by_axis = self.now.kind             # 回転／傾斜ごとに選んだ測定の種類（2軸の製品は、別々に選べる）。now と同じ dict
         self.measure_kind = ""        # 今の軸（回転/傾斜）の、選んだ測定の種類（kind_conditions の種類名。""=選ばない）
         self.measure_scale = ""
@@ -15084,6 +15087,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見たり直したりします。種類別の登録が無い型式だけ、こちらの値が入ります"),
             ("ピッチエラー補正…", self.show_pitch_correction,
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
+            ("保存した作業の記録を見る…", self.show_work_record,
+             "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
              "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
             ("型式ごとに一括作成…", self.show_batch_dialog,
@@ -18611,9 +18616,17 @@ class MainWindow(QtWidgets.QMainWindow):
         """中のかんたん作成が終わった。測定の画面に型式と測り方を入れて、結果を返す。
         {"handoff": 機械に入れ終えた, "cycled": 電源の入れ直しが要った}"""
         h = getattr(dlg, "handoff", None)
+        self._take_wizard_rows(dlg)
         self._take_wizard_motor(dlg)
         self._apply_wizard_handoff(h)
         return {"handoff": bool(h and h.get("steps")), "cycled": bool(getattr(dlg, "power_cycled", False))}
+
+    def _take_wizard_rows(self, dlg):
+        """かんたん作成（通常画面の窓）で決めた・書いた内容を、保存するCSVの「作業の記録」に貯める。"""
+        try:
+            self.work_rec.merge_rows(WR.wizard_rows(dlg))
+        except Exception:
+            pass
 
     def _take_wizard_motor(self, dlg):
         """かんたん作成で「社内の仮モーター」を選んでいたら、機番の末尾の自動の記号を「仮」にする。"""
@@ -19900,6 +19913,26 @@ class MainWindow(QtWidgets.QMainWindow):
         meta[META_KEYS["comment"]] = self.e_comment.text().strip()
         return meta
 
+    def build_record(self, kind, path, file_no):
+        """保存するCSVの後ろに足す「作業の記録」（work_record.py）。読めなかった項目は入れない。作れなくても保存は止めない。"""
+        try:
+            extra = []
+            if kind:
+                extra.append((WR.S_COND, "測定の種類", KR.label(kind)))
+            try:
+                tilt = self.is_tilt()
+                ext = (".KS" if tilt else ".BS") if self.view_kind in ("indexing", "combined") else ""
+                rep = (".RSK" if tilt else ".RS") if (self.view_kind == "repeat" or (self.view_kind == "combined" and self.has_repeat_data())) else ""
+                stem = sanitize_filename(file_no)
+                extra.append((WR.S_SAVE, "検査表に出すファイル名", "・".join(stem + e for e in (ext, rep) if e)))
+            except Exception:
+                pass
+            extra.append((WR.S_SAVE, "このCSVのファイル名", Path(path).name))
+            extra.append((WR.S_SAVE, "上書きした", bool(getattr(self, "_save_overwrite", False))))
+            return WR.collect(self, extra)
+        except Exception:
+            return []
+
     def _suffix_with_ng(self, n):
         sel = self.suffix_sel
         return SS.suffix(sel.motor, sel.clamp, sel.kinds, sel.multi_axis, n)
@@ -20025,19 +20058,20 @@ class MainWindow(QtWidgets.QMainWindow):
             meta["測定の種類"] = KR.label(kind)
             if self.measure_scale:
                 meta["測定条件の名前"] = self.measure_scale     # 特殊な条件で測ったとき
+        record = self.build_record(kind, path, file_no)               # 受注伝票番号・モーター・駆動装置・コメントなど、CSVの後ろに全部残す
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             if self.view_kind == "repeat":
                 rsum = repeatability_summary(self.rep_points, self.rep_data)
-                save_repeat_csv(path, self.rep_points, self.rep_data, rsum, meta)
+                save_repeat_csv(path, self.rep_points, self.rep_data, rsum, meta, record=record)
             else:
                 summary, _ = summarize(self.data, self.applied_blcorr)
-                save_csv(path, self.data, summary, meta, self.current_judgements(summary))
+                save_csv(path, self.data, summary, meta, self.current_judgements(summary), record=record)
                 # 合体測定は再現性も別CSV（機番_再現.csv）に保存
                 if self.view_kind == "combined" and self.has_repeat_data():
                     rep_path = path.with_name(f"{path.stem}_再現{path.suffix}")
                     rsum = repeatability_summary(self.rep_points, self.rep_data)
-                    save_repeat_csv(rep_path, self.rep_points, self.rep_data, rsum, meta)
+                    save_repeat_csv(rep_path, self.rep_points, self.rep_data, rsum, meta, record=record)
             self.statusBar().showMessage(f"保存しました: {path}")
             self._flow_saved, self._flow_saved_path = True, str(path)
             if getattr(self, "_shared_panel", None) is not None:      # 共有サーバーへも写す（つながっていなければ、つながったとき）
@@ -20207,6 +20241,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.is_tilt() and self.master_cond:
             self.e_evald.setValue(int(self.master_cond.get("div1") or 0))
 
+    def show_work_record(self, path=None):
+        """保存したCSVの「作業の記録」を見る。path が無ければ、いま保存した／ロードしたCSV。無ければ選ぶ。"""
+        from .work_record_ui import WorkRecordDialog
+        path = path or getattr(self, "_flow_saved_path", "") or getattr(self, "_loaded_csv", "")
+        if not path or not Path(path).exists():
+            root = resolve_save_root(self.settings)
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "保存したCSVを開く", str(root), "CSV (*.csv)")
+            if not path:
+                return
+        WorkRecordDialog(self, path).exec()
+
     def load(self):
         root = resolve_save_root(self.settings)
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -20231,6 +20276,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "ロード", f"読み込みに失敗しました:\n{e}")
             return
+        self._loaded_csv = path                            # 「保存した作業の記録を見る」が開くファイル
 
         # モードを合わせる（on_mode_changed が状態をリセットする）
         mode = meta.get(MODE_KEY)
@@ -20576,6 +20622,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                 kind=self.active_kind(), kind_table=self.kind_table,
                                 normal=True, chosen_kind=self.chosen_kind(), which=self._which_for_wizard())
         dlg.exec()
+        self._take_wizard_rows(dlg)
         self._take_wizard_motor(dlg)
         if hasattr(self, "flow_bar"):
             self._apply_wizard_handoff(getattr(dlg, "handoff", None))

@@ -298,6 +298,11 @@ class BacklashDialog(QtWidgets.QDialog):
                       "font-size:13px; color:#16864C;" if ok else "font-size:13px; color:#B02A20;")
             self.b_plan.setEnabled(False)
             self.b_close.setText("閉じる")
+            if self.env.get("on_written"):                    # 保存するCSVの「作業の記録」に、書いた補正の値を残す
+                try:
+                    self.env["on_written"](self.job, res, ok, self.zero)
+                except Exception:
+                    pass
             if self.zero and ok and self.env.get("on_zero"):
                 self.env["on_zero"](self.now, self.job["backup_folder"])           # 書く前の値を、測り終えたあとの入れ直しの元の値として残す
         self._spawn(work, done)

@@ -15936,6 +15936,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         try:
             name = self.save_file_no()
+            try:
+                if self.is_tilt():
+                    name += "_傾斜"           # 実際に保存されるCSVの名前の最後に付く（export.build_save_path）。表示と食い違わせない
+            except Exception:
+                pass
             undecided = not self.chosen_kind() and not getattr(self, "suffix_semi", False) and not getattr(self, "_suffix_confirmed", False)
             tail = "種類を選ぶと決まります" if undecided and not self.suffix_sel.suffix() else (self.suffix_sel.suffix() or 'なし')
             if not self.e_machine.text().strip():

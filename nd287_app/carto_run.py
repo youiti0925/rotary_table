@@ -107,6 +107,19 @@ class Capture:
                 out[names[e.auto_id]] = e.name
         return out
 
+    def table(self):
+        """測定の表（DataCaptureView_DataGrid）に出ている文字。表が無ければ None。"""
+        grid = self._find("DataCaptureView_DataGrid")
+        if grid is None:
+            return None
+        left, top, right, bottom = grid.rect()
+        out = []
+        for e in self.w.elements():
+            x, y, x2, y2 = e.rect()
+            if e.control_type == U.TEXT and left <= x and x2 <= right and top <= y and y2 <= bottom:
+                out.append(e.name)
+        return tuple(out) or None
+
     def check(self):
         bad = classify(**self.status())
         if bad:

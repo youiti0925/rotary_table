@@ -10,6 +10,8 @@ from .carto_run import CartoError
 
 LONG_STOP = 10.0              # これ以上のドウェルは「切り替えの停止」（ふだんは最長 5 秒）
 DONE_TEXT = "テストを完了しました"
+POINT_DWELL = 3.0             # これ以上のドウェルは測定点（行き過ぎの 1 秒は数えない）
+CHECK_AFTER = 3               # 測定点の停止がこの回数来たら、CARTO の表に値が入ったかを見る
 
 
 class MachineWatch:
@@ -18,11 +20,13 @@ class MachineWatch:
     def __init__(self, client, clock=time.monotonic, sleep=time.sleep):
         self.client, self.clock, self.sleep = client, clock, sleep
 
-    def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False):
+    def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
+             on_points=None):
         """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
         began = self.clock()
         dwell_from, ran = None, False
         old = skip_current          # 前の区切りの停止は数えない（その停止の中で次の条件を入れるため）
+        points, counted = 0, False
         while True:
             if stop_requested():
                 raise CartoError("stopped", "中止しました")
@@ -35,10 +39,14 @@ class MachineWatch:
                 if s.get("motion") in ("ドウェル", "ドゥエル"):
                     if not old:
                         dwell_from = dwell_from if dwell_from is not None else now
+                        if on_points and not counted and now - dwell_from >= POINT_DWELL:
+                            points, counted = points + 1, True
+                            if points == CHECK_AFTER:
+                                on_points()
                         if now - dwell_from >= LONG_STOP:
                             return "switch"
                 else:
-                    dwell_from, old = None, False
+                    dwell_from, old, counted = None, False, False
             elif ran and s.get("run") == "リセット":
                 return "end"
             elif not ran and now - began > start_limit:
@@ -59,9 +67,10 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         capture.start()
         if (capture.status() or {}).get("xr20") == "ローバッテリ":
             say("XR20 の電池が少なくなっています。途中で切れると測り直しです")
+        empty = _table(capture)                          # 値が入る前の CARTO の表
         capture.release()
         try:
-            got = _measure(capture, watch, i, title, say, stop_requested)
+            got = _measure(capture, watch, i, title, say, stop_requested, empty, c)
         except CartoError:
             capture.abort()                              # 起動待ちのまま残すと、次の開始が押せない
             raise
@@ -74,8 +83,20 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
     return saved
 
 
-def _measure(capture, watch, i, title, say, stop_requested):
+def _table(capture):
+    try:
+        return capture.table()
+    except Exception:                                    # 読めないときは点の見張りをしないだけ
+        return None
+
+
+def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None):
     say("機械の起動ボタンを押してください" if i == 0 else f"{title}: 測っています")
-    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0)
+
+    def on_points():
+        if empty and _table(capture) == empty:
+            say(f"★{title}: CARTO の表に点が入っていないようです。公差（今 {c.tolerance:g}°）とレーザーを CARTO の画面で確かめてください")
+
+    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0, on_points=on_points)
     capture.wait_state(DONE_TEXT, timeout=30)            # 点が取れていなければここで失敗が分かる
     return got

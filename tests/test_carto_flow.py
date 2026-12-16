@@ -84,6 +84,31 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestNoPoints(unittest.TestCase):
+    def run_with(self, tables):
+        """2026-12-16: 0.002°刻みは 1 点も取れず、最後まで動いてから失敗と出る。"""
+        said, tables = [], list(tables)
+
+        class Cap:
+            def __getattr__(self, name):
+                return lambda *a, **k: None
+
+            def table(self):
+                return tables.pop(0)
+
+        move = [("運転中", "移動中")]
+        approach, point = [("運転中", "ドウェル")] * 2, [("運転中", "ドウェル")] * 10
+        states = approach + (move + point) * 4 + [("リセット", "なし")]
+        F.run_all(Cap(), watch_of(states), SHORT[:1], ["A"], say=said.append)
+        return [t for t in said if "点が入っていない" in t]
+
+    def test_warns_once_when_table_does_not_change(self):
+        self.assertEqual(len(self.run_with([("0", "--"), ("0", "--")])), 1)
+
+    def test_quiet_when_values_appear(self):
+        self.assertEqual(self.run_with([("0", "--"), ("0", "1.2")]), [])
+
+
 class TestSingleRepeat(unittest.TestCase):
     def test_one_position_splits_cw_and_ccw_by_run(self):
         """2026-12-16: 0°だけの再現性で、行きと帰りが全部 CCW になり 18.78″ と出た。"""

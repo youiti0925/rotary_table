@@ -33,8 +33,9 @@ class Conditions:
 
     @property
     def tolerance(self):
-        """公差はピッチの 20%（2026-12-16 実機の 2 例）。1点だけの再現性は 0.5°。"""
-        return round(abs(self.interval) * 0.2, 5) if self.interval else 0.5
+        """公差はピッチの 20%（2026-12-16 実機の 2 例）。大きいピッチと 1 点だけの再現性は 0.5°
+        （120° 刻みで 24° にすると CARTO が警告を出す。実機で確認）。"""
+        return min(round(abs(self.interval) * 0.2, 5), 0.5) if self.interval else 0.5
 
 
 def wheel(pitch):
@@ -79,6 +80,9 @@ class Capture:
     def __init__(self, window=None, sleep=time.sleep):
         self.w = window or U.Window(CAPTURE_TITLE)
         self.sleep = sleep
+
+    def release(self):
+        self.w.release()
 
     # --- 読む -----------------------------------------------------------------
     def _find(self, auto_id=None, name=None, kind=None, visible=True):
@@ -171,7 +175,21 @@ class Capture:
                 raise CartoError("timeout", f"CARTO が「{text}」になりません（今: {s['state'] or '表示なし'}）")
             self.sleep(1.0)
 
+    def abort(self):
+        """測定中・起動待ちの CARTO の測定をやめる（次に開始できる状態へ）。動いていなければ何もしない。"""
+        e = self._find("DataCaptureView_AbortButton")
+        if e is None or not e.enabled:
+            return False
+        e.invoke()
+        self.sleep(1.5)
+        yes = self._find("MessageBoxControl_YesButton")
+        if yes is not None:
+            yes.invoke()
+            self.sleep(1.0)
+        return True
+
     def save(self, title):
+        self.w.front()                     # 測っているあいだに別の窓へ移っていても、CARTO に打つ
         self._need("DataCaptureView_SaveButton").invoke()
         self.sleep(1.5)
         box = self._need(name="テストタイトル", kind=U.TEXT).rect()

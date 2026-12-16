@@ -63,6 +63,8 @@ def _int(obj, index):
 class Element:
     """画面の部品1つ（探した時の種類・名前・ID を持つ）。"""
 
+    hwnd = None                     # この部品がある窓
+
     def __init__(self, ptr):
         self.ptr = ptr
         self.control_type = _int(ptr, 21)
@@ -128,17 +130,10 @@ class Element:
         left, top, right, bottom = self.rect()
         if right <= left or bottom <= top:
             raise UiaError(f"画面に出ていないので押せません: {self.name or self.auto_id}")
-        u = ctypes.windll.user32
         x, y = (left + right) // 2, (top + bottom) // 2
-        if not u.SetCursorPos(x, y):
-            raise UiaError("マウスを動かせません")
-        time.sleep(0.05)
-        u.mouse_event(0x0001, 1, 0, 0, 0)          # 動いたことを画面に知らせる
-        u.mouse_event(0x0001, -1, 0, 0, 0)
-        time.sleep(0.1)
-        u.mouse_event(0x0002, 0, 0, 0, 0)          # 左ボタンを下げる
-        time.sleep(0.1)                            # 間を空けないと CARTO が押されたと受け取らない
-        u.mouse_event(0x0004, 0, 0, 0, 0)          # 上げる
+        if self.hwnd and _pid(_window_at(x, y)) != _pid(self.hwnd):      # 別のアプリを押してしまわない（一覧は別の窓）
+            raise UiaError(f"上に別の窓があって押せません: {self.name or self.auto_id}")
+        click_at(x, y)
 
     def set_value(self, text):
         oa = ctypes.windll.oleaut32
@@ -190,11 +185,22 @@ class Window:
             ctypes.byref(_guid("{ff48dba4-60ef-4201-aa87-54103eef594e}")), None, 1,
             ctypes.byref(_guid("{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")), ctypes.byref(self.uia))
 
+    def _topmost(self, on):
+        u = ctypes.windll.user32
+        u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+        u.SetWindowPos(self.hwnd, -1 if on else -2, 0, 0, 0, 0, 0x0001 | 0x0002)     # 大きさ・場所は変えない
+
+    def release(self):
+        """front() で一番手前に固定したのを戻す。"""
+        self._topmost(False)
+
     def front(self):
+        """前に出して一番手前に固定する（「常に手前」の窓が下の段のボタンにかぶると押せない。実機で確認）。"""
         u = ctypes.windll.user32
         if u.IsIconic(self.hwnd):                 # 最小化のときだけ戻す（最大化した窓は小さくしない）
             u.ShowWindow(self.hwnd, 9)
         u.SetForegroundWindow(self.hwnd)
+        self._topmost(True)
 
     def elements(self, visible_only=True):
         root, cond, arr = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
@@ -211,6 +217,7 @@ class Window:
                     e = Element(p)
                 except UiaError:                      # 読んでいる間に消えた部品
                     continue
+                e.hwnd = self.hwnd
                 if not (visible_only and e.offscreen):
                     out.append(e)
             return out
@@ -260,14 +267,42 @@ def _set_clipboard(text):
         u.CloseClipboard()
 
 
+def click_at(x, y):
+    """画面の (x, y) を左クリックする。SetCursorPos だけだと CARTO が「マウスが来た」と気づかず
+    押しても変わらないことがあるので、離れた所から本物の移動の入力で近づいてから押す（実機で確認）。"""
+    u = ctypes.windll.user32
+    if not u.SetCursorPos(x - 40, y - 40):
+        raise UiaError("マウスを動かせません")
+    time.sleep(0.1)
+    vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
+    vw, vh = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+    for px, py in ((x - 20, y - 20), (x - 2, y - 2), (x, y)):
+        u.mouse_event(0x0001 | 0x8000 | 0x4000, int((px - vx) * 65535 / (vw - 1) + 0.5),
+                      int((py - vy) * 65535 / (vh - 1) + 0.5), 0, 0)
+        time.sleep(0.08)
+    u.mouse_event(0x0002, 0, 0, 0, 0)
+    time.sleep(0.15)
+    u.mouse_event(0x0004, 0, 0, 0, 0)
+
+
+def _window_at(x, y):
+    u = ctypes.windll.user32
+    u.WindowFromPoint.argtypes, u.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+    u.GetAncestor.argtypes, u.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    return u.GetAncestor(u.WindowFromPoint(wintypes.POINT(x, y)), 2)
+
+
+def _pid(hwnd):
+    u = ctypes.windll.user32
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    n = wintypes.DWORD()
+    u.GetWindowThreadProcessId(hwnd, ctypes.byref(n))
+    return n.value
+
+
 def type_at(x, y, text):
     """(x, y) の欄を押して、中身を text に貼り替えて Tab で確定する。"""
-    u = ctypes.windll.user32
-    u.SetCursorPos(x, y)
-    time.sleep(0.05)
-    u.mouse_event(0x0002, 0, 0, 0, 0)
-    time.sleep(0.1)
-    u.mouse_event(0x0004, 0, 0, 0, 0)
+    click_at(x, y)
     time.sleep(1.0)                    # 欄が入力できる形になるまで待つ（早いと頭の文字が落ちる。実機で確認）
     _key(vk=0x11)                      # Ctrl+A
     _key(vk=0x41)

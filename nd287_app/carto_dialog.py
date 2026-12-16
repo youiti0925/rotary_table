@@ -19,6 +19,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("CARTOで通し測定")
+        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)     # 「起動ボタンを押してください」が CARTO に隠れないように
         self._stop = threading.Event()
         self._thread = None
         form = QtWidgets.QFormLayout()
@@ -174,8 +175,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                                    titles, say=say, stop_requested=self._stop.is_set)
             except Exception:
                 self.resume_at.emit(first + len(saved))
-                self.said.emit("機械を止めてリセットし、原因を直してから、①②の順にもう一度押すと、"
-                               "失敗した所から測り直します")
+                self.said.emit("原因を直してから②を押すと、失敗した所から測り直します"
+                               "（機械が動いたあとなら、先に機械をリセットして①で送り直してください）")
                 raise
             finally:
                 client.close()

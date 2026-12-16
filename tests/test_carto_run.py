@@ -8,6 +8,7 @@ class TestConditions(unittest.TestCase):
     def test_tolerance_and_targets(self):
         w = R.wheel(2.5)
         self.assertEqual((w.targets, w.tolerance, w.overrun), (145, 0.5, 4.0))
+        self.assertEqual(R.wheel(120).tolerance, 0.5)
         o = R.worm(2.5, 10)
         self.assertEqual((o.targets, o.tolerance), (11, 0.05))
         r = R.repeat()

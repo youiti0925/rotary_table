@@ -18,7 +18,7 @@ class MachineWatch:
     def __init__(self, client, clock=time.monotonic, sleep=time.sleep):
         self.client, self.clock, self.sleep = client, clock, sleep
 
-    def wait(self, *, stop_requested=lambda: False, start_limit=900.0):
+    def wait(self, *, stop_requested=lambda: False, start_limit=3600.0):
         """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
         began = self.clock()
         dwell_from, ran = None, False
@@ -55,10 +55,16 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         capture.set_targets(c)
         capture.set_tolerance(c)
         capture.start()
-        say("機械の起動ボタンを押してください" if i == 0 else f"{title}: 測っています")
-        got = watch.wait(stop_requested=stop_requested)
-        capture.wait_state(DONE_TEXT, timeout=30)        # 点が取れていなければここで失敗が分かる
+        if (capture.status() or {}).get("xr20") == "ローバッテリ":
+            say("XR20 の電池が少なくなっています。途中で切れると測り直しです")
+        capture.release()
+        try:
+            got = _measure(capture, watch, i, title, say, stop_requested)
+        except CartoError:
+            capture.abort()                              # 起動待ちのまま残すと、次の開始が押せない
+            raise
         capture.save(title)
+        capture.release()
         saved.append(title)
         say(f"{title}: 保存しました")
         if got == "end" and i + 1 < len(sections):
@@ -66,6 +72,13 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         if i + 1 < len(sections):
             watch_leave_dwell(watch, stop_requested)
     return saved
+
+
+def _measure(capture, watch, i, title, say, stop_requested):
+    say("機械の起動ボタンを押してください" if i == 0 else f"{title}: 測っています")
+    got = watch.wait(stop_requested=stop_requested)
+    capture.wait_state(DONE_TEXT, timeout=30)            # 点が取れていなければここで失敗が分かる
+    return got
 
 
 def watch_leave_dwell(watch, stop_requested):

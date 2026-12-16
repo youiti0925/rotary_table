@@ -1,0 +1,163 @@
+"""レニショー CARTO の回転軸の結果（RTA）を、分割測定のデータにする（Qt なし）。
+
+設計と確かめた根拠: docs/CARTO取り込み_設計_20261216.md
+
+- 偏差の単位はミリラジアン（秒 = 値 × 206.265）。CARTO の画面の値と一致することを確かめた。
+- 1回目が行き（指令角度の小さい順）＝CW、2回目が帰り（大きい順）＝CCW。
+- CARTO はファイルの中の日本語を ? にするので、型式・機番・ホイール/ウォームは**ファイル名**から読む。
+- 符号は CARTO のまま（測定値 = 指令角度 + 偏差）。ND287 で測ったときと同じ向きかは未確認。
+"""
+
+import math
+import re
+from datetime import datetime
+from pathlib import Path
+
+SEC_PER_MRAD = 180.0 * 3600.0 / math.pi / 1000.0
+
+_DEV = re.compile(r"^\s*(\d+)\s+(\d+)\s+([-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s*$")
+# 書き出しの名前「機械_-_<テストの名前>_20261216_112421CTC.rta」の前後を外す
+_FILE_NAME = re.compile(r"^(?:.*?_-_)?(?P<title>.+?)(?:_\d{8}_\d{6}[A-Za-z]*)?$")
+
+
+def _sections(text):
+    out, name = {}, None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.endswith("::"):
+            name = s[:-2].strip()
+            out[name] = []
+        elif name is not None:
+            out[name].append(line)
+    return out
+
+
+def _value(lines, key):
+    for line in lines:
+        head, sep, tail = line.partition(":")
+        if sep and head.strip() == key:
+            return tail.strip()
+    return ""
+
+
+def name_parts(path):
+    """ファイル名 → {"model", "machine", "kind"("wheel"/"worm"/""), "loop", "title"}"""
+    m = _FILE_NAME.match(Path(path).stem)
+    title = m.group("title") if m else Path(path).stem
+    words = title.split("_")
+    kind = "wheel" if "ホイール" in title else "worm" if "ウォーム" in title else ""
+    return {
+        "title": title,
+        "model": words[0] if len(words) > 1 else "",
+        "machine": words[1] if len(words) > 1 and re.fullmatch(r"[0-9A-Za-z\-]+", words[1]) else "",
+        "kind": kind,
+        "loop": next((w for w in words if w in ("フルクロ", "セミクロ")), ""),
+    }
+
+
+def read_rta(path):
+    """RTA 1本を読む。読めない・分割測定ではない形は、理由を書いた ValueError。"""
+    raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp932", errors="replace")
+    sec = _sections(text)
+    head = sec.get("HEADER", [])
+    if _value(head, "File type").lower() != "rta" or _value(head, "Owner") != "Angle":
+        raise ValueError("回転軸（角度）の RTA ではありません")
+
+    name = name_parts(path)
+    if "再現性" in name["title"]:
+        raise ValueError("再現性の結果の取り込みは、まだできません")
+    if "傾斜" in name["title"]:
+        raise ValueError("傾斜の結果の取り込みは、まだできません")
+    if not name["kind"]:
+        raise ValueError("ファイル名に「ホイール」か「ウォーム」がありません")
+
+    lines = sec.get("TARGET DATA", [])
+    targets = []
+    for i, line in enumerate(lines):
+        if line.strip() == "Targets :" or line.strip() == "Targets:":
+            for row in lines[i + 1:]:
+                if not row.strip() or ":" in row:
+                    break
+                targets.extend(float(v) for v in row.split())
+            break
+    count = _value(lines, "Target-count")
+    if not targets or (count and int(count) != len(targets)):
+        raise ValueError("指令角度が読めません")
+    if any(b <= a for a, b in zip(targets, targets[1:])):
+        raise ValueError("指令角度が小さい順に並んでいません")
+
+    runs = {}
+    for line in sec.get("DEVIATIONS", []):
+        m = _DEV.match(line)
+        if m:
+            runs.setdefault(int(m.group(1)), []).append(
+                (int(m.group(2)), float(m.group(3)) * SEC_PER_MRAD))
+    if not runs:
+        raise ValueError("偏差のデータがありません")
+    if len(runs) > 2:
+        raise ValueError(f"{len(runs)}回まわした結果です。取り込めるのは行きと帰りの1回ずつです")
+
+    series = {}
+    for run in sorted(runs):
+        rows = runs[run]
+        numbers = [n for n, _ in rows]
+        if sorted(numbers) != list(range(1, len(targets) + 1)):
+            raise ValueError("偏差の点が足りないか、重なっています（途中で止めた結果かもしれません）")
+        direction = "cw" if numbers[0] < numbers[-1] else "ccw"
+        if direction in series:
+            raise ValueError("行きと帰りの区別がつきません")
+        series[direction] = (
+            [targets[n - 1] for n in numbers],
+            [targets[n - 1] + dev / 3600.0 for n, dev in rows],
+        )
+
+    user = sec.get("USER-TEXT", [])
+    date = ""
+    try:
+        date = datetime.strptime(_value(user, "Date"), "%H:%M %b %d %y").strftime("%Y-%m-%d")
+    except ValueError:
+        iso = re.match(r"\d{4}-\d{2}-\d{2}", _value(user, "Date"))
+        date = iso.group(0) if iso else ""
+    serials = {}
+    for block, rows in sec.items():
+        if block.startswith("EQUIPMENT-ITEM"):
+            serials[_value(rows, "Model").replace("Renishaw ", "")] = _value(rows, "SerialNumber")
+
+    return {"name": name, "targets": targets, "series": series, "date": date,
+            "equipment": serials, "path": str(path)}
+
+
+def load_files(paths):
+    """ホイール・ウォームの RTA（1本か2本）→ (info, data)。
+
+    data は gui の self.data と同じ形 {"wheel_cw": (指令角度, 測定値), ...}。
+    """
+    results = [read_rta(p) for p in paths]
+    kinds = [r["name"]["kind"] for r in results]
+    if len(set(kinds)) != len(kinds):
+        raise ValueError("同じ種類（ホイール／ウォーム）のファイルが2つ選ばれています")
+    for key, label in (("model", "型式"), ("machine", "機番"), ("loop", "フルクロ／セミクロ")):
+        values = {r["name"][key] for r in results}
+        if len(values) > 1:
+            raise ValueError(f"2つのファイルの{label}が違います: {' と '.join(sorted(values))}")
+
+    data = {f"{g}_{d}": ([], []) for g in ("wheel", "worm") for d in ("cw", "ccw")}
+    for r in results:
+        for direction, (t, m) in r["series"].items():
+            data[f'{r["name"]["kind"]}_{direction}'] = (list(t), list(m))
+
+    first = results[0]
+    note = ["CARTO", first["name"]["loop"]]
+    note += [f"{model} {serial}" for model, serial in sorted(first["equipment"].items())]
+    info = {
+        "model": first["name"]["model"],
+        "machine": first["name"]["machine"],
+        "date": first["date"],
+        "comment": " ".join(x for x in note if x),
+        "targets": {r["name"]["kind"]: r["targets"] for r in results},
+    }
+    return info, data

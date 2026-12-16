@@ -89,6 +89,7 @@ from .export import (
     series_rows,
 )
 from . import excel_export, report
+from . import carto_import
 from . import work_record as WR
 from .themes import (
     DEFAULT_FONT_PT,
@@ -20280,14 +20281,47 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def load(self):
         root = resolve_save_root(self.settings)
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "測定データを開く", str(root),
-            "測定データ (*.csv *.bs *.BS *.ks *.KS);;CSV (*.csv);;"
-            "旧形式 回転 (*.bs *.BS);;旧形式 傾斜 (*.ks *.KS)",
+            "測定データ (*.csv *.bs *.BS *.ks *.KS *.rta);;CSV (*.csv);;"
+            "旧形式 回転 (*.bs *.BS);;旧形式 傾斜 (*.ks *.KS);;CARTO (*.rta)",
         )
-        if not path:
+        if not paths:
             return
-        self.load_path(path)
+        if all(p.lower().endswith(".rta") for p in paths):
+            self.load_carto(paths)          # ホイールとウォームは2つ一緒に選べる
+        elif len(paths) == 1:
+            self.load_path(paths[0])
+        else:
+            QtWidgets.QMessageBox.information(
+                self, "ロード", "2つ一緒に選べるのは CARTO のファイル（ホイールとウォーム）だけです")
+
+    def load_carto(self, paths):
+        """レニショー CARTO の RTA を読み込む（結果・検査表はこのアプリの形で出す）"""
+        try:
+            info, data = carto_import.load_files(paths)
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "ロード", f"読み込めませんでした:\n{e}")
+            return
+        meta = {
+            MODE_KEY: "回転分割",
+            "型式": info["model"],
+            "機番": info["machine"],
+            META_KEYS["date"]: info["date"],
+            META_KEYS["comment"]: info["comment"],
+            META_KEYS["operator"]: self.e_operator.text(),   # ファイルに無いので今の名前を残す
+        }
+        wheel = info["targets"].get("wheel")
+        if wheel and len(wheel) > 1:
+            meta[META_KEYS["wheel_pitch"]] = f"{wheel[1] - wheel[0]:g}"
+        worm = info["targets"].get("worm")
+        if worm and len(worm) > 1:
+            meta[META_KEYS["worm_pitch"]] = f"{worm[1] - worm[0]:.4f}"
+            meta[META_KEYS["worm_range"]] = f"{worm[-1] - worm[0]:.4f}"
+            meta[META_KEYS["worm_start"]] = f"{worm[0]:.4f}"
+        self._show_loaded(meta, "indexing", data, paths[0])
+        self._loaded_csv = ""               # 作業の記録は CSV にだけ入っている
+
 
     def load_path(self, path):
         """拡張子で判別して測定データを読み込む（過去データ閲覧などから呼ぶ）"""
@@ -20297,12 +20331,19 @@ class MainWindow(QtWidgets.QMainWindow):
         if path.lower().endswith(".ks"):
             self.load_ks_file(path)
             return
+        if path.lower().endswith(".rta"):
+            self.load_carto([path])
+            return
         try:
             meta, kind, payload = load_measurement(path)
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "ロード", f"読み込みに失敗しました:\n{e}")
             return
         self._loaded_csv = path                            # 「保存した作業の記録を見る」が開くファイル
+        self._show_loaded(meta, kind, payload, path)
+
+    def _show_loaded(self, meta, kind, payload, path):
+        """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""
 
         # モードを合わせる（on_mode_changed が状態をリセットする）
         mode = meta.get(MODE_KEY)

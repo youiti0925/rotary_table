@@ -24,8 +24,11 @@ class TestStore(unittest.TestCase):
 
     def test_blank_model_and_unwritable(self):
         self.assertIsNone(R.add({"model": " "}, base=tempfile.mkdtemp()))
-        self.assertIsNone(R.add({"model": "A"}, base="/proc/nope"))
-        self.assertEqual(R.load("/proc/nope"), [])
+        with tempfile.NamedTemporaryFile(delete=False) as f:       # ファイルの下には書けない（Windows でも Linux でも）
+            pass
+        self.addCleanup(os.unlink, f.name)
+        self.assertIsNone(R.add({"model": "A"}, base=os.path.join(f.name, "nope")))
+        self.assertEqual(R.load(os.path.join(f.name, "nope")), [])
 
     def test_label(self):
         self.assertEqual(R.label({"model": "TWA-200", "mode": "傾斜分割", "kind": "セミ・駆動装置", "unit": ""}), "TWA-200　傾斜分割　駆動装置")

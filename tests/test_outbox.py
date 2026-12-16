@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from nd287_app import outbox as OB
@@ -143,6 +144,21 @@ class TestOffline(Base):
         self.assertEqual(sum(results), 20)
         self.assertEqual(OB.count(self.app), 0)
         self.assertEqual(len(list((self.k / "RWE").iterdir())), 20)
+
+    def test_manifest_that_cannot_be_deleted_is_not_sent_twice(self):
+        """Windows では、ほかの糸が読んでいる一瞬は消せない（2026-12-16 に 21 != 20 で落ちた）。"""
+        OB.save_file(self.app, self.dest("50019999C.BS"), writer("m"), root=self.k)
+        self.connect()
+        real = Path.unlink
+
+        def busy(p, *a, **k):
+            if p.name == OB.MANIFEST:
+                raise PermissionError("busy")
+            return real(p, *a, **k)
+
+        with mock.patch.object(Path, "unlink", busy), mock.patch.object(OB.shutil, "rmtree"):
+            self.assertEqual(OB.flush(self.app)[:2], (1, 0))
+            self.assertEqual(OB.flush(self.app)[:2], (0, 0))
 
     def test_missing_drive_is_cut_but_missing_folder_on_a_drive_is_not(self):
         self.assertTrue(self._reach(str(self.tmp / "まだ無い" / "データ")))   # 前と同じく、フォルダは作る

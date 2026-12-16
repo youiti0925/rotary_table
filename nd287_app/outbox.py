@@ -29,6 +29,7 @@ from pathlib import Path
 OUTBOX_DIR = "送り待ち"
 MANIFEST = "中身.json"
 LOCK = "送っている.lock"
+SENT = "送った"                       # 送り終えた印（中身.json を消せなくても、もう一度は送らない）
 CONFLICT_DIR = "送り先にもうあったもの"
 LOCK_STALE_SEC = 120
 INCOMPLETE_SEC = 24 * 3600          # 中身.json の無いフォルダ（書きかけで落ちた）は1日たったら片づける
@@ -124,7 +125,7 @@ def items(app_dir):
     if not f.is_dir():
         return out
     for d in sorted(f.iterdir()):
-        if not d.is_dir() or d.name == CONFLICT_DIR:
+        if not d.is_dir() or d.name == CONFLICT_DIR or (d / SENT).exists():
             continue
         m = _read_json(d / MANIFEST)
         if m is None:
@@ -177,10 +178,19 @@ class _ItemLock:
 
     def __exit__(self, *a):
         if self.ok:
-            try:
-                self.p.unlink()
-            except OSError:
-                pass
+            _remove(self.p)
+
+
+def _remove(path):
+    """消す。Windows では、ほかの糸が読んでいる一瞬は消せないので少し待ってやり直す。"""
+    for _ in range(20):
+        try:
+            Path(path).unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.02)
 
 
 def _replace_into(src, dest):
@@ -246,7 +256,7 @@ def send_one(d, m, *, app_dir, settings=None, shared_backup=None, notes=None, re
     notes = notes if notes is not None else []
     reach = reach if reach is not None else {}
     with _ItemLock(d) as lk:
-        if not lk.ok or not (d / MANIFEST).exists():
+        if not lk.ok or not (d / MANIFEST).exists() or (d / SENT).exists():
             return False
         try:
             if m.get("kind") == "file":
@@ -265,9 +275,10 @@ def send_one(d, m, *, app_dir, settings=None, shared_backup=None, notes=None, re
         if not done:
             return False
         try:                                           # 札を外す前に「送った」にする（ほかの糸がもう一度送らないように）
-            (d / MANIFEST).unlink()
+            (d / SENT).write_bytes(b"")
         except OSError:
             pass
+        _remove(d / MANIFEST)
     shutil.rmtree(d, ignore_errors=True)
     return True
 
@@ -279,7 +290,9 @@ def flush(app_dir, settings=None, *, shared_backup=None):
     if f.is_dir():
         now = time.time()
         for d in f.iterdir():
-            if d.is_dir() and d.name != CONFLICT_DIR and not (d / MANIFEST).exists():
+            if (d / SENT).exists():                    # 送り終えたのに消し残ったもの
+                shutil.rmtree(d, ignore_errors=True)
+            elif d.is_dir() and d.name != CONFLICT_DIR and not (d / MANIFEST).exists():
                 try:
                     if now - d.stat().st_mtime > INCOMPLETE_SEC:
                         shutil.rmtree(d, ignore_errors=True)

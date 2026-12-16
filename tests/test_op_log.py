@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """操作の記録（案3）。"""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,7 +44,10 @@ class TestOpLog(unittest.TestCase):
         self.assertEqual(n, op_log.KEEP_BUNDLES)
 
     def test_never_raises_when_unwritable(self):
-        self.assertIsNone(op_log.log("頁", "x", base="/proc/nope/zzz"))
+        with tempfile.NamedTemporaryFile(delete=False) as f:       # ファイルの下には書けない（Windows でも Linux でも）
+            pass
+        self.addCleanup(os.unlink, f.name)
+        self.assertIsNone(op_log.log("頁", "x", base=os.path.join(f.name, "zzz")))
 
     def test_no_write_into_app_dir_under_unittest(self):
         self.assertIsNone(op_log.log("頁", "x"))

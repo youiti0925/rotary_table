@@ -156,10 +156,39 @@ class Capture:
         auto = self._need(name="自動", kind=U.TEXT).rect()      # 値の欄は「送り速度検出」の「自動」と同じ列
         self._put("公差", f"{c.tolerance:g}", (auto[0] + auto[2]) // 2)
 
+    # --- リファレンス（XR20 の基準取り） ------------------------------------------
+    def reference(self, timeout=150):
+        """XR20 のリファレンスが済んでいなければ取る。取ったら True（通し測定の最初に必ず確かめる）。
+
+        CARTO の表示「リファレンス未実施」を読んで判断する。開始を押したあとに「リファレンス」の
+        小窓が出ることもある（2026-12-16 実機）。取っているあいだは光線遮断が一時的に出る。"""
+        if "リファレンス" not in self.status().get("xr20", ""):
+            return False
+        prompt = self._find("DatumPromptView_Datum")
+        if prompt is not None:
+            prompt.invoke()
+        else:
+            self.step("アライメント")
+            self._need("XR20AlignmentView_ReferenceButton").invoke()
+        end = time.monotonic() + timeout
+        while True:
+            self.sleep(2.0)
+            s = self.status()
+            if "リファレンス" not in s["xr20"] and s["laser"] != "光線遮断" and s["xr20"]:
+                break
+            if time.monotonic() > end:
+                raise CartoError("reference", "XR20 のリファレンスが終わりません（レーザーの合わせと XR20 を確かめてください）")
+        if s["xr20"] == "切断":
+            raise CartoError(*classify(xr20="切断"))
+        return True
+
     def start(self, timeout=180):
-        """テスト開始 → 較正が終わって「オーバーランを待っています」になるまで待つ。"""
+        """リファレンス → テスト開始 → 較正が終わって「オーバーランを待っています」になるまで待つ。"""
+        self.reference()
         self.step("データ取得")
         self._need("DataCaptureView_StartButton").invoke()
+        self.sleep(3.0)
+        self.reference()                     # 開始のあとに小窓が出たときはここで取る
         return self.wait_state("オーバーランを待っています", timeout)
 
     def wait_state(self, text, timeout):

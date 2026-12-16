@@ -34,5 +34,29 @@ class TestErrors(unittest.TestCase):
         self.assertIsNone(R.classify(state="テストを完了しました", xr20="Ok", laser="OK"))
 
 
+class TestReference(unittest.TestCase):
+    def test_reference_is_taken_when_screen_says_not_done(self):
+        """2026-12-16: 開始すると「リファレンス」の小窓で止まった。画面の表示を読んで自分で取る。"""
+        pressed = []
+        states = [("リファレンス未実施", "OK"), ("リファレンス未実施", "光線遮断"), ("Ok", "光線遮断"), ("Ok", "OK")]
+
+        class Button:
+            def invoke(self):
+                pressed.append(True)
+
+        class Cap(R.Capture):
+            def status(self):
+                x, l = states.pop(0) if len(states) > 1 else states[0]
+                return {"message": "", "state": "", "xr20": x, "laser": l}
+
+            def _find(self, auto_id=None, *a, **k):
+                return Button() if auto_id == "DatumPromptView_Datum" else None
+
+        c = Cap(window=object(), sleep=lambda s: None)
+        self.assertTrue(c.reference())
+        self.assertEqual(len(pressed), 1)
+        self.assertFalse(c.reference())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -131,8 +131,17 @@ class Element:
         if right <= left or bottom <= top:
             raise UiaError(f"画面に出ていないので押せません: {self.name or self.auto_id}")
         x, y = (left + right) // 2, (top + bottom) // 2
-        if self.hwnd and _pid(_window_at(x, y)) != _pid(self.hwnd):      # 別のアプリを押してしまわない（一覧は別の窓）
-            raise UiaError(f"上に別の窓があって押せません: {self.name or self.auto_id}")
+        if self.hwnd:
+            for _ in range(10):                      # 別のアプリを押してしまわない（一覧は同じアプリの別の窓）
+                over = _window_at(x, y)
+                if _pid(over) == _pid(self.hwnd):
+                    break
+                ctypes.windll.user32.SetForegroundWindow(self.hwnd)
+                time.sleep(0.3)
+            else:
+                title = ctypes.create_unicode_buffer(200)
+                ctypes.windll.user32.GetWindowTextW(wintypes.HWND(over), title, 200)
+                raise UiaError(f"上に別の窓「{title.value}」があって押せません: {self.name or self.auto_id}")
         click_at(x, y)
 
     def set_value(self, text):
@@ -201,6 +210,7 @@ class Window:
             u.ShowWindow(self.hwnd, 9)
         u.SetForegroundWindow(self.hwnd)
         self._topmost(True)
+        time.sleep(0.5)                           # 重なりの順番が変わるのを待つ
 
     def elements(self, visible_only=True):
         root, cond, arr = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()

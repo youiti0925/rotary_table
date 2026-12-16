@@ -231,3 +231,62 @@ def bot_configured(settings: dict) -> bool:
         return bool(str(settings.get("switchbot_ble_mac") or "").strip())
     return all(str(settings.get(k) or "").strip()
                for k in ("switchbot_token", "switchbot_secret", "switchbot_device"))
+
+
+# ──────────────────────────────────────────────
+#  用途別のボット（2026-12-16 利用者「電源の入り切りとサイクル起動を自動に」）
+#  起動ボタン用は今までの switchbot_ble_mac / switchbot_ble_password のまま（互換）。
+#  ほかの用途は settings["switchbot_roles"] = {用途: {"mac": ..., "password": ...}} に持つ。
+# ──────────────────────────────────────────────
+
+# (用途の名前, 画面の言葉)。起動ボタン用は "start"（今までの設定欄）
+ROLES = (
+    ("start", "機械の起動ボタン（自動測定）"),
+    ("cnc_on", "制御装置の電源を入れる"),
+    ("cnc_off", "制御装置の電源を切る"),
+    ("xr20_on", "XR20の電源を入れる"),
+)
+EXTRA_ROLES = tuple(r for r in ROLES if r[0] != "start")
+
+
+def role_label(role: str) -> str:
+    return dict(ROLES).get(role, role)
+
+
+def bot_for_role(settings: dict, role: str) -> tuple:
+    """用途のボットの (MAC, パスワード)。未設定なら ("", "")。"""
+    if role == "start":
+        return (str(settings.get("switchbot_ble_mac") or "").strip(),
+                str(settings.get("switchbot_ble_password") or ""))
+    if role not in dict(ROLES):
+        raise ValueError(f"知らない用途です: {role}")
+    cfg = (settings.get("switchbot_roles") or {}).get(role) or {}
+    return str(cfg.get("mac") or "").strip(), str(cfg.get("password") or "")
+
+
+def role_configured(settings: dict, role: str) -> bool:
+    return bool(bot_for_role(settings, role)[0])
+
+
+def duplicate_macs(settings: dict) -> list:
+    """同じボットを2つの用途に入れていないか。入れていれば [(MAC, [用途...])]。
+    電源を切るボタンと起動ボタンを同じボットに割り当てると事故になるので画面で知らせる。"""
+    seen = {}
+    for role, _ in ROLES:
+        mac = bot_for_role(settings, role)[0].upper().replace("-", ":")
+        if mac:
+            seen.setdefault(mac, []).append(role)
+    return [(m, r) for m, r in seen.items() if len(r) > 1]
+
+
+def press_role(settings: dict, role: str, press=None) -> tuple:
+    """用途のボットを1回押す。空打ちの設定なら押さない。(成功, メッセージ)。
+    press は試験用の差し替え（本物は press_bot_ble）。"""
+    mac, password = bot_for_role(settings, role)
+    label = role_label(role)
+    if not mac:
+        return False, f"{label}: ボットが未設定です"
+    if settings.get("switchbot_dry_run"):
+        return True, f"{label}: 空打ち（押していません）"
+    ok, msg = (press or press_bot_ble)(mac, password)
+    return ok, f"{label}: {msg}"

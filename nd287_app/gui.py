@@ -100,6 +100,11 @@ from .themes import (
 )
 from .nd287 import ND287Device, deg_to_dms, scan_report
 from .switchbot import (
+    EXTRA_ROLES,
+    bot_for_role,
+    duplicate_macs,
+    press_role,
+    role_label,
     DEFAULT_PATTERNS,
     bot_configured,
     press_bot,
@@ -444,6 +449,37 @@ class SettingsDialog(QtWidgets.QDialog):
         sb_form.addRow(self.c_sb_dry)
         sb_form.addRow(self.b_sb_help)
 
+        # 用途別のボット（電源入・電源切・XR20）。起動ボタン用は上の欄
+        self.role_edits = {}
+        roles_group = QtWidgets.QGroupBox("ほかの用途のボット（電源の入り切り）")
+        roles_form = QtWidgets.QFormLayout(roles_group)
+        _roles_cfg = settings.get("switchbot_roles") or {}
+        for role, label in EXTRA_ROLES:
+            cfg = _roles_cfg.get(role) or {}
+            e_mac = QtWidgets.QLineEdit(str(cfg.get("mac", "")))
+            e_pw = QtWidgets.QLineEdit(str(cfg.get("password", "")))
+            e_pw.setEchoMode(QtWidgets.QLineEdit.Password)
+            e_pw.setPlaceholderText("パスワード（無ければ空）")
+            b_scan = QtWidgets.QPushButton("スキャン")
+            b_scan.clicked.connect(lambda _=False, e=e_mac, b=b_scan: self.scan_switchbot(e, b))
+            b_try = QtWidgets.QPushButton("試しに押す")
+            b_try.setToolTip("機械の前で、押しても安全なときだけ押してください")
+            b_try.clicked.connect(lambda _=False, r=role: self.try_press_role(r))
+            row = QtWidgets.QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(e_mac, 2)
+            row.addWidget(e_pw, 1)
+            row.addWidget(b_scan)
+            row.addWidget(b_try)
+            roles_form.addRow(label, row)
+            self.role_edits[role] = (e_mac, e_pw)
+        roles_note = QtWidgets.QLabel(
+            "同じボットを2つの用途に入れないでください（電源を切るボタンと起動ボタンの取り違えを防ぐため）。"
+            "「試しに押す」は空打ちがONなら押しません。")
+        roles_note.setWordWrap(True)
+        roles_note.setStyleSheet("color:#475569;")
+        roles_form.addRow(roles_note)
+
         form.addRow("ポート", self.e_port)
         form.addRow("ボーレート", self.e_baud)
         form.addRow("パリティ", self.e_parity)
@@ -474,6 +510,7 @@ class SettingsDialog(QtWidgets.QDialog):
         left.setLayout(form)
         right = QtWidgets.QVBoxLayout()
         right.addWidget(sb_group)
+        right.addWidget(roles_group)
         right.addWidget(note)
         right.addStretch(1)
         right_w = QtWidgets.QWidget()
@@ -568,9 +605,40 @@ class SettingsDialog(QtWidgets.QDialog):
         layout.addLayout(row)
         dlg.exec()
 
-    def scan_switchbot(self):
+    def try_press_role(self, role):
+        """用途別のボットを試しに1回押す（機械の前で人が押したときだけ）。"""
+        settings = dict(getattr(self, "_settings_ref", {}) or {})
+        settings.update(self.values())
+        if not bot_for_role(settings, role)[0]:
+            QtWidgets.QMessageBox.information(self, "試しに押す", f"{role_label(role)}のボットが未設定です")
+            return
+        dup = duplicate_macs(settings)
+        if dup:
+            QtWidgets.QMessageBox.warning(
+                self, "同じボット",
+                "同じボットが2つの用途に入っています。取り違えを防ぐため、先に直してください。")
+            return
+        if not settings.get("switchbot_dry_run"):
+            ans = QtWidgets.QMessageBox.question(
+                self, "試しに押す",
+                f"「{role_label(role)}」のボットを今1回押します。\n"
+                "機械の前にいて、押しても安全ですか？")
+            if ans != QtWidgets.QMessageBox.Yes:
+                return
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            ok, message = press_role(settings, role)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        (QtWidgets.QMessageBox.information if ok else QtWidgets.QMessageBox.warning)(
+            self, "試しに押す", message)
+
+    def scan_switchbot(self, target=None, button=None):
         """BLEスキャンで近くのSwitchBotを自動検出し、選んでMACを入れる（手入力不要）。"""
         from .switchbot import scan_switchbot_ble
+        target = target if isinstance(target, QtWidgets.QLineEdit) else self.e_sb_mac
+        button = button if isinstance(button, QtWidgets.QPushButton) else self.b_sb_scan
+        self.b_sb_scan = button
         self.b_sb_scan.setEnabled(False)
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
@@ -592,7 +660,7 @@ class SettingsDialog(QtWidgets.QDialog):
             self, "SwitchBotを選択",
             "見つかった機器（SwitchBot優先・電波の強い順）:", items, 0, False)
         if picked and choice:
-            self.e_sb_mac.setText(choice.split()[-1])
+            target.setText(choice.split()[-1])
 
     def browse_root(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(
@@ -631,6 +699,9 @@ class SettingsDialog(QtWidgets.QDialog):
             switchbot_use_ble=True,  # BLE直結のみ（クラウドは使わない）
             switchbot_ble_mac=self.e_sb_mac.text().strip(),
             switchbot_ble_password=self.e_sb_pw.text(),
+            switchbot_roles={r: {"mac": e[0].text().strip(), "password": e[1].text()}
+                             for r, e in self.role_edits.items()
+                             if e[0].text().strip()},
             switchbot_pattern_name=self.cmb_sb_pattern.currentText(),
             switchbot_dry_run=self.c_sb_dry.isChecked(),
             auto_max_retries=self.sp_sb_retry.value(),

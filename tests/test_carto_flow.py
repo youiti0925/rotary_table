@@ -132,6 +132,15 @@ class TestLoadSingleRepeat(unittest.TestCase):
                 app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
+class TestSendMessage(unittest.TestCase):
+    def test_selected_program_refused_tells_what_to_do(self):
+        """2026-12-16: 呼び出し中の O7920 の入れ替えを断られ、長い生の結果が出た。"""
+        from nd287_app.carto_dialog import send_message
+        r = {"ok": False, "items": [{"existed": True, "note": "書けませんでした: … 戻り値 13 EW_REJECT"}]}
+        self.assertIn("7921", send_message(r, 7920))
+        self.assertIn("呼び出している", send_message(r, 7920))
+
+
 class TestDialog(unittest.TestCase):
     def test_remeasure_starts_from_chosen_section(self):
         from PySide6 import QtWidgets

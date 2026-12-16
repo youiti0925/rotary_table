@@ -9,6 +9,17 @@ from PySide6 import QtCore, QtWidgets
 from . import carto_export, carto_flow, carto_nc, carto_run, focas_backup, focas_client, focas_ops
 
 
+def send_message(result, number):
+    """送った結果を、人が次に何をするか分かる文にする。"""
+    if result.get("ok"):
+        return "送りました（読み戻しも一致）"
+    notes = [str(i.get("note") or "") for i in result.get("items", [])]
+    if any("EW_REJECT" in n for n in notes) and any(i.get("existed") for i in result.get("items", [])):
+        return (f"送れませんでした: 機械が O{number} の入れ替えを断りました（機械で呼び出している番号は入れ替えられません）。\n"
+                f"「プログラム番号」を {number + 1} に変えて①をもう一度押すか、機械で別のプログラムを呼び出してから①を押してください。")
+    return "送れませんでした: " + (" / ".join(n for n in notes if n) or str(result))
+
+
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
@@ -150,7 +161,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                         return
                 result = focas_ops.run_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB,
                                                     approved=True, overwrite=overwrite, **common)
-                self.said.emit("送りました（読み戻しも一致）" if result.get("ok") else f"送れませんでした: {result}")
+                self.said.emit(send_message(result, number))
             finally:
                 client.close()
 

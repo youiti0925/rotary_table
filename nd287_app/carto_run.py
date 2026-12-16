@@ -1,0 +1,185 @@
+"""CARTO Capture で1つの測定（ホイール／ウォーム／再現性）を進める。
+
+画面の操作は carto_uia（画面の部品を読んで押す）。ここは手順と、失敗の見分けだけ。
+手順と注意は docs/CARTO取り込み_設計_20261216.md（§19・§21・§22）。
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+from . import carto_uia as U
+
+CAPTURE_TITLE = "CARTO - Capture"
+
+SEQUENCE_ITEM = {"positioning": "Linear", "pendulum": "Pendulum"}   # 一覧の項目の名前（画面の表示は日本語）
+
+
+@dataclass(frozen=True)
+class Conditions:
+    """CARTO に入れる条件。NC プログラムと同じ値から作る（食い違うと点が取れない）。"""
+    first: float
+    last: float
+    interval: float
+    runs: int = 1
+    overrun: float = 4.0
+    sequence: str = "positioning"      # positioning＝ぐるぐる / pendulum＝その位置で連続
+
+    @property
+    def targets(self):
+        if not self.interval:
+            return 1
+        return int(round((self.last - self.first) / self.interval)) + 1
+
+    @property
+    def tolerance(self):
+        """公差はピッチの 20%（2026-12-16 実機の 2 例）。1点だけの再現性は 0.5°。"""
+        return round(abs(self.interval) * 0.2, 5) if self.interval else 0.5
+
+
+def wheel(pitch):
+    return Conditions(0.0, 360.0, float(pitch))
+
+
+def worm(span, divisions):
+    return Conditions(0.0, float(span), float(span) / divisions)
+
+
+def repeat(points=4, runs=7):
+    interval = 360.0 / points if points > 1 else 0.0
+    return Conditions(0.0, 360.0 - interval if points > 1 else 0.0, interval, runs=runs, sequence="pendulum")
+
+
+# --- 失敗の見分け（2026-12-16 に実機で見たもの。§22） ---------------------------------
+
+def classify(*, message="", state="", xr20="", laser=""):
+    """画面の文字から (種類, 人への案内) を返す。問題が無ければ None。"""
+    text = f"{message} {state}"
+    if "XR20" in message and "検出" in message or xr20 == "切断":
+        return "xr20", "XR20 が切れています。電源と電池を確かめてつなぎ直してください"
+    if "光線遮断" in laser:
+        return "laser", "レーザーが返っていません（光線遮断）。合わせ直してください"
+    if "Data loss" in text:
+        return "data_loss", "測定の途中でデータが途切れました。この測定をもう一回測ります"
+    if "失敗" in text:
+        return "failed", f"CARTO の測定が失敗しました: {message or state}"
+    return None
+
+
+RETRY_KINDS = ("data_loss",)           # 人が何も直さなくても測り直せるもの（測り直しは1回まで）
+
+
+class CartoError(RuntimeError):
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.kind = kind
+
+
+class Capture:
+    def __init__(self, window=None, sleep=time.sleep):
+        self.w = window or U.Window(CAPTURE_TITLE)
+        self.sleep = sleep
+
+    # --- 読む -----------------------------------------------------------------
+    def _find(self, auto_id=None, name=None, kind=None, visible=True):
+        for e in self.w.elements(visible):
+            if ((auto_id is None or e.auto_id == auto_id) and (name is None or e.name == name)
+                    and (kind is None or e.control_type == kind)):
+                return e
+        return None
+
+    def _need(self, auto_id=None, name=None, kind=None):
+        e = self._find(auto_id, name, kind)
+        if e is None:
+            raise CartoError("screen", f"CARTO の画面に「{name or auto_id}」がありません")
+        return e
+
+    def status(self):
+        names = {"messageBoxText": "message", "DataCaptureView_TestStateLabel": "state",
+                 "XR20StatusView_Status": "xr20", "LaserForRotaryStatusView_StatusTextBox": "laser"}
+        out = dict.fromkeys(names.values(), "")
+        for e in self.w.elements():
+            if e.auto_id in names:
+                out[names[e.auto_id]] = e.name
+        return out
+
+    def check(self):
+        bad = classify(**self.status())
+        if bad:
+            raise CartoError(*bad)
+
+    # --- 押す・書く -----------------------------------------------------------
+    def step(self, name):
+        """下の段の「アライメント」「データ設定」「データ取得」。"""
+        self.w.front()
+        self._need(auto_id=name).click()
+        self.sleep(1.5)
+
+    def tab(self, node):
+        self._need(auto_id=f"TestLayoutView_{node}TreeNode").click()
+        self.sleep(1.0)
+
+    def _put(self, label, value, box_x):
+        left, top, right, bottom = self._need(name=label, kind=U.TEXT).rect()
+        U.type_at(box_x, (top + bottom) // 2, value)
+
+    def set_targets(self, c: Conditions):
+        self.step("データ設定")
+        self.tab("Targets")
+        combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
+        combo.expand()
+        self.sleep(0.5)
+        item = self._find(name=SEQUENCE_ITEM[c.sequence], kind=U.LISTITEM)     # 開いた一覧の項目（押して選ぶ。実機で確認）
+        if item is None:
+            raise CartoError("screen", "シーケンスの種類が選べません")
+        item.click()
+        self.sleep(0.8)
+        left, _t, right, _b = self._need("TestTargetsView_NumberOfRunsTextBox").rect()
+        x = (left + right) // 2
+        self._put("最初のターゲット", f"{c.first:g}", x)
+        self._put("最後のターゲット", f"{c.last:g}", x)
+        if c.interval:
+            self._put("間隔", f"{c.interval:g}", x)
+        self._put("実行回数", str(c.runs), x)
+        self._put("オーバーラン", f"{c.overrun:g}", x)
+        got = (self._need("TestTargetsView_TargetsPerRunTextBox").value(),
+               self._need("TestTargetsView_NumberOfRunsTextBox").value())
+        if got != (str(c.targets), str(c.runs)):
+            raise CartoError("screen", f"条件が入っていません（点数・回数が {got}。欲しいのは {c.targets}・{c.runs}）")
+
+    def set_tolerance(self, c: Conditions):
+        self.tab("Instruments")
+        auto = self._need(name="自動", kind=U.TEXT).rect()      # 値の欄は「送り速度検出」の「自動」と同じ列
+        self._put("公差", f"{c.tolerance:g}", (auto[0] + auto[2]) // 2)
+
+    def start(self, timeout=180):
+        """テスト開始 → 較正が終わって「オーバーランを待っています」になるまで待つ。"""
+        self.step("データ取得")
+        self._need("DataCaptureView_StartButton").invoke()
+        return self.wait_state("オーバーランを待っています", timeout)
+
+    def wait_state(self, text, timeout):
+        end = time.monotonic() + timeout
+        while True:
+            s = self.status()
+            bad = classify(**s)
+            if bad and not (bad[0] == "failed" and not s["message"]):     # 前の失敗の文字が残っているだけなら待つ
+                raise CartoError(*bad)
+            if text in s["state"]:
+                return s["state"]
+            if time.monotonic() > end:
+                raise CartoError("timeout", f"CARTO が「{text}」になりません（今: {s['state'] or '表示なし'}）")
+            self.sleep(1.0)
+
+    def save(self, title):
+        self._need("DataCaptureView_SaveButton").invoke()
+        self.sleep(1.5)
+        box = self._need(name="テストタイトル", kind=U.TEXT).rect()
+        ok = self._need(name="OK", kind=U.BUTTON) if self._find(name="OK", kind=U.BUTTON) else None
+        op = self._need(name="機械オペレータ", kind=U.TEXT).rect()
+        x = op[2] + (op[2] - op[0])
+        U.type_at(x, (box[1] + box[3]) // 2, title)
+        ok = ok or self._need(name="OK", kind=U.TEXT)
+        ok.click()
+        self.sleep(3.0)
+        self.check()

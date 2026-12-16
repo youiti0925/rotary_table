@@ -220,6 +220,16 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         themes.apply_font(self.app, 7)
         return bad
 
+    def test_experiment_dialog(self):
+        from nd287_app.experiment_dialog import ExperimentDialog
+        from nd287_app.settings import DEFAULTS
+        self.assertEqual(self._check(lambda s: ExperimentDialog(None, dict(DEFAULTS))), [])
+
+    def test_settings_dialog_with_role_bots(self):
+        from nd287_app.gui import SettingsDialog
+        from nd287_app.settings import DEFAULTS
+        self.assertEqual(self._check(lambda s: SettingsDialog(None, dict(DEFAULTS))), [])
+
     def test_serial_suffix_dialog(self):
         """機番末尾の表（社内の表そのまま）。1366x768 / 1024x768 に収まる。"""
         from nd287_app import serial_suffix_ui as U

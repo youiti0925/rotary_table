@@ -15170,6 +15170,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "このPCをFTPサーバーにして、カードを使わずに、制御装置からこのPCのファイルを読めるようにします"),
             ("CARTOで通し測定…", self.show_carto_run,
              "レーザー（CARTO）でホイール・ウォーム・再現性を続けて測ります（機械の起動は人が押します）"),
+            ("電源・モード・起動の実験…", self.show_experiment,
+             "読むだけの確認と、人が押したときだけ動くモード切替・起動・ボット押し・電源入れ直し（実験用）"),
             ("機械と直接つなぐ（FOCAS）…", self.show_focas,
              "PCから機械を直接読み、控え（バックアップ）を取ります。読むだけで、機械には何も書きません"),
         ):
@@ -20368,6 +20370,14 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             QtWidgets.QMessageBox.information(
                 self, "ロード", "2つ一緒に選べるのは CARTO のファイル（ホイールとウォーム）だけです")
+
+    def show_experiment(self):
+        """電源・モード・起動の実験の画面（書く・押すボタンは画面の中のチェックを入れるまで押せない）"""
+        from .experiment_dialog import ExperimentDialog
+        if getattr(self, "_experiment", None) is None:
+            self._experiment = ExperimentDialog(self, self.settings)
+        self._experiment.show()
+        self._experiment.raise_()
 
     def show_carto_run(self):
         """CARTO の通し測定の画面（測っているあいだ開いたままにできる）"""

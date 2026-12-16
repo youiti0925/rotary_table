@@ -15097,6 +15097,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "（フォルダ分け／1つのフォルダに並べる を選べます）"),
             ("FTPサーバー…", self.show_ftp_server,
              "このPCをFTPサーバーにして、カードを使わずに、制御装置からこのPCのファイルを読めるようにします"),
+            ("CARTOで通し測定…", self.show_carto_run,
+             "レーザー（CARTO）でホイール・ウォーム・再現性を続けて測ります（機械の起動は人が押します）"),
             ("機械と直接つなぐ（FOCAS）…", self.show_focas,
              "PCから機械を直接読み、控え（バックアップ）を取ります。読むだけで、機械には何も書きません"),
         ):
@@ -20295,6 +20297,14 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             QtWidgets.QMessageBox.information(
                 self, "ロード", "2つ一緒に選べるのは CARTO のファイル（ホイールとウォーム）だけです")
+
+    def show_carto_run(self):
+        """CARTO の通し測定の画面（測っているあいだ開いたままにできる）"""
+        from .carto_dialog import CartoRunDialog
+        if getattr(self, "_carto_run", None) is None:
+            self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
+        self._carto_run.show()
+        self._carto_run.raise_()
 
     def load_carto(self, paths):
         """レニショー CARTO の RTA を読み込む（結果・検査表はこのアプリの形で出す）"""

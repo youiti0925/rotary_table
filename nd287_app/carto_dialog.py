@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from . import carto_export, carto_flow, carto_nc, carto_run, focas_backup, focas_client, focas_ops
+from . import carto_app, carto_export, carto_flow, carto_nc, carto_run, focas_backup, focas_client, focas_ops
 
 
 def send_message(result, number):
@@ -182,6 +182,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                     saved.append(text)
 
             try:
+                carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
+                carto_app.open_capture(say=self.said.emit)
                 carto_flow.run_all(carto_run.Capture(), carto_flow.MachineWatch(client), sections,
                                    titles, say=say, stop_requested=self._stop.is_set)
             except Exception:
@@ -199,12 +201,14 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     # --- 書き出して取り込む ------------------------------------------------------
     def _export_work(self):
+        carto_app.open_explore(say=self.said.emit)
         explore = carto_export.Explore()
         files = []
         for title in self.titles():
             self.said.emit(f"{title}: 書き出しています")
             files.append(str(explore.export(title)))
         self.exported.emit(files)
+        carto_app.close_all(say=self.said.emit)          # 終わったら CARTO を閉じる（元から開いていた場合も）
 
     def export(self):
         self._run(self._export_work)

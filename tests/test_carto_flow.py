@@ -141,6 +141,24 @@ class TestSendMessage(unittest.TestCase):
         self.assertIn("呼び出している", send_message(r, 7920))
 
 
+class TestLaunch(unittest.TestCase):
+    def test_uses_open_window_or_starts_from_its_own_folder(self):
+        from nd287_app import carto_app as A
+        started, opened = [], []
+
+        class Win:
+            def elements(self):
+                return [1]
+
+        already = Win()
+        self.assertIs(A.launch(A.CAPTURE_TITLE, find=lambda t: already, start=started.append), already)
+        self.assertEqual(started, [])
+        w = A.launch(A.CAPTURE_TITLE, sleep=lambda s: None, start=started.append,
+                     find=lambda t: opened[0] if started and opened else (opened.append(Win()) if started else None))
+        self.assertIsNotNone(w)
+        self.assertEqual(started[0].name, "Capture.exe")
+
+
 class TestDialog(unittest.TestCase):
     def test_remeasure_starts_from_chosen_section(self):
         from PySide6 import QtWidgets

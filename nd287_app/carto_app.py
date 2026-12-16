@@ -1,0 +1,150 @@
+"""CARTO（Capture・Explore）を使うときに開き、終わったら閉じる（2026-12-16 利用者）。
+
+元から開いていればそれを使う。測り終えて取り込めたら閉じる。失敗したときは、画面を見られるように開いたままにする。
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+from . import carto_uia as U
+from .carto_export import EXPLORE_TITLE
+from .carto_run import CAPTURE_TITLE, CartoError
+
+PROGRAMS = {CAPTURE_TITLE: ("Capture", "Capture.exe"),
+            EXPLORE_TITLE: ("Explore", "Renishaw.Calibration.Explore.exe")}
+
+
+def exe_path(title):
+    folder, name = PROGRAMS[title]
+    return Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Renishaw CARTO" / folder / name
+
+
+def window(title):
+    try:
+        return U.Window(title)
+    except U.UiaError:
+        return None
+
+
+def launch(title, *, say=lambda t: None, timeout=120, sleep=time.sleep, find=window, start=None):
+    """title の窓を返す。開いていなければ起動して待つ。"""
+    w = find(title)
+    if w is not None:
+        return w
+    path = exe_path(title)
+    if start is None:
+        if not path.is_file():
+            raise CartoError("screen", f"CARTO が見つかりません: {path}")
+        # 自分のフォルダで起動しないと「Goodhew.Analytics のロード中に例外」で落ちる（実機で確認）
+        start = lambda p: os.startfile(str(p), cwd=str(p.parent))
+    say(f"{title} を起動しています")
+    start(path)
+    for _ in range(timeout):
+        sleep(1.0)
+        w = find(title)
+        if w is not None and w.elements():
+            sleep(3.0)
+            return w
+    raise CartoError("screen", f"{title} が開きません")
+
+
+def _find(w, auto_id, kind=None):
+    for e in w.elements():
+        if e.auto_id == auto_id and (kind is None or e.control_type == kind):
+            return e
+    return None
+
+
+def _wait(w, auto_id, sleep, timeout=60):
+    for _ in range(timeout):
+        e = _find(w, auto_id)
+        if e is not None:
+            return e
+        sleep(1.0)
+    raise CartoError("screen", f"CARTO の画面に「{auto_id}」が出ません")
+
+
+def open_capture(*, say=lambda t: None, sleep=time.sleep):
+    """Capture を回転軸（XR20）の測定画面にして返す。XR20 が切れていればつなぐ。"""
+    w = launch(CAPTURE_TITLE, say=say, sleep=sleep)
+    w.front()
+    try:
+        tab = _find(w, "LandingScreenModes_XR20DeviceButton")
+        if tab is None and _find(w, "データ設定") is None:
+            sleep(5.0)
+            tab = _find(w, "LandingScreenModes_XR20DeviceButton")
+        if tab is not None:                                  # 最初の画面
+            tab.select()
+            sleep(1.5)
+            _wait(w, "LandingScreenModes_RotaryModeButton", sleep).invoke()
+        _wait(w, "データ設定", sleep)
+        connect_xr20(w, say=say, sleep=sleep)
+    finally:
+        w.release()
+    return w
+
+
+def _xr20_connected(w):
+    e = _find(w, "XR20StatusView_Status")
+    return e is not None and e.name not in ("", "切断")
+
+
+def connect_xr20(w, *, say=lambda t: None, sleep=time.sleep):
+    for _ in range(10):                                       # 自分でつながるのを少し待つ
+        if _xr20_connected(w):
+            return
+        sleep(1.0)
+    say("XR20 を探しています")
+    _wait(w, "XR20StatusView_OpenBrowseButton", sleep).invoke()
+    box = _wait(w, "BrowseXR20Dialog_AvailableDevicesListBox", sleep)
+    del box
+    item = None
+    for _ in range(40):
+        items = [e for e in w.elements() if e.control_type == U.LISTITEM]
+        if items:
+            item = items[0]
+            break
+        sleep(1.0)
+    if item is None:
+        cancel = _find(w, "BrowseXR20Dialog_CancelButton")
+        if cancel is not None:
+            cancel.invoke()
+        raise CartoError("xr20", "XR20 が見つかりません。XR20 の電源を入れて、もう一度②を押してください")
+    item.select()
+    sleep(0.5)
+    _wait(w, "BrowseXR20Dialog_ConnectButton", sleep).invoke()
+    for _ in range(40):
+        if _xr20_connected(w):
+            return
+        sleep(1.0)
+    raise CartoError("xr20", "XR20 につながりません。電源と電池を確かめてください")
+
+
+def open_explore(*, say=lambda t: None, sleep=time.sleep):
+    return launch(EXPLORE_TITLE, say=say, sleep=sleep)
+
+
+def close(title, *, sleep=time.sleep, timeout=20):
+    """窓を閉じる（×と同じ）。閉じきらない（確認が出た等）ときは False。無理に終わらせない。"""
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = wintypes.HWND
+    u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    h = u.FindWindowW(None, title)
+    if not h:
+        return True
+    u.PostMessageW(h, 0x0010, 0, 0)
+    for _ in range(timeout):
+        sleep(1.0)
+        if not u.FindWindowW(None, title):
+            return True
+    return False
+
+
+def close_all(*, say=lambda t: None):
+    for title in (EXPLORE_TITLE, CAPTURE_TITLE):
+        if not close(title):
+            say(f"{title} が閉じません。画面を確かめて閉じてください")

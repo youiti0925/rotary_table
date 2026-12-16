@@ -64,6 +64,7 @@ DEFAULTS = dict(
         "2回押し（3秒間隔）": [3.0, 0.0],
         "3回押し（3秒間隔）": [3.0, 3.0, 0.0],
     },
+    switchbot_roles={},          # 用途別のボット {"cnc_on": {"mac":..,"password":..}, "cnc_off":.., "xr20_on":..}
     switchbot_pattern_name="1回押し",
     switchbot_dry_run=False,     # True: 空打ち（実際には押さずにリハーサル）
     # 自動測定（XR20監視ツールの状態機械を移植）:

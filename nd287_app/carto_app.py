@@ -68,9 +68,16 @@ def _wait(w, auto_id, sleep, timeout=60):
     raise CartoError("screen", f"CARTO の画面に「{auto_id}」が出ません")
 
 
+def maximize(w):
+    """入力欄の場所は画面の文字の位置から計算するので、実機で通したのと同じ最大化にそろえる。"""
+    ctypes.windll.user32.ShowWindow(w.hwnd, 3)
+    time.sleep(1.0)
+
+
 def open_capture(*, say=lambda t: None, sleep=time.sleep):
     """Capture を回転軸（XR20）の測定画面にして返す。XR20 が切れていればつなぐ。"""
     w = launch(CAPTURE_TITLE, say=say, sleep=sleep)
+    maximize(w)
     w.front()
     try:
         tab = _find(w, "LandingScreenModes_XR20DeviceButton")
@@ -125,7 +132,9 @@ def connect_xr20(w, *, say=lambda t: None, sleep=time.sleep):
 
 
 def open_explore(*, say=lambda t: None, sleep=time.sleep):
-    return launch(EXPLORE_TITLE, say=say, sleep=sleep)
+    w = launch(EXPLORE_TITLE, say=say, sleep=sleep)
+    maximize(w)
+    return w
 
 
 def close(title, *, sleep=time.sleep, timeout=20):

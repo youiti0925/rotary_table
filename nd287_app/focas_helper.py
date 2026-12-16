@@ -38,6 +38,9 @@ ALLOWED_FUNCS = (
     "cnc_allclibhndl3", "cnc_freelibhndl",
     "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
     "cnc_statinfo", "cnc_rdalmmsg",
+    # PMC 信号の「読み」だけ（2026-12-16 運転開始の設計のため。書く pmc_wrpmcrng は入れない）。
+    # 引数の並びは FOCAS 仕様の知識で、実機では未確認。
+    "pmc_rdpmcrng",
     # ソフトの系列・版数（サーボソフトの版数を読む。読むだけ。2026-11-25 23号機で確認）
     "cnc_rdsyssoft3",
     "cnc_rdproginfo", "cnc_rdpdf_subdir", "cnc_rdpdf_alldir",
@@ -197,6 +200,11 @@ def parse_sysinfo(b):
         "axes": int(axes_txt) if axes_txt.isdigit() else None,
         "axes_text": axes_txt,
     }
+
+
+# PMC の区分の番号（FOCAS 仕様の知識。実機で未確認）。読むだけ。
+PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3, "R": 5}
+PMC_MAX_BYTES = 16
 
 
 def parse_statinfo(shorts):
@@ -985,6 +993,27 @@ class Helper:
         out["kind"] = kind
         return out
 
+    def cmd_pmc_read(self, a, emit):
+        """PMC の信号を読むだけ（バイト単位）。G・F・X・Y・R の先頭番号から count バイト。
+        書く命令は無い。ラダーがその信号を毎回書き直しているかを見分けるために使う。"""
+        self.need_handle()
+        letter = str(a.get("area", "")).upper()
+        if letter not in PMC_AREAS:
+            raise FocasError("bad_args", message=f"読めるのは {''.join(PMC_AREAS)} だけです: {letter}")
+        start, count = int(a.get("start", -1)), int(a.get("count", 1))
+        if not (0 <= start <= 9999) or not (1 <= count <= PMC_MAX_BYTES):
+            raise FocasError("bad_args", message="番号は 0〜9999、個数は 1〜%d です" % PMC_MAX_BYTES)
+        end = start + count - 1
+        buf = ctypes.create_string_buffer(8 + count + 2)
+        rc = self.read_rc("pmc_rdpmcrng", self.h, ctypes.c_short(PMC_AREAS[letter]),
+                          ctypes.c_short(0), ctypes.c_ushort(start), ctypes.c_ushort(end),
+                          ctypes.c_ushort(8 + count), buf)
+        self.check("pmc_rdpmcrng", rc)
+        data = list(buf.raw[8:8 + count])
+        return {"area": letter, "start": start, "count": count, "bytes": data,
+                "bits": {f"{letter}{(start + i):04d}": format(b, "08b")[::-1]
+                         for i, b in enumerate(data)}}
+
     def cmd_quit(self, a, emit):
         self.close()
         return {"bye": True}
@@ -997,6 +1026,7 @@ class Helper:
         "param_info": cmd_param_info, "param_read": cmd_param_read,
         "param_read_many": cmd_param_read_many, "param_write": cmd_param_write,
         "param_dump": cmd_param_dump,
+        "pmc_read": cmd_pmc_read,
         "quit": cmd_quit,
     }
 

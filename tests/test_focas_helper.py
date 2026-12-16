@@ -71,7 +71,7 @@ class TestApi(unittest.TestCase):
             "cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
             "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo", "cnc_rdpdf_subdir",
             "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4", "cnc_upend4", "cnc_rdparainfo",
-            "cnc_rdparam", "cnc_rdsyssoft3"}
+            "cnc_rdparam", "cnc_rdsyssoft3", "pmc_rdpmcrng"}
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,
@@ -91,6 +91,21 @@ class TestApi(unittest.TestCase):
                               doc_free))
         self.assertGreater(len(used), 10)
         self.assertEqual(used - set(H.ALLOWED_FUNCS), set())
+
+    def test_pmc_read_only_reads_and_returns_bits(self):
+        lib, hp = make({"pmc": {(0, 7): 0b100, (1, 0): 0b00100000}})
+        hp.handle({"id": 1, "cmd": "connect", "args": {"host": "127.0.0.1"}}, lambda x: None)
+        r = hp.handle({"id": 2, "cmd": "pmc_read", "args": {"area": "G", "start": 7, "count": 1}},
+                      lambda x: None)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["result"]["bytes"], [4])
+        self.assertEqual(r["result"]["bits"]["G0007"], "00100000")   # 左が bit0
+        r = hp.handle({"id": 3, "cmd": "pmc_read", "args": {"area": "A", "start": 0}}, lambda x: None)
+        self.assertEqual(r["error"]["kind"], "bad_args")
+        r = hp.handle({"id": 4, "cmd": "pmc_read", "args": {"area": "F", "start": 0, "count": 99}},
+                      lambda x: None)
+        self.assertEqual(r["error"]["kind"], "bad_args")
+        self.assertNotIn("pmc_wrpmcrng", lib.calls)
 
     def test_unlisted_function_cannot_be_fetched(self):
         lib = FakeFwlib()
@@ -813,7 +828,7 @@ class TestAllowListWatch(unittest.TestCase):
             elif isinstance(n, ast.Attribute):
                 names |= set(pat.findall(n.attr))
         # 返事の項目名（DLL の関数ではない）。増えたときは、関数でないことを確かめてここへ足す
-        data_keys = {"cnc_id", "cnc_id_rc", "cnc_type"}
+        data_keys = {"cnc_id", "cnc_id_rc", "cnc_type", "pmc_read"}   # pmc_read は命令名（読むだけ）
         names -= data_keys
         self.assertGreater(len(names), 10)
         self.assertEqual(names - set(H.ALLOWED_FUNCS), set())

@@ -196,6 +196,7 @@ class FakeFwlib:
              "cnc_rdsyssoft3",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
              "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam",
+             "pmc_rdpmcrng",    # PMC を読むだけ
              "cnc_wrparam",     # 書く関数はこれだけ（ヘルパーが呼べる）
              # 本物の DLL にはあるが、ヘルパーは呼べない（呼ばれたら試験が気づく）
              # プログラム書込・削除（prog_write だけが使う。2026-11-22 実機で確認した手順）
@@ -305,6 +306,13 @@ class FakeFwlib:
         order = ("hdck", "tmmode", "aut", "run", "motion", "mstb", "emergency", "alarm", "edit")
         for i, k in enumerate(order):
             arr[i] = self.m.status[k]
+        return 0
+
+    def _pmc_rdpmcrng(self, h, adr, dtype, s, e, length, buf):
+        a, st, en = _val(adr), _val(s), _val(e)
+        pmc = self.sc.get("pmc") or {}
+        data = bytes(pmc.get((a, i), 0) for i in range(st, en + 1))
+        _put(buf, struct.pack("<hhHH", a, 0, st, en) + data)
         return 0
 
     def _cnc_rdalmmsg(self, h, kind, num, buf):

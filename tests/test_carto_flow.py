@@ -72,7 +72,9 @@ class TestFlow(unittest.TestCase):
             def __getattr__(self, name):
                 return lambda *a, **k: log.append((name,) + a)
 
-        states = ([("運転中", "ドウェル")] * 25 + [("運転中", "移動中")]) * 2 + [("運転中", "移動中"), ("リセット", "なし")]
+        # 切り替えの停止は、保存と次の条件入れのあいだも続いている（2026-12-16 実機）
+        move, stop = [("運転中", "移動中")], [("運転中", "ドウェル")] * 25
+        states = move + stop + stop + move + stop + stop + move + [("リセット", "なし")]
         saved = F.run_all(Cap(), watch_of(states), SHORT, ["A", "B", "C"])
         self.assertEqual(saved, ["A", "B", "C"])
         self.assertEqual([x[1] for x in log if x[0] == "save"], ["A", "B", "C"])
@@ -80,6 +82,22 @@ class TestFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSingleRepeat(unittest.TestCase):
+    def test_one_position_splits_cw_and_ccw_by_run(self):
+        """2026-12-16: 0°だけの再現性で、行きと帰りが全部 CCW になり 18.78″ と出た。"""
+        import tempfile
+        from pathlib import Path
+        from nd287_app import carto_import as I
+        rows = "\n".join(f"{r} 1 {0.085 if r % 2 == 0 else -0.001}" for r in range(1, 15))
+        text = ("HEADER::\nFile type: RTA\nOwner: Angle\nTARGET DATA::\nTarget-count: 1\nTargets:\n0.0\n\n"
+                f"DEVIATIONS::\nRun Target Data:\n{rows}\n")
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "M_1_再現性.rta"
+            p.write_text(text, encoding="utf-8")
+            values = I.read_rta(p)["repeat"]
+        self.assertEqual({k: len(v) for k, v in values.items()}, {("cw", 0): 7, ("ccw", 0): 7})
 
 
 class TestDialog(unittest.TestCase):

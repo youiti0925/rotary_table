@@ -18,10 +18,11 @@ class MachineWatch:
     def __init__(self, client, clock=time.monotonic, sleep=time.sleep):
         self.client, self.clock, self.sleep = client, clock, sleep
 
-    def wait(self, *, stop_requested=lambda: False, start_limit=3600.0):
+    def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False):
         """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
         began = self.clock()
         dwell_from, ran = None, False
+        old = skip_current          # 前の区切りの停止は数えない（その停止の中で次の条件を入れるため）
         while True:
             if stop_requested():
                 raise CartoError("stopped", "中止しました")
@@ -32,11 +33,12 @@ class MachineWatch:
             if s.get("run") == "運転中":
                 ran = True
                 if s.get("motion") in ("ドウェル", "ドゥエル"):
-                    dwell_from = dwell_from if dwell_from is not None else now
-                    if now - dwell_from >= LONG_STOP:
-                        return "switch"
+                    if not old:
+                        dwell_from = dwell_from if dwell_from is not None else now
+                        if now - dwell_from >= LONG_STOP:
+                            return "switch"
                 else:
-                    dwell_from = None
+                    dwell_from, old = None, False
             elif ran and s.get("run") == "リセット":
                 return "end"
             elif not ran and now - began > start_limit:
@@ -69,24 +71,11 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         say(f"{title}: 保存しました")
         if got == "end" and i + 1 < len(sections):
             raise CartoError("short_program", "機械のプログラムが途中で終わりました")
-        if i + 1 < len(sections):
-            watch_leave_dwell(watch, stop_requested)
     return saved
 
 
 def _measure(capture, watch, i, title, say, stop_requested):
     say("機械の起動ボタンを押してください" if i == 0 else f"{title}: 測っています")
-    got = watch.wait(stop_requested=stop_requested)
+    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0)
     capture.wait_state(DONE_TEXT, timeout=30)            # 点が取れていなければここで失敗が分かる
     return got
-
-
-def watch_leave_dwell(watch, stop_requested):
-    """次の区切りを数え間違えないように、今の長い停止を抜けるまで待つ。"""
-    while True:
-        if stop_requested():
-            raise CartoError("stopped", "中止しました")
-        s = watch.client.call("status").get("text", {})
-        if s.get("motion") not in ("ドウェル", "ドゥエル") or s.get("run") != "運転中":
-            return
-        watch.sleep(0.5)

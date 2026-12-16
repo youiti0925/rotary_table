@@ -109,7 +109,10 @@ def read_rta(path):
         numbers = [n for n, _ in rows]
         if sorted(numbers) != list(range(1, len(targets) + 1)):
             raise ValueError("偏差の点が足りないか、重なっています（途中で止めた結果かもしれません）")
-        direction = "cw" if numbers[0] < numbers[-1] else "ccw"
+        if len(numbers) > 1:
+            direction = "cw" if numbers[0] < numbers[-1] else "ccw"
+        else:                                    # 位置が1か所だけ: 行きと帰りが交互（RunSequence: Alternate）
+            direction = "cw" if run % 2 else "ccw"
         if repeat:
             for n, dev in rows:
                 values.setdefault((direction, n - 1), []).append(targets[n - 1] + dev / 3600.0)

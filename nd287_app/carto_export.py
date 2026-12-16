@@ -1,6 +1,6 @@
 """CARTO Explore から、保存した測定を RTA ファイルに書き出す（画面の部品を読んで押す）。
 
-書き出し先は CARTO が最初に選んでいるフォルダ（このPCではダウンロード）。
+書き出し先は CARTO が最初に選んでいるフォルダ（ダウンロード・デスクトップ・ドキュメントを探す）。
 できたファイルは、書き出す前に無かった .rta を探して確かめる。
 """
 from __future__ import annotations
@@ -15,8 +15,17 @@ EXPLORE_TITLE = "CARTO - Explore"
 FOLDER_TITLE = "フォルダーの参照"
 
 
-def downloads():
-    return Path.home() / "Downloads"
+def export_folders():
+    """CARTO が書き出し先に選んでいるかもしれない場所（前に選んだ所を覚えるので、いつも同じとは限らない。
+    2026-12-16 はダウンロードとデスクトップの両方になった）。"""
+    home = Path.home()
+    out = [home / n for n in ("Downloads", "Desktop", "Documents")]
+    out += [home / "OneDrive" / n for n in ("Desktop", "Documents", "デスクトップ", "ドキュメント")]
+    return [p for p in out if p.is_dir()]
+
+
+def rta_files(folders):
+    return {p for d in folders for p in Path(d).glob("*.rta")}
 
 
 class Explore:
@@ -40,19 +49,31 @@ class Explore:
 
     def show_list(self):
         self.w.front()
+        viewer = [e for e in self.w.elements() if e.auto_id == "Test viewer"]
+        if viewer:                                  # 開いた直後は最初の画面（2026-12-16 実機）
+            viewer[0].press()
+            self._wait(self.w, "測定の一覧", auto_id="TestsList")
         if not any(e.auto_id == "TestsList" for e in self.w.elements()):
             self._wait(self.w, "測定の一覧へ戻るボタン", auto_id="MoveToHomeScreen").press()
         self._wait(self.w, "更新ボタン", auto_id="RefreshCommand").press()
         self.sleep(2.0)
 
+    def _close_summary(self):
+        """前の「エクスポート概要」が開いたままなら閉じる。"""
+        for e in self.w.elements():
+            if e.name == "OK" and e.control_type == U.BUTTON:
+                e.press()
+                self.sleep(1.0)
+
     def export(self, title, folder=None, timeout=30):
         """題名が title の測定（一番新しいもの）を書き出し、できたファイルを返す。"""
-        folder = Path(folder or downloads())
+        folders = [Path(folder)] if folder else export_folders()
         self.show_list()
+        self._close_summary()
         row = self._row(title)
         if row is None:
             raise CartoError("not_saved", f"CARTO の一覧に「{title}」がありません")
-        before = set(folder.glob("*.rta"))
+        before = rta_files(folders)
         row.click()
         self.sleep(0.8)
         start = time.time()
@@ -62,12 +83,12 @@ class Explore:
         dialog = self.open_window(FOLDER_TITLE)
         self._wait(dialog, "OK", name="OK", control_type=U.BUTTON).press()
         for _ in range(int(timeout * 2)):
-            new = {p for p in folder.glob("*.rta") if p not in before or p.stat().st_mtime >= start - 2}     # 同じ名前は上書きされる
+            new = {p for p in rta_files(folders) if p not in before or p.stat().st_mtime >= start - 2}     # 同じ名前は上書きされる
             if new:
                 break
             self.sleep(0.5)
         else:
-            raise CartoError("export", f"書き出したファイルが {folder} にありません")
+            raise CartoError("export", "書き出したファイルが見つかりません（CARTO の書き出し先をダウンロードかデスクトップにしてください）")
         self.sleep(1.0)
         self._wait(self.w, "書き出し完了の OK", name="OK", control_type=U.BUTTON).press()
         return max(new, key=lambda p: p.stat().st_mtime)

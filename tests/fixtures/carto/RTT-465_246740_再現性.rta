@@ -1,0 +1,126 @@
+﻿HEADER::
+File type  : rta
+Owner      : Angle
+Version no: V101.7
+
+TARGET DATA::
+Filetype  : ISO
+Standard  : Custom
+Target-count: 4
+TargetSequence: Linear
+Targets : 
+0.00000  90.00000  180.00000  270.00000
+Flags: 2 0 2 0 0
+
+INSTRUMENT-SETTINGS::
+Instrument: RotaryAxisMeasuringInstrument
+Feedrate: 3600.0
+Overrun: 9.00000
+TriggerMode: Automatic
+TriggerStability: 0.00100
+TriggerWidth: 0.02000
+TriggerDwell: 0.50
+TrackingMode: Auto
+LaserAveraging: None
+CalibrationRepeatabilityLimit: 0.0097,milliradians,UT_ANGLE
+
+USER-TEXT::
+Machine: 
+Serial No: 
+Date: 2025-04-09T12:41:22
+By: AA4344
+Axis: 
+Location: 
+TITLE: 
+TestNotes: 
+
+RUNS::
+Run-count: 14
+RunSequence: Alternate
+
+DEVIATIONS::
+Run Target Data: 
+1   1       0.0000
+1   2      -0.0030
+1   3      -0.0003
+1   4      -0.0048
+2   4      -0.0076
+2   3      -0.0011
+2   2      -0.0035
+2   1      -0.0032
+3   1      -0.0004
+3   2      -0.0025
+3   3      -0.0013
+3   4      -0.0054
+4   4      -0.0075
+4   3      -0.0023
+4   2      -0.0045
+4   1      -0.0027
+5   1      -0.0022
+5   2      -0.0033
+5   3      -0.0017
+5   4      -0.0077
+6   4      -0.0095
+6   3      -0.0014
+6   2      -0.0049
+6   1      -0.0034
+7   1      -0.0022
+7   2      -0.0032
+7   3      -0.0014
+7   4      -0.0056
+8   4      -0.0091
+8   3      -0.0022
+8   2      -0.0044
+8   1      -0.0037
+9   1      -0.0016
+9   2      -0.0031
+9   3      -0.0022
+9   4      -0.0065
+10  4      -0.0092
+10  3      -0.0025
+10  2      -0.0052
+10  1      -0.0034
+11  1      -0.0013
+11  2      -0.0034
+11  3      -0.0022
+11  4      -0.0071
+12  4      -0.0089
+12  3      -0.0027
+12  2      -0.0055
+12  1      -0.0045
+13  1      -0.0014
+13  2      -0.0046
+13  3      -0.0017
+13  4      -0.0073
+14  4      -0.0095
+14  3      -0.0028
+14  2      -0.0048
+14  1      -0.0038
+
+EQUIPMENT::
+ItemCount: 2
+
+EQUIPMENT-ITEM(1)::
+Kind: Laser interferometer
+Manufacturer: Renishaw plc
+Model: XL-80
+SerialNumber: 86H443
+CalibrationOrganization: Renishaw kk
+CalibrationDate: 2022-01-27
+CertificateNumber: 86H443-220127-00
+
+EQUIPMENT-ITEM(2)::
+Kind: Rotary indexer
+Manufacturer: Renishaw
+Model: XR20-W
+SerialNumber: 143W02
+CalibrationOrganization: Renishaw plc
+CalibrationDate: 2022-02-01
+CertificateNumber: 143W02-220201-00
+
+TestResults::
+AngularFactor: 1.0005062174979955
+AngularOffset: -9.3E-05,radians,UT_ANGLE
+EstimatedFeedrate: 505.3,degrees_per_minute,UT_ANGULAR_FEEDRATE,True
+
+EOF::

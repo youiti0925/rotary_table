@@ -68,8 +68,9 @@ def read_rta(path):
         raise ValueError("回転軸（角度）の RTA ではありません")
 
     name = name_parts(path)
-    if "再現性" in name["title"]:
-        raise ValueError("再現性の結果の取り込みは、まだできません")
+    repeat = "再現性" in name["title"]
+    if repeat:
+        name["kind"] = "repeat"
     if "傾斜" in name["title"]:
         raise ValueError("傾斜の結果の取り込みは、まだできません")
     if not name["kind"]:
@@ -98,16 +99,21 @@ def read_rta(path):
                 (int(m.group(2)), float(m.group(3)) * SEC_PER_MRAD))
     if not runs:
         raise ValueError("偏差のデータがありません")
-    if len(runs) > 2:
+    if len(runs) > 2 and not repeat:
         raise ValueError(f"{len(runs)}回まわした結果です。取り込めるのは行きと帰りの1回ずつです")
 
     series = {}
+    values = {}          # 再現性: {("cw"|"ccw", 位置の番号): [測定値, …]}
     for run in sorted(runs):
         rows = runs[run]
         numbers = [n for n, _ in rows]
         if sorted(numbers) != list(range(1, len(targets) + 1)):
             raise ValueError("偏差の点が足りないか、重なっています（途中で止めた結果かもしれません）")
         direction = "cw" if numbers[0] < numbers[-1] else "ccw"
+        if repeat:
+            for n, dev in rows:
+                values.setdefault((direction, n - 1), []).append(targets[n - 1] + dev / 3600.0)
+            continue
         if direction in series:
             raise ValueError("行きと帰りの区別がつきません")
         series[direction] = (
@@ -127,26 +133,30 @@ def read_rta(path):
         if block.startswith("EQUIPMENT-ITEM"):
             serials[_value(rows, "Model").replace("Renishaw ", "")] = _value(rows, "SerialNumber")
 
-    return {"name": name, "targets": targets, "series": series, "date": date,
+    return {"name": name, "targets": targets, "series": series, "repeat": values, "date": date,
             "equipment": serials, "path": str(path)}
 
 
 def load_files(paths):
-    """ホイール・ウォームの RTA（1本か2本）→ (info, data)。
+    """ホイール・ウォーム・再現性の RTA（1〜3本）→ (info, data)。
 
     data は gui の self.data と同じ形 {"wheel_cw": (指令角度, 測定値), ...}。
+    再現性があれば info["repeat"] = (位置, {("cw"|"ccw", 位置の番号): [測定値, …]})、無ければ None。
     """
     results = [read_rta(p) for p in paths]
     kinds = [r["name"]["kind"] for r in results]
     if len(set(kinds)) != len(kinds):
-        raise ValueError("同じ種類（ホイール／ウォーム）のファイルが2つ選ばれています")
+        raise ValueError("同じ種類（ホイール／ウォーム／再現性）のファイルが2つ選ばれています")
     for key, label in (("model", "型式"), ("machine", "機番"), ("loop", "フルクロ／セミクロ")):
         values = {r["name"][key] for r in results}
         if len(values) > 1:
             raise ValueError(f"2つのファイルの{label}が違います: {' と '.join(sorted(values))}")
 
     data = {f"{g}_{d}": ([], []) for g in ("wheel", "worm") for d in ("cw", "ccw")}
+    rep = None
     for r in results:
+        if r["name"]["kind"] == "repeat":
+            rep = (list(r["targets"]), r["repeat"])
         for direction, (t, m) in r["series"].items():
             data[f'{r["name"]["kind"]}_{direction}'] = (list(t), list(m))
 
@@ -159,5 +169,6 @@ def load_files(paths):
         "date": first["date"],
         "comment": " ".join(x for x in note if x),
         "targets": {r["name"]["kind"]: r["targets"] for r in results},
+        "repeat": rep,
     }
     return info, data

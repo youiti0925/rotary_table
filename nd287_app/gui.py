@@ -20303,8 +20303,11 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "ロード", f"読み込めませんでした:\n{e}")
             return
+        rep = info["repeat"]
+        indexing = any(t for t, _ in data.values())
+        mode = "回転分割+再現" if rep and indexing else "回転再現性" if rep else "回転分割"
         meta = {
-            MODE_KEY: "回転分割",
+            MODE_KEY: mode,
             "型式": info["model"],
             "機番": info["machine"],
             META_KEYS["date"]: info["date"],
@@ -20319,7 +20322,14 @@ class MainWindow(QtWidgets.QMainWindow):
             meta[META_KEYS["worm_pitch"]] = f"{worm[1] - worm[0]:.4f}"
             meta[META_KEYS["worm_range"]] = f"{worm[-1] - worm[0]:.4f}"
             meta[META_KEYS["worm_start"]] = f"{worm[0]:.4f}"
-        self._show_loaded(meta, "indexing", data, paths[0])
+        if rep:
+            points, values = rep
+            meta[META_KEYS["blocks"]] = str(len(points))
+            meta[META_KEYS["repeats"]] = str(max(len(v) for v in values.values()))
+        if rep and not indexing:
+            self._show_loaded(meta, "repeat", rep, paths[0])
+        else:
+            self._show_loaded(meta, "indexing", data, paths[0], rep=rep)
         self._loaded_csv = ""               # 作業の記録は CSV にだけ入っている
 
 
@@ -20342,7 +20352,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._loaded_csv = path                            # 「保存した作業の記録を見る」が開くファイル
         self._show_loaded(meta, kind, payload, path)
 
-    def _show_loaded(self, meta, kind, payload, path):
+    def _show_loaded(self, meta, kind, payload, path, rep=None):
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""
 
         # モードを合わせる（on_mode_changed が状態をリセットする）
@@ -20365,7 +20375,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # 合体測定（分割+再現）は再現性が別CSV（<機番>_再現.csv）に入っている。
             # 一緒に読み戻さないと、モードは「+再現」なのに再現性の結果だけ
             # 静かに消えてしまう（画面・印刷・Web同期から欠落）
-            if "+再現" in mode:
+            if rep:                                         # 一緒に渡された再現性（CARTO）
+                self.rep_points, self.rep_data = rep
+            elif "+再現" in mode:
                 p = Path(path)
                 rep_path = p.with_name(f"{p.stem}_再現{p.suffix}")
                 loaded_rep = False

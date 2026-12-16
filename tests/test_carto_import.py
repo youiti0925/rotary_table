@@ -15,6 +15,9 @@ WHEEL = DIR / "機械_-_RTH-911,EB_266712_フルクロ_ホイール_20261216_202
 WORM_OLD = DIR / "RTT-465_246740_回転分割_ウォーム_10等分.rta"
 
 
+REPEAT = DIR / "RTT-465_246740_再現性.rta"
+
+
 class TestReadRta(unittest.TestCase):
     def test_values_match_carto_screen(self):
         # 2026-12-16 の CARTO Explore（JIS B 6192）の画面の値
@@ -55,14 +58,20 @@ class TestReadRta(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "機番"):
                 carto_import.load_files([WHEEL, other])
 
+    def test_repeatability_file(self):
+        info, data = carto_import.load_files([REPEAT])
+        points, values = info["repeat"]
+        self.assertEqual(points, [0.0, 90.0, 180.0, 270.0])
+        self.assertEqual(sorted({len(v) for v in values.values()}), [7])
+        self.assertEqual(len(values), 8)
+        self.assertFalse(any(t for t, _ in data.values()))
+        rsum = analysis.repeatability_summary(points, values)
+        self.assertLess(rsum["overall"], 2.0)      # ファイルの偏差は全部 0.0095mrad（約2秒）以内
+
     def test_refuses_what_it_cannot_read(self):
         with self.assertRaisesRegex(ValueError, "同じ種類"):
             carto_import.load_files([WHEEL, WHEEL])
         with tempfile.TemporaryDirectory() as d:
-            rep = Path(d) / "A_1_フルクロ_再現性.rta"
-            shutil.copy(WHEEL, rep)
-            with self.assertRaisesRegex(ValueError, "再現性"):
-                carto_import.read_rta(rep)
             cut = Path(d) / "A_1_フルクロ_ホイール.rta"
             text = WHEEL.read_bytes().decode("utf-8-sig")
             cut.write_bytes(text.split("2   10 ")[0].encode("utf-8"))   # 途中で切れた形
@@ -87,6 +96,15 @@ class TestLoadOnScreen(unittest.TestCase):
                       user_rotary_repeat_csv=str(t / "rr.csv"), user_tilt_repeat_csv=str(t / "tr.csv"))
             win = gui.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
             try:
+                win.load_carto([str(REPEAT)])
+                self.assertEqual(win.mode_combo.currentText(), "回転再現性")
+                self.assertEqual(len(win.rep_data), 8)
+                both = t / "RTT-465_246740_回転分割_ウォーム.rta"
+                shutil.copy(WORM_OLD, both)
+                win.load_carto([str(both), str(REPEAT)])
+                self.assertEqual(win.mode_combo.currentText(), "回転分割+再現")
+                self.assertEqual(len(win.rep_data), 8)
+                self.assertEqual(len(win.data["worm_cw"][0]), 11)
                 win.load_path(str(WHEEL))
                 self.assertEqual(win.mode_combo.currentText(), "回転分割")
                 self.assertEqual(win.e_model.text(), "RTH-911,EB")

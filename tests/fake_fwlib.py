@@ -225,6 +225,7 @@ class FakeFwlib:
         self.rdparam_lengths = []
         self.axisname_buf_size = None
         self.calls_log = calls_log
+        self.writes_pmc = []
         self.dwn = None                 # 書込中 [フォルダ, 受けたバイト]
         self.dwn_n = 0
         self.host = None
@@ -328,6 +329,17 @@ class FakeFwlib:
         s, e = _val(s), _val(e)
         data = bytes(self.m.pmc.get((area, n), 0) for n in range(s, e + 1))
         _put(buf, struct.pack("<hhHH", _val(adr), _val(dtype), s, e) + data)
+        return 0
+
+    def _pmc_wrpmcrng(self, h, length, buf):
+        raw = ctypes.string_at(buf, 9)
+        adr, _t, s, e = struct.unpack("<hhHH", raw[:8])
+        area = {0: "G", 1: "F", 2: "Y", 3: "X"}[adr]
+        if self.sc.get("pmc_write_rc"):
+            return self.sc["pmc_write_rc"]
+        self.writes_pmc.append((area, s, raw[8]))
+        if (area, s) not in (self.sc.get("pmc_ladder_holds") or ()):
+            self.m.pmc[(area, s)] = raw[8]
         return 0
 
     def _cnc_rdalmmsg(self, h, kind, num, buf):

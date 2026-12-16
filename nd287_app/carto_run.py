@@ -35,7 +35,8 @@ class Conditions:
     def tolerance(self):
         """公差はピッチの 20%（2026-12-16 実機の 2 例）。大きいピッチと 1 点だけの再現性は 0.5°
         （120° 刻みで 24° にすると CARTO が警告を出す。実機で確認）。"""
-        return min(round(abs(self.interval) * 0.2, 5), 0.5) if self.interval else 0.5
+        # 下限 0.001°（0.002°刻みは 2割の 0.0004° では取れず、0.001° で行きが取れた。実機）
+        return min(max(round(abs(self.interval) * 0.2, 5), 0.001), 0.5) if self.interval else 0.5
 
 
 def wheel(pitch):
@@ -106,6 +107,11 @@ class Capture:
             if e.auto_id in names:
                 out[names[e.auto_id]] = e.name
         return out
+
+    def angle_text(self):
+        """右上の角度の表示の文字。"""
+        e = self._find("DroView_PositionTextBlock", visible=False)
+        return e.name if e is not None else ""
 
     def table(self):
         """測定の表（DataCaptureView_DataGrid）に出ている文字。表が無ければ None。"""

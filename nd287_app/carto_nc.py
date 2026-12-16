@@ -70,5 +70,24 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
     return lines, shots
 
 
+READ_DWELL = 15.0             # 画面の数値を読むときの停止（利用者「時間多めにして」）
+READ_OVERRUN = 1.0            # テストを走らせないので XR20 は追わない。レーザーが届く範囲に小さくする
+
+
+def build_read(c, *, number, axis="A", comment="CARTO READ", overrun=READ_OVERRUN):
+    """画面の数値を読む用（行き全部 → 帰り全部）。(行, 読む回数)。停止は1点ごとに別のブロック。"""
+    lines = ["%", f"O{number}({comment})", "G91"]
+    lines += [f"G00{axis}{_num(-overrun)}", f"G04X{_num(OVERRUN_DWELL)}", f"G00{axis}{_num(overrun)}",
+              f"G04X{_num(READ_DWELL)}"]
+    for _ in range(c.targets - 1):
+        lines += [f"G00{axis}{_num(c.interval)}", f"G04X{_num(READ_DWELL)}"]
+    lines += [f"G00{axis}{_num(overrun)}", f"G04X{_num(OVERRUN_DWELL)}", f"G00{axis}{_num(-overrun)}",
+              f"G04X{_num(READ_DWELL)}"]
+    for _ in range(c.targets - 1):
+        lines += [f"G00{axis}{_num(-c.interval)}", f"G04X{_num(READ_DWELL)}"]
+    lines += ["M30", "%"]
+    return lines, 2 * c.targets
+
+
 def nc_bytes(lines):
     return fanuc.nc_bytes("\n".join(lines) + "\n")

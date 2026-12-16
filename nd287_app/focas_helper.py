@@ -37,7 +37,7 @@ PROTO = 1
 ALLOWED_FUNCS = (
     "cnc_allclibhndl3", "cnc_freelibhndl",
     "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
-    "cnc_statinfo", "cnc_rdalmmsg",
+    "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdblkcount",
     # いま呼び出してあるプログラム番号（実行中・メイン）を読むだけ（はじめてモードの「プログラムを呼び出す」を機械から確かめる。2026-12-15。実機未確認）
     "cnc_rdprgnum",
     # ソフトの系列・版数（サーボソフトの版数を読む。読むだけ。2026-11-25 23号機で確認）
@@ -962,6 +962,12 @@ class Helper:
         out["interpreted"] = bool(self.family and FAMILY_CLASSES[self.family].implemented)
         if not out["interpreted"]:
             out["text"] = {}
+        blk = ctypes.c_long(0)                     # 実行したブロックの数（停止の区切りを見分ける。読めなければ出さない）
+        try:
+            if self.read_rc("cnc_rdblkcount", self.h, ctypes.byref(blk)) == 0:
+                out["blk"] = int(blk.value)
+        except AttributeError:
+            pass
         return out
 
     def cmd_alarms(self, a, emit):

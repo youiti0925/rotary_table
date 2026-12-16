@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from . import carto_app, carto_export, carto_flow, carto_nc, carto_run, focas_backup, focas_client, focas_ops
+from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
 
 
 def send_message(result, number):
@@ -59,6 +59,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.c_from = QtWidgets.QComboBox()
         self.c_from.addItems(["ホイールから（全部）", "ウォームから", "再現性だけ"])
         form.addRow("どこから測るか", self.c_from)
+        self.x_read = QtWidgets.QCheckBox("ウォームだけを、画面の角度を読んで測る（0.002°刻みなど）")
+        form.addRow("", self.x_read)
+        self.s_span.valueChanged.connect(self._auto_read)
+        self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("① プログラムを機械へ送る…")
         self.b_start = QtWidgets.QPushButton("② 通し測定を始める")
         self.b_stop = QtWidgets.QPushButton("中止")
@@ -87,6 +91,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
 
+    def _auto_read(self):
+        """刻みが 0.002° 以下は CARTO の取得では帰りが取れないので、読み取りを選んでおく。"""
+        self.x_read.setChecked(self.s_span.value() / max(1, int(self.s_div.value())) <= 0.002 + 1e-9)
+
+    def worm_conditions(self):
+        return carto_run.worm(self.s_span.value(), int(self.s_div.value()))
+
     # --- 条件 ------------------------------------------------------------------
     def sections(self):
         return [carto_run.wheel(self.s_wheel.value()),
@@ -98,6 +109,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         return [f"{head}_{k}" for k in ("ホイール", "ウォーム", "再現性")]
 
     def program(self):
+        if self.x_read.isChecked():
+            lines, shots = carto_nc.build_read(self.worm_conditions(), number=int(self.s_number.value()),
+                                               axis=self.e_axis.text().strip().upper() or "A")
+            return carto_nc.nc_bytes(lines), shots
         lines, shots = carto_nc.build(self.sections()[self.c_from.currentIndex():], number=int(self.s_number.value()),
                                       axis=self.e_axis.text().strip().upper() or "A")
         return carto_nc.nc_bytes(lines), shots
@@ -167,7 +182,41 @@ class CartoRunDialog(QtWidgets.QDialog):
 
         self._run(work)
 
+    def start_read(self):
+        """CARTO の取得は使わず、停止のたびに画面の角度を読んでウォームの結果を作る。"""
+        c = self.worm_conditions()
+        name = f"{self.titles()[1]}.rta"
+        self.said.emit("始めます。合図が出てから機械の起動を押してください")
+
+        def work():
+            client = self._connect()              # 読むだけ
+            try:
+                carto_app.open_capture(say=self.said.emit)
+                capture = carto_run.Capture()
+                capture.reference()
+                if carto_read.parse_angle(capture.angle_text()) is None:
+                    raise carto_run.CartoError("screen", "CARTO の角度の表示が出ていません（XR20 とレーザーを確かめてください）")
+                capture.release()
+                self.said.emit("機械の起動ボタンを押してください")
+                values = carto_read.read_stops(
+                    client, lambda: carto_read.parse_angle(capture.angle_text()), 2 * c.targets,
+                    say=self.said.emit, stop_requested=self._stop.is_set)
+            finally:
+                client.close()
+            folder = Path(self.settings.get("save_root") or "測定データ")
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / name
+            raw = folder / (Path(name).stem + "_読んだ値.txt")      # 計算の前の値も残す
+            raw.write_text("\n".join(f"{v:.5f}" for v in values) + "\n", encoding="utf-8")
+            path.write_text(carto_read.to_rta(c, values), encoding="utf-8")
+            self.exported.emit([str(path)])
+            carto_app.close_all(say=self.said.emit)
+
+        self._run(work)
+
     def start(self):
+        if self.x_read.isChecked():
+            return self.start_read()
         first = self.c_from.currentIndex()
         sections, titles = self.sections()[first:], self.titles()[first:]
         self.said.emit("始めます。機械の起動は、合図が出てから押してください")

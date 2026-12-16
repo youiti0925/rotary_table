@@ -109,6 +109,63 @@ class TestNoPoints(unittest.TestCase):
         self.assertEqual(self.run_with([("0", "--"), ("0", "1.2")]), [])
 
 
+class TestReadFromScreen(unittest.TestCase):
+    """2026-12-16: 0.002°刻みは帰りが取れないので、停止中の画面の角度を読む。"""
+
+    def test_parse(self):
+        from nd287_app.carto_read import parse_angle
+        self.assertEqual(parse_angle("2.50464°"), 2.50464)
+        self.assertEqual(parse_angle("-2.24728°"), -2.24728)
+        self.assertIsNone(parse_angle("-.-----°"))
+
+    def test_tolerance_floor(self):
+        self.assertEqual(R.worm(0.02, 10).tolerance, 0.001)
+        self.assertEqual(R.worm(2.5, 10).tolerance, 0.05)
+
+    def test_unsteady_display_stops_with_reason(self):
+        from nd287_app import carto_read as Q
+        t, n = [0.0], [0]
+
+        class Client:
+            def call(self, cmd):
+                n[0] += 1
+                return {"blk": n[0] // 30, "text": {"run": "運転中", "motion": "ドウェル", "alarm": "なし", "emergency": "なし"}}
+
+        with self.assertRaisesRegex(R.CartoError, "落ち着かず"):
+            Q.read_stops(Client(), lambda: n[0] * 0.01, 4, clock=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s))
+
+    def test_reads_each_stop_and_keeps_lost_motion(self):
+        import math
+        import tempfile
+        from pathlib import Path
+        from nd287_app import carto_import as I
+        from nd287_app import carto_read as Q
+        c = R.worm(0.006, 3)
+        lines, shots = N.build_read(c, number=7921)
+        self.assertEqual((shots, lines.count("G04X15."), lines.count("G00A0.002")), (8, 8, 3))
+        angles = [10.0, 10.002, 10.004, 10.006, 10.0075, 10.0055, 10.0035, 10.0015]   # 帰りは 0.0015° 残る
+        t, states = [0.0], []
+        for blk, a in enumerate(angles):
+            states += [(blk, "ドウェル", a)] * 30 + [(blk, "移動中", a)]
+        now = [None]
+
+        class Client:
+            def call(self, cmd):
+                now[0] = states.pop(0)
+                return {"blk": now[0][0], "text": {"run": "運転中", "motion": now[0][1], "alarm": "なし", "emergency": "なし"}}
+
+        values = Q.read_stops(Client(), lambda: now[0][2], shots, clock=lambda: t[0],
+                              sleep=lambda s: t.__setitem__(0, t[0] + s))
+        self.assertEqual(values, angles)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "M_1_ウォーム.rta"
+            p.write_text(Q.to_rta(c, values), encoding="utf-8")
+            data = I.read_rta(p)["series"]
+        self.assertAlmostEqual((data["cw"][1][0] - 0.0) * 3600, 0.0, places=3)
+        ccw = dict(zip(*data["ccw"]))
+        self.assertAlmostEqual((ccw[0.0] - 0.0) * 3600, 0.0015 * 3600, places=3)
+
+
 class TestSingleRepeat(unittest.TestCase):
     def test_one_position_splits_cw_and_ccw_by_run(self):
         """2026-12-16: 0°だけの再現性で、行きと帰りが全部 CCW になり 18.78″ と出た。"""

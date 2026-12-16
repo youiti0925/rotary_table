@@ -200,7 +200,7 @@ class _Fn:
 class FakeFwlib:
     FUNCS = ("cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid",
              "cnc_rdaxisname", "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo",
-             "cnc_rdsyssoft3", "cnc_rdprgnum",
+             "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_rdblkcount",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
              "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam", "pmc_rdpmcrng",
              "cnc_wrparam",     # 書く関数は cnc_wrparam と cnc_wrpitchr だけ（ヘルパーが呼べる）
@@ -307,6 +307,10 @@ class FakeFwlib:
         n = min(_val(num), len(raw) // 12)
         _put(buf, raw[:n * 12])
         _target(num).value = n
+        return 0
+
+    def _cnc_rdblkcount(self, h, ref):
+        ref._obj.value = 7
         return 0
 
     def _cnc_statinfo(self, h, arr):

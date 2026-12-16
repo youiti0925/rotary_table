@@ -69,7 +69,7 @@ class TestApi(unittest.TestCase):
     def test_allowed_list_is_read_functions_plus_cnc_wrparam_only(self):
         read_funcs = {
             "cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
-            "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo", "cnc_rdpdf_subdir",
+            "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdblkcount", "cnc_rdproginfo", "cnc_rdpdf_subdir",
             "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4", "cnc_upend4", "cnc_rdparainfo",
             "cnc_rdparam", "cnc_rdsyssoft3", "cnc_rdprgnum", "pmc_rdpmcrng", "cnc_rdpitchinfo", "cnc_rdpitchr"}
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ

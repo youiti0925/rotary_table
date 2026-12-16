@@ -24,7 +24,7 @@ class TestProgram(unittest.TestCase):
         self.assertEqual(shots, 28)
         self.assertEqual(got, [0, 120, 240, 360, 360, 240, 120, 0, 0, 1.25, 2.5, 2.5, 1.25, 0] + [0] * 14)
         self.assertEqual(end, 0)
-        self.assertEqual(lines.count("G04X120."), 2)
+        self.assertEqual(lines.count("G04X150."), 2)
         self.assertIn("G00A-4.", lines)
         self.assertIn("G00A1.25", lines)
         self.assertTrue(N.nc_bytes(lines).startswith(b"%\n\r\rO7920(CARTO MEASURE)\n\r\r"))

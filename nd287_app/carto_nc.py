@@ -11,7 +11,7 @@ from . import fanuc
 
 DWELL = 5.0
 OVERRUN_DWELL = 1.0
-SWITCH_DWELL = 120.0          # 切り替え（保存→条件→開始→較正）は実測で約 90 秒
+SWITCH_DWELL = 150.0          # 切り替えは停止の検出10秒＋保存＋条件→開始待ち60〜66秒（実測）。120では余裕が少ない
 
 
 def _num(v):

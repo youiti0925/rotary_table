@@ -6,12 +6,14 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from . import carto_flow, carto_nc, carto_run, focas_backup, focas_client, focas_ops
+from . import carto_export, carto_flow, carto_nc, carto_run, focas_backup, focas_client, focas_ops
 
 
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
+    exported = QtCore.Signal(list)          # 書き出した RTA（アプリの画面へ読み込む）
+    resume_at = QtCore.Signal(int)          # 測り直しを始める所
 
     def __init__(self, parent, settings, model="", machine=""):
         super().__init__(parent)
@@ -42,23 +44,34 @@ class CartoRunDialog(QtWidgets.QDialog):
                          ("ウォームの分割数", self.s_div), ("再現性の位置の数", self.s_points),
                          ("再現性の回数", self.s_runs), ("回す軸", self.e_axis), ("プログラム番号", self.s_number)):
             form.addRow(label, w)
+        self.c_from = QtWidgets.QComboBox()
+        self.c_from.addItems(["ホイールから（全部）", "ウォームから", "再現性だけ"])
+        form.addRow("どこから測るか", self.c_from)
         self.b_send = QtWidgets.QPushButton("① プログラムを機械へ送る…")
         self.b_start = QtWidgets.QPushButton("② 通し測定を始める")
         self.b_stop = QtWidgets.QPushButton("中止")
         self.b_stop.setEnabled(False)
+        self.b_export = QtWidgets.QPushButton("③ 書き出して取り込む")
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(140)
         row = QtWidgets.QHBoxLayout()
         for b in (self.b_send, self.b_start, self.b_stop):
             row.addWidget(b)
+        row2 = QtWidgets.QHBoxLayout()
+        row2.addWidget(self.b_export)
         box = QtWidgets.QVBoxLayout(self)
         box.addLayout(form)
         box.addLayout(row)
+        box.addLayout(row2)
         box.addWidget(self.log)
         self.b_send.clicked.connect(self.send)
         self.b_start.clicked.connect(self.start)
         self.b_stop.clicked.connect(self._stop.set)
+        self.b_export.clicked.connect(self.export)
+        self.exported.connect(self._load)
+        self.resume_at.connect(self.c_from.setCurrentIndex)
+        self.ask_user.connect(self._on_ask)
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
 
@@ -73,7 +86,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         return [f"{head}_{k}" for k in ("ホイール", "ウォーム", "再現性")]
 
     def program(self):
-        lines, shots = carto_nc.build(self.sections(), number=int(self.s_number.value()),
+        lines, shots = carto_nc.build(self.sections()[self.c_from.currentIndex():], number=int(self.s_number.value()),
                                       axis=self.e_axis.text().strip().upper() or "A")
         return carto_nc.nc_bytes(lines), shots
 
@@ -81,6 +94,8 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _busy(self, on):
         self.b_send.setEnabled(not on)
         self.b_start.setEnabled(not on)
+        self.b_export.setEnabled(not on)
+        self.c_from.setEnabled(not on)
         self.b_stop.setEnabled(on)
 
     def _run(self, work):
@@ -110,7 +125,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         data, shots = self.program()
         number = int(self.s_number.value())
         ask = (f"機械（{self.settings.get('focas_host')}）に O{number} を送ります。\n"
-               f"回す軸: {self.e_axis.text().upper()}　測る回数: {shots}\n同じ番号があるときは書きません。")
+               f"回す軸: {self.e_axis.text().upper()}　測る回数: {shots}\n（{self.c_from.currentText()}）")
         if QtWidgets.QMessageBox.question(self, "プログラムを送る", ask) != QtWidgets.QMessageBox.Yes:
             return
 
@@ -122,11 +137,18 @@ class CartoRunDialog(QtWidgets.QDialog):
                 root = focas_backup.resolve_root({"focas_backup_dir": self.settings.get("focas_backup_dir", "")})
                 res = focas_backup.take_backup(client, root, self.settings, purpose="書込前",
                                                host=self.settings.get("focas_host"), only_programs={number})
-                result = focas_ops.run_program_send(
-                    client, data, carto_nc.fanuc.DEFAULT_EOB, approved=True, overwrite=False,
-                    folder=self.settings.get("focas_prog_folder"), cnc_id=ident.get("cnc_id"),
-                    backup_info=focas_backup.load_info(Path(res.folder)),
-                    allowed=focas_ops.DEFAULT_ALLOWED_ALARMS)
+                common = dict(folder=self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER,
+                              cnc_id=ident.get("cnc_id"), backup_info=focas_backup.load_info(Path(res.folder)),
+                              allowed=focas_ops.DEFAULT_ALLOWED_ALARMS)
+                plan = focas_ops.check_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB, **common)
+                overwrite = False
+                if plan.get("overwrite_needed") and not plan.get("reasons"):
+                    overwrite = self._confirm(f"機械にはもう O{number} があります。入れ替えますか？")
+                    if not overwrite:
+                        self.said.emit("送るのをやめました")
+                        return
+                result = focas_ops.run_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB,
+                                                    approved=True, overwrite=overwrite, **common)
                 self.said.emit("送りました（読み戻しも一致）" if result.get("ok") else f"送れませんでした: {result}")
             finally:
                 client.close()
@@ -134,16 +156,61 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._run(work)
 
     def start(self):
-        sections, titles = self.sections(), self.titles()
+        first = self.c_from.currentIndex()
+        sections, titles = self.sections()[first:], self.titles()[first:]
         self.said.emit("始めます。機械の起動は、合図が出てから押してください")
 
         def work():
             client = self._connect()              # 読むだけ
+            saved = []
+
+            def say(text):
+                self.said.emit(text)
+                if text.endswith(": 保存しました"):
+                    saved.append(text)
+
             try:
-                saved = carto_flow.run_all(carto_run.Capture(), carto_flow.MachineWatch(client), sections,
-                                           titles, say=self.said.emit, stop_requested=self._stop.is_set)
-                self.said.emit(f"3つとも保存しました: {', '.join(saved)}\nCARTO Explore から書き出して「ロード」で読み込めます")
+                carto_flow.run_all(carto_run.Capture(), carto_flow.MachineWatch(client), sections,
+                                   titles, say=say, stop_requested=self._stop.is_set)
+            except Exception:
+                self.resume_at.emit(first + len(saved))
+                self.said.emit("機械を止めてリセットし、原因を直してから、①②の順にもう一度押すと、"
+                               "失敗した所から測り直します")
+                raise
             finally:
                 client.close()
+            self.resume_at.emit(0)
+            self.said.emit("保存できました。書き出して取り込みます")
+            self._export_work()
 
         self._run(work)
+
+    # --- 書き出して取り込む ------------------------------------------------------
+    def _export_work(self):
+        explore = carto_export.Explore()
+        files = []
+        for title in self.titles():
+            self.said.emit(f"{title}: 書き出しています")
+            files.append(str(explore.export(title)))
+        self.exported.emit(files)
+
+    def export(self):
+        self._run(self._export_work)
+
+    def _load(self, files):
+        self.parent().load_carto(files)
+        self.said.emit("取り込みました。元の画面で結果を見てください")
+
+    # --- 裏の糸から人に聞く ------------------------------------------------------
+    ask_user = QtCore.Signal(str, object)
+
+    def _confirm(self, text):
+        answer, ready = [False], threading.Event()
+        self.ask_user.emit(text, (answer, ready))
+        ready.wait()
+        return answer[0]
+
+    def _on_ask(self, text, box):
+        answer, ready = box
+        answer[0] = QtWidgets.QMessageBox.question(self, "確認", text) == QtWidgets.QMessageBox.Yes
+        ready.set()

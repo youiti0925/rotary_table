@@ -80,3 +80,16 @@ class TestFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDialog(unittest.TestCase):
+    def test_remeasure_starts_from_chosen_section(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "M", "1")
+        full = d.program()[1]
+        d.c_from.setCurrentIndex(2)
+        self.assertEqual(d.program()[1], 56)              # 再現性だけ
+        self.assertGreater(full, 56)
+        d.close()

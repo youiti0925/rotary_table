@@ -100,6 +100,38 @@ class TestSingleRepeat(unittest.TestCase):
         self.assertEqual({k: len(v) for k, v in values.items()}, {("cw", 0): 7, ("ccw", 0): 7})
 
 
+class TestLoadSingleRepeat(unittest.TestCase):
+    def test_screen_shows_one_block(self):
+        """2026-12-16: 0°だけの再現性を取り込むと「2箇所・終了270°」と出た。"""
+        import copy
+        import tempfile
+        from pathlib import Path
+        from PySide6 import QtCore, QtWidgets
+        from nd287_app import gui
+        from nd287_app.nd287 import DummyDevice
+        from nd287_app.settings import DEFAULTS
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        rows = "\n".join(f"{r} 1 {0.085 if r % 2 == 0 else -0.001}" for r in range(1, 15))
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d)
+            st = copy.deepcopy(DEFAULTS)
+            st.update(focas_auto_find=False, save_root=str(t / "s"), bs_save_root="", webapp_sync_enabled=False,
+                      user_rotary_csv=str(t / "r.csv"), user_tilt_csv=str(t / "t.csv"),
+                      user_rotary_repeat_csv=str(t / "rr.csv"), user_tilt_repeat_csv=str(t / "tr.csv"))
+            p = t / "M_1_再現性.rta"
+            p.write_text("HEADER::\nFile type: RTA\nOwner: Angle\nTARGET DATA::\nTarget-count: 1\nTargets:\n0.0\n\n"
+                         f"DEVIATIONS::\nRun Target Data:\n{rows}\n", encoding="utf-8")
+            w = gui.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+            try:
+                w.load_carto([str(p)])
+                self.assertEqual((w.e_blocks.value(), w.e_repeats.value(), w.e_rend.value()), (1, 7, 0.0))
+                self.assertEqual(w.repeat_blocks(), [0.0])
+            finally:
+                w.close()
+                w.deleteLater()
+                app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
 class TestDialog(unittest.TestCase):
     def test_remeasure_starts_from_chosen_section(self):
         from PySide6 import QtWidgets

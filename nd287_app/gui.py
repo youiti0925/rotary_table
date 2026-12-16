@@ -14643,7 +14643,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.box_start, self.l_start = field_box("ウォーム開始", self.e_start)
 
         self.e_blocks = QtWidgets.QSpinBox()
-        self.e_blocks.setRange(2, 360)
+        self.e_blocks.setRange(1, 360)          # 1 = 0°だけの再現性（CARTO の通し測定）
         self.e_blocks.setValue(4)
         self.e_blocks.setSuffix(" 箇所")
         self.box_blocks, self.l_blocks = field_box("ブロック数", self.e_blocks)
@@ -20335,6 +20335,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if rep:
             points, values = rep
             meta[META_KEYS["blocks"]] = str(len(points))
+            meta[META_KEYS["rep_start"]] = f"{points[0]:g}"
+            meta[META_KEYS["rep_end"]] = f"{points[-1]:g}"
             meta[META_KEYS["repeats"]] = str(max(len(v) for v in values.values()))
         if rep and not indexing:
             self._show_loaded(meta, "repeat", rep, paths[0])

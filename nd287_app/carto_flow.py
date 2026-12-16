@@ -1,0 +1,79 @@
+"""通し測定の進行（CARTO の条件入れ→開始→起動の合図→機械の停止を読んで次へ）。画面は作らない。
+
+機械の起動ボタンは必ず人が押す。このアプリは機械を読むだけ（プログラムの送信は別・承認あり）。
+"""
+from __future__ import annotations
+
+import time
+
+from .carto_run import CartoError
+
+LONG_STOP = 10.0              # これ以上のドウェルは「切り替えの停止」（ふだんは最長 5 秒）
+DONE_TEXT = "テストを完了しました"
+
+
+class MachineWatch:
+    """FOCAS の状態を読み、長い停止・プログラムの終わり・アラームを返す。"""
+
+    def __init__(self, client, clock=time.monotonic, sleep=time.sleep):
+        self.client, self.clock, self.sleep = client, clock, sleep
+
+    def wait(self, *, stop_requested=lambda: False, start_limit=900.0):
+        """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
+        began = self.clock()
+        dwell_from, ran = None, False
+        while True:
+            if stop_requested():
+                raise CartoError("stopped", "中止しました")
+            s = self.client.call("status").get("text", {})
+            now = self.clock()
+            if s.get("alarm") not in (None, "", "なし") or s.get("emergency") not in (None, "", "なし"):
+                raise CartoError("machine", "機械がアラームか非常停止です")
+            if s.get("run") == "運転中":
+                ran = True
+                if s.get("motion") in ("ドウェル", "ドゥエル"):
+                    dwell_from = dwell_from if dwell_from is not None else now
+                    if now - dwell_from >= LONG_STOP:
+                        return "switch"
+                else:
+                    dwell_from = None
+            elif ran and s.get("run") == "リセット":
+                return "end"
+            elif not ran and now - began > start_limit:
+                raise CartoError("not_started", "機械が起動されません")
+            self.sleep(0.5)
+
+
+def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False):
+    """sections を順に測って保存する。戻り値は保存した題名の一覧。
+
+    失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
+    """
+    saved = []
+    for i, (c, title) in enumerate(zip(sections, titles)):
+        say(f"{title}: CARTO に条件を入れています")
+        capture.set_targets(c)
+        capture.set_tolerance(c)
+        capture.start()
+        say("機械の起動ボタンを押してください" if i == 0 else f"{title}: 測っています")
+        got = watch.wait(stop_requested=stop_requested)
+        capture.wait_state(DONE_TEXT, timeout=30)        # 点が取れていなければここで失敗が分かる
+        capture.save(title)
+        saved.append(title)
+        say(f"{title}: 保存しました")
+        if got == "end" and i + 1 < len(sections):
+            raise CartoError("short_program", "機械のプログラムが途中で終わりました")
+        if i + 1 < len(sections):
+            watch_leave_dwell(watch, stop_requested)
+    return saved
+
+
+def watch_leave_dwell(watch, stop_requested):
+    """次の区切りを数え間違えないように、今の長い停止を抜けるまで待つ。"""
+    while True:
+        if stop_requested():
+            raise CartoError("stopped", "中止しました")
+        s = watch.client.call("status").get("text", {})
+        if s.get("motion") not in ("ドウェル", "ドゥエル") or s.get("run") != "運転中":
+            return
+        watch.sleep(0.5)

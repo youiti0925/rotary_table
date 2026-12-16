@@ -1,0 +1,74 @@
+"""CARTO の通し測定で機械を動かすプログラム（サブプロなし・1本・差し分指令）。
+
+2026-12-16 に 27号機で通した形そのまま。
+- 測る所: ドウェル 5 秒（CARTO の安定時間 1 秒 + 4 秒。利用者「＋4秒では失敗なし」）
+- 行き過ぎ: CARTO のオーバーランと同じ量を行き過ぎて 1 秒待ち、戻って測る
+- 測定と測定の間: 長いドウェル（アプリがこれを読んで CARTO を次の条件に替える）
+"""
+from __future__ import annotations
+
+from . import fanuc
+
+DWELL = 5.0
+OVERRUN_DWELL = 1.0
+SWITCH_DWELL = 120.0          # 切り替え（保存→条件→開始→較正）は実測で約 90 秒
+
+
+def _num(v):
+    text = f"{v:.4f}".rstrip("0")          # 2.5→"2.5"・4.0→"4."（FANUC は小数点が要る）
+    return text
+
+
+def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL):
+    """sections（carto_run.Conditions の並び）→ (プログラムの行, 測る回数)。"""
+    lines = ["%", f"O{number}({comment})", "G91"]
+    shots = 0
+
+    def move(v):
+        lines.append(f"G00{axis}{_num(v)}")
+
+    def dwell(sec):
+        lines.append(f"G04X{_num(sec)}")
+
+    def approach(c, sign):
+        """sign=+1 行き（手前に下がってから進んで測る）／-1 戻り。"""
+        nonlocal shots
+        move(-sign * c.overrun)
+        dwell(OVERRUN_DWELL)
+        move(sign * c.overrun)
+        dwell(DWELL)
+        shots += 1
+
+    def step(v):
+        nonlocal shots
+        move(v)
+        dwell(DWELL)
+        shots += 1
+
+    for i, c in enumerate(sections):
+        if i:
+            dwell(switch_dwell)
+        if c.sequence == "pendulum":                 # その位置で連続（CARTO が作る見本と同じ順）
+            for t in range(c.targets):
+                if t:
+                    step(c.interval)
+                else:
+                    approach(c, +1)
+                approach(c, -1)
+                for _ in range(c.runs - 1):
+                    approach(c, +1)
+                    approach(c, -1)
+        else:                                        # ぐるぐる（行き全部 → 戻り全部）
+            for _ in range(c.runs):
+                approach(c, +1)
+                for _ in range(c.targets - 1):
+                    step(c.interval)
+                approach(c, -1)
+                for _ in range(c.targets - 1):
+                    step(-c.interval)
+    lines += ["M30", "%"]
+    return lines, shots
+
+
+def nc_bytes(lines):
+    return fanuc.nc_bytes("\n".join(lines) + "\n")

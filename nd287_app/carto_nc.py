@@ -70,7 +70,7 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
     return lines, shots
 
 
-READ_DWELL = 8.0              # 画面の数値を読むときの停止（待ち3秒＋3回読み約2秒＋余裕。15秒は長すぎると利用者）
+READ_DWELL = 7.0              # 画面の数値を読むときの停止（待ち2.5秒＋3回読み約2秒＋余裕。利用者「6〜7秒」）
 READ_OVERRUN = 1.0            # テストを走らせないので XR20 は追わない。レーザーが届く範囲に小さくする
 
 

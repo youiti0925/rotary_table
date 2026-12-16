@@ -142,7 +142,7 @@ class TestReadFromScreen(unittest.TestCase):
         from nd287_app import carto_read as Q
         c = R.worm(0.006, 3)
         lines, shots = N.build_read(c, number=7921)
-        self.assertEqual((shots, lines.count("G04X8."), lines.count("G00A0.002")), (8, 8, 3))
+        self.assertEqual((shots, lines.count("G04X7."), lines.count("G00A0.002")), (8, 8, 3))
         angles = [10.0, 10.002, 10.004, 10.006, 10.0075, 10.0055, 10.0035, 10.0015]   # 帰りは 0.0015° 残る
         t, states = [0.0], []
         for blk, a in enumerate(angles):

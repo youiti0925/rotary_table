@@ -14,7 +14,7 @@ from datetime import datetime
 
 from .carto_run import CartoError
 
-READ_AFTER = 3.0          # 停止してからこの秒数は待つ（プログラムの停止は 8 秒）
+READ_AFTER = 2.5          # 停止してからこの秒数は待つ（プログラムの停止は 7 秒）
 SPREAD = 0.0001           # 3回の読みの差がこれ以下なら落ち着いた（度。約 0.4″）
 MRAD_PER_DEG = math.pi / 180.0 * 1000.0
 

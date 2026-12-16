@@ -214,6 +214,16 @@ class TestLoadSingleRepeat(unittest.TestCase):
                 app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
+class TestReadBack(unittest.TestCase):
+    def test_compares_numbers_and_rejects_empty(self):
+        from nd287_app.carto_uia import same_value
+        self.assertTrue(same_value("0.02", "0.02000"))
+        self.assertTrue(same_value("360", "360°"))
+        self.assertTrue(same_value("M_1_ウォーム", "M_1_ウォーム"))
+        self.assertFalse(same_value("0.02", ""))
+        self.assertFalse(same_value("0.02", "0.5"))
+
+
 class TestSendMessage(unittest.TestCase):
     def test_selected_program_refused_tells_what_to_do(self):
         """2026-12-16: 呼び出し中の O7920 の入れ替えを断られ、長い生の結果が出た。"""

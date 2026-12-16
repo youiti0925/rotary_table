@@ -76,6 +76,9 @@ class CartoRunDialog(QtWidgets.QDialog):
             row.addWidget(b)
         row2 = QtWidgets.QHBoxLayout()
         row2.addWidget(self.b_export)
+        self.b_check = QtWidgets.QPushButton("このPCのCARTOで操作できるか確かめる")
+        row2.addWidget(self.b_check)
+        self.b_check.clicked.connect(self.check_pc)
         box = QtWidgets.QVBoxLayout(self)
         box.addLayout(form)
         box.addLayout(row)
@@ -122,6 +125,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_send.setEnabled(not on)
         self.b_start.setEnabled(not on)
         self.b_export.setEnabled(not on)
+        self.b_check.setEnabled(not on)
         self.c_from.setEnabled(not on)
         self.b_stop.setEnabled(on)
 
@@ -179,6 +183,26 @@ class CartoRunDialog(QtWidgets.QDialog):
                 self.said.emit(send_message(result, number))
             finally:
                 client.close()
+
+        self._run(work)
+
+    def check_pc(self):
+        """新しいPC・違う画面で最初に押す。条件を入れて読み戻すだけ（測定は始めない・機械も XR20 も要らない）。"""
+        c = self.sections()[0]
+
+        def work():
+            self.said.emit("CARTO に試しの条件を入れます。終わるまでマウスとキーに触らないでください")
+            carto_app.open_capture(say=self.said.emit, need_xr20=False)
+            capture = carto_run.Capture()
+            try:
+                capture.set_targets(c)
+                self.said.emit("ターゲットの欄: 入りました")
+                capture.set_tolerance(c)
+                self.said.emit("公差の欄: 入りました")
+            finally:
+                capture.release()
+            self.said.emit("このPCで条件の入力ができます（テスト名の欄は、実際の保存のときに確かめます）")
+            carto_app.close_all(say=self.said.emit)
 
         self._run(work)
 

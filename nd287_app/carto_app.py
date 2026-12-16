@@ -74,7 +74,7 @@ def maximize(w):
     time.sleep(1.0)
 
 
-def open_capture(*, say=lambda t: None, sleep=time.sleep):
+def open_capture(*, say=lambda t: None, sleep=time.sleep, need_xr20=True):
     """Capture を回転軸（XR20）の測定画面にして返す。XR20 が切れていればつなぐ。"""
     w = launch(CAPTURE_TITLE, say=say, sleep=sleep)
     maximize(w)
@@ -89,7 +89,8 @@ def open_capture(*, say=lambda t: None, sleep=time.sleep):
             sleep(1.5)
             _wait(w, "LandingScreenModes_RotaryModeButton", sleep).invoke()
         _wait(w, "データ設定", sleep)
-        connect_xr20(w, say=say, sleep=sleep)
+        if need_xr20:
+            connect_xr20(w, say=say, sleep=sleep)
     finally:
         w.release()
     return w

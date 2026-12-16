@@ -277,6 +277,60 @@ def _set_clipboard(text):
         u.CloseClipboard()
 
 
+def _get_clipboard():
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    u.GetClipboardData.restype = ctypes.c_void_p
+    for _ in range(20):
+        if u.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        raise UiaError("クリップボードを開けません")
+    try:
+        h = u.GetClipboardData(13)
+        if not h:
+            return ""
+        try:
+            return ctypes.wstring_at(k.GlobalLock(h))
+        finally:
+            k.GlobalUnlock(h)
+    finally:
+        u.CloseClipboard()
+
+
+def same_value(wanted, got):
+    """欄から読み戻した文字が、入れた値と同じか。数は数として比べる（0.02 と 0.02000°）。"""
+    a, b = str(wanted).strip(), str(got).strip()
+    try:
+        return abs(float(a) - float(b.rstrip("° ").replace(",", ""))) < 1e-9
+    except ValueError:
+        return a == b
+
+
+def _ctrl(vk):
+    _key(vk=0x11)
+    _key(vk=vk)
+    _key(vk=vk, flags=2)
+    _key(vk=0x11, flags=2)
+
+
+def read_at(x, y):
+    """(x, y) の欄の中身をコピーで読み戻す。欄でない所を押したときは空。"""
+    click_at(x, y)
+    time.sleep(1.0)
+    _set_clipboard("")                 # 貼ったときの文字が残っていると、入っていなくても一致してしまう
+    _ctrl(0x41)
+    _ctrl(0x43)
+    time.sleep(0.3)
+    got = _get_clipboard()
+    _key(vk=0x09)
+    _key(vk=0x09, flags=2)
+    time.sleep(0.3)
+    return got
+
+
 def click_at(x, y):
     """画面の (x, y) を左クリックする。SetCursorPos だけだと CARTO が「マウスが来た」と気づかず
     押しても変わらないことがあるので、離れた所から本物の移動の入力で近づいてから押す（実機で確認）。"""
@@ -327,3 +381,7 @@ def type_at(x, y, text):
     _key(vk=0x09)                      # Tab
     _key(vk=0x09, flags=2)
     time.sleep(0.3)
+    got = read_at(x, y)                # 画面の大きさが違う PC で別の場所に打っても、黙って進まない
+    if not same_value(text, got):
+        raise UiaError(f"CARTO の欄に「{text}」が入ったことを確かめられません（読み戻し: 「{got}」）。"
+                       "このPCの画面では入力の場所が合っていない可能性があります")

@@ -12,7 +12,8 @@ import traceback
 from pathlib import Path
 
 
-def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False, flows=False, work_standard=False):
+def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False, flows=False, work_standard=False,
+        tilt_center=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -179,6 +180,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         return kata_shots(kata, settings, out, say, pump, inside, Poller)
     if kind:
         return kind_shots(settings, out, say, pump, inside, Poller)
+    if tilt_center:
+        return tilt_center_shots(settings, out, say, pump, inside)
     if tilt_art:
         return tilt_art_shots(settings, out, say, pump, inside, Poller)
     if fix:
@@ -427,6 +430,58 @@ def kata_shots(query, settings, out, say, pump, inside, Poller):
     except Exception:
         import traceback
         say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    return code
+
+
+def tilt_center_shots(settings, out, say, pump, inside):
+    """センタハイト用の窓（±90°へ送る・起動のしかた・控えの案内）を、入れたアプリの本物の画面で写す。
+    起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --tilt-center`。練習の場所で動く（本番を書かない・機械につながない・試験用の偽の結果）。"""
+    from PySide6 import QtWidgets
+    from . import tilt_center_ui as U
+
+    def fake(lo=-180.0, hi=180.0, step=6.0, ccw_shift=8.0):
+        """試験用の結果: 90°付近で約 -4"（CW）、-90°付近で約 -14"、CCW は +9" ぐらい。実物ではない。"""
+        t, n = [], lo
+        while n <= hi + 1e-9:
+            t.append(n)
+            n += step
+        def dev(a):
+            return (-1.0 - 3.0 * max(0.0, a) / 90.0 - 13.0 * max(0.0, -a) / 90.0) / 3600.0
+        cw = (list(t), [a + dev(a) for a in t])
+        ccw = (list(reversed(t)), [a + dev(a) + ccw_shift / 3600.0 for a in reversed(t)])
+        return {"wheel_cw": cw, "wheel_ccw": ccw, "worm_cw": ([], []), "worm_ccw": ([], [])}
+
+    code = 0
+    app = QtWidgets.QApplication.instance()
+    st = dict(settings)
+
+    def shot(name, d, note=""):
+        d.show()
+        pump()
+        d.grab().save(str(out / f"{name}.png"))
+        say(f"{name}.png: {d.width()}x{d.height()} {inside(d)} {note}")
+        d.close()
+        d.deleteLater()
+        pump()
+
+    try:
+        shot("センタ1_結果なし", U.TiltCenterDialog(None, data=None, axis="", settings=st))
+        shot("センタ2_軸が空", U.TiltCenterDialog(None, data=fake(), axis="", settings=st), "軸を選ぶまでプログラムは出ない")
+        shot("センタ3_軸A_CW", U.TiltCenterDialog(None, data=fake(), axis="A", settings=st))
+        d = U.TiltCenterDialog(None, data=fake(-90.0, 180.0), axis="A", settings=st)
+        shot("センタ4_範囲の外_赤字", d, "-100°が測定範囲の外")
+        d = U.TiltCenterDialog(None, data=fake(), axis="A", settings=st)
+        d.b_ccw.setChecked(True)
+        shot("センタ5_CCWに切り替え", d)
+        d = U.TiltCenterDialog(None, data=fake(), axis="A", settings=st)
+        d.cmb_method.setCurrentIndex(d.cmb_method.findData("focas"))
+        shot("センタ6_起動はFOCAS", d)
+        say("おわり（最後まで写せました）")
+    except Exception as e:                      # noqa: BLE001 - 途中で止まった理由を残す
+        import traceback
+        say("止まりました: " + "".join(traceback.format_exception_only(type(e), e)).strip())
+        say(traceback.format_exc())
         code = 1
     return code
 

@@ -220,6 +220,15 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         themes.apply_font(self.app, 7)
         return bad
 
+    def test_tilt_center_dialog(self):
+        """一般精度: ±90°へ送る（センタハイト用）。結果と軸が入った状態でも収まる。"""
+        from pathlib import Path
+        from nd287_app import tilt_center_ui as U
+        from nd287_app.ks_format import doc_to_data, parse_ks
+        fx = Path(__file__).parent / "fixtures" / "261166ITY.ks"
+        data = doc_to_data(parse_ks(fx.read_text(encoding="cp932")))
+        self.assertEqual(self._check(lambda s: U.TiltCenterDialog(None, data=data, axis="A", settings=s)), [])
+
     def test_serial_suffix_dialog(self):
         """機番末尾の表（社内の表そのまま）。1366x768 / 1024x768 に収まる。"""
         from nd287_app import serial_suffix_ui as U

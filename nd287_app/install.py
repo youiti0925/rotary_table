@@ -46,6 +46,102 @@ def default_dest():
 
 
 # ---------------------------------------------------------------------------
+# 古い「インストール前の控え」の片付け（2026-12-17 ゆうさん: PCの空きが溜まって遠隔作業が止まった）
+# ---------------------------------------------------------------------------
+
+BACKUP_BEFORE_GLOB = "ND287_backup_before_install_*"
+BACKUP_KEEP = 2                               # PCに残す数（新しい順）
+LOW_DISK_BYTES = 3 * 1024 ** 3                # これより空きが少なければ入れた報告に出す
+
+
+def _tree_files(root):
+    out = {}
+    for r, _d, files in os.walk(root):
+        for f in files:
+            p = Path(r) / f
+            out[str(p.relative_to(root))] = p.stat().st_size
+    return out
+
+
+def _tree_size(root):
+    return sum(_tree_files(root).values())
+
+
+def _mb(n):
+    return f"{n / 1024 ** 2:,.0f} MB"
+
+
+def prune_install_backups(docs=None, shared_root=None, *, keep=BACKUP_KEEP, pc=None, reachable=None,
+                          shared_enabled=True):
+    """Documents の「インストール前の控え」を新しい順に keep 個だけ残し、古いものは共有サーバーへ移す。
+
+    共有の控え\\インストール前の控え\\<PC名>\\ へ写し、**写せたこと（ファイル名と大きさが全部一致）を確かめてから**
+    PC側を消す。共有につながらない・写せない・確かめが合わないときは、消さずに知らせる。
+    返り値は報告の行（何も無ければ空）。"""
+    docs = Path(docs) if docs else Path.home() / "Documents"
+    try:
+        found = sorted((d for d in docs.glob(BACKUP_BEFORE_GLOB) if d.is_dir()),
+                       key=lambda d: (d.stat().st_mtime, d.name), reverse=True)
+    except OSError as e:
+        return [f"インストール前の控えを調べられませんでした: {e}"]
+    old = found[keep:]
+    if not old:
+        return []
+    total = sum(_tree_size(d) for d in old)
+    head = f"古いインストール前の控え {len(old)} 個（約 {_mb(total)}）"
+    if not shared_enabled or not shared_root:
+        return [head + "は、共有サーバーを使わない設定なので移せません。消していません"]
+    from . import shared_sync
+    reach = reachable or shared_sync.reachable
+    if not reach(shared_root):
+        return [head + "は、共有サーバーにつながらないので移せません。消していません（つながったときの次の入れ直しで移します）"]
+    pc = pc or shared_sync.pc_name()
+    dest_root = Path(shared_root) / "控え" / "インストール前の控え" / pc
+    moved, failed = 0, []
+    for d in old:
+        try:
+            dest = dest_root / d.name
+            if not dest.exists():
+                shutil.copytree(d, dest)
+            if _tree_files(d) != _tree_files(dest):
+                failed.append(f"{d.name}（写した中身が合いません）")
+                continue
+            shutil.rmtree(d)
+            moved += 1
+        except OSError as e:
+            failed.append(f"{d.name}（{e}）")
+    lines = []
+    if moved:
+        lines.append(f"{head}のうち {moved} 個を共有サーバーへ移しました（{dest_root}）。PCには新しい {keep} 個だけ残しています")
+    if failed:
+        lines.append("移せなかったもの（PCに残してあります。消していません）: " + "・".join(failed))
+    return lines
+
+
+def disk_note(path, low=LOW_DISK_BYTES):
+    try:
+        free = shutil.disk_usage(path).free
+    except OSError:
+        return ""
+    if free < low:
+        return f"⚠ このPCの空きが少なくなっています（残り {_mb(free)}）。遠隔作業やアプリの保存が止まる前に、いらないファイルを移すか消してください"
+    return ""
+
+
+def _shared_from_settings(dst):
+    """入れ先の settings.json から共有の場所と使うかを読む（無ければ既定）。"""
+    from . import settings as S
+    root, enabled = S.DEFAULTS.get("shared_root", ""), True
+    try:
+        d = json.loads((Path(dst) / "settings.json").read_text(encoding="utf-8"))
+        root = str(d.get("shared_root") or root)
+        enabled = bool(d.get("shared_enabled", True))
+    except (OSError, ValueError):
+        pass
+    return root, enabled
+
+
+# ---------------------------------------------------------------------------
 # 写す
 # ---------------------------------------------------------------------------
 
@@ -280,7 +376,8 @@ def shortcut_places():
 # 全体
 # ---------------------------------------------------------------------------
 
-def install(src, dst=None, *, roots=None, shortcuts=True, make_shortcut=None):
+def install(src, dst=None, *, roots=None, shortcuts=True, make_shortcut=None, prune=False,
+            docs_dir=None, shared_root=None, shared_enabled=True, reachable=None):
     """src（配布セットの app\\）を dst に入れる。報告の行を返す。失敗は InstallError。"""
     src = Path(src)
     dst = Path(dst) if dst else default_dest()
@@ -321,6 +418,17 @@ def install(src, dst=None, *, roots=None, shortcuts=True, make_shortcut=None):
                 lines.append(f"ショートカットを作れませんでした（{place}）: {e}")
         if made:
             lines.append("ショートカット: デスクトップ・スタートメニューの「ND287分割測定」と「ND287分割測定（練習）」")
+    if prune:                                            # 古いインストール前の控えを共有へ移す（失敗しても入れた結果は変えない）
+        try:
+            if shared_root is None:
+                shared_root, shared_enabled = _shared_from_settings(dst)
+            lines += prune_install_backups(docs_dir, shared_root, reachable=reachable,
+                                           shared_enabled=shared_enabled)
+        except Exception as e:                           # noqa: BLE001
+            lines.append(f"古いインストール前の控えの片付けでエラー: {e}（消していません）")
+        note = disk_note(dst)
+        if note:
+            lines.append(note)
     head = f"ND287 分割測定アプリを{'更新しました' if update else '入れました'}。\n場所: {dst}"
     return [head] + lines
 
@@ -376,7 +484,7 @@ def main(argv=None):
     text, ok = "", False
     for _attempt in range(10):                           # 閉じた直後は exe がまだ放されていないことがある
         try:
-            text, ok = "\n".join(install(src, dst)), True
+            text, ok = "\n".join(install(src, dst, prune=True)), True
             break
         except InstallError as e:
             text, ok = f"入れられませんでした。\n\n{e}", False

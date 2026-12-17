@@ -103,7 +103,8 @@ class TiltCenterUi(unittest.TestCase):
         dlg.cmb_axis.setCurrentIndex(dlg.cmb_axis.findText("A"))
         self.assertIn("A10.0008", dlg.txt.toPlainText())
         dlg.sp_no.setValue(100)                              # 測定プログラムの番号とは重ならない
-        self.assertNotIn("O0100", dlg.txt.toPlainText())
+        self.assertIn("別の番号", dlg.txt.toPlainText())      # 番号が重なるときはプログラムを出さない
+        self.assertNotIn("G91", dlg.txt.toPlainText())
         self.assertLessEqual(dlg.minimumSizeHint().width(), 1024)
         self.assertLessEqual(dlg.minimumSizeHint().height(), 768)
 

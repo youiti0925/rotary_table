@@ -250,3 +250,82 @@ class TestErrors(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPruneInstallBackups(unittest.TestCase):
+    """古い「インストール前の控え」は新しい2つだけ残し、残りを共有へ移す。移せなければ消さない。"""
+
+    def setUp(self):
+        import tempfile
+        self.t = tempfile.TemporaryDirectory()
+        self.docs = Path(self.t.name) / "Documents"
+        self.shared = Path(self.t.name) / "shared"
+        self.docs.mkdir()
+        self.shared.mkdir()
+        import os
+        import time
+        for i in range(5):
+            d = self.docs / f"ND287_backup_before_install_2026121{i}_0900"
+            (d / "測定データ").mkdir(parents=True)
+            (d / "測定データ" / "a.csv").write_text("x" * (10 + i), encoding="utf-8")
+            (d / "settings.json").write_text("{}", encoding="utf-8")
+            t = time.time() - (5 - i) * 100
+            os.utime(d, (t, t))
+        (self.docs / "ほかのフォルダ").mkdir()
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def names(self):
+        return sorted(p.name for p in self.docs.glob("ND287_backup_before_install_*"))
+
+    def test_keeps_newest_two_and_moves_rest_after_verifying(self):
+        from nd287_app import install as I
+        lines = I.prune_install_backups(self.docs, self.shared, pc="PC1", reachable=lambda r: True)
+        self.assertEqual(self.names(), ["ND287_backup_before_install_20261213_0900",
+                                        "ND287_backup_before_install_20261214_0900"])
+        moved = sorted(p.name for p in (self.shared / "控え" / "インストール前の控え" / "PC1").iterdir())
+        self.assertEqual(len(moved), 3)
+        self.assertTrue((self.docs / "ほかのフォルダ").is_dir())
+        self.assertIn("3 個を共有サーバーへ移しました", "\n".join(lines))
+
+    def test_unreachable_shared_deletes_nothing_and_says_so(self):
+        from nd287_app import install as I
+        lines = I.prune_install_backups(self.docs, self.shared, reachable=lambda r: False)
+        self.assertEqual(len(self.names()), 5)
+        self.assertIn("消していません", "\n".join(lines))
+
+    def test_copy_mismatch_keeps_local(self):
+        from nd287_app import install as I
+        import shutil
+        real = shutil.copytree
+
+        def bad(src, dst, *a, **k):                 # 写したつもりで1ファイル足りない
+            real(src, dst, *a, **k)
+            if Path(dst).name.startswith("ND287_backup"):      # copytree は中のフォルダにも自分を呼ぶ
+                next(Path(dst).rglob("a.csv")).unlink()
+        shutil.copytree = bad
+        try:
+            lines = I.prune_install_backups(self.docs, self.shared, pc="PC1", reachable=lambda r: True)
+        finally:
+            shutil.copytree = real
+        self.assertEqual(len(self.names()), 5)
+        self.assertIn("合いません", "\n".join(lines))
+
+    def test_shared_not_used_setting_deletes_nothing(self):
+        from nd287_app import install as I
+        I.prune_install_backups(self.docs, self.shared, shared_enabled=False, reachable=lambda r: True)
+        self.assertEqual(len(self.names()), 5)
+
+    def test_nothing_to_do_when_two_or_fewer(self):
+        from nd287_app import install as I
+        for n in self.names()[:3]:
+            import shutil
+            shutil.rmtree(self.docs / n)
+        self.assertEqual(I.prune_install_backups(self.docs, self.shared, reachable=lambda r: True), [])
+
+    def test_install_does_not_prune_unless_asked(self):
+        # install() の既定は片付けをしない（試験や他の呼び出しが実際の Documents に触らない）
+        import inspect
+        from nd287_app import install as I
+        self.assertFalse(inspect.signature(I.install).parameters["prune"].default)

@@ -53,6 +53,7 @@ from . import axis_gate
 from .pcorr import apply_compensation, compensation_table, zeroed_wheel_series
 from .bs_format import (SECTION_TO_SERIES, data_to_doc, doc_to_data, load_bs,
                         save_bs, unpack_dms)
+from . import tilt_center
 from .ks_format import (
     data_to_doc as ks_data_to_doc,
     doc_to_data as ks_doc_to_data,
@@ -15086,6 +15087,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "型式を1つ入れると、回転・傾斜 × モーター・駆動装置・フルクロの登録の有無と、測る予定を1枚で見られます（「まだ」を押すと登録へ）"),
             ("今までの登録（ユーザー条件CSV・古い）…", self.show_condition_editor,
              "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見たり直したりします。種類別の登録が無い型式だけ、こちらの値が入ります"),
+            ("一般精度: ±90°へ送る（センタハイト用）…", self.show_tilt_center,
+             "保存済みの傾斜分割の結果から、+90°/-90°にきれいに止まる送り量とプログラムを出し、機械へ送って1つずつ動かします"),
             ("ピッチエラー補正…", self.show_pitch_correction,
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
             ("保存した作業の記録を見る…", self.show_work_record,
@@ -19537,6 +19540,8 @@ class MainWindow(QtWidgets.QMainWindow):
             # 補正前/後のボタンでは変えない（2026-12-05 利用者: 画面と保存の数字がずれていた。
             # 決まりは 2026-06-11 に 261166ITY の旧アプリの画面の数字 12 個と合わせたもの）
             extra.append(("― 任意誤差（精度=H+W・保存と同じ）―", self.tilt_accuracy_rows()))
+            # センタハイト（テコ式）用: 0°をCWで寄せた所からの、±90°の量（CWの行だけ）
+            extra.append(("― センタハイト用 ±90° ―", tilt_center.result_rows(self.data)))
         self._render_accuracy_tables(devs, extra=extra)
 
         # バックラッシ表（主点精度・任意誤差は上の精度表へ）
@@ -20651,6 +20656,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 "測定者": self.e_operator.text().strip(),
                 "温度": self.e_temp.text().strip()}
         Iso230Dialog(self, stats, meta).exec()
+
+    def show_tilt_center(self):
+        from .tilt_center_ui import TiltCenterDialog
+        data = self.data if (self.is_tilt() and self.data.get("wheel_cw")) else None
+        # 傾斜の軸: 機械につないで決まっているときだけ初期値にする（決まっていなければ空）
+        axes = getattr(self, "_decided_axes", {}) or {}
+        axis = next((v for k, v in axes.items() if "傾斜" in str(k)), "")
+        TiltCenterDialog(self, data=data, axis=axis, settings=self.settings).exec()
 
     def show_pitch_correction(self):
         """ピッチエラー補正（提出用）ダイアログを開く（分割のホイールデータが必要）"""

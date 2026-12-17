@@ -215,6 +215,8 @@ class FakeFwlib:
         self.m = machine or FakeMachine(scenario)
         self.sc = self.m.scenario
         self.calls = []                 # (関数名, 要約)
+        self.pmc_writes = []            # pmc_wrpmcrng で書いた (区分, 番号, 値)
+        self.start_polls = 0
         self.count = 0
         self.handle = None
         self.connect_tries = 0
@@ -313,8 +315,28 @@ class FakeFwlib:
         ref._obj.value = 7
         return 0
 
+    def _pmc_wrpmcrng(self, h, length, buf):
+        """ST を1回書く試験用。scenario: st_ignored=ラダーが上書きして入らない・start_polls=動いている状態を返す回数"""
+        raw = bytes(buf.raw)
+        adr, _dt, s, e = struct.unpack("<hhHH", raw[:8])
+        area = {0: "G", 1: "F", 2: "Y", 3: "X"}[adr]
+        value = raw[8]
+        self.pmc_writes.append((area, s, value))
+        if self.sc.get("st_ignored"):
+            return 0
+        self.m.pmc[(area, s)] = value
+        if (area, s) == ("G", 7) and value & 4:
+            self.start_polls = int(self.sc.get("start_polls", 2))
+        return 0
+
     def _cnc_statinfo(self, h, arr):
         order = ("hdck", "tmmode", "aut", "run", "motion", "mstb", "emergency", "alarm", "edit")
+        if getattr(self, "start_polls", 0) > 0:
+            self.start_polls -= 1
+            vals = dict(self.m.status, run=3, motion=1)
+            for i, k in enumerate(order):
+                arr[i] = vals[k]
+            return 0
         for i, k in enumerate(order):
             arr[i] = self.m.status[k]
         return 0

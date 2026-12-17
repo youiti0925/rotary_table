@@ -37,7 +37,69 @@ def runner(seq, configured=True, press_ok=True):
     return r, cl, pressed
 
 
+class FocasStub(Stub):
+    def __init__(self, seq, start_result=None, start_error=None):
+        super().__init__(seq)
+        self.start_result, self.start_error = start_result, start_error
+        self.started_args = None
+
+    def call(self, cmd, args=None):
+        if cmd == "cycle_start":
+            self.calls.append(cmd)
+            self.started_args = args
+            if self.start_error:
+                raise RuntimeError(self.start_error)
+            return self.start_result
+        return super().call(cmd, args)
+
+
+def focas_runner(client):
+    c = Clock()
+    pressed = []
+    r = R.Runner(client, {}, method="focas", press=lambda s: (pressed.append(1) or True, "x"),
+                 configured=lambda s: True, sleep=c.sleep, clock=c.now)
+    return r, pressed
+
+
 class RunnerTest(unittest.TestCase):
+    def test_focas_start_ok_does_not_press_bot(self):
+        from nd287_app import focas_helper as H
+        cl = FocasStub([st(), st(run=3), st(run=2), st(run=2)],
+                       start_result={"started": True, "seen_on": True, "address": "G0007.2"})
+        r, pressed = focas_runner(cl)
+        res = r.step()
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["mode"], "focas")
+        self.assertEqual(pressed, [])
+        self.assertEqual(cl.started_args["confirm"], H.CYCLE_START_CONFIRM)
+        self.assertNotIn("cnc_start", cl.calls)
+
+    def test_focas_not_effective_falls_back_to_manual_not_bot(self):
+        cl = FocasStub([st(), st(run=3), st(run=2), st(run=2)],
+                       start_result={"started": False, "seen_on": False, "address": "G0007.2"})
+        r, pressed = focas_runner(cl)
+        res = r.step()
+        self.assertEqual(res["mode"], "manual")
+        self.assertIn("起動ボタンを押してください", res["note"])
+        self.assertIn("上書き", res["note"])
+        self.assertEqual(pressed, [])
+
+    def test_focas_error_falls_back_to_manual(self):
+        cl = FocasStub([st(), st(run=3), st(run=2), st(run=2)], start_error="起動しません: 非常停止中です")
+        r, _ = focas_runner(cl)
+        res = r.step()
+        self.assertEqual(res["mode"], "manual")
+        self.assertIn("非常停止", res["note"])
+
+    def test_manual_method_never_presses(self):
+        c = Clock()
+        pressed = []
+        cl = Stub([st(), st(run=3), st(run=2), st(run=2)])
+        r = R.Runner(cl, {}, method="manual", press=lambda s: (pressed.append(1) or True, ""),
+                     configured=lambda s: True, sleep=c.sleep, clock=c.now)
+        self.assertTrue(r.step()["ok"])
+        self.assertEqual(pressed, [])
+
     def test_bot_press_then_started_then_stopped(self):
         r, cl, pressed = runner([st(), st(), st(run=3, motion=1), st(run=3, motion=1), st(run=2), st(run=2)])
         res = r.step()

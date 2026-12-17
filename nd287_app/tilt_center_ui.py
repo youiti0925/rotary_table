@@ -144,6 +144,17 @@ class TiltCenterDialog(QtWidgets.QDialog):
         self.lbl_axis_warn = self._label("傾斜の軸を動かします。回転の軸と取り違えないでください。")
         self.lbl_axis_warn.setStyleSheet(RED)
         bl.addWidget(self.lbl_axis_warn)
+        rm = QtWidgets.QHBoxLayout()
+        rm.addWidget(QtWidgets.QLabel("起動のしかた"))
+        self.cmb_method = QtWidgets.QComboBox()
+        self.cmb_method.addItem("SwitchBot で起動ボタンを押す", "bot")
+        self.cmb_method.addItem("FOCAS で起動の信号(ST)を出す（実機未確認）", "focas")
+        self.cmb_method.addItem("人が起動ボタンを押す", "manual")
+        self.cmb_method.setToolTip("SwitchBot が未設定・押せないときは、自動で「人が押す」に落ちます。"
+                                   "FOCAS はラダーが信号を上書きする機械では効かないことがあります（そのときも人が押す形に落ちます）")
+        self.cmb_method.currentIndexChanged.connect(self._method_changed)
+        rm.addWidget(self.cmb_method, 1)
+        bl.addLayout(rm)
         r2 = QtWidgets.QHBoxLayout()
         self.step_btns = []
         for n, name in enumerate(tilt_center_run.STEP_LABELS):
@@ -305,6 +316,30 @@ class TiltCenterDialog(QtWidgets.QDialog):
         FocasProgramSendDialog(self, self.settings, fanuc.nc_bytes(text, eob), eob,
                                machine="", auto=True).exec()
 
+    def _method(self):
+        return self.cmb_method.currentData() or "bot"
+
+    def _method_changed(self, *_):
+        self._focas_ok = False                      # 選び直したら、FOCAS の許可は取り直す
+        if self.runner is not None:
+            self.runner.method = self._method()
+
+    def _confirm_focas(self):
+        """FOCAS で ST を書く前に、人の許可を取る（実機でまだ試していないため、押すたびではなく最初の1回）。"""
+        if self._method() != "focas" or getattr(self, "_focas_ok", False):
+            return True
+        ok = QtWidgets.QMessageBox.question(
+            self, "FOCAS で起動の信号を出す",
+            "PCから機械の起動の信号（ST・既定 G0007.2）を1回だけ入れて戻します。\n\n"
+            "・この機能は実機でまだ試していません。ラダーによっては効かないことがあります"
+            "（効かなければ、人が起動ボタンを押す形に落ちます）。\n"
+            "・機械の前で、動かして安全なこと（人・測定器・取り付けた物）を確かめてから進めてください。\n\n"
+            "この方法で動かしてよいですか？",
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No) == QtWidgets.QMessageBox.Yes
+        self._focas_ok = ok
+        return ok
+
     def _press_step(self, k):
         if self.runner is None or k != self._next:
             return
@@ -316,7 +351,10 @@ class TiltCenterDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
                 QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
             return
+        if not self._confirm_focas():
+            return
         runner = self.runner
+        runner.method = self._method()
 
         def work(say):
             return runner.step(progress=say)

@@ -23,8 +23,10 @@ from fake_fwlib import FakeFwlib, FakeMachine    # noqa: E402
 
 # 書く関数で一覧に入れてよいのは cnc_wrparam（パラメータ1件）だけ。
 # 削除・プログラム書込・運転開始・PMC・マクロ書込・サーチ系は、一覧に入れない
+# （pmc_wrpmcrng は 2026-12-17 から cycle_start だけのために一覧に入れた。ほかから呼ばないことは
+#   TestCycleStart.test_pmc_write_only_in_cycle_start が見張る）
 FORBIDDEN = ("cnc_start", "cnc_search", "cnc_wrmacro", "cnc_delete", "cnc_wrpmcrng",
-             "pmc_wrpmcrng", "pmc_wrpmcrng2", "cnc_wrtofs", "cnc_pdf_rename",
+             "pmc_wrpmcrng2", "cnc_wrtofs", "cnc_pdf_rename",
              "cnc_setpath", "cnc_cyclestart", "cnc_reset", "cnc_wrpitchdata")
 
 
@@ -75,11 +77,12 @@ class TestApi(unittest.TestCase):
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,
-                         {"cnc_wrparam", "cnc_wrpitchr", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
+                         {"cnc_wrparam", "cnc_wrpitchr", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del",
+                          "pmc_wrpmcrng"})  # pmc_wrpmcrng: 2026-12-17 サイクルスタート(ST)を1回入れて戻す cycle_start だけ  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
         for bad in FORBIDDEN:
             self.assertNotIn(bad, H.ALLOWED_FUNCS)
         for bad in ("cnc_wrparam2", "cnc_wrpmcrng",
-                    "cnc_wrmacro", "cnc_start", "pmc_wrpmcrng"):
+                    "cnc_wrmacro", "cnc_start"):
             self.assertNotIn(bad, H.ALLOWED_FUNCS)
         self.assertEqual(sorted(H.ALLOWED_FUNCS), sorted(set(H.ALLOWED_FUNCS)))
         import re
@@ -95,7 +98,7 @@ class TestApi(unittest.TestCase):
     def test_unlisted_function_cannot_be_fetched(self):
         lib = FakeFwlib()
         api = H.Api(lib)
-        for name in ("cnc_start", "pmc_wrpmcrng", "cnc_search", "cnc_wrmacro"):
+        for name in ("cnc_start", "cnc_search", "cnc_wrmacro"):
             with self.assertRaises(AttributeError):
                 getattr(api, name)
         self.assertEqual(lib.called("cnc_start"), 0)
@@ -569,7 +572,7 @@ class TestRobustness(unittest.TestCase):
             r = hp.handle(msg, lambda x: None)
             self.assertFalse(r["ok"], msg)
         # 書く命令は param_write と prog_write だけ。削除・運転開始の命令名は存在しない
-        for cmd in ("prog_delete", "start", "cycle_start", "macro_write",
+        for cmd in ("prog_delete", "start", "macro_write",
                     "pmc_write", "param_write_file"):
             r = hp.handle({"id": 1, "cmd": cmd}, lambda x: None)
             self.assertEqual(r["error"]["kind"], "bad_args", cmd)
@@ -800,6 +803,80 @@ class TestRealBehaviourFixes(unittest.TestCase):
         from nd287_app import focas_client as C
         self.assertGreater(C.DEFAULT_TIMEOUTS["prog_read"], H.PROG_READ_LIMIT)
         self.assertGreater(C.DEFAULT_TIMEOUTS["param_dump"], H.PARAM_DUMP_LIMIT)
+
+
+class TestCycleStart(unittest.TestCase):
+    """cycle_start: ST を1回入れて戻す。確認の印が無ければ何も書かない。偽物の機械だけ（実機は未確認）。"""
+
+    SC = {"status": {"aut": 1}}
+
+    def test_without_confirm_nothing_is_written(self):
+        lib, hp, run = connected(self.SC)
+        r = hp.handle({"id": 9, "cmd": "cycle_start", "args": {}}, lambda x: None)
+        self.assertEqual(r["error"]["kind"], "bad_args")
+        r = hp.handle({"id": 9, "cmd": "cycle_start", "args": {"confirm": "yes"}}, lambda x: None)
+        self.assertEqual(r["error"]["kind"], "bad_args")
+        self.assertEqual(lib.called("pmc_wrpmcrng"), 0)
+
+    def test_pulse_on_then_off_and_started(self):
+        lib, hp, run = connected(dict(self.SC, pmc={("G", 7): 0b0100_0001}))
+        r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertTrue(r["seen_on"])
+        self.assertTrue(r["started"])
+        self.assertEqual(r["address"], "G0007.2")
+        # 入れる(bit2が立つ)→戻す。ほかのビット(0b0100_0001)は触らない
+        self.assertEqual([w[2] for w in lib.pmc_writes], [0b0100_0101, 0b0100_0001])
+        self.assertEqual(lib.called("cnc_start"), 0)
+
+    def test_ladder_overwrites_means_not_started_and_says_so(self):
+        lib, hp, run = connected(dict(self.SC, st_ignored=True))
+        r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0)
+        self.assertFalse(r["seen_on"])
+        self.assertFalse(r["started"])
+        self.assertEqual(lib.pmc_writes[-1][2] & 4, 0)       # 最後は ST を戻してある
+
+    def test_refuses_when_not_ready(self):
+        for st in ({"aut": 0}, {"aut": 1, "emergency": 1}, {"aut": 1, "alarm": 1},
+                   {"aut": 1, "run": 3}, {"aut": 1, "motion": 1}):
+            lib, hp, run = connected({"status": st})
+            r = hp.handle({"id": 5, "cmd": "cycle_start",
+                           "args": {"confirm": H.CYCLE_START_CONFIRM}}, lambda x: None)
+            self.assertFalse(r["ok"], st)
+            self.assertEqual(r["error"]["kind"], "not_ready", st)
+            self.assertEqual(lib.called("pmc_wrpmcrng"), 0, st)
+
+    def test_refuses_when_st_already_on(self):
+        lib, hp, run = connected(dict(self.SC, pmc={("G", 7): 4}))
+        r = hp.handle({"id": 5, "cmd": "cycle_start",
+                       "args": {"confirm": H.CYCLE_START_CONFIRM}}, lambda x: None)
+        self.assertEqual(r["error"]["kind"], "not_ready")
+        self.assertEqual(lib.called("pmc_wrpmcrng"), 0)
+
+    def test_bad_address_is_refused(self):
+        lib, hp, run = connected(self.SC)
+        for bad in ({"byte": -1}, {"bit": 8}, {"hold": 9}, {"wait": 99}):
+            r = hp.handle({"id": 5, "cmd": "cycle_start",
+                           "args": dict(bad, confirm=H.CYCLE_START_CONFIRM)}, lambda x: None)
+            self.assertEqual(r["error"]["kind"], "bad_args", bad)
+        self.assertEqual(lib.called("pmc_wrpmcrng"), 0)
+
+    def test_pmc_write_only_in_cycle_start(self):
+        import ast
+        tree = ast.parse(Path(H.__file__).read_text(encoding="utf-8"))
+        owners = set()
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef):
+                for n in ast.walk(fn):
+                    if isinstance(n, ast.Attribute) and n.attr == "pmc_wrpmcrng":
+                        owners.add(fn.name)
+        self.assertEqual(owners, {"_pmc_write_g_byte"})
+        callers = set()
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef):
+                for n in ast.walk(fn):
+                    if isinstance(n, ast.Attribute) and n.attr == "_pmc_write_g_byte":
+                        callers.add(fn.name)
+        self.assertEqual(callers, {"cmd_cycle_start"})
 
 
 class TestAllowListWatch(unittest.TestCase):

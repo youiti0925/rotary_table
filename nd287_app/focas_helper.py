@@ -33,7 +33,10 @@ PROTO = 1
 
 # 呼べる DLL 関数の一覧。ここに無い名前は取り出せない。
 # 書く関数は cnc_wrparam と、プログラム書込の cnc_dwnstart4・cnc_download4・cnc_dwnend4・cnc_pdf_del だけ。
-# cnc_start・pmc_wrpmcrng・cnc_search・cnc_wrmacro などは入れない（試験が見張る）。
+# cnc_start・cnc_search・cnc_wrmacro などは入れない（試験が見張る）。
+# pmc_wrpmcrng は「サイクルスタートの信号（ST）を1回だけ入れて戻す」cycle_start 命令のためだけに入れた
+# （2026-12-16 ゆうさん「FOCASでもいいよ」。2026-12-17 センタハイトの1つずつ動かす用。実機は未確認）。
+# ほかの命令からは呼ばない（試験が見張る）。
 ALLOWED_FUNCS = (
     "cnc_allclibhndl3", "cnc_freelibhndl",
     "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
@@ -45,8 +48,10 @@ ALLOWED_FUNCS = (
     "cnc_rdproginfo", "cnc_rdpdf_subdir", "cnc_rdpdf_alldir",
     "cnc_upstart4", "cnc_upload4", "cnc_upend4",
     "cnc_rdparainfo", "cnc_rdparam",
-    # PMC の信号を読むだけ（軸取り外しのスイッチ G0124・F0110。2026-12-05）。書く pmc_wrpmcrng は入れない
+    # PMC の信号を読む（軸取り外しのスイッチ G0124・F0110。2026-12-05）
     "pmc_rdpmcrng",
+    # PMC の書き。使うのは cycle_start（ST を1回入れて戻す）だけ。2026-12-17。実機未確認
+    "pmc_wrpmcrng",
     "cnc_wrparam",
     # ピッチ誤差補正データの読み・書き（FOCAS 関数 cnc_rdpitchinfo / cnc_rdpitchr / cnc_wrpitchr。
     # 出典 https://www.inventcom.net/fanuc-focas-library/ncdata/cnc_wrpitchr 。実機（23号機）では未確認 2026-12-14）
@@ -98,6 +103,7 @@ ALARM_PREFIX = {0: "SW", 1: "PW", 2: "IO", 3: "PS", 4: "OT", 5: "OH",
                 6: "SV", 7: "SR", 8: "MC", 9: "SP", 10: "DS"}
 
 DEFAULT_FAMILIES = {"31": "31i"}
+CYCLE_START_CONFIRM = "CYCLE_START_ST"   # cycle_start を呼ぶ側が付ける確認の印（付けなければ何も書かない）
 PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書）
 DLL_NAME = "Fwlib32.dll"
 DLL_SEARCH = (r"C:\Program Files (x86)\FANUC SERVO GUIDE", r"C:\Windows\SysWOW64")
@@ -1143,6 +1149,78 @@ class Helper:
         data = list(buf.raw[8:8 + n])
         return {"area": area, "start": s, "end": e, "bytes": data}
 
+    def _pmc_read_byte(self, byte):
+        buf = ctypes.create_string_buffer(16)
+        self.check("pmc_rdpmcrng", self.read_rc(
+            "pmc_rdpmcrng", self.h, ctypes.c_short(PMC_AREAS["G"]), ctypes.c_short(0),
+            ctypes.c_ushort(byte), ctypes.c_ushort(byte), ctypes.c_ushort(9), buf))
+        return buf.raw[8]
+
+    def _pmc_write_g_byte(self, byte, value):
+        """G 信号の1バイトを書く（pmc_wrpmcrng。cycle_start からだけ呼ぶ）。IODBPMC: 型2つ・開始・終了・データ。"""
+        buf = ctypes.create_string_buffer(
+            struct.pack("<hhHH", PMC_AREAS["G"], 0, byte, byte) + bytes([value & 0xFF]), 28)
+        for _ in range(5):
+            rc = self.api.pmc_wrpmcrng(self.h, ctypes.c_ushort(9), buf)
+            if rc != RC_BUSY:
+                break
+            self.sleep(0.1)
+        self.check("pmc_wrpmcrng", rc)
+
+    def cmd_cycle_start(self, a, emit):
+        """サイクルスタートの信号（ST。既定 G0007.2）を1回だけ入れて戻し、動き出したかを読む。
+        cnc_start は使わない（決まり）。ゆうさん 2026-12-16「FOCASでもいいよ」。**実機は未確認**:
+        ラダーが操作盤のキーで ST を上書きしている機械では、ここで書いても動かないことがある（その場合は
+        seen_on=false・started=false で返し、起動しなかったと分かるようにする）。
+        呼ぶ側（アプリ）は、設定で許可したうえで、人が機械の前で押した確認のあとにだけ呼ぶ。
+        確認の印（confirm）が違えば何も書かない。"""
+        if a.get("confirm") != CYCLE_START_CONFIRM:
+            raise FocasError("bad_args", message="確認の印がありません。起動しません")
+        try:
+            byte, bit = int(a.get("byte", 7)), int(a.get("bit", 2))
+            hold, wait = float(a.get("hold", 0.5)), float(a.get("wait", 5.0))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="起動の信号の指定が正しくありません")
+        if not (0 <= byte <= 9999 and 0 <= bit <= 7 and 0.2 <= hold <= 2.0 and 1.0 <= wait <= 15.0):
+            raise FocasError("bad_args", message="起動の信号の指定が範囲の外です")
+        self.need_handle()
+        v = self.cmd_status({}, emit)["values"]
+        why = []
+        if v["emergency"] != 0:
+            why.append("非常停止中です")
+        if v["alarm"] == 1:
+            why.append("アラームが出ています")
+        if v["run"] == 3 or v["motion"] == 1:
+            why.append("機械が動いています")
+        if v["aut"] != 1:
+            why.append("モードがメモリ（MEM）ではありません")
+        if why:
+            raise FocasError("not_ready", message="起動しません: " + "・".join(why))
+        mask = 1 << bit
+        before = self._pmc_read_byte(byte)
+        if before & mask:
+            raise FocasError("not_ready", message="起動の信号がもう入っています。起動しません")
+        seen_on = False
+        try:
+            self._pmc_write_g_byte(byte, before | mask)
+            seen_on = bool(self._pmc_read_byte(byte) & mask)
+            self.sleep(hold)
+        finally:
+            cur = self._pmc_read_byte(byte)           # 戻す前に読み直す（ほかのビットは触らない）
+            self._pmc_write_g_byte(byte, cur & ~mask)
+        started = False
+        t0 = self.clock()
+        while True:
+            st = self.cmd_status({}, emit)["values"]
+            if st["run"] == 3 or st["motion"] == 1:
+                started = True
+                break
+            if self.clock() - t0 >= wait:
+                break
+            self.sleep(0.2)
+        return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started,
+                "status": st}
+
     def cmd_prog_number(self, a, emit):
         """いま呼び出してあるプログラム番号を読むだけ（cnc_rdprgnum。ODBPRO: short dummy[2]・long data（実行中）・long mdata（メイン））。
         はじめてモードの「プログラムを呼び出す」が済んだかを、機械から確かめるために使う。読むだけ。
@@ -1159,6 +1237,7 @@ class Helper:
 
     COMMANDS = {
         "pmc_read": cmd_pmc_read,
+        "cycle_start": cmd_cycle_start,
         "prog_number": cmd_prog_number,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,

@@ -1271,3 +1271,14 @@ FTP サーバー画面と同じく「上から順に ① → ② → ③」で�
 1. describe_result（focas_ops.py:1141 付近）: 開き直したジョブの「書いていないのに変わっていた番号」の件数が、保存した `unexpected_count` ではなく切ったあとの件数（最大200）で出る。
 2. describe_pending_job（focas_ops.py:1042 付近）: 照合が通信エラーでできなかっただけのときも「照合で合わない所がありました」と出る。
 3. describe_result（focas_ops.py:1131-1143）: 書込ジョブ.json の verify が壊れて `checked` などが欠けると KeyError（手で壊したときだけ。推測）。
+
+
+## 追記 2026-12-17: 運転開始（サイクルスタートの信号）だけ解禁
+
+- ゆうさん 12-16「FOCASでもいいよ」→ 12-17「起動ボタンはPCから行けるんじゃないの？」。方針4（運転開始はFOCASでやらない）を、次の形にだけ緩めた。
+- `focas_helper.cmd_cycle_start`: サイクルスタートの信号 ST（既定 G0007.2）を `pmc_wrpmcrng` で**1回入れて戻す**。`cnc_start`・`cnc_search`・`cnc_wrmacro` は今までどおり入れない。
+  - 確認の印（`CYCLE_START_CONFIRM`）が無ければ何も書かない。MEM・非常停止なし・アラームなし・動いていない・ST が既に入っていない、を読んで確かめてから書く。
+  - 書いたあと必ず戻す（戻す前に読み直し、ほかのビットは触らない）。入ったか（`seen_on`）・動き出したか（`started`）を返す。
+  - `pmc_wrpmcrng` を呼べるのは `_pmc_write_g_byte` だけ、それを呼べるのは `cmd_cycle_start` だけ（`tests/test_focas_helper.py::TestCycleStart` が見張る）。
+- 呼ぶのはセンタハイト用の窓（`tilt_center_ui`・`tilt_center_run`）だけ。起動のしかたを SwitchBot／FOCAS／人 から選び、FOCAS は選んだとき人の許可（確認の窓）を取る。
+- **実機は未確認**。ラダーが操作盤のキーで ST を上書きしている機械では効かない（そのときは `seen_on=false`・`started=false` で返り、人が起動ボタンを押す形に落ちる）。ST のアドレスは機種で違うことがあるので、設定 `focas_st_byte`・`focas_st_bit` で変えられる。

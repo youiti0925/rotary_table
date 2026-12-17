@@ -32,7 +32,8 @@ class TiltCenterDialog(QtWidgets.QDialog):
     def __init__(self, parent=None, data=None, axis="", settings=None, client_factory=None):
         super().__init__(parent)
         self.setWindowTitle("一般精度: ±90°へ送る（センタハイト用）")
-        self.resize(900, 700)
+        from .gui import fit_to_screen              # 画面に収まる大きさで開く（150%表示の 1280x672 でも切れない）
+        fit_to_screen(self, 900, 700)
         self.data = data
         self.settings = settings if settings is not None else {}
         self._client_factory = client_factory
@@ -65,7 +66,7 @@ class TiltCenterDialog(QtWidgets.QDialog):
         row.addWidget(self.b_now)
         row.addStretch(1)
         lay.addLayout(row)
-        self.lbl = QtWidgets.QLabel("結果が選ばれていません")
+        self.lbl = QtWidgets.QLabel("結果: 今の測定結果" if data else "結果が選ばれていません")
         lay.addWidget(self.lbl)
 
         form = QtWidgets.QHBoxLayout()

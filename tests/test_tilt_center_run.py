@@ -17,6 +17,9 @@ def st(run=1, motion=0, aut=1, emergency=0, alarm=0):
     return dict(run=run, motion=motion, aut=aut, emergency=emergency, alarm=alarm)
 
 
+BK = dict(backup_info={"complete": True, "cnc_id": "X"}, cnc_id="X")
+
+
 class Clock:
     def __init__(self):
         self.t = 0.0
@@ -33,7 +36,7 @@ def runner(seq, configured=True, press_ok=True):
     pressed = []
     cl = Stub(seq)
     r = R.Runner(cl, {}, press=lambda s: (pressed.append(1) or press_ok, "x"),
-                 configured=lambda s: configured, sleep=c.sleep, clock=c.now)
+                 configured=lambda s: configured, sleep=c.sleep, clock=c.now, **BK)
     return r, cl, pressed
 
 
@@ -57,11 +60,26 @@ def focas_runner(client):
     c = Clock()
     pressed = []
     r = R.Runner(client, {}, method="focas", press=lambda s: (pressed.append(1) or True, "x"),
-                 configured=lambda s: True, sleep=c.sleep, clock=c.now)
+                 configured=lambda s: True, sleep=c.sleep, clock=c.now, **BK)
     return r, pressed
 
 
 class RunnerTest(unittest.TestCase):
+    def test_no_backup_means_nothing_happens(self):
+        for bk in ({}, dict(backup_info={"complete": False, "cnc_id": "X"}, cnc_id="X"),
+                   dict(backup_info={"complete": True, "cnc_id": "Y"}, cnc_id="X"),
+                   dict(backup_info={"complete": True, "cnc_id": "X"}, cnc_id=None)):
+            for method in ("bot", "focas"):
+                pressed = []
+                cl = FocasStub([st()], start_result={"started": True})
+                r = R.Runner(cl, {}, method=method, press=lambda s: (pressed.append(1) or True, ""),
+                             configured=lambda s: True, **bk)
+                res = r.step()
+                self.assertFalse(res["ok"])
+                self.assertIn("控え", res["message"])
+                self.assertEqual(pressed, [])
+                self.assertEqual(cl.calls, [])        # 機械を読みもしない・信号も書かない
+
     def test_focas_start_ok_does_not_press_bot(self):
         from nd287_app import focas_helper as H
         cl = FocasStub([st(), st(run=3), st(run=2), st(run=2)],
@@ -96,7 +114,7 @@ class RunnerTest(unittest.TestCase):
         pressed = []
         cl = Stub([st(), st(run=3), st(run=2), st(run=2)])
         r = R.Runner(cl, {}, method="manual", press=lambda s: (pressed.append(1) or True, ""),
-                     configured=lambda s: True, sleep=c.sleep, clock=c.now)
+                     configured=lambda s: True, sleep=c.sleep, clock=c.now, **BK)
         self.assertTrue(r.step()["ok"])
         self.assertEqual(pressed, [])
 

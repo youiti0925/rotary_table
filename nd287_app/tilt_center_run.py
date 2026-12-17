@@ -29,6 +29,17 @@ def is_busy(st):
     return st["run"] == RUN_BUSY or st["motion"] == 1
 
 
+def backup_problem(backup_info, cnc_id):
+    """控えが無い・不完全・別の機械のものなら理由（大丈夫なら空）。ゆうさん 2026-12-17「絶対やる前に控えとってね」"""
+    if not backup_info:
+        return "控えがありません"
+    if not backup_info.get("complete"):
+        return "控えが不完全です"
+    if not cnc_id or backup_info.get("cnc_id") != cnc_id:
+        return "控えがこの機械のものか確かめられません"
+    return ""
+
+
 def problems(st):
     """今は押さない方がよい理由（空なら大丈夫）"""
     out = []
@@ -46,9 +57,11 @@ def problems(st):
 class Runner:
     def __init__(self, client, settings, *, method="bot", press=switchbot.press_bot,
                  configured=switchbot.bot_configured, sleep=time.sleep,
-                 clock=time.monotonic, poll=0.3):
+                 clock=time.monotonic, poll=0.3, backup_info=None, cnc_id=None,
+                 require_backup=True):
         self.client, self.settings = client, settings
         self.method = method                      # "bot" / "focas" / "manual"
+        self.backup_info, self.cnc_id, self.require_backup = backup_info, cnc_id, require_backup
         self._press, self._configured = press, configured
         self._sleep, self._clock, self._poll = sleep, clock, poll
 
@@ -62,6 +75,11 @@ class Runner:
         押す前に読んで、動いている・非常停止・アラームのときは押さずに ok=False で返す。
         """
         say = progress or (lambda m: None)
+        if self.require_backup:                  # 控えが取れていなければ何もしない（押さない・書かない）
+            why = backup_problem(self.backup_info, self.cnc_id)
+            if why:
+                return dict(ok=False, mode="", started=False, stopped=False, state=None,
+                            message=f"動かしません: {why}。先に『つなぐ』で控えを取ってください")
         st = read_state(self.client)
         bad = [p for p in problems(st) if not p.startswith("モード")]
         if bad:

@@ -5,7 +5,7 @@ import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import fanuc, focas_client, tilt_center, tilt_center_run
+from . import fanuc, focas_backup, focas_client, tilt_center, tilt_center_run
 from .ks_format import doc_to_data, load_ks
 
 AXES = ["", "X", "Y", "Z", "A", "B", "C", "U", "V", "W"]
@@ -40,6 +40,7 @@ class TiltCenterDialog(QtWidgets.QDialog):
         self.runner = None
         self._worker = None
         self._minus90 = "cw"
+        self._backup_info, self._cnc_id = None, ""
         self._next = 0
         self.start_dir = str(self.settings.get("bs_save_root", "") or "")
         outer = QtWidgets.QVBoxLayout(self)
@@ -138,6 +139,7 @@ class TiltCenterDialog(QtWidgets.QDialog):
         r1.addWidget(self.b_send)
         bl.addLayout(r1)
         bl.addWidget(self._label(
+            "［つなぐ］を押すと、機械へ何かする前に控え（パラメータ全部とプログラム）を自動で取ります。控えが取れなければ、送らず・動かしません。\n"
             "送ったら、制御装置でやること: ①モードを MEM（メモリ）にする ②プログラム番号を選ぶ（上のO番号）"
             "③早送りを25%にする ④傾斜の軸が当たらないか確かめる。"
             "あとは下のボタンを1つずつ。起動ボタンは SwitchBot が押します（未設定のときは人が押します）。"))
@@ -275,6 +277,7 @@ class TiltCenterDialog(QtWidgets.QDialog):
         self.b_send.setEnabled(have)
         for n, b in enumerate(self.step_btns):
             b.setEnabled(have and self.runner is not None and n == self._next and self._worker is None)
+        self.b_connect.setEnabled(self._worker is None)
 
     def _ensure_client(self):
         if self.client is None:
@@ -291,18 +294,39 @@ class TiltCenterDialog(QtWidgets.QDialog):
         timeout = focas_client.connect_timeout(self.settings)
         families = dict(self.settings.get("focas_families") or {})
 
+        settings = self.settings
+
         def work(say):
             say("つないでいます…")
             client.call("connect", {"host": host, "port": port, "timeout": timeout,
                                     "families": families})
-            return tilt_center_run.read_state(client)
+            ident = client.call("identify")
+            say("控えを取っています…（機械は読むだけです。パラメータ全部とプログラム。少し時間がかかります）")
+            root = focas_backup.resolve_root(settings)
+            res = focas_backup.take_backup(
+                client, root, settings, purpose="センタハイト前", host=host, port=port,
+                progress=lambda d, t, note: say(f"控えを取っています… {d}/{t} {note}"))
+            return (tilt_center_run.read_state(client), ident, res)
 
-        def ok(st):
-            self.runner = tilt_center_run.Runner(client, self.settings)
+        def ok(out):
+            st, ident, res = out
+            self._worker = None
+            self._backup_info = dict(res.info or {}, complete=bool(res.complete))
+            self._cnc_id = (ident or {}).get("cnc_id") or ""
+            if not res.complete:
+                self.runner = None
+                self.lbl_run.setText("控えが不完全なので、動かしません: " + "・".join(res.problems[:4]))
+                self.lbl_run.setStyleSheet(RED)
+                self._update_buttons()
+                return
+            self.runner = tilt_center_run.Runner(
+                client, self.settings, method=self._method(),
+                backup_info=self._backup_info, cnc_id=self._cnc_id)
             self._next = 0
             bad = tilt_center_run.problems(st)
-            self.lbl_run.setText("つながりました。" + ("（" + "・".join(bad) + "）" if bad else "押せます"))
-            self._worker = None
+            self.lbl_run.setText(f"つながりました。控えを取りました（{res.folder}）。"
+                                 + ("（" + "・".join(bad) + "）" if bad else "押せます"))
+            self.lbl_run.setStyleSheet("")
             self._update_buttons()
 
         self._start(work, ok)
@@ -311,6 +335,11 @@ class TiltCenterDialog(QtWidgets.QDialog):
         from .gui import FocasProgramSendDialog
         text = self._program()
         if not text:
+            return
+        if tilt_center_run.backup_problem(self._backup_info, self._cnc_id):
+            QtWidgets.QMessageBox.warning(
+                self, "機械へ送る", "先に［つなぐ］を押してください。つなぐと、機械へ何かする前に控え"
+                "（パラメータ全部とプログラム）を自動で取ります。控えが取れていないので、送りません。")
             return
         eob = fanuc.DEFAULT_EOB
         FocasProgramSendDialog(self, self.settings, fanuc.nc_bytes(text, eob), eob,

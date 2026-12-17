@@ -13,6 +13,7 @@
 6. 号機番号は機械から読めない。号機マスタで候補を出すだけで、決め打ちしない。
 """
 
+import base64
 import csv
 import hashlib
 import json
@@ -39,6 +40,10 @@ DUMPS = (
     ("tool", "工具補正.DAT", True),
     ("workofs", "ワーク原点オフセット.DAT", False),
 )
+
+
+# PMC のタイマ・カウンタ・キープリレー・データ表（読むだけ。ラダーのプログラム本体ではない。2026-12-17 ゆうさん「必ず控え」）
+PMC_AREAS = (("T", "タイマ"), ("K", "キープリレー"), ("C", "カウンタ"), ("D", "データ表"))
 
 
 class BackupError(Exception):
@@ -224,7 +229,8 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
     if only is not None or dumps is not None:
         info["partial"] = {"programs": sorted(only) if only is not None else None,
                            "dumps": [d[0] for d in use_dumps]}
-    total_steps = 2 + len(use_dumps)
+    use_pmc = dumps is None          # 全部の控えのとき PMC の T・K・C・D も取る（2回目の部分控えは取らない）
+    total_steps = 2 + len(use_dumps) + (len(PMC_AREAS) if use_pmc else 0)
     step = 0
 
     def tick(note):
@@ -273,6 +279,33 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
             if not data.rstrip(b"\0").endswith(b"%"):
                 problems.append(f"{fname} の末尾が % ではありません（最後まで読めていません）")
             tick(fname)
+
+        if use_pmc and not cancelled:
+            info["pmc"] = {}
+            for area, label in PMC_AREAS:
+                if stop():
+                    cancelled = True
+                    break
+                fname = f"PMC_{area}_{label}.bin"
+                try:
+                    res = client.call("pmc_dump", {"area": area})
+                except C.FocasError as e:
+                    if e.kind in ("lost", "not_connected", "timeout"):
+                        raise
+                    unread[fname] = e.message
+                    problems.append(f"PMC の {area}（{label}）を読めませんでした: {e.message}")
+                    tick(fname)
+                    continue
+                data = base64.b64decode(res.get("data", ""))
+                if not data:
+                    unread[fname] = "1 バイトも読めませんでした"
+                    problems.append(f"PMC の {area}（{label}）を読めませんでした（1 バイトも読めません）")
+                else:
+                    save(fname, data)
+                    info["pmc"][area] = {"bytes": len(data), "capped": bool(res.get("capped"))}
+                    if res.get("capped"):
+                        warnings.append(f"PMC の {area} は上限（{len(data)} バイト）まで読みました。終わりを確かめられていません")
+                tick(fname)
 
         if "param" in texts:
             text = texts["param"].decode("cp932", errors="replace")

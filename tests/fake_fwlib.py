@@ -345,9 +345,14 @@ class FakeFwlib:
         _put(buf, struct.pack("<4xii", int(self.sc.get("running_prog", 0)), int(self.sc.get("main_prog", 0))))
         return 0
 
+    PMC_SIZES = {"T": 320, "K": 120, "C": 400, "D": 1000}    # 試験用の領域の大きさ（scenario pmc_sizes で変える）
+
     def _pmc_rdpmcrng(self, h, adr, dtype, s, e, length, buf):
-        area = {0: "G", 1: "F", 2: "Y", 3: "X"}[_val(adr)]
+        area = {0: "G", 1: "F", 2: "Y", 3: "X", 6: "T", 7: "K", 8: "C", 9: "D"}[_val(adr)]
         s, e = _val(s), _val(e)
+        size = dict(self.PMC_SIZES, **(self.sc.get("pmc_sizes") or {})).get(area)
+        if size is not None and e >= size:
+            return 5                    # EW_DATA: 範囲の外
         data = bytes(self.m.pmc.get((area, n), 0) for n in range(s, e + 1))
         _put(buf, struct.pack("<hhHH", _val(adr), _val(dtype), s, e) + data)
         return 0

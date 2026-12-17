@@ -69,6 +69,26 @@ class TestBackupFolder(Base):
             self.assertEqual(meta["sha256"], hashlib.sha256(data).hexdigest(), rel)
         self.assertIn("完全", (r.folder / B.TABLE_NAME).read_text(encoding="utf-8"))
 
+    def test_pmc_tkcd_are_in_the_backup_and_nothing_is_written(self):
+        c, r = self.take()
+        self.assertTrue(r.complete, r.problems)
+        sizes = {"T": 320, "K": 120, "C": 400, "D": 1000}
+        for area, label in B.PMC_AREAS:
+            f = r.folder / f"PMC_{area}_{label}.bin"
+            self.assertTrue(f.is_file(), area)
+            self.assertEqual(f.stat().st_size, sizes[area])       # 領域の終わりまで
+        self.assertEqual(r.info["pmc"]["D"]["bytes"], 1000)
+        self.assertNotIn("pmc_wrpmcrng", c.lib.calls)             # 読むだけ
+
+    def test_pmc_unreadable_makes_backup_incomplete(self):
+        c, r = self.take(scenario={"pmc_sizes": {"K": 0}})
+        self.assertFalse(r.complete)
+        self.assertTrue(any("PMC の K" in p for p in r.problems), r.problems)
+
+    def test_partial_second_backup_skips_pmc(self):
+        c, r = self.take(dumps=("param",))
+        self.assertFalse(any(f.name.startswith("PMC_") for f in r.folder.iterdir()))
+
     def test_unit_in_folder_name_only_when_chosen(self):
         c, r = self.take()
         self.assertEqual(r.folder.parent.name, "3C7B5D01_31i")

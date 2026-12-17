@@ -104,7 +104,7 @@ ALARM_PREFIX = {0: "SW", 1: "PW", 2: "IO", 3: "PS", 4: "OT", 5: "OH",
 
 DEFAULT_FAMILIES = {"31": "31i"}
 CYCLE_START_CONFIRM = "CYCLE_START_ST"   # cycle_start を呼ぶ側が付ける確認の印（付けなければ何も書かない）
-PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書）
+PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3, "T": 6, "K": 7, "C": 8, "D": 9}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書の知識。G F X Y は実機で確認、T K C D は2026-12-17に足した・実機未確認）
 DLL_NAME = "Fwlib32.dll"
 DLL_SEARCH = (r"C:\Program Files (x86)\FANUC SERVO GUIDE", r"C:\Windows\SysWOW64")
 
@@ -1126,28 +1126,58 @@ class Helper:
     def cmd_pitch_write(self, a, emit):
         return self.need_family().pitch_write(self, int(a["start"]), a.get("values"))
 
-    def cmd_pmc_read(self, a, emit):
-        """PMC の信号を読むだけ（pmc_rdpmcrng・バイト単位）。G・F・X・Y だけ、1回 32 バイトまで。
-        使い道: 軸取り外しの信号（G0124 DTCHx・F0110 MDTCHx）。会社の機械は操作盤のスイッチから
-        ラダー経由で外すので、パラメータ 12 だけでは分からない（2026-12-05）。"""
-        self.need_handle()
-        area = str(a.get("area", "")).upper()
-        if area not in PMC_AREAS:
-            raise FocasError("bad_args", message="読める PMC の種類は G・F・X・Y だけです")
-        try:
-            s, e = int(a.get("start")), int(a.get("end", a.get("start")))
-        except (TypeError, ValueError):
-            raise FocasError("bad_args", message="PMC のアドレスが正しくありません")
-        if s < 0 or e < s or e - s >= 32 or e > 9999:
-            raise FocasError("bad_args", message="PMC は1回に 32 バイトまで読めます")
+    def _pmc_range(self, area, s, e):
+        """PMC の s〜e バイトを読む（pmc_rdpmcrng・バイト単位）。読むだけ。"""
         n = e - s + 1
         length = 8 + n
         buf = ctypes.create_string_buffer(max(length, 16))
         self.check("pmc_rdpmcrng", self.read_rc(
             "pmc_rdpmcrng", self.h, ctypes.c_short(PMC_AREAS[area]), ctypes.c_short(0),
             ctypes.c_ushort(s), ctypes.c_ushort(e), ctypes.c_ushort(length), buf))
-        data = list(buf.raw[8:8 + n])
-        return {"area": area, "start": s, "end": e, "bytes": data}
+        return list(buf.raw[8:8 + n])
+
+    def cmd_pmc_read(self, a, emit):
+        """PMC の信号を読むだけ（pmc_rdpmcrng・バイト単位）。G・F・X・Y・T・K・C・D だけ、1回 32 バイトまで。
+        使い道: 軸取り外しの信号（G0124 DTCHx・F0110 MDTCHx）。会社の機械は操作盤のスイッチから
+        ラダー経由で外すので、パラメータ 12 だけでは分からない（2026-12-05）。"""
+        self.need_handle()
+        area = str(a.get("area", "")).upper()
+        if area not in PMC_AREAS:
+            raise FocasError("bad_args", message="読める PMC の種類は G・F・X・Y・T・K・C・D だけです")
+        try:
+            s, e = int(a.get("start")), int(a.get("end", a.get("start")))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="PMC のアドレスが正しくありません")
+        if s < 0 or e < s or e - s >= 32 or e > 9999:
+            raise FocasError("bad_args", message="PMC は1回に 32 バイトまで読めます")
+        return {"area": area, "start": s, "end": e, "bytes": self._pmc_range(area, s, e)}
+
+    def cmd_pmc_dump(self, a, emit):
+        """PMC の T・K・C・D（タイマ・キープリレー・カウンタ・データ表）を、先頭から終わりまで読む（控え用。読むだけ）。
+        領域の大きさは機械ごとに違うので、読めなくなった所を終わりとする（32 バイトずつ読み、
+        失敗したら半分にして、1 バイトでも失敗したところまで）。ラダーのプログラム本体ではない。
+        1つも読めなければ count=0 を返す（呼ぶ側が「読めなかった」と扱う）。実機未確認。"""
+        self.need_handle()
+        area = str(a.get("area", "")).upper()
+        if area not in ("T", "K", "C", "D"):
+            raise FocasError("bad_args", message="控えに取れるのは T・K・C・D です")
+        cap = 10000
+        out, pos = [], 0
+        while pos < cap:
+            n = min(32, cap - pos)
+            while n >= 1:
+                try:
+                    out += self._pmc_range(area, pos, pos + n - 1)
+                    pos += n
+                    break
+                except FocasError as e:
+                    if e.kind in ("lost", "timeout", "not_connected"):
+                        raise
+                    n //= 2
+            else:
+                break                     # 1 バイトも読めない所が、領域の終わり
+        return {"area": area, "count": len(out), "capped": pos >= cap,
+                "data": base64.b64encode(bytes(out)).decode("ascii")}
 
     def _pmc_read_byte(self, byte):
         buf = ctypes.create_string_buffer(16)
@@ -1237,6 +1267,7 @@ class Helper:
 
     COMMANDS = {
         "pmc_read": cmd_pmc_read,
+        "pmc_dump": cmd_pmc_dump,
         "cycle_start": cmd_cycle_start,
         "prog_number": cmd_prog_number,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,

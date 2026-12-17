@@ -805,6 +805,23 @@ class TestRealBehaviourFixes(unittest.TestCase):
         self.assertGreater(C.DEFAULT_TIMEOUTS["param_dump"], H.PARAM_DUMP_LIMIT)
 
 
+class TestPmcDump(unittest.TestCase):
+    def test_reads_to_the_end_of_area_and_only_tkcd(self):
+        lib, hp, run = connected({"pmc_sizes": {"K": 45}, "pmc": {("K", 44): 9}})
+        r = run.ok("pmc_dump", area="K")
+        self.assertEqual(r["count"], 45)              # 32 → 13（半分にして読み進め）→ 終わり
+        import base64
+        self.assertEqual(base64.b64decode(r["data"])[-1], 9)
+        for bad in ("G", "R", "X", "A"):
+            x = hp.handle({"id": 3, "cmd": "pmc_dump", "args": {"area": bad}}, lambda v: None)
+            self.assertEqual(x["error"]["kind"], "bad_args", bad)
+        self.assertEqual(lib.called("pmc_wrpmcrng"), 0)
+
+    def test_nothing_readable_is_count_zero(self):
+        lib, hp, run = connected({"pmc_sizes": {"T": 0}})
+        self.assertEqual(run.ok("pmc_dump", area="T")["count"], 0)
+
+
 class TestCycleStart(unittest.TestCase):
     """cycle_start: ST を1回入れて戻す。確認の印が無ければ何も書かない。偽物の機械だけ（実機は未確認）。"""
 
@@ -920,7 +937,7 @@ class TestAllowListWatch(unittest.TestCase):
             elif isinstance(n, ast.Attribute):
                 names |= set(pat.findall(n.attr))
         # 返事の項目名（DLL の関数ではない）。増えたときは、関数でないことを確かめてここへ足す
-        data_keys = {"cnc_id", "cnc_id_rc", "cnc_type", "pmc_read"}   # pmc_read はヘルパーの命令名（読むだけ）
+        data_keys = {"cnc_id", "cnc_id_rc", "cnc_type", "pmc_read", "pmc_dump"}   # pmc_read はヘルパーの命令名（読むだけ）
         names -= data_keys
         self.assertGreater(len(names), 10)
         self.assertEqual(names - set(H.ALLOWED_FUNCS), set())

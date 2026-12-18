@@ -466,17 +466,34 @@ def tilt_center_shots(settings, out, say, pump, inside):
         pump()
 
     try:
-        shot("センタ1_結果なし", U.TiltCenterDialog(None, data=None, axis="", settings=st))
-        shot("センタ2_軸が空", U.TiltCenterDialog(None, data=fake(), axis="", settings=st), "軸を選ぶまでプログラムは出ない")
-        shot("センタ3_軸A_CW", U.TiltCenterDialog(None, data=fake(), axis="A", settings=st))
-        d = U.TiltCenterDialog(None, data=fake(-90.0, 180.0), axis="A", settings=st)
-        shot("センタ4_範囲の外_赤字", d, "-100°が測定範囲の外")
-        d = U.TiltCenterDialog(None, data=fake(), axis="A", settings=st)
-        d.b_ccw.setChecked(True)
-        shot("センタ5_CCWに切り替え", d)
-        d = U.TiltCenterDialog(None, data=fake(), axis="A", settings=st)
-        d.cmb_method.setCurrentIndex(d.cmb_method.findData("focas"))
-        shot("センタ6_起動はFOCAS", d)
+        def dlg(data, axis="A"):
+            return U.TiltCenterDialog(None, data=data, axis=axis, settings=st)
+
+        def at(n, checked=False, data=None):
+            d = dlg(data or fake())
+            if checked:
+                for x in [d.x_zero] + d.checks:
+                    x.setChecked(True)
+            d.go_page(n)
+            return d
+
+        shot("センタ1_段1_結果なし", dlg(None, ""))
+        shot("センタ2_段1_軸が空", dlg(fake(), ""), "軸を選ぶまで次へ進めない")
+        shot("センタ3_段1_結果と軸", dlg(fake()))
+        shot("センタ4_段1_範囲の外_赤字", dlg(fake(-90.0, 180.0)), "-100°が測定範囲の外")
+        d = dlg(fake())
+        d.b_more.setChecked(True)
+        shot("センタ5_段1_くわしく", d)
+        shot("センタ6_段2_0°", at(1))
+        shot("センタ7_段3_つないで送る", at(2))
+        shot("センタ8_段4_制御装置の前", at(3))
+        for name, k, msg in (("センタ9_段5_0°を出す", 0, "つながりました。控えを取りました。押せます"),
+                             ("センタ10_段5_＋90°へ", 1, "［0°を出す］止まりました。測ってから、次のボタンを押してください。")):
+            d = at(4, True)
+            d.runner, d._next = object(), k          # 写すためだけ（機械にはつながない・押さない）
+            d._update_buttons()
+            d.lbl_run.setText(msg)
+            shot(name, d)
         say("おわり（最後まで写せました）")
     except Exception as e:                      # noqa: BLE001 - 途中で止まった理由を残す
         import traceback

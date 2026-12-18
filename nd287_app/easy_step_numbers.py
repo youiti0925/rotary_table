@@ -29,6 +29,8 @@ NUMBERS = {
     "rn_intro": 56, "rn_jig": 57, "rn_xr20": 58, "rn_tripod": 59,
     "rn_laser": 60, "rn_target": 61, "rn_align": 62, "rn_vertical": 63,
     "rn_pc": 64, "rn_status": 65, "rn_run": 66, "rn_done": 67,
+    "ch_t1": 68, "ch_t2": 69, "ch_t3": 70, "ch_t4": 71, "ch_t5": 72, "ch_t6": 73, "ch_t7": 74,
+    "ch_state": 75, "ch_switch": 76, "ch_origin": 77, "ch_zero": 78, "ch_run": 79, "ch_stop": 80, "ch_restore": 81, "meter": 82,
 }
 
 # 「機械に入れる」の中の頁（easy_machine_in_ui.PAGES）。キーは "page:<名前>"

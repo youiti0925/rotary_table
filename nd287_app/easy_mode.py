@@ -684,21 +684,22 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         hg.setSpacing(18)
         pics = {"measure": easy_art.tile_measure, "program": easy_art.tile_program,
                 "results": easy_art.tile_results, "alarm": easy_art.tile_alarm, "cond": easy_art.tile_cond, "words": easy_art.tile_words,
-                "renishaw": easy_art.tile_renishaw}
+                "renishaw": easy_art.tile_renishaw,
+                "center": easy_art.tile_center}
         self.tiles = {}
         for n, (fid, fl) in enumerate(easy_flow.FLOWS.items()):
             t = TileButton(fl["title"], fl["sub"], pics[fid](), badge=fl.get("badge", ""))
             t.clicked.connect(lambda _c=False, f=fid: self._start_flow(f))
-            hg.addWidget(t, n // 3, n % 3)
+            hg.addWidget(t, n // 4, n % 4)
             self.tiles[fid] = t
         self.recent_box = QtWidgets.QVBoxLayout()     # 最近の作業（案10）: 押すと、同じ設定で次の1台を始める
         self.recent_box.setSpacing(6)
-        hg.addLayout(self.recent_box, (len(easy_flow.FLOWS) + 2) // 3, 0, 1, 3)
+        hg.addLayout(self.recent_box, (len(easy_flow.FLOWS) + 3) // 4, 0, 1, 4)
         self._recent_key = None
         self.b_edit_steps = ClickLabel("手順の文・写真を見る・直す…")   # 直せるのは管理者だけ（見るのは誰でも）
         self.b_edit_steps.setStyleSheet("color:#5A6876; font-size:13px; text-decoration:underline; padding:4px;")
         self.b_edit_steps.clicked.connect(lambda: self._open_step_editor(home=True))
-        hg.addWidget(self.b_edit_steps, (len(easy_flow.FLOWS) + 2) // 3 + 1, 0, 1, 3, QtCore.Qt.AlignLeft)
+        hg.addWidget(self.b_edit_steps, (len(easy_flow.FLOWS) + 3) // 4 + 1, 0, 1, 4, QtCore.Qt.AlignLeft)
         self.home.setVisible(False)
         mid.addWidget(self.home, 1)
         root.addLayout(mid, 1)
@@ -1160,6 +1161,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._open_words(easy_words.ALL)
             return
         self.step_rows = self._load_step_rows()          # 直した文・足した手順を、流れに入るとき1回読む（ホームにいる間に並びへ入れる）
+        if flow in ("measure", "renishaw"):
+            self.ctx["meter"] = "carto" if flow == "renishaw" else "nd287"
         c = self._all_ctx()
         j = easy_flow.first_index(self.st, c, flow)
         if j is None:
@@ -1639,6 +1642,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 worm = True
             lines = list(lines) + ["フルクロ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"
                                    if worm else "フルクロ: ホイールの値の大きい方を書きます（このスケールは、ウォームを測りません）。"]
+        if sid == "ws_record" and self.ctx.get("meter") == "carto":
+            lines = ["CARTO の結果を「ロード」でこのアプリに読み込んで、出た精度を品質規格とチェックシートに書きます。",
+                     "分割: 正と逆があるときは、大きい方を書きます。再現性: 出た再現精度の値を書きます。"]
+        if sid == "ws_after" and self.ctx.get("meter") == "carto":
+            lines = ["フルクロでも測るときは、パラメータをフルクロに変えて、同じように通し測定をします。",
+                     "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90°の平行）をチェックシートに書き写します。",
+                     "高さ・センターハイト・通りの差を測ります" + ("（センターハイトは、下のボタンで案内します）。" if c.get("tilt") else "。"),
+                     "全部が規格の中か確かめ、検査表の Excel に入れて品質規格に書き写します。片付けは、制御装置と PC の電源を切ってから、XR20-W・治具・レーザーを外します。"]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
@@ -1684,6 +1695,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.lbl_lines.setText("\n".join(lines))
         self.lbl_lines.setVisible(bool(lines))
         why = ov["why"] or s.get("why") or ""
+        if self.ctx.get("meter") == "carto" and sid in ("ws_record", "ws_after"):      # 分割測定機向けの理由を出さない
+            why = ("品質規格とチェックシートは、出荷の記録です。PC の保存とは別に、決まった用紙に残します。" if sid == "ws_record"
+                   else "出荷までに要る検査を、抜けなく済ませるためです。")
         self.lbl_why.setText(("なぜ: " + why) if why else "")
         self.lbl_why.setVisible(bool(why))
         if sid == "machine_in":
@@ -1785,10 +1799,24 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":
             self.lbl_lines.setVisible(False)            # 型式と測り方は左の箱に出ている。ここで重ねて言うと、温度の欄が札の下にはみ出す（会社PCで20）
-            self._build_plan_diff()
+            if self.ctx.get("meter") != "carto":        # 分割測定機の測定条件（点数・O7900）は、レニショーでは使わない
+                self._build_plan_diff()
             self._build_fields()
         elif sid == "open_past":
             self._extra_widgets["act"] = self._act_button("結果をさがす…", self._open_past)
+        elif sid == "ch_state":
+            now = self.ctx.get("ch_state") or "full"
+            for key, text in (("full", "いまフルクロで、傾斜分割を測り終えたところ"), ("semi", "いまセミクロ（フルクロに切り替える）"),
+                              ("off", "後日・電源を切ったあと（フルクロの設定は残っている）")):
+                self._act_button(("✓ " if now == key else "") + text, lambda k=key: self._pick_center_state(k))
+        elif sid == "ch_run":
+            self._extra_widgets["act"] = self._act_button("結果を選んで、動かして測る…", self._open_center)
+        elif sid == "ws_after" and c.get("tilt") and self.flow == "measure":
+            self._act_button("このままセンタハイトを測る（しくみから案内）…", self._go_center)
+        elif sid == "meter":
+            now = self.ctx.get("meter") or "nd287"
+            self._act_button(("✓ " if now == "nd287" else "") + "分割測定機（ND287）で測る", lambda: self._pick_meter("nd287"))
+            self._act_button(("✓ " if now == "carto" else "") + "レニショー（CARTO）で測る", lambda: self._pick_meter("carto"))
         elif sid == "rn_run":
             self._extra_widgets["act"] = self._act_button("CARTO の通し測定を開く…", self._open_carto_run)
         elif sid == "rn_done":
@@ -1955,12 +1983,15 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             ctx = dict(ctx, machine_note=note)
         try:
             chips = easy_live.status_chips(c, st, ctx)
+            if self.flow == "center":
+                chips = []                      # 前の製品・測り方を出さない（センタハイトは結果を選んでから）
         except Exception:
             chips = []
         key = repr(chips)
         if key == self._status_key:
             return
         self._status_key = key
+        self.status.setVisible(bool(chips))          # 出すものが無いときは、白い帯だけを残さない
         lay = self.status_lay
         while lay.count():
             it = lay.takeAt(0)
@@ -3006,6 +3037,24 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._add_pair_grid(list(getattr(self, "_pair_pend", [])) + pend)
         self._pair_pend = []
 
+    def _pick_center_state(self, state):
+        self.ctx["ch_state"] = state
+        self._next()
+
+    def _go_center(self):
+        if not self._unsaved_ok():
+            return
+        self.ctx["ch_state"] = "full"
+        self._start_flow("center")
+
+    def _open_center(self):
+        self.host.show_tilt_center()
+
+    def _pick_meter(self, meter):
+        self.ctx["meter"] = meter
+        self.ctx["prog"] = "manual" if meter == "carto" else "auto"     # CARTO の通し測定が、自分のプログラムを送る
+        self._next()
+
     def _open_carto_run(self):
         try:
             self.host.easy_open_carto_run()
@@ -3488,7 +3537,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         inside = sid == "machine_in" and self._wiz is not None
         wide = self._wide_on(sid)                    # 測っています／こういう結果でした: 横いっぱい（本物のグラフ）
         self._update_status(c, st)
-        self.status.setVisible(True)
+        self.status.setVisible(self.flow != "center")
         self.right_scroll.setVisible(not inside and not wide)
         self.art_wrap.setVisible(not inside and not wide and sid != "result")      # 保存の段は、機番の末尾の表を広く見せるため、左の絵を外す
         self.embed.setVisible(inside)
@@ -3600,6 +3649,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             go = enabled
         elif no_detect:
             label, enabled = "やりました ▶", True
+        elif sid in ("meter", "ch_state", "ch_run") or (sid == "rn_done" and self.flow == "measure"):
+            label, enabled = "次へ ▶", True
         elif s["kind"] == "info":
             label, enabled = s.get("button") or "次へ ▶", True
         else:
@@ -3982,6 +4033,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             svg = A.flowchart(c.get("params"), c.get("prog"))
         elif art == "renzoku":
             svg = A.renzoku(self._rz_art_items(), 0 if sid == "rz_plan" else 2, back=(sid == "rz_return"))
+        elif art in ("ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7"):
+            svg = A.center_theory(int(art[2:]))
         elif art == "cond_kind":
             svg = A.tile_cond()
         elif art == "cond_div" and self.ctx.get("cond_tilt"):

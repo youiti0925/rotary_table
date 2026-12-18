@@ -31,7 +31,7 @@ class TestFlow(unittest.TestCase):
         ids = self.ids(F.OFFLINE)
         for sid in ("power", "estop", "dial_mdi", "estop_press"):
             self.assertNotIn(sid, ids)
-        self.assertEqual(ids[:2], ["intro", "cond_check"])
+        self.assertEqual(ids[:3], ["intro", "meter", "cond_check"])
         self.assertIn("machine_in", ids)
         self.assertNotIn("両方に差す", " ".join(F.step("intro")["lines"]))
 
@@ -95,7 +95,7 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(ids[ids.index("machine_in"):][:3], ["machine_in", "power", "estop"])   # 機械の操作は号機を選んだあと
         ids = self.ids(F.OFFLINE, dict(man, powered_on=True))
         self.assertEqual(ids[ids.index("machine_in"):][:3], ["machine_in", "power", "dial_mdi"])
-        self.assertEqual(ids0[:2], ["intro", "cond_check"])
+        self.assertEqual(ids0[:3], ["intro", "meter", "cond_check"])
         self.assertNotIn("jog_origin", ids)                  # 利用者 2026-11-26: 軸選択＋送り（原点へもどす）は、ふだんは要らない
         self.assertIn("jog_origin", self.ids(F.OFFLINE, {"powered_on": True, "ref_needed": True}))
         self.assertIn("axis_on", ids)                        # 軸取り外しを有効にする手順は、必ず出す
@@ -438,6 +438,8 @@ class TestDialog(unittest.TestCase):
         両方「手」なら、画面の中の「手で打つ」で閉じて次の手順へ。"""
         dlg.ctx["params"], dlg.ctx["prog"] = params, prog
         dlg._next()
+        if self.sid(dlg) == "meter":                 # 何で測るか（はじめから分割測定機が選ばれている）
+            dlg._next()
         self.assertNotEqual(self.sid(dlg), "choose")
         self.skip_cond_check(dlg)
         if params == "manual" and prog == "manual" and self.sid(dlg) == "machine_in":
@@ -528,7 +530,7 @@ class TestDialog(unittest.TestCase):
     def test_starts_at_home_with_four_tiles(self):
         dlg, host, poller = self.make(S(), flow=None)
         self.assertEqual(self.sid(dlg), "home")
-        self.assertEqual(set(dlg.tiles), {"measure", "program", "results", "alarm", "cond", "words", "renishaw"})
+        self.assertEqual(set(dlg.tiles), {"measure", "program", "results", "alarm", "cond", "words", "renishaw", "center"})
         self.assertFalse(dlg.home.isHidden())
         self.assertTrue(dlg.b_next.isHidden())
         dlg._start_flow("measure")
@@ -585,12 +587,34 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.sid(dlg), "home")
         dlg.close()
 
+    def test_meter_choice_shows_renishaw_pages_in_measure_flow(self):
+        """「測る」でレニショーを選ぶと、レニショーの頁が出て、分割測定機の頁は出ない。"""
+        ids = lambda meter: [s["id"] for s in F.STEPS if "measure" in s["fl"] and F.needed(s["id"], F.OFFLINE, dict(meter=meter, tilt=True))]
+        c, n = ids("carto"), ids("nd287")
+        for x in ("rn_intro", "rn_jig", "rn_run", "rn_done"):
+            self.assertIn(x, c)
+            self.assertNotIn(x, n)
+        for x in ("ws_counter", "start1", "measuring"):
+            self.assertNotIn(x, c)
+        self.assertLess(c.index("fields"), c.index("rn_run"))
+
+    def test_center_flow_shows_only_what_the_state_needs(self):
+        ids = lambda state: [s["id"] for s in F.STEPS if "center" in s["fl"] and F.needed(s["id"], F.OFFLINE, dict(ch_state=state))]
+        self.assertEqual(ids("full")[:7], [f"ch_t{i}" for i in range(1, 8)])
+        self.assertNotIn("ch_switch", ids("full"))
+        self.assertNotIn("ch_origin", ids("full"))
+        self.assertIn("ch_switch", ids("semi"))
+        self.assertIn("ch_origin", ids("off"))
+        self.assertNotIn("ch_switch", ids("off"))
+
     def test_back_goes_to_the_step_before(self):
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         self.pass_choose(dlg)
         self.assertEqual(self.sid(dlg), "machine_in")
         dlg._back()
         self.assertEqual(self.sid(dlg), "cond_check")
+        dlg._back()
+        self.assertEqual(self.sid(dlg), "meter")
         dlg._back()
         self.assertEqual(self.sid(dlg), "intro")
         dlg._back()
@@ -643,6 +667,8 @@ class TestDialog(unittest.TestCase):
         """準備の仕方は、製品・種類・号機を決めたあとに聞く（11-25 の訂正「製品が先」・12-12 決まりA）。前には出さない。"""
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         dlg._next()
+        if self.sid(dlg) == "meter":                 # 何で測るか（はじめから分割測定機が選ばれている）
+            dlg._next()
         self.assertNotEqual(self.sid(dlg), "choose")
         self.skip_cond_check(dlg)
         self.assertEqual(self.sid(dlg), "machine_in")
@@ -820,6 +846,8 @@ class TestDialog(unittest.TestCase):
     def test_measure_flow_checks_conditions_and_returns(self):
         dlg, host, poller = self.make(S(aut=0, emergency=1))
         dlg._next()                                             # 用意するもの → 測り方（準備の仕方は号機のあと）
+        self.assertEqual(self.sid(dlg), "meter")                # 何で測るか
+        dlg._next()
         self.assertEqual(self.sid(dlg), "cond_check")           # 測る前に、測り方を確かめる
         self.assertTrue(dlg.b_next.isEnabled())
         dlg._cond_from_check()                                  # その場で決めて登録する

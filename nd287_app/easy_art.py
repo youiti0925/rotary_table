@@ -1225,3 +1225,66 @@ def kind_icon(tilt):
 def two_axis_icon(measure_tilt):
     """2軸テーブルで、いま動かす軸だけ橙の矢印（もう一方は灰色の点線と ✕）。文字なしの小さい絵。"""
     return _svg(240, 80, _table2(120, 40, 0.69, tilt="on" if measure_tilt else "off", rot="off" if measure_tilt else "on"), "2軸テーブル: 動かす軸")
+
+
+def center_theory(n):
+    """センタハイトの理屈の絵（1頁に1つのことだけ）。"""
+    def arc(deg, color, w=5, r=110, dash=""):
+        x, y = _pol(150, 200, r, deg)
+        d = f' stroke-dasharray="{dash}"' if dash else ""
+        return f'<line x1="150" y1="200" x2="{x:.1f}" y2="{y:.1f}" stroke="{color}" stroke-width="{w}" stroke-linecap="round"{d}/>'
+
+    def arrow(x1, y, x2, color):
+        s = 1 if x2 > x1 else -1
+        return (f'<line x1="{x1}" y1="{y}" x2="{x2}" y2="{y}" stroke="{color}" stroke-width="6"/>'
+                f'<path d="M{x2},{y} l{-14 * s},-9 v18 z" fill="{color}"/>')
+
+    base = f'<rect x="60" y="196" width="180" height="14" rx="5" fill="{DARK}"/>'
+    if n == 1:
+        body = (base + arc(0, GREEN, 4, dash="8 6") + arc(14, RED)
+                + _t(98, 90, 14, "本当の90°", fill=GREEN) + _t(218, 80, 14, "止まる所", fill=RED)
+                + _t(150, 250, 15, "指令どおりでも、少しずれて止まる") + _t(150, 274, 12, "絵はずれを大きく描いています"))
+    elif n == 2:
+        body = (f'<line x1="30" y1="150" x2="270" y2="150" stroke="{INK}" stroke-width="3"/>'
+                + "".join(f'<line x1="{x}" y1="140" x2="{x}" y2="160" stroke="{INK}" stroke-width="3"/>' for x in (60, 200, 240))
+                + _t(60, 182, 14, "0°") + _t(188, 182, 14, "止まる所", fill=RED) + _t(250, 182, 14, "90°", fill=GREEN)
+                + arrow(200, 110, 238, BLUE) + _t(219, 96, 13, "足りない分")
+                + _t(150, 230, 15, "送る量 ＝ 90° － 偏差") + _t(150, 256, 13, "偏差が－100秒なら 90°＋100秒 送る"))
+    elif n == 3:
+        body = (base + arrow(70, 120, 140, BLUE) + f'<circle cx="150" cy="120" r="9" fill="{GREEN}"/>'
+                + _t(105, 100, 14, "CW", fill=BLUE) + _t(170, 126, 16, "0°") + _t(150, 250, 15, "0°は、測った時と同じ向き（CW）で寄せる"))
+    elif n == 4:
+        body = (_t(150, 46, 14, "いつも同じ向きから止める")
+                + arrow(120, 100, 216, BLUE) + f'<circle cx="224" cy="100" r="8" fill="{GREEN}"/>' + _t(230, 82, 13, "＋90°")
+                + arrow(180, 160, 34, BLUE) + _t(40, 146, 13, "－100°")
+                + arrow(34, 196, 70, BLUE) + f'<circle cx="78" cy="196" r="8" fill="{GREEN}"/>' + _t(96, 222, 13, "－90°")
+                + _t(150, 260, 13, "歯車の遊びが、同じ側に寄ります"))
+    elif n == 5:
+        body = (f'<rect x="30" y="80" width="110" height="90" rx="10" fill="#E3F5EA" stroke="{GREEN}" stroke-width="4"/>'
+                f'<rect x="160" y="80" width="110" height="90" rx="10" fill="#FBE9E7" stroke="{RED}" stroke-width="4"/>'
+                + _t(85, 122, 16, "傾斜の軸") + _t(85, 150, 14, "動かす", fill=GREEN)
+                + _t(215, 122, 16, "回転の軸") + _t(215, 150, 14, "動かさない", fill=RED)
+                + _t(150, 230, 16, "押す前に、テコ式を逃がす") + _t(150, 256, 12, "当てたまま動かすと、壊れます"))
+    elif n == 6:
+        body = ""
+        for i, t in enumerate(("0°", "＋90°", "－100°", "－90°", "0°")):
+            x = 36 + i * 57
+            body += f'<circle cx="{x}" cy="130" r="22" fill="#fff" stroke="{BLUE}" stroke-width="4"/>' + _t(x, 135, 12, t)
+            if i < 4:
+                body += _t(x + 28, 135, 11, "▶", fill=BLUE)
+        body += _t(150, 80, 15, "PCのボタンで、1つずつ") + _t(150, 200, 14, "1つ動くと、止まって待ちます") + _t(150, 224, 12, "－100°は通り道（測りません）")
+    else:
+        body = (base + f'<circle cx="150" cy="140" r="52" fill="{PANEL}" stroke="{PANEL_EDGE}" stroke-width="4"/>'
+                f'<rect x="196" y="120" width="60" height="40" rx="6" fill="{DARK}"/>' + _t(226, 108, 13, "測定機")
+                + _t(150, 250, 15, "測った時と同じ状態で") + _t(150, 274, 12, "重さが変わると、止まり方が変わります"))
+    return _zoom_frame(body, "センタハイトのしくみ")
+
+
+def tile_center():
+    """傾いたテーブルと、テコ式の測定器。"""
+    body = (f'<rect x="30" y="150" width="240" height="20" rx="6" fill="{PANEL_EDGE}"/>'
+            f'<rect x="112" y="30" width="34" height="120" rx="8" fill="{DARK}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+            f'<circle cx="224" cy="72" r="28" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="4"/>'
+            f'<line x1="224" y1="72" x2="236" y2="56" stroke="{RED}" stroke-width="3"/>'
+            f'<line x1="198" y1="84" x2="148" y2="98" stroke="{PANEL_EDGE}" stroke-width="6"/>')
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 190">{body}</svg>'

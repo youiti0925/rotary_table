@@ -44,31 +44,42 @@ class TiltCenterDialog(QtWidgets.QDialog):
         self._backup_info, self._cnc_id = None, ""
         self._next = 0
         self.start_dir = str(self.settings.get("bs_save_root", "") or "")
+        # 5つの段で1つずつ（2026-12-18 ゆうさん「センタハイト普通にわかりづらい」）。各段に: 今どこ・何のため・次にすること
         outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        sc = QtWidgets.QScrollArea()
-        sc.setWidgetResizable(True)
-        sc.setFrameShape(QtWidgets.QFrame.NoFrame)
-        outer.addWidget(sc)
-        inner = QtWidgets.QWidget()
-        sc.setWidget(inner)
-        lay = QtWidgets.QVBoxLayout(inner)
-        lay.addWidget(self._label(
-            "傾斜分割の結果から、+90°/-90°にきれいに止まる送り量を出します。基準は「0°をCW（角度が増える向き）で"
-            "寄せた所」です。バックラッシが乗るので、使う偏差は全部CWの値です。"))
+        self.lbl_where = self._label("")
+        self.lbl_where.setStyleSheet("color:#5A6876; font-size:14px; font-weight:bold;")
+        outer.addWidget(self.lbl_where)
+        self.lbl_why = self._label("")
+        outer.addWidget(self.lbl_why)
+        self.lbl_do = self._label("")
+        self.lbl_do.setStyleSheet("font-size:20px; font-weight:bold; color:#17212B;")
+        outer.addWidget(self.lbl_do)
+        self.stack = QtWidgets.QStackedWidget()
+        outer.addWidget(self.stack, 1)
+
+        def page():
+            sc = QtWidgets.QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QtWidgets.QFrame.NoFrame)
+            w = QtWidgets.QWidget()
+            sc.setWidget(w)
+            self.stack.addWidget(sc)
+            return QtWidgets.QVBoxLayout(w)
+
+        # ── 1: 結果と軸 ──
+        lay = page()
         row = QtWidgets.QHBoxLayout()
-        self.b_open = QtWidgets.QPushButton("保存した結果(.KS)を選ぶ…")
-        self.b_open.clicked.connect(self._open)
-        row.addWidget(self.b_open)
         self.b_now = QtWidgets.QPushButton("今の測定結果を使う")
         self.b_now.setEnabled(bool(data))
         self.b_now.clicked.connect(self._use_now)
         row.addWidget(self.b_now)
+        self.b_open = QtWidgets.QPushButton("保存した結果(.KS)を選ぶ…")
+        self.b_open.clicked.connect(self._open)
+        row.addWidget(self.b_open)
         row.addStretch(1)
         lay.addLayout(row)
         self.lbl = QtWidgets.QLabel("結果: 今の測定結果" if data else "結果が選ばれていません")
         lay.addWidget(self.lbl)
-
         form = QtWidgets.QHBoxLayout()
         form.addWidget(QtWidgets.QLabel("傾斜の軸"))
         self.cmb_axis = QtWidgets.QComboBox()
@@ -77,44 +88,49 @@ class TiltCenterDialog(QtWidgets.QDialog):
         self.cmb_axis.setCurrentIndex(max(i, 0))
         self.cmb_axis.currentIndexChanged.connect(self._refresh)
         form.addWidget(self.cmb_axis)
-        form.addWidget(QtWidgets.QLabel("行き過ぎる量(°)"))
-        self.sp_over = QtWidgets.QDoubleSpinBox()
-        self.sp_over.setRange(1.0, 30.0)
-        self.sp_over.setValue(10.0)
-        self.sp_over.valueChanged.connect(self._refresh)
-        form.addWidget(self.sp_over)
-        form.addWidget(QtWidgets.QLabel("プログラム番号 O"))
-        self.sp_no = QtWidgets.QSpinBox()
-        self.sp_no.setRange(1, 7999)
-        self.sp_no.setValue(90)
-        self.sp_no.valueChanged.connect(self._refresh)
-        form.addWidget(self.sp_no)
         form.addStretch(1)
         lay.addLayout(form)
         self.lbl_axis = self._label("")
         lay.addWidget(self.lbl_axis)
         self.lbl_warn = self._label("")
         lay.addWidget(self.lbl_warn)
+        self.b_more = QtWidgets.QPushButton("くわしく（送る量の表・プログラム・変え方）を見る")
+        self.b_more.setCheckable(True)
+        lay.addWidget(self.b_more)
+        more = QtWidgets.QWidget()
+        ml = QtWidgets.QVBoxLayout(more)
+        ml.setContentsMargins(0, 0, 0, 0)
+        f2 = QtWidgets.QHBoxLayout()
+        f2.addWidget(QtWidgets.QLabel("行き過ぎる量(°)"))
+        self.sp_over = QtWidgets.QDoubleSpinBox()
+        self.sp_over.setRange(1.0, 30.0)
+        self.sp_over.setValue(10.0)
+        self.sp_over.valueChanged.connect(self._refresh)
+        f2.addWidget(self.sp_over)
+        f2.addWidget(QtWidgets.QLabel("プログラム番号 O"))
+        self.sp_no = QtWidgets.QSpinBox()
+        self.sp_no.setRange(1, 7999)
+        self.sp_no.setValue(90)
+        self.sp_no.valueChanged.connect(self._refresh)
+        f2.addWidget(self.sp_no)
+        f2.addStretch(1)
+        ml.addLayout(f2)
         self.b_ccw = QtWidgets.QPushButton("-90°を、-80°からCCWで寄せる形に切り替える")
         self.b_ccw.setCheckable(True)
         self.b_ccw.setToolTip("既定は「-100°まで行ってCWで寄せる」。測定した範囲が足りないときなどに、人が選びます")
         self.b_ccw.toggled.connect(self._ccw_toggled)
-        lay.addWidget(self.b_ccw)
-
+        ml.addWidget(self.b_ccw)
         self.tbl = QtWidgets.QTableWidget(0, 5)
-        self.tbl.setHorizontalHeaderLabels(
-            ["動き", "0°からの量", "前の位置からの送り量", "止まって測る", "メモ"])
+        self.tbl.setHorizontalHeaderLabels(["動き", "0°からの量", "前の位置からの送り量", "止まって測る", "メモ"])
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl.horizontalHeader().setStretchLastSection(True)
-        lay.addWidget(self.tbl, 3)
+        self.tbl.setMinimumHeight(220)
+        ml.addWidget(self.tbl)
         self.txt = QtWidgets.QPlainTextEdit()
         self.txt.setReadOnly(True)
         self.txt.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-        self.txt.setMaximumHeight(130)
-        lay.addWidget(self.txt, 1)
-        lay.addWidget(self._label(
-            "分割測定のときと同じ状態（測定機・面板などを付けたまま）で使ってください。"
-            "重さのかかり方が変わると、90°付近の止まり方が変わることがあります。"))
+        self.txt.setMinimumHeight(120)
+        ml.addWidget(self.txt)
         bt = QtWidgets.QHBoxLayout()
         b = QtWidgets.QPushButton("プログラムをコピー")
         b.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(self.txt.toPlainText()))
@@ -123,31 +139,54 @@ class TiltCenterDialog(QtWidgets.QDialog):
         b.clicked.connect(self._save)
         bt.addWidget(b)
         bt.addStretch(1)
-        lay.addLayout(bt)
+        ml.addLayout(bt)
+        more.setVisible(False)
+        self.b_more.toggled.connect(more.setVisible)
+        lay.addWidget(more)
+        lay.addStretch(1)
 
-        box = QtWidgets.QGroupBox("機械へ送って、PCのボタンで1つずつ動かす")
-        bl = QtWidgets.QVBoxLayout(box)
+        # ── 2: 0° ──
+        lay = page()
+        lay.addWidget(self._label(
+            "・傾斜分割を測った時と同じ状態ですか（分割測定機・面板を付けたまま）。違うと、ずれが合わないことがあります。\n"
+            "・フルクロの結果を使うときは、機械もフルクロにします（FSSB の割り当てと、電源の入れ直し）。\n"
+            "・傾斜の軸を、いちど0°より下へ動かしてから、角度が増える向き（CW）で0°に止めて置きます。"))
+        self.x_zero = QtWidgets.QCheckBox("傾斜の軸は、CWで寄せた0°にあります（測った時と同じ状態です）")
+        lay.addWidget(self.x_zero)
+        lay.addStretch(1)
+
+        # ── 3: つないで送る ──
+        lay = page()
         r1 = QtWidgets.QHBoxLayout()
         r1.addWidget(QtWidgets.QLabel("機械のIP"))
         self.e_host = QtWidgets.QLineEdit(str(self.settings.get("focas_host", "192.168.1.1")))
         r1.addWidget(self.e_host, 1)
-        self.b_connect = QtWidgets.QPushButton("つなぐ")
+        self.b_connect = QtWidgets.QPushButton("① つなぐ（控えを取る）")
         self.b_connect.clicked.connect(self._connect)
         r1.addWidget(self.b_connect)
-        self.b_send = QtWidgets.QPushButton("機械へ送る…")
+        self.b_send = QtWidgets.QPushButton("② プログラムを機械へ送る…")
         self.b_send.setToolTip("今ある測定プログラムの送り方と同じ確かめ（同じ番号・運転中・アラーム・読み戻し）を通ります")
         self.b_send.clicked.connect(self._send)
         r1.addWidget(self.b_send)
-        bl.addLayout(r1)
-        bl.addWidget(self._label(
-            "［つなぐ］を押すと、機械へ何かする前に控え（パラメータ全部・プログラム・PMCのタイマ/キープリレー/カウンタ/データ表）を自動で取ります。控えが取れなければ、送らず・動かしません。\n"
-            "ラダー（PMCのプログラム）本体はこのアプリでは取れません。機械の画面で SYSTEM → PMC → I/O からメモリカード／USBに出して控えてください。\n"
-            "送ったら、制御装置でやること: ①モードを MEM（メモリ）にする ②プログラム番号を選ぶ（上のO番号）"
-            "③早送りを25%にする ④傾斜の軸が当たらないか確かめる。"
-            "あとは下のボタンを1つずつ。起動ボタンは SwitchBot が押します（未設定のときは人が押します）。"))
+        lay.addLayout(r1)
+        lay.addWidget(self._label(
+            "つなぐと、機械へ何かする前に控え（パラメータ全部・プログラム・PMCのタイマ/キープリレー/カウンタ/データ表）を自動で取ります。控えが取れなければ、送らず・動かしません。\n"
+            "ラダー（PMCのプログラム）本体はこのアプリでは取れません。機械の画面で SYSTEM → PMC → I/O からメモリカード／USBに出して控えてください。"))
+        lay.addStretch(1)
+
+        # ── 4: 制御装置の前でやること ──
+        lay = page()
         self.lbl_axis_warn = self._label("傾斜の軸を動かします。回転の軸と取り違えないでください。")
         self.lbl_axis_warn.setStyleSheet(RED)
-        bl.addWidget(self.lbl_axis_warn)
+        lay.addWidget(self.lbl_axis_warn)
+        self.checks = []
+        self.x_mem = QtWidgets.QCheckBox("操作モードのつまみを MEM（自動運転）にした")
+        self.x_prog = QtWidgets.QCheckBox("")
+        self.x_rapid = QtWidgets.QCheckBox("早送りを 25% にした（100% にしない）")
+        self.x_hit = QtWidgets.QCheckBox("傾けても当たらないことを確かめた（-100°まで動きます）")
+        for x in (self.x_mem, self.x_prog, self.x_rapid, self.x_hit):
+            lay.addWidget(x)
+            self.checks.append(x)
         rm = QtWidgets.QHBoxLayout()
         rm.addWidget(QtWidgets.QLabel("起動のしかた"))
         self.cmb_method = QtWidgets.QComboBox()
@@ -158,22 +197,72 @@ class TiltCenterDialog(QtWidgets.QDialog):
                                    "FOCAS はラダーが信号を上書きする機械では効かないことがあります（そのときも人が押す形に落ちます）")
         self.cmb_method.currentIndexChanged.connect(self._method_changed)
         rm.addWidget(self.cmb_method, 1)
-        bl.addLayout(rm)
-        r2 = QtWidgets.QHBoxLayout()
+        lay.addLayout(rm)
+        lay.addWidget(self._label("SwitchBot を使うときは、起動ボタンに付いていることを見てください。"))
+        lay.addStretch(1)
+
+        # ── 5: 動かして測る ──
+        lay = page()
+        lay.addWidget(self._label("押す前に、テコ式を逃がします。止まったら、測る人がテコ式を当てて測ります。"))
         self.step_btns = []
         for n, name in enumerate(tilt_center_run.STEP_LABELS):
             b = QtWidgets.QPushButton(f"［{name}］")
+            b.setMinimumHeight(64)
+            b.setStyleSheet("font-size:22px; font-weight:bold;")
             b.clicked.connect(lambda _=False, k=n: self._press_step(k))
-            r2.addWidget(b)
+            lay.addWidget(b)
             self.step_btns.append(b)
-        bl.addLayout(r2)
+        lay.addWidget(self._label("アラームや途中で止まったとき: テコ式を逃がし、原因を確かめてから、0°をCWで寄せ直して「0°を出す」からやり直します。"))
+        lay.addStretch(1)
+
         self.lbl_run = self._label("機械につながっていません")
-        bl.addWidget(self.lbl_run)
-        lay.addWidget(box)
+        outer.addWidget(self.lbl_run)
+        nav = QtWidgets.QHBoxLayout()
+        self.b_prev = QtWidgets.QPushButton("◀ もどる")
+        self.b_prev.clicked.connect(lambda: self.go_page(self.stack.currentIndex() - 1))
+        nav.addWidget(self.b_prev)
+        nav.addStretch(1)
         b = QtWidgets.QPushButton("閉じる")
         b.clicked.connect(self.accept)
-        lay.addWidget(b, 0, QtCore.Qt.AlignRight)
+        nav.addWidget(b)
+        self.b_next = QtWidgets.QPushButton("次へ ▶")
+        self.b_next.setMinimumHeight(40)
+        self.b_next.clicked.connect(lambda: self.go_page(self.stack.currentIndex() + 1))
+        nav.addWidget(self.b_next)
+        outer.addLayout(nav)
+        for x in [self.x_zero] + self.checks:
+            x.toggled.connect(lambda _v: self._update_nav())
         self._refresh()
+        self.go_page(0)
+
+    PAGES = (
+        ("結果と軸を決める", "何のため: 傾斜分割で測ったずれから、本当の±90°に送る量を出します。", "結果を選んで、傾斜の軸を確かめる"),
+        ("0°を出して置く", "何のため: ずれは「CWで寄せた0°」から数えているので、そこから始めます。", "傾斜の軸を、CWで0°に置く"),
+        ("機械につないで、送る", "何のため: PCのボタンで動かすためのプログラムを、機械に入れます。", "つないでから、プログラムを送る"),
+        ("制御装置の前でやること", "何のため: 起動ボタンで正しいプログラムが、ゆっくり動くようにします。", "4つをやって、印を付ける"),
+        ("1つずつ動かして測る", "何のため: ±90°に正しく止めて、高さを測ります。", "テコ式を逃がして、大きいボタンを押す"),
+    )
+
+    def go_page(self, n):
+        n = max(0, min(len(self.PAGES) - 1, int(n)))
+        self.stack.setCurrentIndex(n)
+        name, why, do = self.PAGES[n]
+        self.lbl_where.setText(f"センタハイト　今どこ: {n + 1} / {len(self.PAGES)}　{name}")
+        self.lbl_why.setText(why)
+        self.lbl_do.setText("次にすること: " + do)
+        self.lbl_run.setVisible(n in (2, 4))
+        self._update_nav()
+
+    def _update_nav(self):
+        if not hasattr(self, "b_next"):
+            return
+        n = self.stack.currentIndex()
+        ready = [bool(self._program()), self.x_zero.isChecked(), self.runner is not None,
+                 all(x.isChecked() for x in self.checks), False][n]
+        self.x_prog.setText(f"プログラム O{self.sp_no.value():04d} を選んだ")
+        self.b_prev.setEnabled(n > 0 and self._worker is None)
+        self.b_next.setVisible(n < len(self.PAGES) - 1)
+        self.b_next.setEnabled(ready and self._worker is None)
 
     @staticmethod
     def _label(text):
@@ -279,7 +368,9 @@ class TiltCenterDialog(QtWidgets.QDialog):
         self.b_send.setEnabled(have)
         for n, b in enumerate(self.step_btns):
             b.setEnabled(have and self.runner is not None and n == self._next and self._worker is None)
+            b.setVisible(n == self._next)                  # 押すのは、いつも1つだけ
         self.b_connect.setEnabled(self._worker is None)
+        self._update_nav()
 
     def _ensure_client(self):
         if self.client is None:

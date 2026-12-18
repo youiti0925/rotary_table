@@ -33,6 +33,8 @@ FLOWS = {
     "words": dict(title="使い方・ことばの説明", sub="結果の見方・用語（絵つき）", chapters=("見る",)),
     "renishaw": dict(title="レニショー（CARTO）で測る", sub="レーザーと XR20 の取り付けから、取り込みまで",
                      chapters=("用意", "取り付ける", "合わせる", "測る・取り込む")),
+    "center": dict(title="センタハイトを測る", sub="傾斜分割の結果で、本当の±90°に止める",
+                   chapters=("しくみ", "準備", "0°を出す", "動かして測る", "もどす")),
     "cond": dict(title="測り方を決める・登録する", sub="分割・再現性。登録すると次から自動で入ります", chapters=("決める", "入れる", "登録")),
 }
 
@@ -59,6 +61,9 @@ STEPS = [
     # ここの頁は、どの流れにも出さない（11-25 の訂正「製品が先」・12-12 決まりA・11章 E5）
     dict(id="choose", ch=None, kind="choose", title="どうやって準備しますか？",
          lines=["パラメータとプログラムを、それぞれ選びます。", "選んだ流れだけを、順に案内します。"], art="choose"),
+    dict(id="meter", ch=1, kind="pc", title="何で角度を測りますか？",
+         lines=["分割測定機（表示器 ND287）か、レニショー（レーザーと XR20-W）かを選びます。",
+                "レニショーを選ぶと、取り付けから取り込みまでの頁を順に出します。"], art="scene", button="次へ ▶"),
     dict(id="cond_check", ch=1, kind="pc", title="測り方を確かめる",
          lines=["型式を入れると、登録してある測り方が自動で入ります。"], art="cond_kind", button="このまま進む ▶"),
     dict(id="rz_plan", ch=1, kind="pc", title="つづけて測ります",
@@ -94,6 +99,57 @@ STEPS = [
                 "「＋送り」のボタンを、テーブルが止まるまで押し続けます。"], part="jog", zoom="jog"),
     dict(id="prog_done", ch=None, fl={"program": 2}, kind="info", title="入りました",
          lines=["機械に入れ終わりました。"], art="auto_done", button="ホームへ"),
+    # ---- レニショー（CARTO）で測る（2026-12-18 ゆうさん「レニショー用をはじめてモードに追加」。元は社内手順書 K30-099 2版「レニショー測定手順書」の
+    # 1.0〜7.0（取り付けと光軸合わせ）。写真は手順書の写真（help_images/rn_*.jpg）。手順書のアプリの操作（8.0〜）は旧アプリ RotaryXL の画面なので、
+    # CARTO の操作は「CARTO の通し測定」（carto_dialog）に任せ、ここでは手順書の文を使わない（ゆうさん: CARTO のヘルプが正しく、手順書は社内用）。
+    dict(id="rn_intro", ch=None, fl={"renishaw": 0}, kind="info", title="レニショーで測る",
+         lines=["レーザー（XL-80）と回転割出し器（XR20-W）で、回転テーブルの割出精度を測ります。",
+                "測りは3回に分けます: ホイール精度・ウォーム精度・再現精度。ホイールとウォームは別々に測ります。",
+                "まず道具をそろえます。三脚・トランクケース（小）（大）が一式です。"],
+         art="scene", ws_photo="rn_01_kit", button="はじめる ▶"),
+    dict(id="rn_jig", ch=None, fl={"renishaw": 0}, kind="machine", title="治具を選んで、テーブルに付ける",
+         lines=["テーブルに合う治具を選びます（例: φ15mm のインロー）。M4 ボルトで固定します。",
+                "治具の外周の振れを、0.2mm 以内に合わせます。（取扱説明書は 1mm 以下と書いてあります）"],
+         art="table", ws_photo="rn_02_jig"),
+    dict(id="rn_xr20", ch=None, fl={"renishaw": 1}, kind="machine", title="XR20-W を治具にのせて、固定する",
+         lines=["溝に合わせてのせ、時計回りにスライドします。クリップをおろして固定します。"],
+         art="table", ws_photo="rn_03_xr20"),
+    dict(id="rn_tripod", ch=None, fl={"renishaw": 1}, kind="machine", title="レーザーを三脚に付ける",
+         lines=["引き込み式の円筒を出した状態にして、レーザーを三脚にクランプします。",
+                "円筒をハンドルで締めて固定します。"],
+         art="table", ws_photo="rn_04_tripod"),
+    dict(id="rn_laser", ch=None, fl={"renishaw": 1}, kind="machine", title="レーザーの電源を入れて、水平を出す",
+         lines=["レーザーの電源を入れます。照射できるまで時間がかかります（上のランプが点滅している間は、まだ準備中です）。",
+                "トランクケース（大）から水準器を出して、水平を出します。USB ケーブルと電源コードをつなぎます。"],
+         art="table", ws_photo="rn_05_laser"),
+    dict(id="rn_target", ch=None, fl={"renishaw": 2}, kind="machine", title="ターゲットで、レーザーの向きを合わせる",
+         lines=["トランクケース（大）から、スタンド・バー・反射鏡（088U96）・ターゲットを出します。",
+                "ターゲットをレンズにはめ、白い枠の中にレーザーが当たるようにします。",
+                "ターゲットを外し、XR20-W の頭の的に、2つのレーザー（黄＝上下、赤＝左右）が当たるよう調整します。"],
+         art="table", ws_photo="rn_06_target"),
+    dict(id="rn_align", ch=None, fl={"renishaw": 2}, kind="machine", title="CARTO のアライメント画面で、XR20-W の向きを微調整する",
+         lines=["CARTO の「アライメント」画面（英語版の説明書では Align タブ）にある調整ボタンを使います。先に XR20-W の「リファレンス」を取ります（取る前は動きません）。",
+                "ボタンは、0.5° 右・0.1° 右・180° 移動・0.1° 左・0.5° 左です。社内手順書の「頭を 180° 反転」は、説明書ではこのボタンで行います（手で返しません）。",
+                "画面の「信号の強さ」の棒を見ます。緑＝良い、黄＝弱い（精度が下がる）、赤＝光線が遮られた、です。測る範囲のどこでも緑を保ちます。",
+                "社内手順書の「応答 5 段階の 3 以上」は旧アプリの表示です。CARTO では棒の色で見ます。"],
+         art="table", ws_photo="rn_07_align"),
+    dict(id="rn_vertical", ch=None, fl={"renishaw": 2}, kind="info", title="縦型で使うとき（寝かして測るとき）",
+         lines=["縦型の場合は、レンズの配置が変わります。レーザーは下の部分に当てます。写真は縦型で使った完成の様子です。",
+                "横置きだけのときは、そのまま次へ進みます。"],
+         art="table", ws_photo="rn_08_vertical", button="次へ ▶"),
+    dict(id="rn_pc", ch=None, fl={"renishaw": 3}, kind="machine", title="PC とレーザーをつなぎ、XR20-W を CARTO につなぐ",
+         lines=["レーザーの USB ケーブルを PC につなぎます（写真はレーザーの後ろの面）。",
+                "XR20-W は電池で動き、PC と Bluetooth でつながります。XR20-W の電源を入れ、PC の Bluetooth をオンにします。",
+                "CARTO では「ロータリ」を選び、左の欄の「開いて参照」で出る「XR を参照」の窓で XR20-W の番号を選び、✓「接続」を押します。つながると、XR20-W のランプが青い点灯になります。",
+                "次の画面の「CARTO の通し測定」が、ここまでの CARTO の操作を自動でします。リファレンス未実施なら、自分で取ります。"],
+         art="table", ws_photo="rn_09_laser_back"),
+    dict(id="rn_status", ch=None, fl={"renishaw": 3}, kind="info", title="XR20-W の表示が出たとき",
+         lines=["CARTO の左の欄に、XR20-W の状態が出ます（メーカーの説明書の言葉）。",
+                "「リファレンス未実施」: つながっているが基準取りがまだ。リファレンスを取ります。",
+                "「切断」: 電源が切れているか、電池切れです。「ローバッテリ」: 電池が残りわずかなので充電します。",
+                "「省電力」: CARTO の数字の表示（角度）を押すと戻ります。",
+                "「サーボ／センサーエラー」: 振動や干渉でリファレンスが外れました。リファレンスを取り直して、測定をやり直します。"],
+         art="table", button="次へ ▶"),
     # ---- 社内の作業標準「クレードルタイプ傾斜作業手順」（K30-099 2版）の準備（2026-12-12 利用者「作業標準も入れて、誰でもできるように」）。
     # 傾斜を測るときだけ出す（needed）。人が機械でやること（機械から読めない）なので「やりました」で進む。写真は作業標準の写真（help_images/ws_tilt_*.jpg）。
     # 1つの製品で最初の1回だけ（分割のあとの再現性・フル→セミの2つ目では出さない。ctx["ws_done"]）。
@@ -169,6 +225,15 @@ STEPS = [
          lines=["ここから測りはじめます。押して機械が動きだしたら、自動で測定の画面へ進みます。"], part="start", zoom="start_again", detect="running"),
     dict(id="measuring", ch=4, kind="run", title="測っています",
          lines=["終わるまで、機械と測定器にさわらないでください。"], art="measure"),
+    dict(id="rn_run", ch=None, fl={"renishaw": 3}, kind="pc", title="CARTO の通し測定をはじめる",
+         lines=["ホイール → ウォーム → 再現性を、続けて測ります。機械の起動は、ふつうは人が起動ボタンを押します（通し測定の画面で選ぶと、アプリから起動します）。",
+                "CARTO は、機械が最初のターゲット位置にあるときに開始します。送り速度は、最初のオーバーラン移動から XR20-W が自動で決めます。",
+                "測り終わったら、結果は保存して、このアプリに取り込みます。"],
+         art="table", button="次へ ▶"),
+    dict(id="rn_done", ch=None, fl={"renishaw": 3}, kind="info", title="測り終わったら",
+         lines=["CARTO で保存した結果は、Explore から RTA で書き出して、このアプリの「ロード」で読み込みます。",
+                "型式・機番・ホイールかウォームかは、RTA のファイル名から読みます。"],
+         art="folder", button="ホームへ"),
     dict(id="summary", ch=5, kind="pc", title="こういう結果でした",
          lines=[], art="verdict", button="保存へ進む ▶"),
     dict(id="ws_record", ch=5, kind="machine", title="品質規格とチェックシートに書く",
@@ -189,66 +254,56 @@ STEPS = [
          art="table"),
     dict(id="finish", ch=5, kind="info", title="おつかれさまでした",
          lines=["保存しました。"], art="verdict_saved", button="ホームへ"),
-    # ---- レニショー（CARTO）で測る（2026-12-18 ゆうさん「レニショー用をはじめてモードに追加」。元は社内手順書 K30-099 2版「レニショー測定手順書」の
-    # 1.0〜7.0（取り付けと光軸合わせ）。写真は手順書の写真（help_images/rn_*.jpg）。手順書のアプリの操作（8.0〜）は旧アプリ RotaryXL の画面なので、
-    # CARTO の操作は「CARTO の通し測定」（carto_dialog）に任せ、ここでは手順書の文を使わない（ゆうさん: CARTO のヘルプが正しく、手順書は社内用）。
-    dict(id="rn_intro", ch=None, fl={"renishaw": 0}, kind="info", title="レニショーで測る",
-         lines=["レーザー（XL-80）と回転割出し器（XR20-W）で、回転テーブルの割出精度を測ります。",
-                "測りは3回に分けます: ホイール精度・ウォーム精度・再現精度。ホイールとウォームは別々に測ります。",
-                "まず道具をそろえます。三脚・トランクケース（小）（大）が一式です。"],
-         art="scene", ws_photo="rn_01_kit", button="はじめる ▶"),
-    dict(id="rn_jig", ch=None, fl={"renishaw": 0}, kind="machine", title="治具を選んで、テーブルに付ける",
-         lines=["テーブルに合う治具を選びます（例: φ15mm のインロー）。M4 ボルトで固定します。",
-                "治具の外周の振れを、0.2mm 以内に合わせます。（取扱説明書は 1mm 以下と書いてあります）"],
-         art="table", ws_photo="rn_02_jig"),
-    dict(id="rn_xr20", ch=None, fl={"renishaw": 1}, kind="machine", title="XR20-W を治具にのせて、固定する",
-         lines=["溝に合わせてのせ、時計回りにスライドします。クリップをおろして固定します。"],
-         art="table", ws_photo="rn_03_xr20"),
-    dict(id="rn_tripod", ch=None, fl={"renishaw": 1}, kind="machine", title="レーザーを三脚に付ける",
-         lines=["引き込み式の円筒を出した状態にして、レーザーを三脚にクランプします。",
-                "円筒をハンドルで締めて固定します。"],
-         art="table", ws_photo="rn_04_tripod"),
-    dict(id="rn_laser", ch=None, fl={"renishaw": 1}, kind="machine", title="レーザーの電源を入れて、水平を出す",
-         lines=["レーザーの電源を入れます。照射できるまで時間がかかります（上のランプが点滅している間は、まだ準備中です）。",
-                "トランクケース（大）から水準器を出して、水平を出します。USB ケーブルと電源コードをつなぎます。"],
-         art="table", ws_photo="rn_05_laser"),
-    dict(id="rn_target", ch=None, fl={"renishaw": 2}, kind="machine", title="ターゲットで、レーザーの向きを合わせる",
-         lines=["トランクケース（大）から、スタンド・バー・反射鏡（088U96）・ターゲットを出します。",
-                "ターゲットをレンズにはめ、白い枠の中にレーザーが当たるようにします。",
-                "ターゲットを外し、XR20-W の頭の的に、2つのレーザー（黄＝上下、赤＝左右）が当たるよう調整します。"],
-         art="table", ws_photo="rn_06_target"),
-    dict(id="rn_align", ch=None, fl={"renishaw": 2}, kind="machine", title="CARTO のアライメント画面で、XR20-W の向きを微調整する",
-         lines=["CARTO の「アライメント」画面（英語版の説明書では Align タブ）にある調整ボタンを使います。先に XR20-W の「リファレンス」を取ります（取る前は動きません）。",
-                "ボタンは、0.5° 右・0.1° 右・180° 移動・0.1° 左・0.5° 左です。社内手順書の「頭を 180° 反転」は、説明書ではこのボタンで行います（手で返しません）。",
-                "画面の「信号の強さ」の棒を見ます。緑＝良い、黄＝弱い（精度が下がる）、赤＝光線が遮られた、です。測る範囲のどこでも緑を保ちます。",
-                "社内手順書の「応答 5 段階の 3 以上」は旧アプリの表示です。CARTO では棒の色で見ます。"],
-         art="table", ws_photo="rn_07_align"),
-    dict(id="rn_vertical", ch=None, fl={"renishaw": 2}, kind="info", title="縦型で使うとき（寝かして測るとき）",
-         lines=["縦型の場合は、レンズの配置が変わります。レーザーは下の部分に当てます。写真は縦型で使った完成の様子です。",
-                "横置きだけのときは、そのまま次へ進みます。"],
-         art="table", ws_photo="rn_08_vertical", button="次へ ▶"),
-    dict(id="rn_pc", ch=None, fl={"renishaw": 3}, kind="machine", title="PC とレーザーをつなぎ、XR20-W を CARTO につなぐ",
-         lines=["レーザーの USB ケーブルを PC につなぎます（写真はレーザーの後ろの面）。",
-                "XR20-W は電池で動き、PC と Bluetooth でつながります。XR20-W の電源を入れ、PC の Bluetooth をオンにします。",
-                "CARTO では「ロータリ」を選び、左の欄の「開いて参照」で出る「XR を参照」の窓で XR20-W の番号を選び、✓「接続」を押します。つながると、XR20-W のランプが青い点灯になります。",
-                "次の画面の「CARTO の通し測定」が、ここまでの CARTO の操作を自動でします。リファレンス未実施なら、自分で取ります。"],
-         art="table", ws_photo="rn_09_laser_back"),
-    dict(id="rn_status", ch=None, fl={"renishaw": 3}, kind="info", title="XR20-W の表示が出たとき",
-         lines=["CARTO の左の欄に、XR20-W の状態が出ます（メーカーの説明書の言葉）。",
-                "「リファレンス未実施」: つながっているが基準取りがまだ。リファレンスを取ります。",
-                "「切断」: 電源が切れているか、電池切れです。「ローバッテリ」: 電池が残りわずかなので充電します。",
-                "「省電力」: CARTO の数字の表示（角度）を押すと戻ります。",
-                "「サーボ／センサーエラー」: 振動や干渉でリファレンスが外れました。リファレンスを取り直して、測定をやり直します。"],
+    # ---- センタハイト（傾斜軸の ±90°。2026-12-18 ゆうさん「はじめてモードに追加してわかりやすく、理屈もね。傾斜分割後にするかもなんだから」）
+    dict(id="ch_t1", ch=None, fl={"center": 0}, kind="info", title="指令の90°は、本当の90°ではない",
+         lines=["歯車の誤差で、90°と指令しても、少し手前や先で止まります（例: 約100秒）。", "センタハイトは、本当の±90°で測りたいので、この分を直します。"],
+         art="ch1", button="次へ ▶"),
+    dict(id="ch_t2", ch=None, fl={"center": 0}, kind="info", title="傾斜分割で測った「ずれ」を使って直す",
+         lines=["送る量 ＝ 目標の角度 － その角度のずれ（偏差）。", "例: 90°で100秒手前に止まる（偏差 -100秒）なら、90°と100秒を送ります。", "計算はPCがします。結果に±90°の点が無いと、出せません。"],
+         art="ch2", button="次へ ▶"),
+    dict(id="ch_t3", ch=None, fl={"center": 0}, kind="info", title="0°は、測った時と同じ向き（CW）で寄せる",
+         lines=["ずれは「0°をCWで寄せた所」から数えています。", "始める前に、0°をCW（角度が増える向き）で寄せた所に置きます。"],
+         art="ch3", button="次へ ▶"),
+    dict(id="ch_t4", ch=None, fl={"center": 0}, kind="info", title="いつも同じ向きから止める",
+         lines=["歯車には遊びがあるので、来る向きが違うと止まる所が変わります。", "-90°は、いちど-100°まで下げてから、CWで戻って止めます。当たらないか確かめてください。"],
+         art="ch4", button="次へ ▶"),
+    dict(id="ch_t5", ch=None, fl={"center": 0}, kind="info", title="動かすのは傾斜の軸だけ。押す前にテコ式を逃がす",
+         lines=["2軸のテーブルは、回転の軸と取り違えないでください。", "PCのボタンを押すたびに「テコ式を逃がしましたか」と聞きます。"],
+         art="ch5", button="次へ ▶"),
+    dict(id="ch_t6", ch=None, fl={"center": 0}, kind="info", title="PCのボタンで、1つずつ進む",
+         lines=["0°を出す → +90°へ → -90°へ → 0°へ戻る。", "止まるたびに機械の状態を読んで知らせます。止まったと読めるまで、次は押せません。"],
+         art="ch6", button="次へ ▶"),
+    dict(id="ch_t7", ch=None, fl={"center": 0}, kind="info", title="傾斜分割を測った時と、同じ状態で",
+         lines=["分割測定機や面板を付けたまま、同じクランプ・同じ向きで。", "後日や、電源を入れ直したあとでも使えますが、状態が違うと、ずれが合わないことがあります。"],
+         art="ch7", button="次へ ▶"),
+    dict(id="ch_state", ch=None, fl={"center": 1}, kind="pc", title="いま、機械はどうなっていますか？",
+         lines=["選んだ状態に合わせて、要る手順だけを出します。",
+                "どれでも、傾斜分割を測った時と同じ状態（測定機・面板を付けたまま）か、確かめてください。"], art="scene", button="次へ ▶"),
+    dict(id="ch_switch", ch=None, fl={"center": 1}, kind="machine", title="フルクロに切り替える",
+         lines=["センタハイトは、フルクロの傾斜分割の結果を使い、フルクロのまま動かします。",
+                "パラメータをフルクロにします（いつもの切り替え方で）。",
+                "別置スケールの口を割り当てます: MDI →［SYSTEM］→ 続きキー（▶）→［FSSB］→［軸設定］→ 傾斜の軸の M1 に、差した口の番号（1〜4）→［SETTING］。",
+                "電源を入れ直します。「切」→ 画面が消えたら「入」。"], part="power", zoom="power_cycle"),
+    dict(id="ch_origin", ch=None, fl={"center": 1}, kind="machine", title="傾斜の軸を、原点にもどす",
+         lines=["電源を入れ直したあとは、原点がまだ決まっていません。",
+                "つまみを「原点復帰」に合わせ、傾斜の軸を選んで「＋送り」を、止まるまで押し続けます。",
+                "原点の位置を決め直す（APZ）ことは、ふつうはしません。"], part="jog", zoom="jog"),
+    dict(id="ch_zero", ch=None, fl={"center": 2}, kind="machine", title="傾斜の軸を、0°にCWで寄せて置く",
+         lines=["いちど0°より下（たとえば-10°）へ動かしてから、角度が増える向きで0°に止めます。",
+                "表示器を使っている場合は、その位置で0になっていることを確かめます。"], art="ch3"),
+    dict(id="ch_run", ch=None, fl={"center": 3}, kind="pc", title="結果を選んで、PCのボタンで動かして測る",
+         lines=["次のボタンで開く画面が、5つの段で順に案内します。",
+                "結果を選ぶ → 0°の確認 → プログラムを送る → 制御装置の前でやること → 1つずつ動かして測る。",
+                "レニショーで測った結果は、先にアプリの「ロード」で読み込むと「今の測定結果」で使えます。"],
          art="table", button="次へ ▶"),
-    dict(id="rn_run", ch=None, fl={"renishaw": 3}, kind="pc", title="CARTO の通し測定をはじめる",
-         lines=["ホイール → ウォーム → 再現性を、続けて測ります。機械の起動は、ふつうは人が起動ボタンを押します（通し測定の画面で選ぶと、アプリから起動します）。",
-                "CARTO は、機械が最初のターゲット位置にあるときに開始します。送り速度は、最初のオーバーラン移動から XR20-W が自動で決めます。",
-                "測り終わったら、結果は保存して、このアプリに取り込みます。"],
-         art="table", button="次へ ▶"),
-    dict(id="rn_done", ch=None, fl={"renishaw": 3}, kind="info", title="測り終わったら",
-         lines=["CARTO で保存した結果は、Explore から RTA で書き出して、このアプリの「ロード」で読み込みます。",
-                "型式・機番・ホイールかウォームかは、RTA のファイル名から読みます。"],
-         art="folder", button="ホームへ"),
+    dict(id="ch_stop", ch=None, fl={"center": 3}, kind="info", title="途中で止まった・アラームが出たとき",
+         lines=["まず、テコ式を逃がします。",
+                "アラームを消して原因を確かめたら、0°をCWで寄せ直して、はじめの「0°を出す」からやり直します。",
+                "途中からは続けません（プログラムは、今いる所からの送り量で動くため、ずれます）。"], art="scene", button="次へ ▶"),
+    dict(id="ch_restore", ch=None, fl={"center": 4}, kind="machine", title="機械を、始める前の状態にもどす",
+         lines=["テコ式を外してから、傾斜の軸を0°にもどします。",
+                "フルクロに切り替えて始めたときは、ふつうはパラメータと FSSB（M1 を 0）をもどして、電源を入れ直します。",
+                "このままフルクロで使うときは、もどさなくて構いません。"], art="scene", button="ホームへ"),
     dict(id="open_past", ch=None, fl={"results": 0}, kind="pc", title="保存した結果をえらぶ",
          lines=["型式や機番でさがせます。"], art="folder", button="結果をさがす…"),
     dict(id="view_result", ch=None, fl={"results": 1}, kind="info", title="結果",
@@ -273,13 +328,25 @@ for _s in STEPS:                      # 各手順が、どの流れの何章目�
         _s["fl"]["measure"] = _s["ch"]
     if _s["id"] == "home":
         _s["fl"]["home"] = 0
+RN_CHAPTER = {"rn_run": 4, "rn_done": 5}
+for _s in STEPS:                      # レニショーの頁は「測る」の流れにも入る（出すのは、レニショーを選んだときだけ）
+    if _s["id"].startswith("rn_"):
+        _s["fl"]["measure"] = RN_CHAPTER.get(_s["id"], 3)
 INDEX = {s["id"]: i for i, s in enumerate(STEPS)}
+# レニショーで測るときは出さない: 分割測定機の取り付けと、ND287 に取り込む手順
+ND287_ONLY = ("ws_tools", "ws_plate", "ws_base", "ws_runout", "ws_height", "ws_air", "ws_lever", "ws_parallel",
+              "ws_counter", "prog_select", "start1", "counter0", "start2", "measuring", "summary", "result", "finish", "prog_manual", "rz_plan")
 
 
 # ------------------------------------------------------------------ 何のためにやるか（各手順に一行。2026-11-26 利用者
 # 「何のためか説明できることをしてほしい」）。アプリの決まりと、制御装置の一般的な決まりから書けることだけ。
 # 実機で確かめていない所は docs/はじめてモード_測る画面の作り直し_20261126.md に一覧。
 WHY = {
+    "meter": "どちらで測るかで、このあとの準備と取り込み方が変わります。",
+    "ch_switch": "フルクロの傾斜分割の結果は、フルクロで動かさないと合いません。",
+    "ch_origin": "電源を入れ直すと原点が分からなくなり、0°の位置が決まりません。",
+    "ch_zero": "ずれは「CWで寄せた0°」から数えているので、同じ所から始めます。",
+    "ch_restore": "始める前の設定にもどして、次の作業で困らないようにします。",
     "intro": "LAN でつなぐと、PC が製品の設定と測定プログラムを機械に入れ、機械の様子（非常停止・操作モード）を読めます。表示器は、測った角度を PC に送ります。",
     "prog_intro": "測定は、機械に入れたプログラムが、軸を決まった角度ずつ動かして行います。",
     "choose": "ふつうは両方「自動」です。「手」を選ぶのは、機械にもう入っているときや、自分で入れたいときだけです。",
@@ -728,6 +795,16 @@ def needed(step_id, st, ctx):
         return not ctx.get("cond_once_flow")
     if ctx.get("drive_unit") and step_id in DRIVE_SKIP:
         return False                                 # 駆動装置（モーターと制御装置がセット）: 社内の号機の操作盤の手順は出さない（2026-12-12 利用者）
+    if step_id == "ch_switch":
+        return (ctx.get("ch_state") or "full") == "semi"
+    if step_id == "ch_origin":
+        return (ctx.get("ch_state") or "full") in ("semi", "off")
+    if step_id.startswith("rn_"):
+        return ctx.get("meter") == "carto"
+    if step_id == "meter":
+        return not (ctx.get("rz_return_mode") or ctx.get("rz_pos") or (ctx.get("rz_unit") or 1) >= 2)
+    if ctx.get("meter") == "carto" and step_id in ND287_ONLY:
+        return False
     ck = ctx.get("cond_kind") or ""
     if step_id == "cond_div":                        # 分割だけ・両方のとき
         return ck in ("division", "one")

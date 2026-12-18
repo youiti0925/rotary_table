@@ -1036,11 +1036,76 @@ def run(settings, out, say, pump, inside, Poller):
             F.close()
         return F
 
+    def flow8():
+        F = Flow("流れ8", "「測る」でレニショー（CARTO）を選ぶ（傾斜）")
+        made.append(F)
+        F.open()
+        try:
+            d = F.d
+            F.snap()
+            F.did("「測る」のタイルを押した")
+            d._start_flow("measure")
+            pump(10)
+            while F.sid != "meter":
+                F.snap()
+                txt, i0 = F.press_next()
+                F.did(f"「{txt}」を押した")
+                if d.i == i0:
+                    raise Stuck(f"頁が進みません: {F.page_name()}")
+            F.snap()
+            F.did("「レニショー（CARTO）で測る」を押した")
+            d._pick_meter("carto")
+            pump(10)
+            p = panel(F)
+            seiban_in(F, p, os.environ.get("FLOW1_SEIBAN", "50013149"))
+            F.snap()
+            if p.two_axis():
+                p._measure_pick(True)
+                pump(10)
+                F.snap()
+                p._connect_pick(True)
+                pump(10)
+            F.snap()
+            wizard_drive(F)
+            F.poller.set(aut=0, run=0, emergency=0, detached=[])
+            drive(F, post_handlers(), ("ws_after",))
+            F.snap()
+        finally:
+            F.close()
+        return F
+
+    def flow9():
+        F = Flow("流れ9", "センタハイト（いまセミクロから。しくみの説明つき）")
+        made.append(F)
+        F.open()
+        try:
+            d = F.d
+            F.snap()
+            F.did("「センタハイトを測る」のタイルを押した")
+            d._start_flow("center")
+            pump(10)
+            for _ in range(20):
+                F.snap()
+                if F.sid == "ch_state":
+                    F.did("「いまセミクロ」を押した")
+                    d._pick_center_state("semi")
+                    pump(10)
+                    continue
+                if F.sid == "ch_restore":
+                    break
+                txt, i0 = F.press_next()
+                F.did(f"「{txt}」を押した")
+                if d.i == i0:
+                    raise Stuck(f"頁が進みません: {F.page_name()}")
+        finally:
+            F.close()
+        return F
+
     try:
         only = __import__("os").environ.get("FLOWS_ONLY", "")
         flows_done = []
-        for fn, key in ((flow1, "1"), (flow2, "2"), (flow3, "3"), (flow4, "4"), (flow5, "5"), (flow6, "6"), (flow7, "7")):
-            if only and only != key:
+        for fn, key in ((flow1, "1"), (flow2, "2"), (flow3, "3"), (flow4, "4"), (flow5, "5"), (flow6, "6"), (flow7, "7"), (flow8, "8"), (flow9, "9")):
+            if only and key not in only.split(","):
                 continue
             try:
                 flows_done.append(fn())

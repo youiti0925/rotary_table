@@ -49,6 +49,10 @@ SEMI = {1815: "00100000", 1821: "2000", 2000: "00000000", 2024: "12500", 2084: "
 
 
 class PanelFlow(SwitchBase):
+    def setUp(self):
+        super().setUp()
+        self.settings["prog_log_csv"] = str(self.work / "proglog.csv")     # アプリの場所に記録を作らない
+
     def machine(self, no):
         return self.lib.m.params[(no, "A3")]
 
@@ -326,6 +330,8 @@ class TestCarto(PanelFlow):
         self.assertTrue(p._prog_is_all_in(), (p._prog_error, p.prog_results))
         self.assertGreater(self.lib.calls.count("cnc_download4"), 0)
         self.assertNotIn("program_handoff", p.result())
+        from nd287_app import sent_programs as SP                    # 送った番号は記録に残る（測定のあとに消す）
+        self.assertEqual([r["number"] for r in SP.pending(self.settings)], [number])
 
     def test_changed_program_file_is_not_used(self):
         self.first_full(carto_program=self.carto)

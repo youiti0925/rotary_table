@@ -15,6 +15,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
+from . import sent_cleanup_ui, sent_programs
 from . import easy_art, easy_flow, easy_live, easy_photo, easy_step_numbers, easy_steps_store, easy_sound, easy_words, flow_guide, op_log, recent_work
 from . import kind_runtime as KR
 from . import renzoku as RZ
@@ -1313,6 +1314,22 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.history.append(self.i)
         self._enter(INDEX["machine_in"])
 
+    def _finish_sent_cleanup(self):
+        """保存後: このアプリが送った測定プログラムが残っていれば、消すボタンを出す。"""
+        try:
+            settings = self.host.settings
+            if not sent_programs.pending(settings):
+                return
+        except Exception:
+            return
+        b = self._act_button("送ったプログラムを消しますか…（非常停止を戻してから押します）",
+                             lambda: self._open_sent_cleanup(settings))
+        self._extra_widgets["sent_cleanup"] = b
+
+    def _open_sent_cleanup(self, settings):
+        sent_cleanup_ui.open_cleanup(self, settings)
+        self._enter(self.i)
+
     def _finish_register(self):
         """保存後: この測定条件を、型式・種類で登録する（同じ物はもう登録済みと出す）。2026-12-12 利用者。"""
         try:
@@ -1709,6 +1726,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.extra.addWidget(el)
                 self._extra_widgets["path"] = el
             self._finish_register()
+            self._finish_sent_cleanup()
             rep = self._repeat_mode()
             other = self._other_axis_kind()
             self._plan_table(c, rep, other)                  # 測るものの表（済み・次はこれ・まだ）。案6

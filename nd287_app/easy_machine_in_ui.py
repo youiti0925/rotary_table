@@ -17,6 +17,7 @@ from . import temp_motor as TM
 from . import wizard_programs as WP
 from .easy_manual_ui import ManualPagesMixin
 from .easy_switch_ui import SwitchMixin
+from . import sent_programs
 
 PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "power", "prog", "mparams", "mprog", "dprog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
@@ -3798,6 +3799,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 return
             self.prog_results = {it["number"]: it for it in res["items"]}
             self._prog_log(res)
+            sent_programs.record(self.settings, res, cnc_id=rd["cnc_id"], folder=rd["folder"], unit=self.unit,
+                                 machine=(self.env.get("serial_fn") or (lambda: ""))(), host=host, port=port)
             self._render()
         allowed = M.prog_allowed(self._msettings(), self.unit)
         self._spawn(self._prog_client_work(lambda c: M.prog_send(

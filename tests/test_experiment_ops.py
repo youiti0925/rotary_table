@@ -63,3 +63,10 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(c.calls[-1], ("prog_select", {"number": 7920, "approved": True}))
         c = FakeClient(set_result={"selected": False, "before": {"main": 1}, "after": {"main": 1}})
         self.assertFalse(E.select_program(c, 7920)[0])
+
+
+class TestRestartCheck(unittest.TestCase):
+    def test_pressing_failure_stops(self):
+        ok, log, todo = E.restart_check({"focas_host": "127.0.0.1", "focas_port": 1},
+                                        lambda: None, press=lambda r: (False, "未設定"))
+        self.assertFalse(ok)

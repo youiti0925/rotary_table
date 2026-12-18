@@ -107,3 +107,26 @@ def save_record(rows, folder):
     path = p / time.strftime("実験記録_%Y%m%d_%H%M%S.json")
     path.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     return str(path)
+
+
+def restart_check(settings, client_factory, press=None):
+    """再起動（電源OFF→待ち→ON→つながるまで）→状態とアラームの確認。戻り (成功か, ログ, 人がすること)。
+    client_factory() は FOCAS に接続済みの client を返す（確認のときだけ作る）。"""
+    def read_state():
+        client = client_factory()
+        try:
+            st = client.call("status")
+            txt = st.get("text") or {}
+            alarms = []
+            if txt.get("alarm") not in (None, "", "なし"):
+                try:
+                    alarms = [str(a.get("text") or a.get("code") or a) for a in
+                              (client.call("alarms").get("alarms") or [])]
+                except Exception:
+                    alarms = []
+            return {"alarm": txt.get("alarm"), "emergency": txt.get("emergency"), "alarms": alarms}
+        finally:
+            client.close()
+    deps = power_deps(settings, press)
+    deps["read_state"] = read_state
+    return power_sequence.restart_and_check(deps)

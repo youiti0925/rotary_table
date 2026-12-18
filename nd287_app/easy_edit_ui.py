@@ -508,13 +508,18 @@ class EditDialog(QtWidgets.QDialog):
                 hb.addWidget(c)
             hb.addStretch(1)
             gd.addLayout(hb, r, 1)
+        self.ed_models = QtWidgets.QLineEdit()
+        self.ed_models.setPlaceholderText("例: RTV-231, TWA-160（空ならどの型式でも。前から一致）")
+        self.ed_models.textEdited.connect(self._dest_edited)
+        gd.addWidget(QtWidgets.QLabel("型式"), len(D.FACETS), 0)
+        gd.addWidget(self.ed_models, len(D.FACETS), 1)
         self.chk_never = QtWidgets.QCheckBox("どこにも出さない")
         self.chk_never.toggled.connect(self._dest_edited)
-        gd.addWidget(self.chk_never, len(D.FACETS), 0, 1, 2)
+        gd.addWidget(self.chk_never, len(D.FACETS) + 1, 0, 1, 2)
         self.lb_dest = QtWidgets.QLabel()
         self.lb_dest.setObjectName("muted")
         self.lb_dest.setWordWrap(True)
-        gd.addWidget(self.lb_dest, len(D.FACETS) + 1, 0, 1, 2)
+        gd.addWidget(self.lb_dest, len(D.FACETS) + 2, 0, 1, 2)
         self._dest_multi = None
         lay.addWidget(self.grp_dest)
         fl = QtWidgets.QHBoxLayout()
@@ -859,6 +864,7 @@ class EditDialog(QtWidgets.QDialog):
         for (f, lab), c in self.chk_dest.items():
             c.setChecked(lab in one.get(f, ()))
         self.chk_never.setChecked(not g)
+        self.ed_models.setText(", ".join(sorted(one.get(D.MODEL, ()))))
         self.chk_never.setVisible(not added)
         self.lb_dest.setText(("元の出し先: %s。このほか: 1つの製品で最初の1回だけ・傾斜の作業標準を使う設定のとき" % D.label(default)) if not added
                              else "何もチェックしなければ、いつも出ます。休みにすると出ません。")
@@ -875,6 +881,9 @@ class EditDialog(QtWidgets.QDialog):
             ls = frozenset(l for l, _ in labels if self.chk_dest[(f, l)].isChecked())
             if ls:
                 g[f] = ls
+        ms = frozenset(x.strip().upper() for x in self.ed_models.text().replace("、", ",").replace("+", ",").replace(";", ",").replace("|", ",").replace("=", ",").split(",") if x.strip())
+        if ms:
+            g[D.MODEL] = ms
         return D.format([g])
 
     def _collect(self):
@@ -926,6 +935,7 @@ class EditDialog(QtWidgets.QDialog):
                 if self.chk_never.isChecked():
                     for c in self.chk_dest.values():
                         c.setChecked(False)
+                    self.ed_models.clear()
                 else:
                     one = (D.parse(F.DEFAULT_DEST) if self.cur in F.ASSIGNABLE else D.ALWAYS)[0]
                     for (f, lab), c in self.chk_dest.items():

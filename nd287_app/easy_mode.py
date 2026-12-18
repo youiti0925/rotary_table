@@ -872,6 +872,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             axes = [str(a).upper()[:1] for _k, a in (self.ctx.get("axes") or []) if a]
             used = axes if len(axes) == 1 else []
         out["ws_axes"] = used
+        try:
+            out["model"] = self.host.e_model.text().strip()          # 型式（出し先の「型式」で出し分ける）
+        except Exception:
+            out["model"] = ""
         out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
         out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
         rz = getattr(self, "rz", None)

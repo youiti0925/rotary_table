@@ -193,3 +193,35 @@ class TestAreaFacet(unittest.TestCase):
         self.assertTrue(any("No.007" in p for p in S.validate_added(row, {})))
         row["場所"] = "No.020 の後"
         self.assertEqual(S.validate_added(row, {}), [])
+
+
+class TestModelFacet(unittest.TestCase):
+    def tearDown(self):
+        F.set_assignments({})
+        F.set_added_steps([])
+
+    def test_model_match_front_and_case(self):
+        g = D.parse("型式=rtv-231 + TWA-160")
+        self.assertEqual(D.format(g), "型式=RTV-231+TWA-160")
+        self.assertTrue(D.evaluate(g, {"model": "RTV-231"}))
+        self.assertTrue(D.evaluate(g, {"model": "rtv-231,ZA"}))      # 型式の後ろの「,ZA」も前から一致
+        self.assertFalse(D.evaluate(g, {"model": "RTV-23"}))
+        self.assertFalse(D.evaluate(g, {}))
+        self.assertIsNone(D.parse("型式="))
+        self.assertIsNone(D.to_old_tags(g))
+        self.assertIn("型式 RTV-231", D.label(g))
+
+    def test_combined_with_other_facets_and_roundtrip(self):
+        g = D.parse("測るもの=傾斜+縦置き回転;型式=RTV")
+        self.assertEqual(D.format(D.parse(D.format(g))), D.format(g))
+        self.assertTrue(D.evaluate(g, {"tilt": True, "model": "RTV-1"}))
+        self.assertFalse(D.evaluate(g, {"tilt": True, "model": "TWA"}))
+        self.assertFalse(D.never_matches(g))
+
+    def test_added_step_per_model(self):
+        spec = {"number": 501, "kind": "やりました", "anchor": "start1", "side": "後", "tags": [],
+                "dest": D.parse("型式=TWA-160"), "title": "t", "lines": ["x"], "why": "y", "state": ""}
+        F.set_added_steps([spec])
+        self.assertIn("add501", R.run("connect", (), extra={"model": "TWA-160"}))
+        self.assertNotIn("add501", R.run("connect", (), extra={"model": "RTV-231"}))
+        self.assertNotIn("add501", R.run("connect", ()))

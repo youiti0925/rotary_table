@@ -49,6 +49,7 @@ FACETS = [
             ("2回目以降", lambda c: not ((c.get("rz_unit") or 1) < 2 and not c.get("rz_pos")))]),
 ]
 FACET_NAMES = [f for f, _ in FACETS]
+MODEL = "型式"          # 閉じていない仲間: 札は人が打つ型式（前から一致・大文字小文字は区別しない）。ctx["model"] と比べる
 _BY = {f: dict(labels) for f, labels in FACETS}
 
 # 今の札（easy_flow.ADDED_TAGS）→ （仲間, 札の集まり）。試験が全部の ctx で今の式と同じ答えか見る
@@ -90,6 +91,12 @@ def parse(text):
                 return None
             f, v = item.split("=", 1)
             f = f.strip()
+            if f == MODEL and f not in g:
+                ms = frozenset(x.strip().upper() for x in v.split("+") if x.strip())
+                if not ms:
+                    return None
+                g[f] = ms
+                continue
             if f not in _BY or f in g:
                 return None
             ls = frozenset(x.strip() for x in v.split("+") if x.strip())
@@ -115,16 +122,25 @@ def format(groups):
         for f, labels in FACETS:
             if f in g and g[f]:
                 items.append("%s=%s" % (f, "+".join(l for l, _ in labels if l in g[f])))
+        if g.get(MODEL):
+            items.append("%s=%s" % (MODEL, "+".join(sorted(g[MODEL]))))
         parts.append(";".join(items))
     if all(not p for p in parts):
         return ALWAYS_WORD
     return " | ".join(p for p in parts if p) if all(parts) else ALWAYS_WORD
 
 
+def _match(f, ls, c):
+    if f == MODEL:
+        m = str(c.get("model") or "").strip().upper()
+        return bool(m) and any(m.startswith(p) for p in ls)
+    return any(_BY[f][l](c) for l in ls)
+
+
 def evaluate(groups, ctx):
     c = ctx or {}
     for g in groups or []:
-        if all(any(_BY[f][l](c) for l in ls) for f, ls in g.items()):
+        if all(_match(f, ls, c) for f, ls in g.items()):
             return True
     return False
 
@@ -138,7 +154,7 @@ def never_matches(groups):
     for combo in itertools.product(*[[l for l, _ in labels] for _, labels in FACETS]):
         pick = dict(zip(keys, combo))
         for g in groups:
-            if all(pick[f] in ls for f, ls in g.items()):
+            if all(pick[f] in ls for f, ls in g.items() if f != MODEL):
                 return False
     return True
 
@@ -153,6 +169,8 @@ def label(groups):
         for f, labels in FACETS:
             if f in g:
                 items.append("・".join(l for l, _ in labels if l in g[f]))
+        if g.get(MODEL):
+            items.append("型式 " + "・".join(sorted(g[MODEL])))
         outs.append("かつ".join(items) if items else "いつも")
     if "いつも" in outs:
         return "いつも"
@@ -182,6 +200,8 @@ def to_old_tags(groups):
     g = groups[0]
     if not g:
         return []
+    if MODEL in g:
+        return None
     tags = []
     for f, ls in g.items():
         hit = [t for t, (ff, l2) in OLD_TAGS.items() if ff == f and l2 == ls]

@@ -67,10 +67,10 @@ def div_rows(data, axis):
     return rows
 
 
-def fmt(v, sign=False):
+def fmt(v, sign=False, digits=2):
     if v is None:
         return "—"
-    return (f"{v:+.2f}" if sign else f"{v:.2f}") + "″"
+    return (f"{v:+.{digits}f}" if sign else f"{v:.{digits}f}") + "″"
 
 
 def fmt_deg(a):
@@ -208,7 +208,7 @@ class DetailDialog(QtWidgets.QDialog):
                                                        ("再現 CCW（最大−最小）", b["ccw_range"], False),
                                                        ("ロストモーション", b["lost"], True))):
             cap.setText(c)
-            val.setText(fmt(v, sign))
+            val.setText(fmt(v, sign, self.win.sec_digits()))
         self.cap1.setText("この位置の読み（偏差）")
         n = max(len(b["cw"]), len(b["ccw"]), (last or {}).get("repeats", 0))
         self.table.setColumnCount(3)
@@ -235,7 +235,7 @@ class DetailDialog(QtWidgets.QDialog):
         for (cap, val), (c, v, sign) in zip(self.big, (("CW の偏差", here[1], True), ("CCW の偏差", here[2], True),
                                                        ("ロストモーション", here[3], True))):
             cap.setText(c)
-            val.setText(fmt(v, sign))
+            val.setText(fmt(v, sign, self.win.sec_digits()))
         self.cap1.setText(f"{name}の位置ごと（偏差）")
         self.table.setColumnCount(4)
         self.table.setHorizontalHeaderLabels(["位置", "CW", "CCW", "ロストモーション"])

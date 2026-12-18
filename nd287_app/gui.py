@@ -91,6 +91,7 @@ from .export import (
 )
 from . import excel_export, report
 from . import carto_import
+from . import data_type
 from . import work_record as WR
 from .themes import (
     DEFAULT_FONT_PT,
@@ -13193,6 +13194,7 @@ class AnalysisDialog(QtWidgets.QDialog):
         ]
         self.single_meta.setText("　".join(f"{k}: {v}" for k, v in meta))
         self.single_result_rows = win.current_result_rows()
+        self.single_result_rows_raw = win.current_result_rows(digits=2)
         self._fill_kv_table(self.single_table, self.single_result_rows)
         series = win.current_series_devs()
         self.single_series = series
@@ -13225,7 +13227,7 @@ class AnalysisDialog(QtWidgets.QDialog):
         if not path:
             return
         try:
-            report.write_table_csv(path, ["項目", "値"], self.single_result_rows)
+            report.write_table_csv(path, ["項目", "値"], self.single_result_rows_raw)
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "CSV出力", f"失敗しました:\n{e}")
             return
@@ -15389,6 +15391,13 @@ class MainWindow(QtWidgets.QMainWindow):
         # 登録との違い・保存のあとの知らせ（出るときだけ）。左に段を足すと低い画面(150%)で窓が下へはみ出すので右の列の上に置く
         rv.addWidget(self._build_note_band(), 0)
         rv.addWidget(self.lbl_no_result, 0)  # まだ結果が無いとき（空の表の枠は出さない）
+        self.lbl_type_banner = QtWidgets.QLabel("")       # 傾斜: フルクロ/セミクロ・モーター（2026-12-18 利用者）
+        self.lbl_type_banner.setWordWrap(True)
+        self.lbl_type_banner.setStyleSheet("font-weight: bold;")
+        self.lbl_type_banner.setVisible(False)
+        rv.addWidget(self.lbl_type_banner, 0)
+        self.e_machine.textChanged.connect(self._update_type_banner)
+        self.e_comment.textChanged.connect(self._update_type_banner)
         rv.addWidget(self.table_series, 0)   # 精度PP・傾き
         rv.addWidget(self.table_series2, 0)  # 単一・隣接
         rv.addWidget(self.table_misc, 0)     # バックラッシ
@@ -15848,6 +15857,10 @@ class MainWindow(QtWidgets.QMainWindow):
                   self.suffix_sel.multi_axis, self.suffix_sel.ng)
         ok = dlg.exec() == QtWidgets.QDialog.Accepted
         if ok:
+            attached = self.attached_suffix()
+            if attached and self.suffix_sel.suffix() != attached:      # 表で選び直した: 機番に付いていた末尾は外す
+                text = self.e_machine.text().strip()
+                self.e_machine.setText(text[:text.upper().index(attached)])
             self._suffix_confirmed = True
         else:                                             # やめた: 窓の中で押したものは元に戻す
             m, c, k, ma, ng = before
@@ -15897,9 +15910,28 @@ class MainWindow(QtWidgets.QMainWindow):
             self.on_model_entered()                 # 登録のある種類なら、その測り方を入れる
         self.statusBar().showMessage(f"機番の末尾から、測定の種類を「{KR.label(k)}」にしました（違えば押し直してください）", 15000)
 
+    def attached_suffix(self):
+        """機番の欄にもう付いている末尾（TY・CTY など）。付いていれば、末尾は重ねず、確かめも聞かない（2026-12-18 利用者）。"""
+        e = getattr(self, "e_machine", None)
+        return data_type.attached_suffix(e.text()) if e is not None else ""
+
+    def _kind_from_attached(self):
+        """開いたデータ: 機番の末尾から種類ボタンを合わせる。画面の条件は入れ替えない（ファイルの値のまま）。"""
+        if not hasattr(self, "_kind_btns") or self.chosen_kind() or not self.e_model.text().strip():
+            return
+        k = KR.kind_from_serial(data_type.known_suffix(self.e_machine.text()))
+        if not k:
+            return
+        self.measure_kind = k
+        self._kind_model = self.e_model.text().strip()
+        self.refresh_kind_choices()
+
     def _sync_suffix_button(self):
         b = getattr(self, "b_suffix_form", None)
         if b is None:
+            return
+        if self.attached_suffix():
+            b.setText(f"末尾 {self.attached_suffix()}　選ぶ…")
             return
         try:
             sfx = self.suffix_sel.suffix()
@@ -15912,7 +15944,7 @@ class MainWindow(QtWidgets.QMainWindow):
         need = [w for name, w in (("型式", self.e_model), ("機番", self.e_machine),
                                   ("名前", self.e_operator), ("測定温度", self.e_temp))
                 if name in self.missing_required_fields()]
-        if not self._suffix_confirmed and hasattr(self, "b_suffix_form"):
+        if not self._suffix_confirmed and not self.attached_suffix() and hasattr(self, "b_suffix_form"):
             need.append(self.b_suffix_form)
         return need
 
@@ -15932,13 +15964,17 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _ask_suffix_before_start(self):
         """取込開始の前に、末尾をまだ確かめていなければ表の窓を出して聞く（2026-12-05 利用者）。やめたら始めない。"""
-        if self._suffix_confirmed:
+        if self._suffix_confirmed or self.attached_suffix():
             return True
         return bool(self._open_suffix_dialog(True))
 
     def save_file_no(self):
         """保存に使う名前（機番＋末尾）。斜線の組み合わせなどで作れないときは ValueError。"""
-        return str(self.e_machine.text().strip()) + self.suffix_sel.suffix()
+        machine = str(self.e_machine.text().strip())
+        if self.attached_suffix():
+            ng = self.suffix_sel.ng
+            return machine + (f"-X{ng}" if ng else "")
+        return machine + self.suffix_sel.suffix()
 
     def refresh_save_name(self):
         self._sync_suffix_button()
@@ -15947,6 +15983,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         try:
             name = self.save_file_no()
+            attached = self.attached_suffix()
             try:
                 if self.is_tilt():
                     name += "_傾斜"           # 実際に保存されるCSVの名前の最後に付く（export.build_save_path）。表示と食い違わせない
@@ -15954,7 +15991,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
             undecided = not self.chosen_kind() and not getattr(self, "suffix_semi", False) and not getattr(self, "_suffix_confirmed", False)
             tail = "種類を選ぶと決まります" if undecided and not self.suffix_sel.suffix() else (self.suffix_sel.suffix() or 'なし')
-            if not self.e_machine.text().strip():
+            if attached:
+                text = f"保存する名前: {name}（末尾 {attached} は機番に付いています）"
+            elif not self.e_machine.text().strip():
                 text = f"保存する名前: （機番を入れてください。末尾は {tail}）"
                 raise _NoSerial(text)
             if undecided and not self.suffix_sel.suffix():
@@ -16515,7 +16554,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(0, self._fit_order_list)
         QtCore.QTimer.singleShot(0, self._fit_cond_box)
 
-    def current_result_rows(self):
+    def current_result_rows(self, digits=None):
         """表示中データの (項目, 値) 行（印刷・分析で使う。画面と同じ内容）。
 
         分割系は系列指標＋総合バックラッシ（画面と同じく総合のみ。真の最大最小・
@@ -16524,20 +16563,21 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         if not self.has_view_data():
             return []
+        dp = self.sec_digits() if digits is None else digits
         if self.view_kind == "repeat":
             rsum = repeatability_summary(self.rep_points, self.rep_data)
-            return list(repeat_result_rows(rsum))
+            return list(repeat_result_rows(rsum, dp))
         summary, _ = summarize(self.data, self.applied_blcorr)
-        rows = list(series_rows(summary))
-        rows.extend(self.compact_misc_rows(summary))
+        rows = list(series_rows(summary, dp))
+        rows.extend(self.compact_misc_rows(summary, dp))
         rows.extend(self.main_grid_rows())
-        rows.extend(self.slope_judgement_rows(summary))
+        rows.extend(self.slope_judgement_rows(summary, dp))
         if self.is_tilt():
             rows.extend(self.tilt_accuracy_rows())
         if self.is_combined() and self.rep_data:
             rows.append(("― 再現性 ―", ""))
             rows.extend(repeat_result_rows(
-                repeatability_summary(self.rep_points, self.rep_data)))
+                repeatability_summary(self.rep_points, self.rep_data), dp))
         return rows
 
     def current_series_devs(self):
@@ -17004,6 +17044,31 @@ class MainWindow(QtWidgets.QMainWindow):
     def current_mode(self):
         return self.mode_combo.currentText()
 
+    def sec_digits(self):
+        """画面・印刷・PDF の秒の小数の桁。傾斜は1位まで（2026-12-18 利用者）。保存するデータは丸めない。"""
+        return 1 if self.is_tilt() else 2
+
+    def tilt_type_text(self):
+        """傾斜の結果の上に出す「どう測ったか」の1行。傾斜でなければ ""。"""
+        if not self.is_tilt():
+            return ""
+        kind = getattr(self, "_data_kind", None)            # 開いたデータは、保存してある種類だけ（画面の選び方は使わない）
+        if kind is None:
+            kind = self.chosen_kind()
+        data = self.data or {}
+        return data_type.banner(
+            "傾斜", kind, self.e_machine.text(), self.e_comment.text(),
+            bool(data.get("wheel_cw", ([], []))[0]), bool(data.get("worm_cw", ([], []))[0]),
+            bool(self.is_combined() and self.rep_data))
+
+    def _update_type_banner(self, *_):
+        if not hasattr(self, "lbl_type_banner"):
+            return
+        shown = any(t.rowCount() for t in (self.table_series, self.table_series2, self.table_misc))
+        text = self.tilt_type_text() if shown else ""
+        self.lbl_type_banner.setText(text)
+        self.lbl_type_banner.setVisible(bool(text))
+
     def is_tilt(self):
         return self.current_mode().startswith("傾斜")
 
@@ -17351,9 +17416,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # 系列＋総合バックラッシ・主点・傾き判定・任意誤差（画面と同じ）
             summary, _ = summarize(self.data, self.applied_blcorr)
             results = series_rows(summary)
-            results += self.compact_misc_rows(summary)
+            results += self.compact_misc_rows(summary, 2)
             results += self.main_grid_rows()
-            results += self.slope_judgement_rows(summary)
+            results += self.slope_judgement_rows(summary, 2)
             if self.is_tilt():
                 results += self.tilt_accuracy_rows()
             if self.is_combined() and self.rep_data:
@@ -19022,6 +19087,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度やり直してください"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
+        self._data_kind = None                  # これから測るデータは、いま選んでいる種類
         self.seq = self.build_sequence()
         if self.is_repeat():
             self.rep_points = self.seq.points
@@ -19345,7 +19411,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 )
         return texts
 
-    def slope_judgement_rows(self, summary):
+    def slope_judgement_rows(self, summary, digits=None):
         """型式マスタの傾きH/W規格との突き合わせ（|傾き| ≦ 規格）"""
         rows = []
         if not self.master_judge:
@@ -19361,7 +19427,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ok = abs(slope_val) <= limit
                 rows.append(
                     (f"{label} 傾き 判定",
-                     f'{"OK" if ok else "NG"}（|{slope_val:+.2f}"| ≦ {limit:g}"）')
+                     f'{"OK" if ok else "NG"}（|{slope_val:+.{self.sec_digits() if digits is None else digits}f}"| ≦ {limit:g}"）')
                 )
         return rows
 
@@ -19549,10 +19615,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.is_combined() and self.rep_data:
             rows.append(("― 再現性 ―", ""))
             rows.extend(repeat_result_rows(
-                repeatability_summary(self.rep_points, self.rep_data)))
+                repeatability_summary(self.rep_points, self.rep_data), self.sec_digits()))
         self.fill_misc_table(rows)
 
-    def compact_misc_rows(self, summary):
+    def compact_misc_rows(self, summary, digits=None):
         """総合バックラッシ（MIN/MAX/平均/差）だけを出す。
 
         真の最大最小・総合判定は出さない（不要）。ホイール／ウォーム単品は
@@ -19561,7 +19627,7 @@ class MainWindow(QtWidgets.QMainWindow):
         rows = []
         if "backlash_correction" in summary:
             rows.append(("バックラッシ手動補正",
-                         f'{summary["backlash_correction"]:+.2f}"'))
+                         f'{summary["backlash_correction"]:+.{self.sec_digits() if digits is None else digits}f}"'))
         temp = self.parse_temp()
         mm = None if self.is_tilt() else formula_minmax(self.master_judge, temp)
         comp = composite_backlash_minmax(self.data)
@@ -19683,7 +19749,7 @@ class MainWindow(QtWidgets.QMainWindow):
                              ("E", "E 双方向系統誤差"), ("M", "M 平均双方向誤差"),
                              ("B", "B 反転値")):
                 v = axis.get(k)
-                rows.append((label, f'{v:.2f}"' if v is not None else "―"))
+                rows.append((label, f'{v:.{self.sec_digits()}f}"' if v is not None else "―"))
         self.fill_misc_table(rows)
         if self.is_iso():
             self.statusBar().showMessage(
@@ -19700,6 +19766,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "lbl_no_result"):
             self.lbl_no_result.setVisible(not any(
                 t.rowCount() for t in (self.table_series, self.table_series2, self.table_misc)))
+        self._update_type_banner()
         if table.rowCount() == 0:
             table.setFixedHeight(0)          # 空の表は見出しだけの枠を出さない（右上に小さい空き欄が並んで見えた）
             return
@@ -19969,6 +20036,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _suffix_with_ng(self, n):
         sel = self.suffix_sel
+        if self.attached_suffix():
+            return f"-X{int(n)}" if n else ""
         return SS.suffix(sel.motor, sel.clamp, sel.kinds, sel.multi_axis, n)
 
     def bs_dir(self, bs_root):
@@ -20420,6 +20489,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_model.setText(meta.get("型式", ""))
         k_saved = KR.kind_of_label(meta.get("測定の種類", ""))       # 保存したときの測定の種類を画面へ戻す（無い古いCSVは選ばない）
         self.measure_kind = k_saved
+        self._data_kind = k_saved
         self._kind_model = self.e_model.text().strip()
         self._kind_user_none = not k_saved
         try:
@@ -20427,7 +20497,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.apply_auto_suffix()
         except Exception:
             pass
-        self.e_machine.setText(meta.get("機番", ""))
+        self.e_machine.setText(data_type.name_from_file(meta.get("機番", ""), Path(path).stem))
         self.e_operator.setText(meta.get(META_KEYS["operator"], ""))
         self.e_temp.setText(meta.get(META_KEYS["temperature"], ""))
         self.e_comment.setText(meta.get(META_KEYS["comment"], ""))
@@ -20477,6 +20547,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_loaded_main_grid()
         self.update_counts()
         self.redraw()
+        self._kind_from_attached()
         self.finish()
         self.guide.setText(f"ロード: {Path(path).name}")
         self.statusBar().showMessage(f"ロードしました: {path}")
@@ -20494,6 +20565,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "ロード", "測定データが入っていないファイルです")
             return
         self.mode_combo.setCurrentText("回転分割")
+        self._data_kind = ""
         self.seq = None
         self.data = data
         self._reset_eval_state()  # 前回の評価条件を残さない
@@ -20518,6 +20590,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_loaded_main_grid()  # 主点評価を読み込んだ型式の1/Nに
         self.update_counts()
         self.redraw()
+        self._kind_from_attached()
         self.finish()
         self.guide.setText(f"ロード(.BS): {Path(path).name}")
         self.statusBar().showMessage(f"ロードしました: {path}")
@@ -20569,6 +20642,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "ロード", "測定データが入っていないファイルです")
             return
         self.mode_combo.setCurrentText("傾斜分割")
+        self._data_kind = ""
         self.seq = None
         self.data = data
         self._reset_eval_state()  # 前回の評価条件を残さない（評価範囲は下でファイルから復元）
@@ -20608,6 +20682,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_master_refs()
         self.update_counts()
         self.redraw()
+        self._kind_from_attached()
         self.finish()
         self.guide.setText(f"ロード(.KS): {Path(path).name}")
         self.statusBar().showMessage(f"ロードしました: {path}")
@@ -20892,7 +20967,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ("ウォーム", f"{self.e_worm.value():g}°×{self.e_range.value():g}°"),
         ]
         if self.applied_blcorr:
-            items.append(("バックラッシ手動補正", f"{self.applied_blcorr:+.2f}\""))
+            items.append(("バックラッシ手動補正", f"{self.applied_blcorr:+.{self.sec_digits()}f}\""))
         cells = "".join(
             f"<td style='border:1px solid #999; padding:1px 6px;'>"
             f"<b>{k}</b>: {v}</td>" for k, v in items
@@ -20900,7 +20975,9 @@ class MainWindow(QtWidgets.QMainWindow):
         comment = self.e_comment.text().strip()
         comment_html = (f"<p style='margin:2px;'>コメント: {comment}</p>"
                         if comment else "")
-        return (f"<table style='font-size:7pt;' cellspacing='0'><tr>{cells}</tr></table>"
+        kind_text = self.tilt_type_text()
+        kind_html = f"<p style='margin:2px; font-size:11pt;'><b>{kind_text}</b></p>" if kind_text else ""
+        return (kind_html + f"<table style='font-size:7pt;' cellspacing='0'><tr>{cells}</tr></table>"
                 + comment_html)
 
     def _results_html(self, summary, stacked=False):
@@ -20912,8 +20989,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if key not in summary:
                 continue
             s = summary[key]
-            cells = [SERIES_LABELS[key], f'{s["pp"]:.2f}"', f'{s["single"]:.2f}"',
-                     f'{s["adjacent"]:.2f}"', f'{s["slope"]:+.2f}"']
+            dp = self.sec_digits()
+            cells = [SERIES_LABELS[key], f'{s["pp"]:.{dp}f}"', f'{s["single"]:.{dp}f}"',
+                     f'{s["adjacent"]:.{dp}f}"', f'{s["slope"]:+.{dp}f}"']
             body += "<tr>" + "".join(
                 f"<td style='border:1px solid #999; padding:1px 5px;'>{c}</td>"
                 for c in cells) + "</tr>"
@@ -20928,7 +21006,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.is_combined() and self.rep_data:
             rows.append(("― 再現性 ―", ""))
             rows.extend(repeat_result_rows(
-                repeatability_summary(self.rep_points, self.rep_data)))
+                repeatability_summary(self.rep_points, self.rep_data), self.sec_digits()))
         misc = "".join(
             "<tr>"
             f"<td style='border:1px solid #999; padding:1px 5px;'>{item}</td>"
@@ -20963,13 +21041,14 @@ class MainWindow(QtWidgets.QMainWindow):
                       "平均[\"]", f"補正値[{unit:g}°]")
         )
         body = ""
+        dp = self.sec_digits()
         for row in table:
-            ccw = "―" if row["ccw"] is None else f'{row["ccw"]:.2f}'
+            ccw = "―" if row["ccw"] is None else f'{row["ccw"]:.{dp}f}'
             body += "<tr>" + "".join(
                 f"<td style='border:1px solid #999; padding:1px 5px;"
                 f" text-align:right;'>{c}</td>"
-                for c in (row["no"], f'{row["angle"]:g}', f'{row["cw"]:.2f}',
-                          ccw, f'{row["mean"]:.2f}', row["units"])
+                for c in (row["no"], f'{row["angle"]:g}', f'{row["cw"]:.{dp}f}',
+                          ccw, f'{row["mean"]:.{dp}f}', row["units"])
             ) + "</tr>"
         return (
             "<div style='page-break-before:always;'></div>"
@@ -21019,7 +21098,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
             def _sec(v):
                 # 片方向しか読みが無い等で None のときは「―」（finish_repeatと同じ）
-                return f'{v:.2f}"' if v is not None else "―"
+                return f'{v:.{self.sec_digits()}f}"' if v is not None else "―"
 
             rows = [(f"ブロック{i + 1} ({b['angle']:g}°)",
                      f'CW {_sec(b["cw"])} / CCW {_sec(b["ccw"])}')
@@ -21036,7 +21115,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                  ("E", "E 双方向系統誤差"), ("M", "M 平均双方向誤差"),
                                  ("B", "B 反転値")):
                     v = axis.get(k)
-                    rows.append((label, f'{v:.2f}"' if v is not None else "―"))
+                    rows.append((label, f'{v:.{self.sec_digits()}f}"' if v is not None else "―"))
             results = "<table style='font-size:7pt;' cellspacing='0'>" + "".join(
                 f"<tr><td style='border:1px solid #999; padding:1px 5px;'>{k}</td>"
                 f"<td style='border:1px solid #999; padding:1px 5px;'>{v}</td></tr>"

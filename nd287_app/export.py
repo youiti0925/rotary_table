@@ -83,16 +83,16 @@ def judgement_texts(summary, temp_c, spec_map):
     return out
 
 
-def series_rows(summary):
+def series_rows(summary, digits=2):
     """系列ごとの結果 → (項目, 値) 行リスト"""
     rows = []
     for key, label in RESULT_LABELS.items():
         if key in summary:
             s = summary[key]
-            rows.append((f"{label} 精度PP", f'{s["pp"]:.2f}"'))
-            rows.append((f"{label} 単一誤差", f'{s["single"]:.2f}"'))
-            rows.append((f"{label} 隣接誤差", f'{s["adjacent"]:.2f}"'))
-            rows.append((f"{label} 傾き", f'{s["slope"]:+.2f}"'))
+            rows.append((f"{label} 精度PP", f'{s["pp"]:.{digits}f}"'))
+            rows.append((f"{label} 単一誤差", f'{s["single"]:.{digits}f}"'))
+            rows.append((f"{label} 隣接誤差", f'{s["adjacent"]:.{digits}f}"'))
+            rows.append((f"{label} 傾き", f'{s["slope"]:+.{digits}f}"'))
     return rows
 
 
@@ -173,7 +173,7 @@ def save_csv(path, data, summary, meta=None, judgements=None, record=None):
         write_record_section(w, record)
 
 
-def repeat_result_rows(rsum):
+def repeat_result_rows(rsum, digits=2):
     """再現性測定の結果サマリ → (項目, 値) 行リスト
 
     rsum: analysis.repeatability_summary() の返り値
@@ -182,14 +182,14 @@ def repeat_result_rows(rsum):
     for i, b in enumerate(rsum["blocks"]):
         for dirn, label in (("cw", "CW"), ("ccw", "CCW")):
             if b[dirn] is not None:
-                rows.append((f"ブロック{i + 1} ({b['angle']:g}°) {label}範囲", f'{b[dirn]:.2f}"'))
+                rows.append((f"ブロック{i + 1} ({b['angle']:g}°) {label}範囲", f'{b[dirn]:.{digits}f}"'))
     for key, label in (
         ("cw", "再現性 CW（全ブロック最大）"),
         ("ccw", "再現性 CCW（全ブロック最大）"),
         ("overall", "再現性 総合"),
     ):
         if rsum.get(key) is not None:
-            rows.append((label, f'{rsum[key]:.2f}"'))
+            rows.append((label, f'{rsum[key]:.{digits}f}"'))
     return rows
 
 

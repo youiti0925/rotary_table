@@ -227,6 +227,7 @@ class FakeFwlib:
         self.rdparam_lengths = []
         self.axisname_buf_size = None
         self.calls_log = calls_log
+        self.writes_pmc = []
         self.dwn = None                 # 書込中 [フォルダ, 受けたバイト]
         self.dwn_n = 0
         self.host = None
@@ -315,20 +316,6 @@ class FakeFwlib:
         ref._obj.value = 7
         return 0
 
-    def _pmc_wrpmcrng(self, h, length, buf):
-        """ST を1回書く試験用。scenario: st_ignored=ラダーが上書きして入らない・start_polls=動いている状態を返す回数"""
-        raw = bytes(buf.raw)
-        adr, _dt, s, e = struct.unpack("<hhHH", raw[:8])
-        area = {0: "G", 1: "F", 2: "Y", 3: "X"}[adr]
-        value = raw[8]
-        self.pmc_writes.append((area, s, value))
-        if self.sc.get("st_ignored"):
-            return 0
-        self.m.pmc[(area, s)] = value
-        if (area, s) == ("G", 7) and value & 4:
-            self.start_polls = int(self.sc.get("start_polls", 2))
-        return 0
-
     def _cnc_statinfo(self, h, arr):
         order = ("hdck", "tmmode", "aut", "run", "motion", "mstb", "emergency", "alarm", "edit")
         if getattr(self, "start_polls", 0) > 0:
@@ -355,6 +342,32 @@ class FakeFwlib:
             return 5                    # EW_DATA: 範囲の外
         data = bytes(self.m.pmc.get((area, n), 0) for n in range(s, e + 1))
         _put(buf, struct.pack("<hhHH", _val(adr), _val(dtype), s, e) + data)
+        return 0
+
+    def _pmc_wrpmcrng(self, h, length, buf):
+        """scenario: pmc_write_rc=失敗・st_ignored / pmc_ladder_holds=ラダーが上書きして入らない・start_polls=動いている状態を返す回数"""
+        raw = ctypes.string_at(buf, 9)
+        adr, _t, s, _e = struct.unpack("<hhHH", raw[:8])
+        area = {0: "G", 1: "F", 2: "Y", 3: "X"}[adr]
+        if self.sc.get("pmc_write_rc"):
+            return self.sc["pmc_write_rc"]
+        value = raw[8]
+        self.pmc_writes.append((area, s, value))
+        self.writes_pmc.append((area, s, value))
+        if self.sc.get("st_ignored") or (area, s) in (self.sc.get("pmc_ladder_holds") or ()):
+            return 0
+        self.m.pmc[(area, s)] = value
+        if (area, s) == ("G", 7) and value & 4:
+            self.start_polls = int(self.sc.get("start_polls", 2))
+        return 0
+
+    def _cnc_search(self, h, no):
+        self.searched = getattr(self, "searched", [])
+        self.searched.append(_val(no))
+        if self.sc.get("search_rc"):
+            return self.sc["search_rc"]
+        if not self.sc.get("search_ignored"):
+            self.sc["main_prog"] = _val(no)
         return 0
 
     def _cnc_rdalmmsg(self, h, kind, num, buf):

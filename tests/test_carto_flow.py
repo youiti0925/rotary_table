@@ -1,6 +1,7 @@
 """通し測定のプログラムと進行（偽の CARTO・偽の機械）。"""
 import re
 import unittest
+from unittest import mock
 
 from nd287_app import carto_flow as F
 from nd287_app import carto_nc as N
@@ -179,6 +180,23 @@ class TestFlow(unittest.TestCase):
         saved = F.run_all(Cap(), watch_of(states), SHORT, ["A", "B", "C"])
         self.assertEqual(saved, ["A", "B", "C"])
         self.assertEqual([x[1] for x in log if x[0] == "save"], ["A", "B", "C"])
+
+
+class TestLauncher(unittest.TestCase):
+    """アプリからの起動: 傾斜（M00 で止まった続き）はプログラムを呼び直さない。"""
+
+    def calls(self, paused):
+        from nd287_app import experiment_ops as E
+        from nd287_app.carto_dialog import launcher
+        got = []
+        with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c: got.append(("start",)) or (True, "")):
+            self.assertTrue(launcher(None, 7930, paused)()[0])
+        return got
+
+    def test_paused_program_is_only_started(self):
+        self.assertEqual(self.calls(True), [("start",)])
+        self.assertEqual(self.calls(False), [("select", 7930), ("start",)])
 
 
 if __name__ == "__main__":
@@ -487,3 +505,27 @@ class TestFasterTilt(unittest.TestCase):
         c.settle = 0.5
         c.set_tolerance(R.wheel(10))
         self.assertEqual(put, [("公差", "0.5", 150), ("安定時間", "0.5", 150)])
+
+
+class TestLaunch(unittest.TestCase):
+    def cap(self, log):
+        class Cap:
+            def __getattr__(self, name):
+                return lambda *a, **k: log.append(name)
+        return Cap()
+
+    def test_launch_after_carto_ready_then_waits(self):
+        order, said = [], []
+        states = [("運転中", "移動中")] + [("運転中", "ドウェル")] * 25 + [("リセット", "なし")]
+        F.run_all(self.cap(order), watch_of(states), SHORT[:1], ["A"], say=said.append,
+                  launch=lambda: (order.append("launch") or (True, "ok")))
+        self.assertLess(order.index("release"), order.index("launch"))
+        self.assertTrue(any("アプリが機械を起動" in t for t in said))
+
+    def test_launch_failure_aborts_without_waiting(self):
+        order = []
+        with self.assertRaises(R.CartoError):
+            F.run_all(self.cap(order), watch_of([("リセット", "なし")]), SHORT[:1], ["A"],
+                      launch=lambda: (False, "呼べない"))
+        self.assertIn("abort", order)
+        self.assertNotIn("save", order)

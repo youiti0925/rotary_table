@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+import tempfile
+import unittest
+
+from nd287_app import experiment_ops as E
+
+
+class FakeClient:
+    def __init__(self, pmc=None, set_result=None):
+        self.pmc = pmc or {}
+        self.calls = []
+        self.set_result = set_result
+
+    def call(self, cmd, args=None, **kw):
+        self.calls.append((cmd, args))
+        if cmd == "status":
+            return {"values": {"aut": 1, "run": 0, "motion": 0, "emergency": 0, "alarm": 0}, "text": {"aut": "メモリ"}}
+        if cmd == "pmc_read":
+            return {"bytes": [self.pmc.get((args["area"], args["start"]), 0)]}
+        return self.set_result
+
+
+class TestOps(unittest.TestCase):
+    def test_snapshot_reads_only_and_records_knob(self):
+        c = FakeClient({("G", 43): 1})
+        row, lines = E.read_snapshot(c, "メモリ運転")
+        self.assertEqual(row["pmc"]["G0043"], 1)
+        self.assertTrue(any("00000001" in l and "G0043" in l for l in lines))
+        self.assertEqual({cmd for cmd, _ in c.calls}, {"status", "pmc_read"})
+
+    def test_mode_and_start_always_send_approval_and_report_failure(self):
+        c = FakeClient(set_result={"changed": True, "before": 0, "after": 0, "held": False,
+                                   "aut_before": 0, "aut_after": 0})
+        ok, msg = E.set_mode(c, 1)
+        self.assertFalse(ok)
+        self.assertIn("保たれません", msg)
+        self.assertEqual(c.calls[-1], ("pmc_set", {"name": "mode", "value": 1, "approved": True}))
+        c = FakeClient(set_result={"before": 1, "after": 1, "run_before": 0, "run_after": 0, "started": False})
+        ok, msg = E.cycle_start(c)
+        self.assertFalse(ok)
+        self.assertIn("始まっていません", msg)
+
+    def test_power_cycle_uses_roles_and_stops_without_bot(self):
+        pressed = []
+        ok, log = E.power_cycle({"focas_host": "127.0.0.1", "focas_port": 1}, press=lambda r: (pressed.append(r) or (False, "未設定")))
+        self.assertFalse(ok)
+        self.assertEqual(pressed, ["cnc_off"])
+
+    def test_save_record(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = E.save_record([{"a": 1}], d)
+            self.assertTrue(p.endswith(".json"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestSelect(unittest.TestCase):
+    def test_select_reports(self):
+        c = FakeClient(set_result={"selected": True, "before": {"main": 1}, "after": {"main": 7920}})
+        self.assertTrue(E.select_program(c, 7920)[0])
+        self.assertEqual(c.calls[-1], ("prog_select", {"number": 7920, "approved": True}))
+        c = FakeClient(set_result={"selected": False, "before": {"main": 1}, "after": {"main": 1}})
+        self.assertFalse(E.select_program(c, 7920)[0])

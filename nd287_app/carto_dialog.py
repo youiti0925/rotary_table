@@ -20,6 +20,18 @@ def send_message(result, number):
     return "送れませんでした: " + (" / ".join(n for n in notes if n) or str(result))
 
 
+def launcher(client, number, paused):
+    """CARTO の準備のあとに機械を起動する関数。paused=True は M00 で止まった続き（呼び出さずに起動だけ）。"""
+    def go():
+        from . import experiment_ops as E
+        if not paused:
+            ok, msg = E.select_program(client, number)
+            if not ok:
+                return False, msg
+        return E.cycle_start(client)
+    return go
+
+
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
@@ -83,6 +95,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         form.addRow("どこから測るか", self.c_from)
         self.x_read = QtWidgets.QCheckBox("ウォームだけを、画面の角度を読んで測る（0.002°刻みなど）")
         form.addRow("", self.x_read)
+        self.x_launch = QtWidgets.QCheckBox(
+            "CARTOの準備が終わったら、アプリがプログラムを呼び出して起動する（機械はメモリ運転・非常停止なし）")
+        self.x_launch.setToolTip("チェックが無いときは、今までどおり人が機械の起動ボタンを押します")
+        form.addRow("", self.x_launch)
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("① プログラムを機械へ送る…")
@@ -338,7 +354,9 @@ class CartoRunDialog(QtWidgets.QDialog):
                                  f"起動を押すと {angle}° へゆっくり動いて止まります。\n"
                                  f"そこで XR20 とレーザーが見えることを確かめてから「はい」を押してください。"):
                 return
-        self.said.emit("始めます。機械の起動は、合図が出てから押してください")
+        launch_on, number = self.x_launch.isChecked(), int(self.s_number.value())
+        paused = self._tilt()      # 傾斜は M00 で止まった続き。呼び出し直すと最初からになるので、起動だけする
+        self.said.emit("始めます。" + ("機械の起動はアプリがします" if launch_on else "機械の起動は、合図が出てから押してください"))
 
         def work():
             client = self._connect()              # 読むだけ
@@ -353,7 +371,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
                 carto_flow.run_all(self._capture(settle), carto_flow.MachineWatch(client), sections,
-                                   titles, say=say, stop_requested=self._stop.is_set)
+                                   titles, say=say, stop_requested=self._stop.is_set,
+                                   launch=launcher(client, number, paused) if launch_on else None)
             except Exception:
                 order = [i for i, _ in self.kinds() if i >= first]
                 self.resume_at.emit(order[min(len(saved), len(order) - 1)])

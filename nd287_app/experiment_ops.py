@@ -1,0 +1,109 @@
+# -*- coding: utf-8 -*-
+"""電源・モード・起動の実験の中身（Qt なし。画面は experiment_dialog.py）。
+
+2026-12-16 ゆうさん「全て挑戦」。読む関数は誰でも使える。書く関数（set_mode・cycle_start）は
+ヘルパーの pmc_set に承認つきで渡すだけで、安全の判断（運転中は断る・STを必ず戻す）はヘルパー側にある。
+"""
+import socket
+import time
+
+from . import power_sequence, switchbot
+
+# 読むだけの確認で並べる信号 (区分, 番号, 意味の説明＝仕様の知識で実機は未確認)
+WATCH = (
+    ("G", 7, "サイクルスタート ST は #2"),
+    ("G", 8, "送り停止・非常停止の入力 など"),
+    ("G", 43, "モード選択 MD1=#0 MD2=#1 MD4=#2、DNCI=#5、ZRN=#7"),
+    ("F", 0, "運転中の出力 など"),
+    ("F", 3, "いまのモードの出力（モードごとのビットが立つ）"),
+)
+
+KNOB_POSITIONS = ("メモリ運転", "MDI", "編集", "ジョグ", "ハンドル", "原点復帰", "DNC（リモート）", "その他")
+
+
+def bits(value):
+    return format(int(value) & 0xFF, "08b")
+
+
+def read_snapshot(client, knob=""):
+    """状態と WATCH の信号を読むだけ。戻り: 1つの記録（辞書）とそれを文にした行の一覧。"""
+    st = client.call("status")
+    row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "knob": knob, "status": st, "pmc": {}}
+    lines = [f"[{row['time']}] つまみの位置（人が入力）: {knob or '未入力'}"]
+    txt = st.get("text") or {}
+    lines.append("状態: " + " / ".join(f"{k}={txt.get(k, v)}" for k, v in (st.get("values") or {}).items()
+                                       if k in ("aut", "run", "motion", "emergency", "alarm")))
+    for area, addr, note in WATCH:
+        b = client.call("pmc_read", {"area": area, "start": addr, "end": addr})["bytes"][0]
+        row["pmc"][f"{area}{addr:04d}"] = b
+        lines.append(f"{area}{addr:04d} = {bits(b)}（7→0）  {note}")
+    return row, lines
+
+
+def set_mode(client, value):
+    r = client.call("pmc_set", {"name": "mode", "value": int(value), "approved": True})
+    msg = ("書きました" if r.get("changed") else "すでに同じ値でした") + \
+          f"。前 {bits(r['before'])} → 後 {bits(r['after'])}"
+    if r.get("changed") and not r.get("held"):
+        msg += "。※書いた値が保たれませんでした（ラダーが書き戻している可能性）"
+    if r.get("changed"):
+        msg += f"。モード表示: {r.get('aut_before')}→{r.get('aut_after')}"
+    return bool(r.get("held", True)), msg
+
+
+def cycle_start(client):
+    r = client.call("pmc_set", {"name": "cycle_start", "approved": True})
+    msg = f"STを立てて戻しました（G0007 {bits(r['before'])}→{bits(r['after'])}）。運転 {r['run_before']}→{r['run_after']}"
+    msg += "。起動を確認" if r.get("started") else "。※運転は始まっていません（ラダーが受け付けていない可能性）"
+    return bool(r.get("started")), msg
+
+
+def select_program(client, number):
+    r = client.call("prog_select", {"number": int(number), "approved": True})
+    b, a = (r.get("before") or {}).get("main"), (r.get("after") or {}).get("main")
+    if r.get("selected"):
+        return True, f"O{int(number):04d} を呼び出しました（前 O{b}）"
+    return False, f"呼び出せていません（呼び出し中 O{a}）。メモリ運転・プログラムの有無を見てください"
+
+
+def unattended_deps(client, settings=None):
+    """無人実行の関数の組。client は FOCAS に接続済み。"""
+    def is_running():
+        v = client.call("status")["values"]
+        return v["run"] == 3 or v["motion"] != 0
+    return {"set_mode": lambda v: set_mode(client, v), "select_program": lambda n: select_program(client, n),
+            "start": lambda: cycle_start(client), "is_running": is_running,
+            "now": time.monotonic, "sleep": time.sleep}
+
+
+def tcp_up(host, port=8193, timeout=2.0):
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def power_deps(settings, press=None):
+    """電源入れ直しに渡す関数の組。press は試験用の差し替え。"""
+    host, port = settings.get("focas_host"), settings.get("focas_port", 8193)
+    return {
+        "press": press or (lambda role: switchbot.press_role(settings, role)),
+        "focas_up": lambda: tcp_up(host, port),
+        "now": time.monotonic, "sleep": time.sleep,
+    }
+
+
+def power_cycle(settings, press=None):
+    return power_sequence.cnc_power_cycle(power_deps(settings, press))
+
+
+def save_record(rows, folder):
+    """読むだけの記録を1つのファイルに残す（つまみの位置との対応表を作るため）。"""
+    import json
+    from pathlib import Path
+    p = Path(folder)
+    p.mkdir(parents=True, exist_ok=True)
+    path = p / time.strftime("実験記録_%Y%m%d_%H%M%S.json")
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    return str(path)

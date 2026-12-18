@@ -50,8 +50,13 @@ ALLOWED_FUNCS = (
     "cnc_rdparainfo", "cnc_rdparam",
     # PMC の信号を読む（軸取り外しのスイッチ G0124・F0110。2026-12-05）
     "pmc_rdpmcrng",
-    # PMC の書き。使うのは cycle_start（ST を1回入れて戻す）だけ。2026-12-17。実機未確認
+    # PMC への書込は pmc_wrpmcrng だけ。使うのは cmd_pmc_set の2つの信号（モード G0043 の下位3ビットと
+    # サイクルスタート ST=G0007 #2）だけで、画面で人が押したときだけ（2026-12-16 ゆうさん「全て挑戦」）。
+    # 引数の並びは FOCAS の知識で実機では未確認。
     "pmc_wrpmcrng",
+    # プログラムの呼び出し（サーチ）。cmd_prog_select だけが使う。人が画面で押したときだけ・承認つき（2026-12-18 ゆうさん「無人化」）。
+    # 引数は cnc_search(FLIBHNDL, short プログラム番号)。FOCAS の説明書の知識で実機は未確認。
+    "cnc_search",
     "cnc_wrparam",
     # ピッチ誤差補正データの読み・書き（FOCAS 関数 cnc_rdpitchinfo / cnc_rdpitchr / cnc_wrpitchr。
     # 出典 https://www.inventcom.net/fanuc-focas-library/ncdata/cnc_wrpitchr 。実機（23号機）では未確認 2026-12-14）
@@ -103,6 +108,13 @@ ALARM_PREFIX = {0: "SW", 1: "PW", 2: "IO", 3: "PS", 4: "OT", 5: "OH",
                 6: "SV", 7: "SR", 8: "MC", 9: "SP", 10: "DS"}
 
 DEFAULT_FAMILIES = {"31": "31i"}
+# PMC に書いてよい信号（これ以外は書けない）。ビットの意味は FOCAS・PMC の説明書の知識で実機では未確認。
+# 区分 G・番号・書き換えるビットの印。モードは G0043 の MD1=#0 MD2=#1 MD4=#2、起動は ST=G0007 #2。
+PMC_SET_SPECS = {
+    "mode": {"addr": 43, "mask": 0b00000111},
+    "cycle_start": {"addr": 7, "mask": 0b00000100},
+}
+ST_PULSE_SECONDS = 0.3      # ST を立てておく時間（必ず戻す）
 CYCLE_START_CONFIRM = "CYCLE_START_ST"   # cycle_start を呼ぶ側が付ける確認の印（付けなければ何も書かない）
 PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3, "T": 6, "K": 7, "C": 8, "D": 9}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書の知識。G F X Y は実機で確認、T K C D は2026-12-17に足した・実機未確認）
 DLL_NAME = "Fwlib32.dll"
@@ -1251,6 +1263,106 @@ class Helper:
         return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started,
                 "status": st}
 
+    def _pmc_byte(self, area, addr):
+        buf = ctypes.create_string_buffer(16)
+        self.check("pmc_rdpmcrng", self.read_rc(
+            "pmc_rdpmcrng", self.h, ctypes.c_short(PMC_AREAS[area]), ctypes.c_short(0),
+            ctypes.c_ushort(addr), ctypes.c_ushort(addr), ctypes.c_ushort(9), buf))
+        return buf.raw[8]
+
+    def _pmc_put(self, area, addr, value):
+        """1バイト書く（G だけ）。書いたあとの読み戻しは呼ぶ側がする。"""
+        if area != "G":
+            raise FocasError("bad_args", message="書けるのは G だけです")
+        buf = ctypes.create_string_buffer(
+            struct.pack("<hhHH", PMC_AREAS[area], 0, addr, addr) + bytes([value & 0xFF]) + b"\0\0\0")
+        self.check("pmc_wrpmcrng", self.read_rc("pmc_wrpmcrng", self.h, ctypes.c_short(9), buf))
+
+    def _stat_values(self):
+        st = (ctypes.c_short * 16)()
+        self.check("cnc_statinfo", self.read_rc("cnc_statinfo", self.h, st))
+        return parse_statinfo(list(st))["values"]
+
+    def cmd_pmc_set(self, a, emit):
+        """PMC の2つの信号だけ書く。人が画面で押したとき（approved=True）だけ。
+        name=mode: G0043 の下位3ビットを value（0〜7）にする。運転中・一時停止・動作中は断る。
+        name=cycle_start: ST（G0007 #2）を立てて ST_PULSE_SECONDS 後に必ず戻す。メモリ運転・リセットか停止・
+          非常停止なし・アラームなし・動作中でないときだけ。
+        どちらも書く前後の値と運転状態を返す。ラダーが書き戻して値が保たれなかったときは held=False。"""
+        self.need_handle()
+        if a.get("approved") is not True:
+            raise FocasError("bad_args", message="人が画面で押したときだけ書けます（approved が必要です）")
+        name = a.get("name")
+        spec = PMC_SET_SPECS.get(name)
+        if spec is None:
+            raise FocasError("bad_args", message="書ける信号は mode と cycle_start だけです")
+        mask, addr = spec["mask"], spec["addr"]
+        v = self._stat_values()
+        if v["motion"] != 0 or v["run"] in (2, 3, 4):
+            raise FocasError("refused", message="運転中・一時停止中・動作中は書きません", status=v)
+        before = self._pmc_byte("G", addr)
+        if name == "mode":
+            try:
+                value = int(a.get("value"))
+            except (TypeError, ValueError):
+                raise FocasError("bad_args", message="value（0〜7）が要ります")
+            if not 0 <= value <= 7:
+                raise FocasError("bad_args", message="value は 0〜7 です")
+            new = (before & ~mask & 0xFF) | value
+            if new == before:
+                return {"name": name, "changed": False, "before": before, "after": before, "held": True,
+                        "status": v}
+            self._pmc_put("G", addr, new)
+            self.sleep(0.5)
+            after = self._pmc_byte("G", addr)
+            v2 = self._stat_values()
+            return {"name": name, "changed": True, "wrote": new, "before": before, "after": after,
+                    "held": after == new, "aut_before": v["aut"], "aut_after": v2["aut"], "status": v2}
+        # cycle_start
+        if v["aut"] not in (1, 10) or v["emergency"] != 0 or v["alarm"] == 1:
+            raise FocasError("refused", message="メモリ運転で、非常停止・アラームが無いときだけ起動できます", status=v)
+        if before & mask:
+            raise FocasError("refused", message="ST がもう立っています（ラダー側かほかの操作）", before=before)
+        self._pmc_put("G", addr, before | mask)
+        stuck = None
+        try:
+            self.sleep(ST_PULSE_SECONDS)
+        finally:
+            try:
+                self._pmc_put("G", addr, before & ~mask & 0xFF)
+            except FocasError as e:
+                stuck = e
+        if stuck is not None:
+            raise FocasError("st_stuck", message="STを戻せませんでした。操作盤の送り停止かリセットで止めてください",
+                             detail=stuck.as_dict())
+        self.sleep(0.5)
+        v2 = self._stat_values()
+        return {"name": name, "before": before, "after": self._pmc_byte("G", addr),
+                "run_before": v["run"], "run_after": v2["run"], "started": v2["run"] in (2, 3) or v2["motion"] != 0,
+                "status": v2}
+
+    def cmd_prog_select(self, a, emit):
+        """メモリのプログラムを O番号で呼び出す（cnc_search）。承認つき(approved=True)だけ。
+        運転中・一時停止・動作中・非常停止・アラームのときは断る。呼び出したあと cnc_rdprgnum で読み戻し、
+        selected=True/False を返す（False なら呼び出せていない）。"""
+        self.need_handle()
+        if a.get("approved") is not True:
+            raise FocasError("bad_args", message="人が画面で押したときだけ呼び出せます（approved が必要です）")
+        try:
+            no = int(a.get("number"))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="number（プログラム番号）が要ります")
+        if not 1 <= no <= 9999:
+            raise FocasError("bad_args", message="プログラム番号は 1〜9999 です")
+        v = self._stat_values()
+        if v["motion"] != 0 or v["run"] in (2, 3, 4) or v["emergency"] != 0 or v["alarm"] == 1:
+            raise FocasError("refused", message="運転中・動作中・非常停止・アラームのときは呼び出しません", status=v)
+        before = self.cmd_prog_number({}, emit)
+        self.check("cnc_search", self.read_rc("cnc_search", self.h, ctypes.c_short(no)))
+        after = self.cmd_prog_number({}, emit)
+        return {"number": no, "before": before, "after": after, "selected": after.get("main") == no,
+                "aut": v["aut"]}
+
     def cmd_prog_number(self, a, emit):
         """いま呼び出してあるプログラム番号を読むだけ（cnc_rdprgnum。ODBPRO: short dummy[2]・long data（実行中）・long mdata（メイン））。
         はじめてモードの「プログラムを呼び出す」が済んだかを、機械から確かめるために使う。読むだけ。
@@ -1266,9 +1378,8 @@ class Helper:
         return {"bye": True}
 
     COMMANDS = {
-        "pmc_read": cmd_pmc_read,
-        "pmc_dump": cmd_pmc_dump,
-        "cycle_start": cmd_cycle_start,
+        "pmc_read": cmd_pmc_read, "pmc_dump": cmd_pmc_dump, "cycle_start": cmd_cycle_start,
+        "pmc_set": cmd_pmc_set, "prog_select": cmd_prog_select,
         "prog_number": cmd_prog_number,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,

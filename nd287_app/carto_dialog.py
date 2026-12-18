@@ -30,7 +30,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("CARTOで通し測定")
-        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)     # 「起動ボタンを押してください」が CARTO に隠れないように
         self._stop = threading.Event()
         self._thread = None
         form = QtWidgets.QFormLayout()
@@ -105,7 +104,14 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.resume_at.connect(self.c_from.setCurrentIndex)
         self.ask_user.connect(self._on_ask)
         self.said.connect(self.log.appendPlainText)
+        self.said.connect(self._show_if_start)
         self.done.connect(lambda: self._busy(False))
+
+    def _show_if_start(self, text):
+        """起動してほしい時だけ前に出る。ずっと最前面だと CARTO のボタンを隠し、ほかの窓も押せなくなる（2026-12-18 実機）。"""
+        if "起動ボタンを押してください" in text:
+            self.raise_()
+            self.activateWindow()
 
     def _tilt(self):
         return self.c_kind.currentText() == "傾斜"
@@ -300,6 +306,13 @@ class CartoRunDialog(QtWidgets.QDialog):
             return self.start_read()
         first = self.c_from.currentIndex()
         sections, titles = self.chosen()
+        if self._tilt():
+            angle = f"{sections[0].first:g}"
+            if not self._confirm(f"機械は {angle}° で一時停止（M00）していますか？\n\n"
+                                 f"まだなら「いいえ」を押して、先に進めてください。\n"
+                                 f"起動 1回目: 0° で振って止まる（ここでゼロ点を確認）\n"
+                                 f"起動 2回目: {sections[0].first - carto_nc.TILT_LEAD:g}° → {angle}° へ動いて止まる"):
+                return
         self.said.emit("始めます。機械の起動は、合図が出てから押してください")
 
         def work():

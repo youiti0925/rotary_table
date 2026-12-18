@@ -14,10 +14,10 @@ class TestTiltProgram(unittest.TestCase):
         lines, shots = N.build(sections, number=7920, axis="B", home=0.0)
         pos, got = None, []
         for line in lines:
-            if line.startswith("G90G53G00B"):
-                pos = float(line[10:])
-            elif line.startswith("G00B"):
-                pos = round(pos + float(line[4:]), 4)
+            if line.startswith("G90G53G01B"):
+                pos = float(line[10:].split("F")[0])
+            elif line.startswith("G01B"):
+                pos = round(pos + float(line[4:].split("F")[0]), 4)
             if line == "G04X5.":
                 got.append(pos)
         self.assertEqual(shots, 46 + 22 + 70)
@@ -25,7 +25,17 @@ class TestTiltProgram(unittest.TestCase):
         self.assertEqual(got[:23], list(range(-110, 111, 10)))
         self.assertEqual(sorted(set(got[-70:])), [-110, -55, 0, 55, 110])
         self.assertEqual((min(got), max(got), pos), (-110, 110, 0))
-        self.assertLessEqual(max(len(x) for x in lines), 20)
+        self.assertLessEqual(max(len(x) for x in lines), 24)
+        self.assertFalse([x for x in lines if "G00" in x], "傾斜は早送りを使わない")
+
+    def test_tilt_swings_at_zero_then_enters_from_before_the_start_angle(self):
+        lines, _ = N.build([R.tilt_wheel(-110, 110, 10)], number=7920, axis="B", home=0.0)
+        self.assertEqual(lines[:21], [
+            "%", "O7920(CARTO MEASURE)", "G94", "G91",
+            "G90G53G01B0.F1000.", "G91",
+            "G01B-10.F1000.", "G04X1.", "G01B10.F1000.", "G04X1.", "M00",
+            "G90G53G01B-120.F1000.", "G91", "G90G53G01B-110.F1000.", "G91", "G04X1.", "M00",
+            "G90G53G01B-110.F1000.", "G91", "G04X1.", "G01B-4.F1000."])
 
 
 class TestProgram(unittest.TestCase):

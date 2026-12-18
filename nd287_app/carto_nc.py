@@ -12,6 +12,10 @@ from . import fanuc
 DWELL = 5.0
 OVERRUN_DWELL = 1.0
 SWITCH_DWELL = 150.0          # 切り替えは停止の検出10秒＋保存＋条件→開始待ち60〜66秒（実測）。120では余裕が少ない
+# 傾斜（2026-12-18 利用者「普通にゼロ度で振ってからゼロ点確認してから-120度いって-110度」）
+TILT_FEED = 1000.0            # 傾斜の移動は全部この切削送り[°/分]。早送りでは動かさない
+TILT_SWING = 10.0             # 0° の振り量（バックラッシュ消し）
+TILT_LEAD = 10.0              # 開始角のこれだけ手前まで行ってから入る（-110° なら -120°）
 
 
 def _num(v):
@@ -24,12 +28,20 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
 
     home（傾斜）: 各測定の最初の角度へ機械座標（G53）で動いてから測り、最後に home へ戻る。
     今どこにいても同じ所へ行く（差し分だけだと、始める位置が違うと行き過ぎる）。
+    傾斜は全部 G01（TILT_FEED）で、先頭に「0° で振る → M00（ゼロ点確認）→ 手前 → 開始角 → M00」が付く。
+    CARTO の測定は 2 つめの M00 で止まっているあいだに始める（始めた後に大きく動くとレーザーが切れる）。
     """
     lines = ["%", f"O{number}({comment})", "G91"]
     shots = 0
 
+    tilt = home is not None
+    feed = f"F{_num(TILT_FEED)}" if tilt else ""
+
     def move(v):
-        lines.append(f"G00{axis}{_num(v)}")
+        lines.append(f"G01{axis}{_num(v)}{feed}" if tilt else f"G00{axis}{_num(v)}")
+
+    def to(angle):                                   # 機械座標へ
+        lines.extend([f"G90G53G01{axis}{_num(angle)}{feed}", "G91"])
 
     def dwell(sec):
         lines.append(f"G04X{_num(sec)}")
@@ -49,11 +61,22 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
         dwell(DWELL)
         shots += 1
 
+    if tilt:
+        lines.insert(2, "G94")
+        to(home)
+        for v in (-TILT_SWING, TILT_SWING):
+            move(v)
+            dwell(OVERRUN_DWELL)
+        lines.append("M00")                          # ゼロ点の確認（XR20 のリファレンス）
+        to(sections[0].first - TILT_LEAD)
+        to(sections[0].first)
+        dwell(OVERRUN_DWELL)
+        lines.append("M00")                          # ここで CARTO の測定を始める
     for i, c in enumerate(sections):
         if i:
             dwell(switch_dwell)
-        if home is not None:
-            lines.extend([f"G90G53G00{axis}{_num(c.first)}", "G91"])
+        if tilt:
+            to(c.first)
             dwell(OVERRUN_DWELL)
         if c.sequence == "pendulum":                 # その位置で連続（CARTO が作る見本と同じ順）
             for t in range(c.targets):
@@ -73,8 +96,8 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
                 approach(c, -1)
                 for _ in range(c.targets - 1):
                     step(-c.interval)
-    if home is not None:
-        lines.extend([f"G90G53G00{axis}{_num(home)}", "G91"])
+    if tilt:
+        to(home)
     lines += ["M30", "%"]
     return lines, shots
 

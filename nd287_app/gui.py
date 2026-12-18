@@ -265,6 +265,16 @@ def common_y_range(devs, keys=("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw")):
     return lo - pad, hi + pad
 
 
+def graph_y_ranges(devs, tilt):
+    """(ホイールの縦軸, ウォームの縦軸)。回転は2つを同じ数字にそろえる（2026-12-05）。
+    傾斜はそれぞれの値に合わせる（2026-12-18 利用者「傾斜のウォームのグラフはウォーム単体で見やすいような倍率にしていい」）。"""
+    if not tilt:
+        both = common_y_range(devs)
+        return both, both
+    return (common_y_range(devs, ("wheel_cw", "wheel_ccw")),
+            common_y_range(devs, ("worm_cw", "worm_ccw")))
+
+
 def mark_adjacent_peak(plot, t, d, spec=None, with_label=True):
     """系列(t,d)の「隣接誤差が最大の点」にひし形マーク＋値ラベルを付ける。
 
@@ -14033,11 +14043,10 @@ class GraphZoomDialog(QtWidgets.QDialog):
                 c.setData([], [])
         self.worm_box.setVisible(not win.is_tilt() or any(devs.get(k) and devs[k][0]
                                                           for k in ("worm_cw", "worm_ccw")))
-        yr = common_y_range(devs)              # ホイールとウォームの縦軸を同じ数字に（2026-12-05 利用者）
-        if yr:
-            for pl in (self.wheel, self.worm):
-                if pl not in self._zoomed:
-                    pl.setYRange(yr[0], yr[1], padding=0)
+        # 回転はホイールとウォームの縦軸を同じ数字に・傾斜はそれぞれ（graph_y_ranges）
+        for pl, yr in zip((self.wheel, self.worm), graph_y_ranges(devs, win.is_tilt())):
+            if yr and pl not in self._zoomed:
+                pl.setYRange(yr[0], yr[1], padding=0)
         show_rep = win.view_kind == "combined" and win.has_repeat_data()
         self.rep_box.setVisible(show_rep)
         if show_rep:
@@ -19686,14 +19695,8 @@ class MainWindow(QtWidgets.QMainWindow):
                          f'{pp(devs[::step]):.1f}"'))
         return rows
 
-    def tilt_accuracy_rows(self, corrected=None):
-        """傾斜分割の任意誤差評価（精度 = ホイール精度 + ウォーム精度）。
-
-        corrected=None: 旧アプリ・.KS と同じ固定式（素H＋傾き補正W）。印刷・保存・記録用。
-        corrected=False: 画面の補正前（素H＋素W）。
-        corrected=True : 画面の補正後（傾き補正H＋傾き補正W）。
-        画面の補正前/後トグルに合わせると、ホイール/ウォームPPと同じ基準になる。
-        """
+    def tilt_accuracy_entries(self, corrected=None):
+        """任意誤差の中身 [(範囲名, "正"/"逆", {"h","w","total"})]。合計が出る向きだけ。決まりは tilt_accuracy_rows と同じ。"""
         if corrected is None:
             dh, dw = False, not self.is_closed_measure()       # 旧アプリ・.KS 互換（固定）。クローズ（フルクロ）は補正しない
         else:
@@ -19703,14 +19706,40 @@ class MainWindow(QtWidgets.QMainWindow):
             specs.append(("範囲1", (self.e_r1s.value(), self.e_r1e.value())))
         if self.c_r2.isChecked():
             specs.append(("範囲2", (self.e_r2s.value(), self.e_r2e.value())))
-        rows = []
+        out = []
         for label, range_ in specs:
             acc = tilt_accuracy(self.data, range_=range_, detrend_h=dh, detrend_w=dw)
             for dirn, jp in (("cw", "正"), ("ccw", "逆")):
                 entry = acc.get(dirn, {})
                 if "total" in entry:
-                    rows.append((f"任意誤差 {jp}（{label}）", f'{entry["total"]:.1f}"'))
-        return rows
+                    out.append((label, jp, entry))
+        return out
+
+    def tilt_accuracy_html(self):
+        """成績表の「任意誤差（ホイール＋ウォーム）」の表。合計が出ないとき（ウォーム無し等）は ""。
+        2026-12-18 利用者「ホイールとウォームを足した感じの結果の方が見やすい」。値は .KS と同じ決まりのまま。"""
+        entries = self.tilt_accuracy_entries()
+        if not entries:
+            return ""
+        td = "style='border:1px solid #999; padding:1px 5px;'"
+        worm = "ウォーム" if self.is_closed_measure() else "ウォーム（傾き補正後）"
+        head = "".join(f"<th {td}>{h}</th>" for h in ("任意誤差", "ホイール", f"＋ {worm}", "＝ 合計"))
+        body = "".join(
+            f"<tr><td {td}>{jp}（{label}）</td><td {td}>{e['h']:.1f}\"</td><td {td}>{e['w']:.1f}\"</td>"
+            f"<td {td}><b>{e['total']:.1f}\"</b></td></tr>"
+            for label, jp, e in entries)
+        return f"<table style='font-size:7pt;' cellspacing='0'><tr>{head}</tr>{body}</table>"
+
+    def tilt_accuracy_rows(self, corrected=None):
+        """傾斜分割の任意誤差評価（精度 = ホイール精度 + ウォーム精度）。
+
+        corrected=None: 旧アプリ・.KS と同じ固定式（素H＋傾き補正W）。印刷・保存・記録用。
+        corrected=False: 画面の補正前（素H＋素W）。
+        corrected=True : 画面の補正後（傾き補正H＋傾き補正W）。
+        画面の補正前/後トグルに合わせると、ホイール/ウォームPPと同じ基準になる。
+        """
+        return [(f"任意誤差 {jp}（{label}）", f'{e["total"]:.1f}"')
+                for label, jp, e in self.tilt_accuracy_entries(corrected)]
 
     def finish_repeat(self):
         rsum = repeatability_summary(self.rep_points, self.rep_data)
@@ -21002,8 +21031,9 @@ class MainWindow(QtWidgets.QMainWindow):
         rows = self.compact_misc_rows(summary)
         rows.extend(self.main_grid_rows())
         rows.extend(self.slope_judgement_rows(summary))
-        if self.is_tilt():
-            rows.extend(self.tilt_accuracy_rows())
+        # 傾斜の任意誤差は、系列の表のすぐ下に「ホイール＋ウォーム＝合計」の表で出す
+        accuracy_table = self.tilt_accuracy_html() if self.is_tilt() else ""
+        series_table += accuracy_table
         if self.is_combined() and self.rep_data:
             rows.append(("― 再現性 ―", ""))
             rows.extend(repeat_result_rows(
@@ -21078,8 +21108,9 @@ class MainWindow(QtWidgets.QMainWindow):
         document = QtGui.QTextDocument()
 
         ww, wh = self.REPORT_COMBINED_WHEEL_SIZE if self._combined_on_one_page() else self.REPORT_WHEEL_SIZE
-        # ホイールとウォームの縦軸は同じ数字にそろえる（2026-12-05 利用者）。再現性だけのときはそろえない
-        yr = common_y_range(self.display_series_devs()) if self.view_kind != "repeat" else None
+        # 回転はホイールとウォームの縦軸を同じ数字に（2026-12-05）・傾斜はそれぞれ（2026-12-18）。再現性だけのときはそろえない
+        yr, worm_yr = (graph_y_ranges(self.display_series_devs(), self.is_tilt())
+                       if self.view_kind != "repeat" else (None, None))
         wheel_img = self._plot_image(self.plot_wheel, (ww * 1.3, wh * 1.3), yr)
         document.addResource(QtGui.QTextDocument.ImageResource,
                              QtCore.QUrl("wheel.png"), wheel_img)
@@ -21088,7 +21119,7 @@ class MainWindow(QtWidgets.QMainWindow):
         worm_html = ""
         if has_worm:
             mw, mh = self.REPORT_WORM_SIZE
-            worm_img = self._plot_image(self.plot_worm, (mw * 1.3, mh * 1.3), yr)
+            worm_img = self._plot_image(self.plot_worm, (mw * 1.3, mh * 1.3), worm_yr)
             document.addResource(QtGui.QTextDocument.ImageResource,
                                  QtCore.QUrl("worm.png"), worm_img)
             worm_html = f"<img src='worm.png' width='{mw}' height='{mh}'>"
@@ -21132,7 +21163,7 @@ class MainWindow(QtWidgets.QMainWindow):
             rep_img = self._plot_image(self.plot_rep, (rw * 1.3, rh * 1.3))
             document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("rep.png"), rep_img)
             if has_worm:
-                worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3), yr)
+                worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3), worm_yr)
                 document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("worm.png"), worm_img)
             table = self._results_html(summarize(self.data, self.applied_blcorr)[0], stacked=True)
             head = f"<h2 style='margin:2px;'>{self.current_mode()} 検査記録</h2>" + self._meta_html()

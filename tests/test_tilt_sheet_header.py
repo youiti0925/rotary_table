@@ -49,3 +49,29 @@ class TestTiltSheetHeader(unittest.TestCase):
         self.assertIn("末尾 ITY は機番に付いています", w.lbl_save_name.text())
         w.e_machine.setText("261166")
         self.assertIn(w.b_suffix_form, w.needs_input())
+
+    def test_accuracy_table_shows_wheel_plus_worm(self):
+        w = self.w
+        entries = w.tilt_accuracy_entries()
+        self.assertTrue(entries)
+        for _label, _jp, e in entries:
+            self.assertAlmostEqual(e["h"] + e["w"], e["total"])
+        summary = gui.summarize(w.data, w.applied_blcorr)[0]
+        html = w._results_html(summary)
+        self.assertEqual(html.count(">任意誤差</th>"), 1)
+        for label, jp, e in entries:
+            self.assertIn(f'{jp}（{label}）', html)
+            self.assertIn(f'<b>{e["total"]:.1f}"</b>', html)
+        self.assertNotIn("任意誤差 正", html)          # 同じ値を2か所に出さない
+        for key in ("worm_cw", "worm_ccw"):
+            w.data[key] = ([], [])
+        self.assertEqual(w.tilt_accuracy_html(), "")    # ウォームが無ければ出さない
+
+    def test_tilt_worm_has_its_own_scale(self):
+        devs = {"wheel_cw": ([0, 1], [-100.0, 50.0]), "wheel_ccw": ([0, 1], [-90.0, 40.0]),
+                "worm_cw": ([0, 1], [-5.0, 3.0]), "worm_ccw": ([0, 1], [30.0, 40.0])}
+        wheel, worm = gui.graph_y_ranges(devs, True)
+        self.assertEqual(worm, gui.common_y_range(devs, ("worm_cw", "worm_ccw")))
+        self.assertLess(wheel[0], -100)
+        self.assertGreater(worm[0], -20)
+        self.assertEqual(*gui.graph_y_ranges(devs, False))     # 回転は同じ数字のまま

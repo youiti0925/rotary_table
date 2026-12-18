@@ -13196,7 +13196,7 @@ class AnalysisDialog(QtWidgets.QDialog):
             self.single_table.setRowCount(0)
             return
         meta = [
-            ("型式", win.e_model.text()), ("機番", win.e_machine.text()),
+            ("型式", win.e_model.text()), ("機番", data_type.shown_machine(win.e_machine.text())),
             ("日付", win.e_date.date().toString("yyyy/MM/dd")),
             ("測定者", win.e_operator.text()),
             ("測定温度", f"{win.e_temp.text()} °C"),
@@ -13716,7 +13716,7 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         sd = pcorr_sheet.sheet_data(self._params, "meldas" if m else "fanuc",
                                     rotary=self.c_rotary.isChecked(), interval_deg=self._interval)
         meta = [("型式", self.win.e_model.text().strip()),
-                ("機番", self.win.e_machine.text().strip()),
+                ("機番", data_type.shown_machine(self.win.e_machine.text())),
                 ("制御装置", "三菱メルダス" if m else "FANUC"),
                 ("補正軸", self.cmb_axis_name.currentText() if m else f"{self.sp_axis.value()}軸目")]
         return sd, meta
@@ -17455,7 +17455,7 @@ class MainWindow(QtWidgets.QMainWindow):
             state=state,
             timestamp=QtCore.QDateTime.currentDateTime().toString("HH:mm:ss"),
             meta=dict(
-                model=self.e_model.text(), machine=self.e_machine.text(),
+                model=self.e_model.text(), machine=data_type.shown_machine(self.e_machine.text()),
                 operator=self.e_operator.text(), temperature=self.e_temp.text(),
                 mode=self.current_mode(),
             ),
@@ -20983,7 +20983,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _meta_html(self):
         items = [
-            ("型式", self.e_model.text()), ("機番", self.e_machine.text()),
+            ("型式", self.e_model.text()), ("機番", data_type.shown_machine(self.e_machine.text())),
             ("測定日", self.e_date.date().toString("yyyy/MM/dd")),
             ("測定者", self.e_operator.text()),
             ("測定温度", f"{self.e_temp.text()} °C"),
@@ -20992,10 +20992,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.is_tilt():
             items.append(("測定範囲",
                           f"{self.e_wstart.value():g}〜{self.e_wend.value():g}°"))
-        items += [
-            ("刻み", f"{self.e_wheel.value():g}°"),
-            ("ウォーム", f"{self.e_worm.value():g}°×{self.e_range.value():g}°"),
-        ]
+        items.append(("刻み", f"{self.e_wheel.value():g}°"))
+        if self.view_kind != "repeat" and any(self.data.get(k, ([], []))[0] for k in ("worm_cw", "worm_ccw")):
+            items.append(("ウォーム", f"{self.e_worm.value():g}°×{self.e_range.value():g}°"))   # 測っていなければ出さない
         if self.applied_blcorr:
             items.append(("バックラッシ手動補正", f"{self.applied_blcorr:+.{self.sec_digits()}f}\""))
         cells = "".join(

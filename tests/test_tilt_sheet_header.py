@@ -75,3 +75,15 @@ class TestTiltSheetHeader(unittest.TestCase):
         self.assertLess(wheel[0], -100)
         self.assertGreater(worm[0], -20)
         self.assertEqual(*gui.graph_y_ranges(devs, False))     # 回転は同じ数字のまま
+
+    def test_sheet_hides_date_in_machine_and_unmeasured_worm(self):
+        w = self.w
+        w.e_machine.setText("266492CTY_20261218")
+        html = w._meta_html()
+        self.assertIn("<b>機番</b>: 266492CTY<", html)
+        self.assertNotIn("20261218", html)
+        self.assertEqual(w.save_file_no(), "266492CTY_20261218")     # 保存の名前は変えない
+        self.assertIn("<b>ウォーム</b>", html)
+        for key in ("worm_cw", "worm_ccw"):
+            w.data[key] = ([], [])
+        self.assertNotIn("<b>ウォーム</b>", w._meta_html())

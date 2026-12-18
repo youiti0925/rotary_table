@@ -49,6 +49,12 @@ def _one(values):
     return found.pop() if len(found) == 1 else CONFLICT
 
 
+def shown_machine(text):
+    """紙や画面に出す機番。同じ名前を避けるための日付（_20261218）はファイル名だけの物なので外す。
+    保存の名前と、保存ファイルの中の機番は変えない（開き直して保存しても、同じ名前になるように）。"""
+    return re.sub(r"_\d{8}(?=(?:-X\d+)?$)", "", str(text or "").strip())
+
+
 def loop_and_motor(kind, machine, comment):
     """(フルクロ/セミクロ, モーター/正規モーター/仮モーター/駆動装置)。"""
     k_loop, k_motor = _KINDS.get(kind or "", (None, None))

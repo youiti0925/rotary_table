@@ -43,6 +43,8 @@ class SwitchBase(SemiBase):
             end += 1
         m.param_dat = "\n".join(lines).encode("latin-1")
 
+from PySide6 import QtWidgets
+
 DS300_Z = (300, 10, 3, "APC ALARM: NEED REF RETURN")        # Z軸（3軸目）の DS0300
 FULL = {1815: "00100010", 1821: "45000", 2000: "00010000", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}
 SEMI = {1815: "00100000", 1821: "2000", 2000: "00000000", 2024: "12500", 2084: "1", 2085: "500", 2209: "00000000"}
@@ -160,6 +162,42 @@ class TestSwitchFlow(PanelFlow):
         self.assertFalse(ES.ds0300_is_own(rec, "a", al, 3))
         self.assertTrue(ES.ds0300_is_own(rec, "a", al[:1], 3))
         self.assertFalse(ES.ds0300_is_own(rec, "b", al[:1], 3))
+
+    def test_bot_restart_only_after_yes_then_reads_back(self):
+        from unittest import mock
+        from nd287_app import experiment_ops
+        self.first_full()
+        p = self.switch_panel()
+        p._main()
+        p._do_trial()
+        p._do_write()
+        self.assertEqual(p.page, "power", p._outcome)
+        self.assertNotIn("ボットで電源を入れ直す", [b.text() for b in p.findChildren(QtWidgets.QPushButton)])
+        calls = []
+
+        def fake(settings, factory, press=None):
+            client = factory()                       # 同じ CNC ID の機械につながること
+            client.close()
+            calls.append(settings["focas_host"])
+            return True, ["OK アラームはありません"], []
+
+        with mock.patch.object(experiment_ops, "restart_check", fake):
+            p._sw_ask = lambda text: False
+            p._sw_restart()
+            self.assertEqual((calls, p._checked), ([], None))       # いいえ: 何も押さない
+            p._sw_ask = lambda text: True
+            p._sw_restart()
+        self.assertEqual(calls, [p.job["host"]])
+        self.assertTrue(p._checked["all_ok"], p._checked)
+
+    def test_bot_restart_button_needs_both_bots(self):
+        self.first_full()
+        self.settings["switchbot_roles"] = {"cnc_on": {"mac": "AA:BB:CC:DD:EE:01"}, "cnc_off": {"mac": "AA:BB:CC:DD:EE:02"}}
+        p = self.switch_panel()
+        p._main()
+        p._do_trial()
+        p._do_write()
+        self.assertIn("ボットで電源を入れ直す", [b.text() for b in p.findChildren(QtWidgets.QPushButton)])
 
     def test_record_without_own_ds0300_is_stopped_as_before(self):
         self.first_full()

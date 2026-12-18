@@ -3258,6 +3258,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self.b_main.setEnabled(True)
             if self._outcome.get("text"):
                 self._msg(self._outcome["text"], AMBER)
+            if self.switch and self.power_needed:
+                self._sw_restart_extra()
             return
         ck = self._checked
         if not ck["ok"]:

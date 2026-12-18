@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from . import easy_art, easy_flow, easy_switch as ES, fanuc_param, focas_find, focas_ops, wizard_probe
+from . import experiment_ops, focas_client, switchbot
 from . import easy_machine_in as M
 from . import easy_machine_pages as MP
 
@@ -270,6 +271,57 @@ class SwitchMixin:
                 fn(ES.STAGE_JA[to], str(rec.get("kind") or "") == "傾斜")
             except Exception:
                 pass
+
+    def _sw_restart_extra(self):
+        """電源ボットが「入」「切」とも登録してあれば、アプリで入れ直すボタンを出す（手で入れ直す道はそのまま）。"""
+        if all(switchbot.role_configured(self.settings, r) for r in ("cnc_off", "cnc_on")):
+            self._btn("ボットで電源を入れ直す", self._sw_restart)
+
+    def _sw_ask(self, text):
+        return QtWidgets.QMessageBox.question(self, "実行の確認", text) == QtWidgets.QMessageBox.Yes
+
+    def _sw_restart(self):
+        """人が確かめたあと restart_and_check（切→消えるのを待つ→入→つながり・アラーム）。つながったら読み戻す。"""
+        if self._busy:
+            return
+        job = self.job
+        unit = str(self.unit or job.get("host") or "")
+        if not self._sw_ask(f"ボットで制御装置の電源を切って、入れ直します（{unit}）。\n\n"
+                            "ボットが付いているのはこの機械で、電源を切っても安全ですか？"):
+            return
+        settings = dict(self.settings, focas_host=job["host"], focas_port=job["port"])
+
+        def connected():
+            client = self.factory(settings)
+            try:
+                client.call("connect", {"host": job["host"], "port": job["port"],
+                                        "timeout": focas_client.connect_timeout(settings),
+                                        "families": dict(settings.get("focas_families") or {})})
+                if client.call("identify").get("cnc_id") != job["cnc_id"]:
+                    raise M.EasyError("別の機械につながっています")
+            except Exception:
+                client.close()
+                raise
+            return client
+
+        def done(res):
+            self._busy = False
+            if not isinstance(res, tuple):
+                self._render()
+                self._msg("ボットで入れ直せませんでした: " + str((res or {}).get("__error__")), RED)
+                return
+            ok, log, _todo = res
+            # つながった後のアラーム（DS0300 など）は、このあとの読み戻しの画面で扱う
+            if ok or any(line.startswith("OK FOCASでつながる") for line in log):
+                self._do_check()
+                return
+            self._render()
+            self._msg("ボットで入れ直せませんでした。手で入れ直してください\n" + "\n".join(log), RED)
+
+        self._busy = True
+        self._msg("ボットで電源を入れ直しています。数分かかります。機械の電源にはさわらないでください…", AMBER)
+        press = self.env.get("bot_press")
+        self._spawn(lambda: experiment_ops.restart_check(settings, connected, press=press), done)
 
     def _sw_power_extra(self, ck):
         """読み戻しが合ったあと: 原点を決め直すかの選び（既定は決め直さない）。"""

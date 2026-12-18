@@ -135,6 +135,7 @@ from . import fanuc_pcorr, meldas_pcorr, pcorr_sheet
 from . import param_build
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find
+from . import sent_cleanup_ui, sent_programs
 from . import wizard_steps as W
 from . import flow_guide
 from . import main_top
@@ -4997,6 +4998,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._eob = eob or fanuc.DEFAULT_EOB
         self._auto = bool(auto)
         self._client_factory = client_factory
+        self._machine = str(machine or "")
         self.client = None
         self._job = None
         self._busy = False
@@ -5674,6 +5676,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
 
     def _written(self, res):
         self._result = res
+        sent_programs.record(self.settings, res, cnc_id=(self._ident or {}).get("cnc_id"), folder=res.get("folder"),
+                             unit=self.cmb_unit.currentData() or "", machine=self._machine,
+                             host=self.e_host.text().strip(), port=self.sp_port.value())
         if self._wizard:
             head = ("送り終わりました。" if res["ok"] else "書けていないか、読み戻しが一致しません。")
         else:
@@ -18485,7 +18490,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def easy_save(self):
         """セーブ（測定の画面の「セーブ」と同じ。上書きの確認などは、今までどおり出る）。"""
-        self.save()
+        self._easy_saving = True                    # 「送ったプログラムを消しますか」は、はじめてモードの最後の頁で出す
+        try:
+            self.save()
+        finally:
+            self._easy_saving = False
 
     def easy_undo(self):
         """1か所もどす（通常の画面の「1点戻る」と同じ）。"""
@@ -18751,10 +18760,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_model.setText(m)
                 self.easy_reset_conditions()      # 前の製品の条件を残さない（登録があれば、このあと入る）
                 self.on_model_entered()
-        return {"how_first": True,                          # 「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん）
+        return {"carto_program": self.easy_carto_program,   # フル⇔セミの切替: 用意する CARTO のプログラムと、切替後の条件
+                "carto_stage": self.easy_carto_stage,
+                "how_first": True,                          # 「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん）
                 "settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
                 "client_factory": getattr(self, "_rz_client_factory", None), "port_open": getattr(self, "_rz_port_open", None),
                 "model_fn": lambda: self.e_model.text().strip(),
+                "serial_fn": lambda: self.e_machine.text().strip(),
                 "kind_fn": lambda tilt=None: (self.active_kind(tilt), self.measure_scale),
                 "chosen_kind_fn": self.chosen_kind,
                 "now": self.now,                            # 今回なにを測るか（1か所）
@@ -18771,6 +18783,21 @@ class MainWindow(QtWidgets.QMainWindow):
                 "open_motor_capacity": lambda parent, model="", motor_id="": __import__(
                     "nd287_app.motor_capacity_ui", fromlist=["x"]).open_editor(
                     parent, focus_model=model, focus_id=motor_id, path=_motor_table_path(self.settings))}
+
+    def easy_carto_program(self, loop_text, tilt, axis=""):
+        """CARTO の画面をこの回に使っていれば、その条件で段だけ変えた (番号, 中身)。使っていなければ None。"""
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is None:
+            return None
+        from .carto_dialog import program_for
+        return program_for(dlg, loop_text, tilt, axis)
+
+    def easy_carto_stage(self, loop_text, tilt):
+        """切替の後: CARTO の条件をその段にする（画面をまだ開いていなければ、開くときに入れる）。"""
+        self._carto_stage = (loop_text, bool(tilt))
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is not None:
+            dlg.set_stage(loop_text, tilt)
 
     def easy_apply_handoff(self, h):
         """専用画面で測定プログラムを送り終えた: 型式と測り方（モード）を、送ったプログラムに合わせて入れる。"""
@@ -20296,6 +20323,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sync_to_webapp(file_no, saved_files=[str(path)])            # Web の名前も、末尾つき
         self.suffix_sel.ng = 0                                           # 次の測定は、-X なしから
         self._suffix_sync_panels()
+        if not getattr(self, "_easy_saving", False):
+            try:                                    # このアプリが送った測定プログラムが残っていれば、消すか聞く
+                self._sent_box = sent_cleanup_ui.offer(self, self.settings)
+            except Exception:
+                pass
         try:
             self._note_after_save()
         except Exception:
@@ -20488,6 +20520,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "_carto_run", None) is None:
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
             self._carto_run.remember = lambda: save_settings(self.settings)
+            if getattr(self, "_carto_stage", None):
+                self._carto_run.set_stage(*self._carto_stage)
         self._carto_run.show()
         self._carto_run.raise_()
 

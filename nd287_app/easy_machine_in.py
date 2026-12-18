@@ -862,7 +862,7 @@ def full_backup_for(folder, cnc_id, now=None):
     return str(folder)
 
 
-def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=None, progress=None, root=None, full_folder=""):
+def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=None, progress=None, root=None, full_folder="", allowed=None):
     """読むだけ。つなぐ → 控え（機械のプログラム一覧ごと）→ 送れるかの点検 → 機械の中の確認。
     戻り値 {"info","cnc_id","chk","states","folder"}。控えが不完全・CNC ID が読めないときは EasyError。
     full_folder: 書く前に取った全部の控え。同じ機械で 30 分以内なら、この控えは「上書きする番号の中身・一覧・
@@ -886,7 +886,7 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
         raise EasyError("控えが不完全です（この控えでは書けません）: " + "／".join(res.problems[:3]))
     folder = prog_folder(settings)
     chk = focas_ops.check_program_send(client, nc, fanuc.DEFAULT_EOB, folder=folder, cnc_id=ident["cnc_id"], backup_info=info,
-                                       allowed=prog_allowed(settings, unit))
+                                       allowed=allowed or prog_allowed(settings, unit))
     states = focas_ops.inspect_programs(client, nc, fanuc.DEFAULT_EOB, folder=folder) if not chk["reasons"] else {}
     return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder,
             "backup_folder": str(res.folder), "full_folder": full or str(res.folder)}
@@ -906,25 +906,25 @@ def prog_cleanup(client, settings, rd, items, *, host, port):
     return focas_ops.run_leftover_delete(client, items, approved=True, folder=rd["folder"], cnc_id=rd["cnc_id"])
 
 
-def prog_recheck(client, settings, plan, rd, *, host, port, unit=""):
+def prog_recheck(client, settings, plan, rd, *, host, port, unit="", allowed=None):
     """非常停止をもどしたあとなど、もう一度だけ点検する（読むだけ。控えは取り直さない）。"""
     nc = prog_nc(plan)
     client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
                             "families": dict(settings.get("focas_families") or {})})
     chk = focas_ops.check_program_send(client, nc, fanuc.DEFAULT_EOB, folder=rd["folder"], cnc_id=rd["cnc_id"],
-                                       backup_info=rd["info"], allowed=prog_allowed(settings, unit))
+                                       backup_info=rd["info"], allowed=allowed or prog_allowed(settings, unit))
     states = focas_ops.inspect_programs(client, nc, fanuc.DEFAULT_EOB, folder=rd["folder"]) if not chk["reasons"] else {}
     return dict(rd, chk=chk, states=states)
 
 
-def prog_send(client, settings, plan, rd, *, host, port, unit="", overwrite_numbers=(), progress=None):
+def prog_send(client, settings, plan, rd, *, host, port, unit="", overwrite_numbers=(), progress=None, allowed=None):
     """送る（人が［送る］を押したときだけ）。かんたん作成の段④と同じ run_programs_send。戻り値はその結果 dict。"""
     client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
                             "families": dict(settings.get("focas_families") or {})})
     return focas_ops.run_programs_send(
         client, prog_nc(plan), fanuc.DEFAULT_EOB, approved=True,
         overwrite_numbers={int(n) for n in overwrite_numbers}, groups=WP.groups_of(plan["programs"]),
-        folder=rd["folder"], cnc_id=rd["cnc_id"], backup_info=rd["info"], allowed=prog_allowed(settings, unit),
+        folder=rd["folder"], cnc_id=rd["cnc_id"], backup_info=rd["info"], allowed=allowed or prog_allowed(settings, unit),
         progress=progress)
 
 

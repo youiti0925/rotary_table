@@ -8,10 +8,13 @@ how_first=「何で回しますか」が先・how_touched=先に答えた）。
 """
 from __future__ import annotations
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog", "mparams", "mprog", "dprog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "power", "prog", "mparams", "mprog", "dprog")
 
 
-def first(how_first=True):
+def first(how_first=True, switch=False):
+    """最初の頁。switch=True は、用意した値でのフル⇔セミの切替（伝票番号などを聞かない）。"""
+    if switch:
+        return "switch"
     return "how" if how_first else "order"
 
 
@@ -44,8 +47,8 @@ def after(page, *, key=None, temp=False, set_kind=True, has_products=True, how_f
         return "decide" if has_products else "order"
     if page == "decide":
         return "prog" if nothing_to_write else "write"
-    if page == "write":
-        return "power"
+    if page in ("switch", "write"):
+        return "write" if page == "switch" else "power"
     if page == "power":
         return "prog"
     if page == "mparams":
@@ -53,11 +56,11 @@ def after(page, *, key=None, temp=False, set_kind=True, has_products=True, how_f
     return None                                            # prog / mprog / dprog は、機械に入れる画面の終わり
 
 
-def run(key, *, how_first=True, set_kind=True, manual_products=True, nothing_to_write=False):
+def run(key, *, how_first=True, set_kind=True, manual_products=True, nothing_to_write=False, switch=False):
     """「何で回しますか」の答え key で、最初から最後まで回したときの頁の並び。
     key: unit / temp / drive / other。製品はもう決まっている（伝票番号の頁を通る）ものとして回す。"""
     out = []
-    page = first(how_first)
+    page = first(how_first, switch)
     guard = 0
     while page and guard < 30:
         out.append(page)

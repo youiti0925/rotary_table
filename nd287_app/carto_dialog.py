@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
+from . import sent_cleanup_ui, sent_programs
 from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
 
 
@@ -30,6 +31,21 @@ def launcher(client, number, paused):
                 return False, msg
         return E.cycle_start(client)
     return go
+
+
+def program_for(dialog, loop_text, tilt, axis=""):
+    """開いている画面の条件のまま、段（フルクロ／セミクロ）だけ変えたときの (プログラム番号, 中身)。画面は触らない。"""
+    copy = CartoRunDialog(None, dict(dialog.settings), dialog.e_model.text(), dialog.e_machine.text())
+    try:
+        copy.set_stage("指定なし", tilt)
+        for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle"):
+            getattr(copy, name).setValue(getattr(dialog, name).value())
+        copy.e_axis.setText(axis or dialog.e_axis.text())
+        copy.set_stage(loop_text, tilt)
+        data, _shots = copy.program()
+        return int(copy.s_number.value()), data
+    finally:
+        copy.deleteLater()
 
 
 class CartoRunDialog(QtWidgets.QDialog):
@@ -138,6 +154,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         if "起動ボタンを押してください" in text:
             self.raise_()
             self.activateWindow()
+
+    def set_stage(self, loop_text, tilt):
+        """切替の後: 回転／傾斜とフルクロ／セミクロを、その段にする（選ぶだけ。何も送らない）。"""
+        self.c_kind.setCurrentText("傾斜" if tilt else "回転")
+        self.c_loop.setCurrentText(loop_text)
 
     def _tilt(self):
         return self.c_kind.currentText() == "傾斜"
@@ -275,6 +296,9 @@ class CartoRunDialog(QtWidgets.QDialog):
                         return
                 result = focas_ops.run_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB,
                                                     approved=True, overwrite=overwrite, **common)
+                sent_programs.record(self.settings, result, cnc_id=ident.get("cnc_id"), folder=common["folder"],
+                                     machine=self.e_machine.text(), host=self.settings.get("focas_host"),
+                                     port=int(self.settings.get("focas_port", 8193) or 8193))
                 self.said.emit(send_message(result, number))
             finally:
                 client.close()
@@ -404,6 +428,7 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _load(self, files):
         self.parent().load_carto(files)
         self.said.emit("取り込みました。元の画面で結果を見てください")
+        self._sent_box = sent_cleanup_ui.offer(self, self.settings)        # 送ったプログラムを消すか聞く
 
     # --- 裏の糸から人に聞く ------------------------------------------------------
     ask_user = QtCore.Signal(str, object)

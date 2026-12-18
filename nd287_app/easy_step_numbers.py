@@ -32,7 +32,7 @@ NUMBERS = {
 PAGE_NUMBERS = {
     "page:order": 301, "page:how": 302, "page:kind": 303, "page:drive": 304, "page:motor": 305,
     "page:unit": 306, "page:connect": 307, "page:decide": 308, "page:write": 309, "page:power": 310,
-    "page:prog": 311, "page:mparams": 312, "page:mprog": 313, "page:dprog": 314,
+    "page:prog": 311, "page:mparams": 312, "page:mprog": 313, "page:dprog": 314, "page:switch": 315,
 }
 
 # 「ことばの説明」カード（easy_words.CARDS）。901〜999。新しいカードを足したら、ここにも1行足す（試験が知らせる）

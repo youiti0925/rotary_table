@@ -1628,6 +1628,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if lines2:
                 lines = (lines[:1] if c.get("saved_path") else []) + lines2
         self._rz_band(sid)
+        easy_steps_store.set_model(self._model_text())                   # 型式別の版（いまの型式が当たれば、その写真・文に入れ替える）
         ov = easy_steps_store.overrides(sid, self.step_rows.get(sid))
         if sid in easy_steps_store.TEMPLATED and (ov["title"] or ov["lines"]):      # 差し込み式: 直した文の {軸} などを、いまの値に置き換える
             try:

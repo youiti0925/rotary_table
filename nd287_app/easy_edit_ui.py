@@ -368,6 +368,11 @@ class EditDialog(QtWidgets.QDialog):
         self.cmb_kind.addItem("回転（縦置き）", "vertical")
         self.cmb_kind.currentIndexChanged.connect(self._routes_changed)
         top.addWidget(self.cmb_kind)
+        self.ed_view_model = QtWidgets.QLineEdit()           # 流れ図を、この型式のときの形で見る（出し先に型式を使ったとき）
+        self.ed_view_model.setPlaceholderText("型式で見る")
+        self.ed_view_model.setFixedWidth(110)
+        self.ed_view_model.textChanged.connect(lambda *_: self._refresh_flow())
+        top.addWidget(self.ed_view_model)
         top.addStretch(1)
         self.ed_find = QtWidgets.QLineEdit()
         self.ed_find.setPlaceholderText("番号か言葉でさがす")
@@ -492,6 +497,20 @@ class EditDialog(QtWidgets.QDialog):
             w.currentIndexChanged.connect(self._edited)
         self.chk_rest.toggled.connect(self._edited)
         lay.addWidget(self.grp_added)
+        self.grp_var = QtWidgets.QWidget()                  # 型式別の版（同じ手順の文・写真を、特定の型式のときだけ入れ替える）
+        gv = QtWidgets.QHBoxLayout(self.grp_var)
+        gv.setContentsMargins(0, 0, 0, 0)
+        gv.addWidget(QtWidgets.QLabel("型式別の版"))
+        self.cmb_var = QtWidgets.QComboBox()
+        self.cmb_var.currentIndexChanged.connect(self._var_picked)
+        gv.addWidget(self.cmb_var, 1)
+        self.lb_vmodels = QtWidgets.QLabel("出す型式")
+        self.ed_vmodels = QtWidgets.QLineEdit()
+        self.ed_vmodels.setPlaceholderText("例: RTV-231, TWA-160")
+        self.ed_vmodels.textEdited.connect(self._edited)
+        gv.addWidget(self.lb_vmodels)
+        gv.addWidget(self.ed_vmodels, 1)
+        lay.addWidget(self.grp_var)
         self.grp_dest = QtWidgets.QGroupBox("出し先（チェックしたときに出ます。何もチェックしない仲間は「どれでも」）")
         gd = QtWidgets.QGridLayout(self.grp_dest)
         gd.setContentsMargins(6, 4, 6, 4)
@@ -580,11 +599,17 @@ class EditDialog(QtWidgets.QDialog):
         """手順（または「機械に入れる」の中の頁）の定義。"""
         if sid in S.PAGE_BASE:
             return {"title": S.PAGE_BASE[sid][0], "fl": {"measure": 2, "program": 1}, "kind": "page"}
+        if S.is_variant(sid):                                   # 型式別の版: 元の手順の定義に、型式を足した題
+            d = dict(self._sd(S._t(sid)))
+            d["title"] = "%s（型式 %s）" % (d["title"], "・".join(S.variant_models(self._row_of(sid))) or "？")
+            d["variant"] = True
+            return d
         if S.is_card(sid):
             return {"title": S.base_view(sid)["title"], "fl": {"cards": 0}, "kind": "card"}
         return F.step(sid)
 
     def _known(self, sid):
+        sid = S._t(sid)
         return sid in F.INDEX or sid in S.PAGE_BASE or S.is_card(sid)
 
     # ------------------------------------------------------------------ 流れ図
@@ -604,7 +629,11 @@ class EditDialog(QtWidgets.QDialog):
 
     def _diagram(self):
         opts = (self.kind_opt,) if self.kind_opt else ()
-        return R.diagram(tuple(self.routes), opts, self.flow)
+        return R.diagram(tuple(self.routes), opts, self.flow, self._view_extra())
+
+    def _view_extra(self):
+        m = self.ed_view_model.text().strip() if hasattr(self, "ed_view_model") else ""
+        return {"model": m} if m else None
 
     def _refresh_cards(self):
         while self.chap_row.count():
@@ -739,6 +768,9 @@ class EditDialog(QtWidgets.QDialog):
             marks.append("直してある" if sid not in self.pending else "直している最中")
         if v["photos"]:
             marks.append("写真あり")
+        nv = len(S.variants_of(self._all_rows(), sid)) if N.number(sid) is not None else 0
+        if nv:
+            marks.append("型式別の版 %d" % nv)
         if v["stale"]:
             marks.append("元の文が新しくなった")
         s = self._sd(sid)
@@ -800,35 +832,39 @@ class EditDialog(QtWidgets.QDialog):
 
     def _load_panel(self):
         sid, n = self.cur, N.number(self.cur)
+        var = S.is_variant(sid)
         v = self._view(sid)
         self._loading = True
         self.lb_head.setText("%s  %s" % (N.label(sid), self._sd(sid)["title"]))
-        d = R.diagram(tuple(R.ROUTES), (self.kind_opt,) if self.kind_opt else (), self.flow)
-        inn = [ROUTE_NAMES[r] for r in R.ROUTES if any(x["id"] == sid and r in x["in"] for x in d["rows"])]
-        if sid in S.PAGE_BASE:
-            inn = [ROUTE_NAMES[r] for r in R.ROUTES if sid[5:] in R.pages_for(r)]
-        lab = R.label_of(sid)
+        d = R.diagram(tuple(R.ROUTES), (self.kind_opt,) if self.kind_opt else (), self.flow, self._view_extra())
+        inn = [ROUTE_NAMES[r] for r in R.ROUTES if any(x["id"] == S._t(sid) and r in x["in"] for x in d["rows"])]
+        if S._t(sid) in S.PAGE_BASE:
+            inn = [ROUTE_NAMES[r] for r in R.ROUTES if S._t(sid)[5:] in R.pages_for(r)]
+        lab = R.label_of(S._t(sid))
         t = "出る道: " + ("・".join(inn) if inn else "（いまの選びでは出ません）")
         if lab:
             t += "\n出る条件: " + lab
-        if S.is_card(sid):
+        if var:
+            t = "この版は、型式 %s のときだけ、元の手順（%s）の代わりに出ます。入れていない項目は、元の手順のままです。" % ("・".join(S.variant_models(self._row_of(sid))) or "？", N.label(S._t(sid)))
+        elif S.is_card(sid):
             t = "ことばの説明のカード。出る所: 使い方・ことばの説明のタイルと、各手順の「？ことば」"
-        elif sid in S.TEMPLATED:
+        elif S._t(sid) in S.TEMPLATED:
             t += "\nこの手順の文は、機械の様子で変わります。文に入れられる差し込みの印: " + "　".join(
-                "{%s}＝%s" % (k, v) for k, v in S.TEMPLATED[sid].items())
-        elif sid in S.APP_MADE:
+                "{%s}＝%s" % (k, v) for k, v in S.TEMPLATED[S._t(sid)].items())
+        elif S._t(sid) in S.APP_MADE:
             t += "\nこの手順の題・文はアプリが状況に合わせて作るので、ここでは直せません。ひとこと・なぜ・写真は直せます。"
         self.lb_routes.setText(t)
         self.lb_stale.setVisible(bool(v["stale"]))
         added = bool(self._sd(sid).get("added"))
         self.grp_added.setVisible(added)
-        self.b_base.setText("この手順を消す" if added else "アプリの元の文にもどす")
+        self.b_base.setText("この手順を消す" if added else "この型式別の版を消す" if var else "アプリの元の文にもどす")
         if added:
             row = self._row_of(sid) or {}
             self.lb_place.setText("入れた場所: " + (row.get("場所", "") or "—"))
             self.cmb_akind.setCurrentText(row.get("足した手順の種類", "やりました") or "やりました")
             self.chk_rest.setChecked(row.get("状態", "") == "休み")
         self._load_dest(sid)
+        self._load_var(sid)
         self.ed_title.setText(v["title"])
         self.ed_lines.setPlainText("\n".join(v["lines"]))
         self.ed_extra.setPlainText("\n".join(v["extra"]))
@@ -843,6 +879,70 @@ class EditDialog(QtWidgets.QDialog):
         self._loading = False
         self._apply_enabled()
         self._check()
+
+    def _load_var(self, sid):
+        """型式別の版の欄: 元の手順では「どの型式の版があるか」の選び、版を開いているときは出す型式の入力。"""
+        t = S._t(sid)
+        var = S.is_variant(sid)
+        ok = (not S.is_card(t) and t != "home" and not (self._known(t) and self._sd(t).get("added")) and N.number(t) is not None)
+        self.grp_var.setVisible(ok)
+        if not ok:
+            return
+        self.cmb_var.blockSignals(True)
+        self.cmb_var.clear()
+        self.cmb_var.addItem("標準（どの型式でも）", t)
+        pick = 0
+        for i, (n, r) in enumerate(S.variants_of(self._all_rows(), t), 1):
+            vid = S.variant_id(n, r)
+            self.cmb_var.addItem("型式 " + ("・".join(S.variant_models(r)) or "？"), vid)
+            if vid == sid:
+                pick = i
+        for pid, row in self.pending.items():                   # 直している最中の版も出す
+            if S.is_variant(pid) and S._t(pid) == t and self.cmb_var.findData(pid) < 0:
+                self.cmb_var.addItem("型式 " + ("・".join(S.variant_models(row)) or "？"), pid)
+                if pid == sid:
+                    pick = self.cmb_var.count() - 1
+        self.cmb_var.setCurrentIndex(pick)
+        self.cmb_var.blockSignals(False)
+        self.ed_vmodels.setVisible(var)
+        self.lb_vmodels.setVisible(var)
+        if var:
+            self.ed_vmodels.setText(", ".join(S.variant_models(self._row_of(sid))))
+
+    def _var_picked(self, *_):
+        if self._loading:
+            return
+        sid = self.cmb_var.currentData()
+        if sid and sid != self.cur:
+            self._open(sid)
+
+    def _add_variant(self):
+        if not self.who:
+            QtWidgets.QMessageBox.information(self, "型式別の版", "足すには、先に「直す（管理者）」を押してください。")
+            return
+        t = S._t(self.cur)
+        n0 = N.number(t)
+        if n0 is None or S.is_card(t) or t == "home" or (self._known(t) and self._sd(t).get("added")):
+            QtWidgets.QMessageBox.information(self, "型式別の版", "この手順には、型式別の版は足せません。")
+            return
+        text, ok = QtWidgets.QInputDialog.getText(self, "型式別の版", "この版を出す型式（カンマで区切って複数。前から一致）:")
+        if not ok:
+            return
+        g = D.parse("型式=" + text.replace("、", ",").replace(",", "+")) if text.strip() else None
+        if not g or not g[0].get(D.MODEL):
+            QtWidgets.QMessageBox.warning(self, "型式別の版", "型式を入れてください（例: RTV-231, TWA-160）。")
+            return
+        self._stash()
+        fields = self._collect()
+        n = S.next_variant_number(self._all_rows())
+        sid = "%s@%d" % (t, n)
+        fields["場所"] = "No.%03d" % n0
+        fields["出す条件"] = D.format(g)
+        row = S.make_row(sid, fields, self.who, self.pc, _now())
+        self.drafts = S.save_draft(self.draft_file, self.shared_file, {n: row})
+        self.cur = sid
+        self._load_panel()
+        self._refresh_flow()
 
     def _load_dest(self, sid):
         """出し先の枠: 組み込みの名簿の手順と、足した手順（足した手順は元の出し先が「いつも」）。"""
@@ -899,6 +999,10 @@ class EditDialog(QtWidgets.QDialog):
             f["写真の説明%d" % (i + 1)] = cap.strip()
             f["写真の印%d" % (i + 1)] = self._pmarks[i] if i < len(self._pmarks) else ""
         f["先に出すもの"] = self.cmb_first.currentText() if self.cmb_first.currentText() == "写真" else ""
+        if S.is_variant(self.cur):
+            ms = [x.strip().upper() for x in self.ed_vmodels.text().replace("、", ",").replace("+", ",").replace(";", ",").replace("|", ",").replace("=", ",").split(",") if x.strip()]
+            f["場所"] = "No.%03d" % N.number(S._t(self.cur))
+            f["出す条件"] = ("型式=" + "+".join(sorted(set(ms)))) if ms else ""
         if self.cur in F.ASSIGNABLE:
             f["出す条件"] = self._dest_text()
         if self._sd(self.cur).get("added"):
@@ -968,8 +1072,8 @@ class EditDialog(QtWidgets.QDialog):
         can = bool(self.who) and N.number(self.cur) is not None
         for w in self._fields:
             w.setEnabled(can)
-        card = S.is_card(self.cur)
-        fixed = self.cur in S.APP_MADE and self.cur not in S.TEMPLATED     # アプリが作る文は、題・文を直せない
+        card = S.is_card(S._t(self.cur))
+        fixed = S._t(self.cur) in S.APP_MADE and S._t(self.cur) not in S.TEMPLATED     # アプリが作る文は、題・文を直せない
         for w in (self.ed_title, self.ed_lines):
             w.setReadOnly(not can or fixed)
         for w in (self.ed_extra, self.ed_why):
@@ -977,6 +1081,8 @@ class EditDialog(QtWidgets.QDialog):
         for w in (self.b_photo, self.b_pick, self.b_photo_del, self.b_mark, self.cmb_first, self.lw_photos, self.b_add):
             w.setEnabled(can and not card)
         self.grp_dest.setEnabled(can and self._dest_multi is None)
+        self.cmb_var.setEnabled(True)
+        self.ed_vmodels.setEnabled(can)
         ok = can and not S.validate(self.cur, self._current_row()) if can else False
         self.b_draft.setEnabled(can)
         self.b_pub.setEnabled(can and ok)
@@ -1054,6 +1160,7 @@ class EditDialog(QtWidgets.QDialog):
         menu.addAction("この手順の後に足す").triggered.connect(lambda: self._add_step("後"))
         menu.addSeparator()
         menu.addAction("この手順を写して、すぐ後ろに足す").triggered.connect(self._copy_step)
+        menu.addAction("この手順の型式別の版を足す（型式を決めて、今の文・写真を写す）").triggered.connect(self._add_variant)
         menu.exec(self.b_add.mapToGlobal(QtCore.QPoint(0, self.b_add.height())))
 
     def _add_step(self, side):

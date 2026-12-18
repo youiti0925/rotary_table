@@ -160,8 +160,82 @@ def card_overrides(rows):
     return out
 
 
+# ------------------------------------------------------------------ 型式別の版（2026-12-18 ゆうさん「型式によって写真とか出せる？」）
+# 同じ手順の文・写真を、特定の型式のときだけ入れ替える。行は 番号 1001〜・場所=その手順の番号・出す条件=「型式=RTV-231+TWA-160」。
+# 画面に出すときは、いまの型式（set_model）が当たる版の、入っている項目だけを元の行に重ねる（無い項目は元のまま）。
+_VARIANTS = {}
+_MODEL = ""
+_GROUPS = ("文", "ひとこと", "写真", "写真の説明", "写真の印")
+_SINGLE = ("題", "なぜ", "先に出すもの")
+
+
+def _t(step_id):
+    """型式別の版の名前（override@1001）→ 元の手順の名前。ふつうの名前はそのまま。"""
+    return str(step_id).split("@", 1)[0]
+
+
+def is_variant(step_id):
+    return "@" in str(step_id)
+
+
+def variant_models(row):
+    g = D.parse((row or {}).get("出す条件", ""))
+    return sorted(g[0].get(D.MODEL, ())) if g and len(g) == 1 else []
+
+
+def variant_id(n, row):
+    """行 → 名前（override@1001）。場所が読めなければ None。"""
+    from . import easy_step_numbers as N
+    t = str(row.get("場所", "")).replace("No.", "").replace("no.", "").strip()
+    an = int(t) if t.isdigit() else None
+    sid = N.step_of(an) if an is not None else None
+    return "%s@%d" % (sid, n) if sid else None
+
+
+def variants_of(rows, target):
+    """[(番号, 行)] その手順の型式別の版（番号順）。"""
+    out = []
+    for n, r in sorted(rows.items()):
+        if n >= 1001 and r.get("状態", "").strip() != "休み":
+            vid = variant_id(n, r)
+            if vid and _t(vid) == target:
+                out.append((n, r))
+    return out
+
+
+def next_variant_number(*row_sets):
+    used = [n for rs in row_sets for n in rs] + [1000]
+    return max(1001, max(used) + 1)
+
+
+def set_model(model):
+    global _MODEL
+    _MODEL = str(model or "").strip()
+
+
+def merge_variant(step_id, row):
+    """いまの型式に当たる型式別の版があれば、その入っている項目を元の行に重ねた行を返す（無ければ元の行）。"""
+    m = _MODEL.upper()
+    if not m:
+        return row
+    for models, vrow in _VARIANTS.get(step_id, ()):
+        if any(m.startswith(p) for p in models):
+            out = dict(row or {})
+            for g in _GROUPS:
+                n = NPHOTO if g.startswith("写真") else (NLINES if g == "文" else NEXTRA)
+                if any(vrow.get("%s%d" % (g, i), "").strip() for i in range(1, n + 1)):
+                    for i in range(1, n + 1):
+                        out["%s%d" % (g, i)] = vrow.get("%s%d" % (g, i), "")
+            for k in _SINGLE:
+                if vrow.get(k, "").strip():
+                    out[k] = vrow[k]
+            return out
+    return row
+
+
 def base_view(step_id):
     """アプリの元の文。{"title","lines","why","button"}。"""
+    step_id = _t(step_id)
     if step_id in PAGE_BASE:
         t, w = PAGE_BASE[step_id]
         return {"title": t, "lines": [], "why": w, "button": ""}
@@ -177,6 +251,7 @@ def base_view(step_id):
 
 def fingerprint(step_id):
     """元の文の印（元の文があとで変わったことに気づくため）。"""
+    step_id = _t(step_id)
     b = base_view(step_id)
     return hashlib.sha1("\n".join([b["title"], *b["lines"], b["why"]]).encode("utf-8")).hexdigest()[:8]
 
@@ -219,6 +294,7 @@ def format_marks(marks):
 def view(step_id, row=None):
     """画面に出す中身。row=直した行（無ければ元の文）。
     {"title","lines","extra","why","photos":[(名前,説明)],"photo_first","stale","edited"}。"""
+    step_id = _t(step_id)
     b = base_view(step_id)
     row = row or {}
     lines = [x for x in _cells(row, "文", NLINES) if x]
@@ -237,8 +313,13 @@ def view(step_id, row=None):
 
 def validate(step_id, row):
     """保存の前の確かめ。返り値: 問題の文のリスト（空なら出せる）。字がはみ出すかは画面側（本物の幅で測る）でも確かめる。"""
+    var = is_variant(step_id)
+    step_id = _t(step_id)
     v = view(step_id, row)
     out = []
+    if var:
+        if not variant_models(row):
+            out.append("出す型式を入れてください（例: RTV-231, TWA-160）")
     if is_card(step_id):                           # ことばのカード: 題と文3行まで（「なぜ」は無い。絵は直せない）
         if len([x for x in _cells(row, "文", NLINES) if x]) > 3:
             out.append("カードの文は3行までです")
@@ -246,7 +327,7 @@ def validate(step_id, row):
             if any(w in t for t in [v["title"], *v["lines"]]):
                 out.append("使わないと決めた言葉「%s」が入っています" % w.strip())
         return out
-    if step_id in F.ASSIGNABLE and str((row or {}).get("出す条件", "")).strip():
+    if step_id in F.ASSIGNABLE and not var and str((row or {}).get("出す条件", "")).strip():
         g = D.read_text(row.get("出す条件", ""))
         if g is None:
             out.append("決まっていない出し先が入っています")
@@ -274,6 +355,8 @@ def validate(step_id, row):
 
 def make_row(step_id, fields, who="", pc="", now=""):
     """編集欄の入力（EDITABLE の項目だけ）から行を作る。元の文と同じ項目は空にして「直していない」とする。"""
+    var = is_variant(step_id)
+    step_id = _t(step_id)
     b = base_view(step_id)
     row = {k: "" for k in DRAFT_FIELDS}
     for k in EDITABLE:
@@ -292,7 +375,10 @@ def make_row(step_id, fields, who="", pc="", now=""):
         for i in range(1, NLINES + 1):
             row["文%d" % i] = ""
     row["元の文の印"] = fingerprint(step_id)
-    if step_id in F.ASSIGNABLE:                      # 出し先を変えられる組み込みの手順は「出す条件」も持つ（元と同じなら空）
+    if var:                                          # 型式別の版: どの手順の・どの型式かを持つ
+        row["場所"] = str(fields.get("場所", "") or "").strip()
+        row["出す条件"] = str(fields.get("出す条件", "") or "").strip()
+    elif step_id in F.ASSIGNABLE:                    # 出し先を変えられる組み込みの手順は「出す条件」も持つ（元と同じなら空）
         c = str(fields.get("出す条件", "") or "").strip()
         g = D.read_text(c) if c else None
         row["出す条件"] = "" if g is None or D.format(g) == D.format(D.parse(F.DEFAULT_DEST)) else D.store_text(g)
@@ -499,7 +585,7 @@ def unknown_marks(step_id, texts):
 def overrides(step_id, row):
     """本番の画面に重ねる直した分。直していない項目は None / 空。
     {"title","lines","extra","why","photos","photo_first"}。アプリが作る文の手順では title / lines は使わない（None）。"""
-    row = row or {}
+    row = merge_variant(step_id, row) or {}
     own_lines = [x for x in _cells(row, "文", NLINES) if x]
     made = step_id in APP_MADE and step_id not in TEMPLATED          # 差し込み式の手順は、題・文も直せる
     return {"title": (row.get("題", "").strip() or None) if not made else None,
@@ -523,6 +609,16 @@ def load_for_run(settings=None, app_dir=None):
         F.set_added_steps(added_specs(rows))           # 足した手順を並びに入れる（ホームにいるとき）
     except Exception:
         F.set_added_steps([])
+    global _VARIANTS
+    try:                                               # 型式別の版（いまの型式が当たるものを、画面に出すときに重ねる）
+        vs = {}
+        for n, r in sorted(rows.items()):
+            vid = variant_id(n, r) if n >= 1001 and r.get("状態", "").strip() != "休み" else None
+            if vid and variant_models(r):
+                vs.setdefault(_t(vid), []).append((frozenset(variant_models(r)), r))
+        _VARIANTS = vs
+    except Exception:
+        _VARIANTS = {}
     try:
         F.set_assignments(dest_overrides(rows))        # 作業標準などの出し先（直していなければ元のまま）
     except Exception:

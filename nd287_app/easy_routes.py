@@ -49,10 +49,10 @@ def run(route, options=(), flow="measure", extra=None):
     return out
 
 
-def diagram(routes=("connect", "manual"), options=(), flow="measure"):
+def diagram(routes=("connect", "manual"), options=(), flow="measure", extra=None):
     """並べて描くための表。返り値: {"routes":[道の名前], "rows":[{"id","in":[道の名前],"all":bool,"ch":章}]}。
     並びは STEPS の並び（どの道も STEPS の部分列なので、順番は食い違わない）。"""
-    seqs = {r: run(r, options, flow) for r in routes}
+    seqs = {r: run(r, options, flow, extra) for r in routes}
     ids = sorted({s for q in seqs.values() for s in q}, key=lambda x: F.INDEX[x])
     rows = [{"id": s, "in": [r for r in routes if s in seqs[r]], "all": all(s in seqs[r] for r in routes),
              "ch": F.step(s).get("ch")} for s in ids]

@@ -225,3 +225,54 @@ class TestModelFacet(unittest.TestCase):
         self.assertIn("add501", R.run("connect", (), extra={"model": "TWA-160"}))
         self.assertNotIn("add501", R.run("connect", (), extra={"model": "RTV-231"}))
         self.assertNotIn("add501", R.run("connect", ()))
+
+
+class TestVariants(unittest.TestCase):
+    def setUp(self):
+        S.set_model("")
+        S._VARIANTS = {}
+
+    tearDown = setUp
+
+    def _row(self, n, models, **f):
+        fields = {"場所": "No.%03d" % N.number("override"), "出す条件": "型式=" + models}
+        fields.update(f)
+        return S.make_row("override@%d" % n, fields, "管理", "PC", "t")
+
+    def test_ids_and_numbers(self):
+        self.assertEqual(N.number("override@1001"), 1001)
+        self.assertEqual(S._t("override@1001"), "override")
+        r = self._row(1001, "RTV-231", 題="x")
+        self.assertEqual(S.variant_id(1001, r), "override@1001")
+        self.assertEqual(S.variant_models(r), ["RTV-231"])
+        self.assertEqual(S.validate("override@1001", r), [])
+        r2 = self._row(1002, "")
+        r2["出す条件"] = ""
+        self.assertTrue(S.validate("override@1002", r2))
+
+    def test_overrides_swap_only_for_matching_model(self):
+        base = {"題": "標準の題", "文1": "標準の文", "なぜ": "標準のなぜ"}
+        v = self._row(1001, "RTV-231+TWA-160", 文1="RTV用の文", 写真1="a.jpg")
+        S._VARIANTS = {"override": [(frozenset(S.variant_models(v)), v)]}
+        S.set_model("RTV-231,ZA")
+        ov = S.overrides("override", base)
+        self.assertEqual(ov["lines"], ["RTV用の文"])
+        self.assertEqual(ov["title"], "標準の題")                 # 入れていない項目は元のまま
+        self.assertEqual([n for n, _c in ov["photos"]], ["a.jpg"])
+        S.set_model("WBX")
+        ov2 = S.overrides("override", base)
+        self.assertEqual(ov2["lines"], ["標準の文"])
+        self.assertEqual(ov2["photos"], [])
+        S.set_model("")
+        self.assertEqual(S.overrides("override", base)["lines"], ["標準の文"])
+
+    def test_load_for_run_reads_variants_and_ignores_them_as_steps(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            v = self._row(1001, "RTV", 文1="RTV用")
+            S.save(S.master_path(None, Path(d)), {1001: v})
+            rows = S.load_for_run(None, Path(d))
+            self.assertEqual(rows, {})                          # 型式別の版は、ふつうの手順の行には入らない
+            S.set_model("RTV-1")
+            self.assertEqual(S.overrides("override", None)["lines"], ["RTV用"])

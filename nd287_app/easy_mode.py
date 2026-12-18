@@ -874,6 +874,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             axes = [str(a).upper()[:1] for _k, a in (self.ctx.get("axes") or []) if a]
             used = axes if len(axes) == 1 else []
         out["ws_axes"] = used
+        try:
+            out["model"] = self.host.e_model.text().strip()          # 型式（出し先の「型式」で出し分ける）
+        except Exception:
+            out["model"] = ""
         out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
         out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
         rz = getattr(self, "rz", None)
@@ -1652,6 +1656,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if lines2:
                 lines = (lines[:1] if c.get("saved_path") else []) + lines2
         self._rz_band(sid)
+        easy_steps_store.set_model(self._model_text())                   # 型式別の版（いまの型式が当たれば、その写真・文に入れ替える）
         ov = easy_steps_store.overrides(sid, self.step_rows.get(sid))
         if sid in easy_steps_store.TEMPLATED and (ov["title"] or ov["lines"]):      # 差し込み式: 直した文の {軸} などを、いまの値に置き換える
             try:

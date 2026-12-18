@@ -52,6 +52,7 @@ CARD_NUMBERS = {
 RETIRED = ()
 
 FIELD_START = 501            # 現場で足した手順の最初の番号
+VARIANT_START = 1001         # 型式別の版（同じ手順の文・写真を、特定の型式のときだけ入れ替える）。名前は「手順名@番号」
 
 
 def number(step_id):
@@ -60,6 +61,8 @@ def number(step_id):
         return NUMBERS[step_id]
     if str(step_id).startswith("add") and str(step_id)[3:].isdigit():      # 現場で足した手順（add501）
         return int(str(step_id)[3:])
+    if "@" in str(step_id) and str(step_id).rsplit("@", 1)[1].isdigit():   # 型式別の版（override@1001）
+        return int(str(step_id).rsplit("@", 1)[1])
     return PAGE_NUMBERS.get(step_id) or CARD_NUMBERS.get(step_id)
 
 
@@ -87,7 +90,7 @@ def step_of(n):
                 return k
     if isinstance(n, int) and FIELD_START <= n < 900:
         return "add%d" % n
-    return None
+    return None                                      # 1001〜は型式別の版（名前は行の「場所」から easy_steps_store.variant_id が作る）
 
 
 def missing(step_ids):

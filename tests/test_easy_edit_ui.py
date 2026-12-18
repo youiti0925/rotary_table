@@ -330,3 +330,52 @@ class TestCopyAndPick(unittest.TestCase):
         from nd287_app import easy_edit_ui as U, easy_steps_store as S
         d = U.PhotoPickDialog(self.dlg.photo_dir, S.photo_users({}), None)
         self.assertGreaterEqual(d.lw.count(), 7)
+
+
+class TestVariantUi(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_edit_ui as U
+        self.td = tempfile.TemporaryDirectory()
+        self.dlg = U.EditDialog({"admin_password": "pw"}, Path(self.td.name), start_step="override")
+        self.dlg.who = "管理"
+        self.dlg._load_panel()
+
+    def tearDown(self):
+        from nd287_app import easy_flow as F, easy_steps_store as S
+        F.set_assignments({})
+        S._VARIANTS = {}
+        S.set_model("")
+        self.td.cleanup()
+
+    def test_add_variant_edit_and_switch_back(self):
+        from PySide6 import QtWidgets
+        from nd287_app import easy_steps_store as S
+        QtWidgets.QInputDialog.getText = staticmethod(lambda *a, **k: ("RTV-231, twa-160", True))
+        self.dlg._add_variant()
+        self.assertEqual(self.dlg.cur, "override@1001")
+        self.assertEqual(self.dlg.ed_vmodels.text(), "RTV-231, TWA-160")
+        self.assertFalse(self.dlg.ed_vmodels.isHidden())
+        self.dlg.ed_lines.setPlainText("RTV用の文")
+        row = self.dlg._current_row()
+        self.assertEqual(row["出す条件"], "型式=RTV-231+TWA-160")
+        self.assertEqual(row["文1"], "RTV用の文")
+        self.dlg._save_draft(quiet=True)
+        self.assertIn(1001, S.load(self.dlg.draft_file))
+        self.dlg._open("override")
+        self.assertEqual(self.dlg.cmb_var.count(), 2)            # 標準 + 型式の版
+        self.assertIn("型式別の版 1", "".join(self.dlg._marks("override")))
+        self.dlg.cmb_var.setCurrentIndex(1)
+        self.assertEqual(self.dlg.cur, "override@1001")
+        self.dlg._to_base()                                       # 版を消す
+        self.assertNotIn(1001, S.load(self.dlg.draft_file))
+
+    def test_diagram_follows_model(self):
+        from nd287_app import easy_flow as F, easy_dest as D
+        F.set_assignments({"ws_tools": D.parse("型式=TWA")})
+        self.dlg.cmb_kind.setCurrentIndex(1)
+        ids = lambda: [r["id"] for r in self.dlg._diagram()["rows"]]
+        self.assertNotIn("ws_tools", ids())
+        self.dlg.ed_view_model.setText("TWA-160")
+        self.assertIn("ws_tools", ids())

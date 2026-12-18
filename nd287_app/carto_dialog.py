@@ -122,6 +122,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         """傾斜の刻みは登録（測定条件_種類別）のとおり: フルクロ 10°・セミクロ 5°。"""
         if self._tilt():
             self.s_wheel.setValue({"フルクロ": 10, "セミクロ": 5}.get(self.c_loop.currentText(), 5))
+            if self.c_loop.currentText() == "セミクロ":          # ウォーム 0.5°×5°（2026-12-18 利用者）
+                self.s_span.setValue(5)
+                self.s_div.setValue(10)
 
     def _auto_read(self):
         """刻みが 0.002° 以下は CARTO の取得では帰りが取れないので、読み取りを選んでおく。"""

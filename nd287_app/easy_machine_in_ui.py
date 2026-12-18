@@ -451,6 +451,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._checked = None
         self._k = 1.0                          # 画面が大きいときの文字の倍率
         self.params_skipped = False           # パラメータは書かない（プログラムだけ送る）
+        self._skip_for_full = False           # 書かないがフルクロ: 「決まったこと」のあと FSSB の頁へ
         self.prog_plan, self.prog_rd = None, None
         self.prog_results, self.prog_sent = {}, False
         self._prog_tilt, self._prog_choice = None, None
@@ -774,6 +775,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     # ---------------------------------------------------------------- 画面の切り替え
     def _go(self, page):
+        if page == "connect":
+            self._skip_for_full = False
         self.page = page
         self._render()
 
@@ -790,6 +793,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if self.params_skipped and not self.prog_sent:
                 self.params_skipped = False
                 self._go("connect")
+            return
+        if self.page == "fssb" and (self.job or {}).get("fssb_skip"):      # 書かない道: 書く頁は通っていない
+            self.job, self.job_full, self._job_error = None, None, ""
+            self._go("decide")
             return
         back = BACK.get(self.page)
         if getattr(self, "_how_first_on", False):               # 先に聞く流れ: 「何で回しますか」は伝票番号の前
@@ -856,6 +863,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             else:
                 self._read()
         elif self.page == "decide":
+            if getattr(self, "_skip_for_full", False):     # 「パラメータは書かない」でフルクロ: FSSB の頁へ
+                self._skip_params()
+                return
             if self._prep()[0] == "manual":                 # パラメータは手で打つ: 書かずにプログラムへ
                 self._skip_params()
                 return
@@ -2760,6 +2770,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab("機械はもう製品データと同じ値です。書くものはありません。パラメータは書かずに、プログラムを送る画面へ進めます。", GREENB)
             self.b_main.setText("プログラムを送る画面へ ▶")
             self.b_main.setEnabled(not self._busy)
+        if self._skip_for_full:
+            self._lab("パラメータは書きません。フルクロなので、次に FSSB の口を確かめます（上の書く内容は、機械に書きません）。", AMBER)
+            self.b_main.setText("次へ ▶")
+            self.b_main.setEnabled(not self._busy and (self.job is not None or bool(self._job_error)
+                                                       or not self.planner.basic_path(self.unit)))
         elif self._job_error:
             self._lab(self._job_error, RED)
             self._btn("もう一度作る", self._retry_job, "back")
@@ -3126,7 +3141,38 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.extra.addWidget(sc)
 
     # ---------------------------------------------------------------- フルクロ: FSSB（別置の口）は画面で入れてもらう
+    def _full_axes(self):
+        """いま測る軸のうち、測定の種類がフルクロの軸の文字（製品データの値がセミでも、FSSB の頁は出す）。"""
+        fn = self.env.get("chosen_kind_fn")
+        if fn is None:
+            return []
+        out = []
+        for r in self.rows or []:
+            tilt = str(r.get("kind") or "") == "傾斜"
+            if self.two_axis() and self.measure_tilt is not None and tilt != self.measure_tilt:
+                continue
+            try:
+                if r.get("axis") and fn(tilt) == "フル・スケール付き":
+                    out.append(r["axis"])
+            except Exception:
+                pass
+        return out
+
+    def _full_picked(self):
+        """号機を決める前（軸の行がまだ無い）でも分かる、フルクロで測るかどうか。"""
+        fn = self.env.get("chosen_kind_fn")
+        if fn is None:
+            return False
+        tilts = [self.measure_tilt] if self.two_axis() and self.measure_tilt is not None \
+            else [p.get("kind") == "傾斜" for p in (self.products or [])]
+        try:
+            return any(fn(bool(t)) == "フル・スケール付き" for t in tilts)
+        except Exception:
+            return False
+
     def _after_write(self):
+        if self.job is not None:
+            self.job = dict(self.job, fssb_axes=self._full_axes())
         job = self.job
         full = job is not None and not job.get("fssb_want") and bool(F.needs(job))
         if full:
@@ -3329,7 +3375,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._set_bands([])
         self.cycled = self.power_needed
         if self._checked is None:
-            self.lbl_title.setText("電源を入れ直してください" if self.power_needed else "書けました。読み戻して確かめます")
+            self.lbl_title.setText("電源を入れ直してください" if self.power_needed else
+                                   "読み戻して確かめます" if self.job.get("fssb_skip") else "書けました。読み戻して確かめます")
             self.lbl_text.setText("機械の電源の「切」を押して、画面が消えたら「入」を押します。" if self.power_needed
                                   else "下のボタンで、書いた値を読み戻します。")
             self.art.set_svg(easy_art.power(False, True, 0.0))
@@ -3351,7 +3398,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self.b_main.setEnabled(True)
             return
         self.art.set_svg(easy_art.auto(ck["all_ok"], "確かめました" if ck["all_ok"] else "違う項目があります"))
-        self.lbl_title.setText("書いた値を確かめました" if ck["all_ok"] else "違う項目があります")
+        self.lbl_title.setText(("FSSB の口を確かめました" if (self.job or {}).get("fssb_skip") else "書いた値を確かめました")
+                              if ck["all_ok"] else "違う項目があります")
         self.lbl_text.setText("")
         for r in ck["rows"]:
             mark = "✓" if r["ok"] else "✗"
@@ -3405,7 +3453,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if res["all_ok"]:
                 if self.switch:
                     self._sw_checked_ok(res["rows"])
-                else:
+                elif not (self.job or {}).get("fssb_skip"):
                     self._prepare_switch()
             self._render()
         self._spawn(lambda: M.check_step(self.settings, self.factory, self.job), done)
@@ -3461,6 +3509,22 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if self._busy:
             return
         self.params_skipped = True
+        if self._full_picked():
+            # 値は書かなくても、フルクロなら FSSB の口は人が画面で入れる（2026-12-18）。軸と控えは「決まったこと」の頁で取る
+            if self.job is None and not self._job_error and self.page != "decide":
+                self._skip_for_full = True
+                self._go("decide")
+                return
+            if self.job is not None and not self.job.get("fssb_skip"):
+                job = dict(self.job, items=[], fssb_axes=self._full_axes(), fssb_skip=True)
+                job.pop("fssb_want", None)
+                if F.needs(job):
+                    self.job, self._fssb_pick = job, {}
+                    self.power_needed, self.ref_axes = False, []
+                    self._checked, self._outcome = None, {}
+                    self._go("fssb")
+                    return
+        self._skip_for_full = False
         self._enter_prog()
 
     def _enter_prog(self):

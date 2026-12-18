@@ -1633,7 +1633,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     lines.append("機械から読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
                                                           else "取り外しになりました。"))
         if sid == "ws_record" and "フル" in str(c.get("kind") or ""):
-            lines = list(lines) + ["フルクロ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"]
+            try:
+                worm = "worm_cw" in self.host.current_measure_order()
+            except Exception:
+                worm = True
+            lines = list(lines) + ["フルクロ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"
+                                   if worm else "フルクロ: ホイールの値の大きい方を書きます（このスケールは、ウォームを測りません）。"]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")

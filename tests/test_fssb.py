@@ -174,3 +174,12 @@ class DriveChoice(unittest.TestCase):
         self.assertEqual(len(cls._drop_drive(me, dict(st, kinds=[]))["all"]), 3)      # 登録の無い型式は今までどおり
         me.ctx = {"how_choice": "drive"}
         self.assertEqual(len(cls._drop_drive(me, st)["all"]), 3)
+
+
+class FullChosenButSemiData(unittest.TestCase):
+    def test_asks_for_the_port_of_the_axis_measured_as_full(self):
+        raw = text(n1815=SEMI, n24096=[0] * 6)
+        self.assertEqual(F.needs(job(raw), raw), [])
+        self.assertEqual([a["axis"] for a in F.needs(dict(job(raw), fssb_axes=["B"]), raw)], ["B"])
+        full = job(raw, text(n1815=FULL, n24096=[0] * 6), axes=("A", "B"))
+        self.assertEqual([a["axis"] for a in F.needs(dict(full, fssb_axes=["A"], fssb_skip=True), raw)], ["A"])

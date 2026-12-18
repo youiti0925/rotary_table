@@ -78,7 +78,11 @@ def needs(job, raw=None):
         if letter not in M.AXES:
             continue
         n = M.AXES.index(letter) + 1
-        if ES.loop_of(fanuc_param.value_on_axis(job["newtext"], ES.LOOP_NO, n)) == "full":
+        # fssb_axes: 値を書かなくても、フルクロで測る軸（製品データがセミでフルクロに切り替えて測る。2026-12-18）
+        if job.get("fssb_skip"):                  # 値を書かない道: 聞くのは、いまフルクロで測る軸だけ
+            if letter in (job.get("fssb_axes") or ()):
+                out.append({"axis": letter, "n": n, "now": current(raw, kind, n)})
+        elif letter in (job.get("fssb_axes") or ()) or ES.loop_of(fanuc_param.value_on_axis(job["newtext"], ES.LOOP_NO, n)) == "full":
             out.append({"axis": letter, "n": n, "now": current(raw, kind, n)})
     return out
 

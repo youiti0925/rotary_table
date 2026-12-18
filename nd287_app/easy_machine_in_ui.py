@@ -703,7 +703,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 # 「測り方を決める」からもどった: 選びは残っているので、同じ頁を2回通らせない（種類の頁へもどる）
                 if (self.env.get("from_cond") and self._how_touched and self.page == "order" and self.products
                         and not (self.two_axis() and self.measure_tilt is None) and not self._semi_busy):
-                    self._after_order()
+                    self._how_choose(getattr(self, "_how_pre", "unit"))
             except Exception:
                 pass
 

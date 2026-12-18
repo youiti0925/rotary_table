@@ -542,6 +542,15 @@ class TestCondFlowFromProductPage(PanelBase):
         self.assertEqual(dlg.ctx["other_preset"], {"query": "50015213", "measure_tilt": True})
 
 
+class TestBackFromConditions(PanelBase):
+    """「測り方を決める」からもどったら、伝票番号と「何で回すか」の頁をもう一度通らせない（2026-12-18）。"""
+
+    def test_lands_past_the_answered_pages(self):
+        p = self.panel(preset={"query": "50014984", "measure_tilt": True, "how": "unit"}, from_cond=True)
+        p.start()
+        self.assertNotIn(p.page, ("order", "how"))
+
+
 class TestPatternWalkFixes(PanelBase):
     """2026-12-12 全場面を本物の画面で通して見つけた所。"""
 

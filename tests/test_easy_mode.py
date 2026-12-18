@@ -528,7 +528,7 @@ class TestDialog(unittest.TestCase):
     def test_starts_at_home_with_four_tiles(self):
         dlg, host, poller = self.make(S(), flow=None)
         self.assertEqual(self.sid(dlg), "home")
-        self.assertEqual(set(dlg.tiles), {"measure", "program", "results", "alarm", "cond", "words"})
+        self.assertEqual(set(dlg.tiles), {"measure", "program", "results", "alarm", "cond", "words", "renishaw"})
         self.assertFalse(dlg.home.isHidden())
         self.assertTrue(dlg.b_next.isHidden())
         dlg._start_flow("measure")

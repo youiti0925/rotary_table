@@ -683,21 +683,22 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         hg.setContentsMargins(0, 0, 0, 0)
         hg.setSpacing(18)
         pics = {"measure": easy_art.tile_measure, "program": easy_art.tile_program,
-                "results": easy_art.tile_results, "alarm": easy_art.tile_alarm, "cond": easy_art.tile_cond, "words": easy_art.tile_words}
+                "results": easy_art.tile_results, "alarm": easy_art.tile_alarm, "cond": easy_art.tile_cond, "words": easy_art.tile_words,
+                "renishaw": easy_art.tile_renishaw}
         self.tiles = {}
         for n, (fid, fl) in enumerate(easy_flow.FLOWS.items()):
             t = TileButton(fl["title"], fl["sub"], pics[fid](), badge=fl.get("badge", ""))
             t.clicked.connect(lambda _c=False, f=fid: self._start_flow(f))
-            hg.addWidget(t, n // 2, n % 2)
+            hg.addWidget(t, n // 3, n % 3)
             self.tiles[fid] = t
         self.recent_box = QtWidgets.QVBoxLayout()     # 最近の作業（案10）: 押すと、同じ設定で次の1台を始める
         self.recent_box.setSpacing(6)
-        hg.addLayout(self.recent_box, (len(easy_flow.FLOWS) + 1) // 2, 0, 1, 2)
+        hg.addLayout(self.recent_box, (len(easy_flow.FLOWS) + 2) // 3, 0, 1, 3)
         self._recent_key = None
         self.b_edit_steps = ClickLabel("手順の文・写真を見る・直す…")   # 直せるのは管理者だけ（見るのは誰でも）
         self.b_edit_steps.setStyleSheet("color:#5A6876; font-size:13px; text-decoration:underline; padding:4px;")
         self.b_edit_steps.clicked.connect(lambda: self._open_step_editor(home=True))
-        hg.addWidget(self.b_edit_steps, (len(easy_flow.FLOWS) + 1) // 2 + 1, 0, 1, 2, QtCore.Qt.AlignLeft)
+        hg.addWidget(self.b_edit_steps, (len(easy_flow.FLOWS) + 2) // 3 + 1, 0, 1, 3, QtCore.Qt.AlignLeft)
         self.home.setVisible(False)
         mid.addWidget(self.home, 1)
         root.addLayout(mid, 1)
@@ -1778,6 +1779,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._build_fields()
         elif sid == "open_past":
             self._extra_widgets["act"] = self._act_button("結果をさがす…", self._open_past)
+        elif sid == "rn_run":
+            self._extra_widgets["act"] = self._act_button("CARTO の通し測定を開く…", self._open_carto_run)
+        elif sid == "rn_done":
+            self._extra_widgets["act"] = self._act_button("結果ファイル（RTA）を読み込む…", self._load_rta)
         elif sid == "output":
             self._act_button("印刷する", self._print)
             self._act_button("PDFにする", self._pdf)
@@ -2984,6 +2989,20 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._add_pair_grid(list(getattr(self, "_pair_pend", [])) + pend)
         self._pair_pend = []
 
+    def _open_carto_run(self):
+        try:
+            self.host.easy_open_carto_run()
+        except Exception as e:
+            self._notice = f"開けませんでした: {e}"
+        self._refresh()
+
+    def _load_rta(self):
+        try:
+            self.host.easy_load_rta()
+        except Exception as e:
+            self._notice = f"読み込めませんでした: {e}"
+        self._refresh()
+
     def _open_past(self):
         try:
             self.host.easy_open_past()
@@ -3557,6 +3576,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             label, go, enabled = "もとの手順にもどる", True, True
         elif sid in ("output", "alarm_look", "prog_done", "cond_done"):
             label, go, enabled = "ホームへ", True, True
+        elif sid == "rn_run":
+            label, go, enabled = "次へ ▶", True, True
         elif sid == "open_past":
             label, enabled = "次へ ▶", bool(c.get("has_data"))
             go = enabled

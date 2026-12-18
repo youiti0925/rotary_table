@@ -18470,6 +18470,14 @@ class MainWindow(QtWidgets.QMainWindow):
         """保存した結果をえらぶ（通常の「過去データ」と同じ画面）。"""
         PastDataDialog(self).exec()
 
+    def easy_open_carto_run(self):
+        """はじめてモード「レニショーで測る」から、CARTO の通し測定の窓を開く。"""
+        self.show_carto_run()
+
+    def easy_load_rta(self):
+        """はじめてモード「レニショーで測る」から、CARTO の結果（RTA）を読み込む（ロードと同じ）。"""
+        self.load()
+
     def easy_print(self):
         self.print_report()
 

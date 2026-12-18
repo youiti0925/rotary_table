@@ -572,6 +572,17 @@ def run(settings, out, say, pump, inside, Poller):
                 p.b_main.click()
                 idle(p)
                 F.did(f"「{t}」を押した")
+            elif pg == "fssb":                      # フルクロ: 差した口を選ぶ（練習では 1番から順）
+                F.snap()
+                for port, c in enumerate(list(p.fssb_combos), start=1):
+                    p._set_fssb(c, port)
+                    pump(10)
+                F.did("差した口を選んだ（練習の値）")
+                F.snap()
+                t = p.b_main.text()
+                p.b_main.click()
+                idle(p)
+                F.did(f"「{t}」を押した")
             elif pg == "power":
                 if not p.b_main.isEnabled():
                     raise Stuck("書いたあとの頁で「次へ」が押せません: " + p.lbl_title.text() + " / " + p.lbl_text.text())

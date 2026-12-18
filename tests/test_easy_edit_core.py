@@ -163,6 +163,7 @@ class TestMachineInPages(unittest.TestCase):
                 for sk in (True, False):
                     seen |= set(MP.run(key, how_first=hf, set_kind=sk))
         seen |= set(MP.run("unit", switch=True))                                # フル⇔セミの切替の道
+        seen |= set(MP.run("unit", full=True))                                  # フルクロ: FSSB の頁を通る道
         self.assertEqual(seen, set(pages))                                      # 抜けた頁・余った頁が無い
         for pg in pages:
             self.assertIn("page:" + pg, S.PAGE_BASE)

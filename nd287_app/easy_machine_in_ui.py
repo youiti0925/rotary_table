@@ -13,16 +13,17 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import controllers, easy_art, easy_machine_in as M, easy_machine_pages as MP, first_unit, focas_client, focas_find, focas_ops
+from . import fssb as F
 from . import temp_motor as TM
 from . import wizard_programs as WP
 from .easy_manual_ui import ManualPagesMixin
 from .easy_switch_ui import SwitchMixin
 from . import sent_programs
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "power", "prog", "mparams", "mprog", "dprog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "fssb", "power", "prog", "mparams", "mprog", "dprog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
 STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと", "switch": "決まったこと",
-            "write": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム", "dprog": "プログラム"}
+            "write": "書く", "fssb": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム", "dprog": "プログラム"}
 BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams", "dprog": "drive"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
@@ -434,6 +435,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._job_error = ""
         self.soft = M.SOFT_DEFAULT    # 範囲（1320/1321）の選び。初めは「範囲なし」（2026-12-12 29号機で客先の範囲を書いて測れなくなった）
         self.job_full = None          # 作った書く一覧（全部）。self.job は、外した項目を抜いたもの
+        self._fssb_pick = {}          # フルクロ: 軸番号 → 別置の口
         self.excluded = None          # 外した項目 {(番号, ラベル)}。None は「まだ初めの選びを当てていない」
         self.varying = {}             # {ラベル: 同じ型式で値が 2 通り以上ある番号の集まり}
         self.vary_count = {}          # {ラベル: 数えた製品データの本数}
@@ -698,6 +700,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     self._measure_pick(bool(pre["measure_tilt"]))
                     if pre.get("connect_both"):             # 「両方つなぐ（2軸）」を選んでいた: もどっても残す（2026-12-13 写真 No.018）
                         self._connect_pick(True)
+                # 「測り方を決める」からもどった: 選びは残っているので、同じ頁を2回通らせない（種類の頁へもどる）
+                if (self.env.get("from_cond") and self._how_touched and self.page == "order" and self.products
+                        and not (self.two_axis() and self.measure_tilt is None) and not self._semi_busy):
+                    self._after_order()
             except Exception:
                 pass
 
@@ -868,6 +874,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._do_switch_backup()
         elif self.page == "write":
             self._do_write()
+        elif self.page == "fssb":
+            asked, why = self._fssb_state()
+            if why:
+                return
+            want = {a["n"]: self._fssb_pick[a["n"]] for a in asked}
+            self.job = dict(self.job, fssb_want=want)
+            if not F.done_already(asked, want):
+                self.power_needed = True                  # FSSB の設定は、電源を入れ直すと効く
+            self._go(MP.after("fssb"))
         elif self.page == "power":
             if self._checked and self._checked["all_ok"]:
                 if self.switch:
@@ -2909,6 +2924,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.job_full = M.plan_step(bk, plan_fn, self.settings, seiban=self.seiban, unit=self.unit,
                                             axes=[r["axis"] for r in self.rows], keep_motor=keep, host=probe["host"],
                                             port=probe["port"], semi_name=semi_name)
+                self.job_full = F.strip(self.job_full)          # FSSB の番号は画面で入れる（アプリは書かない）
                 if self.excluded is None and not getattr(self, "_from_model", False):
                     self.excluded = set()                   # 伝票番号から: 初めは伝票どおり（外したいものは人が外す）
                 if self.excluded is None:                   # 型式から: 同じ型式で値が分かれる番号は書かない（範囲は上の選びで決める）
@@ -3105,6 +3121,61 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         sc.setWidget(lb)
         self.extra.addWidget(sc)
 
+    # ---------------------------------------------------------------- フルクロ: FSSB（別置の口）は画面で入れてもらう
+    def _after_write(self):
+        job = self.job
+        full = job is not None and not job.get("fssb_want") and bool(F.needs(job))
+        if full:
+            self._fssb_pick = {}                      # 前の測定の選びは使わない（毎回、差した所を聞く）
+        return MP.after("write", full=full)
+
+    def _fssb_state(self):
+        raw = F.raw_of(self.job)
+        asked = F.needs(self.job, raw)
+        return asked, F.problem(raw, asked, self._fssb_pick)
+
+    def _page_fssb(self):
+        self._set_bands([])
+        asked, why = self._fssb_state()
+        self.lbl_title.setText("スケールを、どこに差していますか？")
+        self.lbl_text.setText("フルクロは、テーブルに付けた別置のスケールで位置を読みます。差した口の番号を、機械の FSSB 画面で軸に教えます"
+                              "（ふだんの機械は、何も割り当てていません）。")
+        self.art.set_svg(easy_art.fssb_screen([(a["axis"], self._fssb_pick.get(a["n"], 0)) for a in asked]))
+        self.fssb_combos = {}
+        for a in asked:
+            row = QtWidgets.QHBoxLayout()
+            self._lab(f"{a['axis']}軸のスケール:", f"font-size:{self._fs(17)}px; font-weight:bold;", lay=row)
+            cmb = QtWidgets.QComboBox()
+            cmb.addItem("選んでください", 0)
+            for port in F.PORTS:
+                cmb.addItem(f"{port} 番（JF10{port}）", port)
+            cmb.setCurrentIndex(max(0, cmb.findData(self._fssb_pick.get(a["n"], 0))))
+            cmb.currentIndexChanged.connect(lambda _i, c=cmb, n=a["n"]: self._set_fssb(n, c.currentData()))
+            cmb.setStyleSheet(f"font-size:{self._fs(17)}px; padding:4px;")
+            self.fssb_combos[a["n"]] = cmb
+            row.addWidget(cmb, 1)
+            self.extra.addLayout(row)
+            if a["now"]:
+                self._lab(f"参考: 機械の今の値は {a['now']} 番です。差した所を見て選んでください。", GREY)
+        if why:
+            self._lab(why, RED)
+        elif F.done_already(asked, self._fssb_pick):
+            self._lab("機械は、もうこの番号になっています。FSSB 画面の操作は要りません。", GREENB)
+        else:
+            steps = ["操作モードのつまみを MDI に合わせます", "［SYSTEM］キー → 下の続きキー（▶）を何回か → ［FSSB］",
+                     "［軸設定］（AXIS）を押します"]
+            steps += [f"{a['axis']}軸の行の M1 に {self._fssb_pick[a['n']]} を入れます" for a in asked]
+            steps += ["［SETTING］（設定）を押します", "次の頁で、電源を入れ直します"]
+            self._lab("\n".join(f"{i}. {t}" for i, t in enumerate(steps, 1)), f"font-size:{self._fs(16)}px;")
+            self._lab("この番号は、パラメータの画面や G10 では入れません（FSSB 画面だけで入れます）。", AMBER)
+        self._lab("測り終わって機械を元に戻すときは、同じ画面で M1 を 0 に戻します。", GREY)
+        self.b_main.setText("画面で入れました。次へ ▶")
+        self.b_main.setEnabled(not why)
+
+    def _set_fssb(self, n, port):
+        self._fssb_pick = {**self._fssb_pick, n: port}
+        self._render_keep()
+
     # ---------------------------------------------------------------- ④ 書く
     def _page_write(self):
         job = self.job
@@ -3244,7 +3315,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.power_needed = self.power_needed or r.power_cycle
                 if r.ref_return and not self.ref_axes:
                     self.ref_axes = [""]
-                self._go(MP.after("write"))
+                self._go(self._after_write())
                 return
             self._render()
         self._spawn(work, done)
@@ -3280,7 +3351,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_text.setText("")
         for r in ck["rows"]:
             mark = "✓" if r["ok"] else "✗"
-            self._lab(f"{mark} N{r['no']:05d} {r['label'] or '-'}　機械 {r['now']}／書いた値 {r['want']}"
+            self._lab(f"{mark} N{r['no']:05d} {r['label'] or '-'}　機械 {r['now']}／{'選んだ番号' if r.get('fssb') else '書いた値'} {r['want']}"
                       + (f"　（{r['note']}）" if r["note"] else ""), "font-size:13px; color:#16864C;" if r["ok"] else "font-size:13px; color:#B02A20; font-weight:bold;")
         self._set_bands(self._battery_bands(M.split_alarms(ck["alarms"], self.settings, self.unit)[0]))
         self.b_main.setText("次へ ▶" if ck["all_ok"] else "もう一度確かめる")
@@ -3291,9 +3362,16 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(self._sw_ready_note, GREENB)
         elif ck["all_ok"] and self._sw_ready_warn:
             self._lab(self._sw_ready_warn, AMBER)
-        bad = [r["no"] for r in ck["rows"] if not r["ok"]]
+        bad = [r["no"] for r in ck["rows"] if not r["ok"] and not r.get("fssb")]
         if bad:                                          # 読み戻しが違う: 違う所だけ書き直す道（洗い出し D10）
             self._btn(f"違う項目だけ、もう一度書く（{len(bad)} 件）", lambda: self._rewrite_only(bad), "back")
+        if any(r.get("fssb") and not r["ok"] for r in ck["rows"]):
+            self._btn("FSSB画面の案内にもどる", self._fssb_again, "back")
+
+    def _fssb_again(self):
+        self.job = {k: v for k, v in self.job.items() if k != "fssb_want"}
+        self._checked, self._outcome = None, {}
+        self._go("fssb")
 
     def _rewrite_only(self, nos):
         """読み戻しで違った番号だけを、書く頁でもう一度書く（書くのは、書く頁で［書く］を押したとき）。"""

@@ -8,7 +8,7 @@ how_first=「何で回しますか」が先・how_touched=先に答えた）。
 """
 from __future__ import annotations
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "power", "prog", "mparams", "mprog", "dprog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "fssb", "power", "prog", "mparams", "mprog", "dprog")
 
 
 def first(how_first=True, switch=False):
@@ -19,7 +19,7 @@ def first(how_first=True, switch=False):
 
 
 def after(page, *, key=None, temp=False, set_kind=True, has_products=True, how_first=True, how_touched=False, manual_products=True,
-          nothing_to_write=False):
+          nothing_to_write=False, full=False):
     """page の次の頁。最後（機械に入れる画面が終わる）なら None。
     key: 「何で回しますか」の答え（unit=社内の号機 / temp=仮モーター / drive=駆動装置 / other=そのほか）。"""
     if page == "how":
@@ -48,7 +48,11 @@ def after(page, *, key=None, temp=False, set_kind=True, has_products=True, how_f
     if page == "decide":
         return "prog" if nothing_to_write else "write"
     if page in ("switch", "write"):
-        return "write" if page == "switch" else "power"
+        if page == "switch":
+            return "write"
+        return "fssb" if full else "power"                 # フルクロ: FSSB 画面で別置の口を入れてから、電源の入れ直し
+    if page == "fssb":
+        return "power"
     if page == "power":
         return "prog"
     if page == "mparams":
@@ -56,7 +60,7 @@ def after(page, *, key=None, temp=False, set_kind=True, has_products=True, how_f
     return None                                            # prog / mprog / dprog は、機械に入れる画面の終わり
 
 
-def run(key, *, how_first=True, set_kind=True, manual_products=True, nothing_to_write=False, switch=False):
+def run(key, *, how_first=True, set_kind=True, manual_products=True, nothing_to_write=False, switch=False, full=False):
     """「何で回しますか」の答え key で、最初から最後まで回したときの頁の並び。
     key: unit / temp / drive / other。製品はもう決まっている（伝票番号の頁を通る）ものとして回す。"""
     out = []
@@ -77,5 +81,5 @@ def run(key, *, how_first=True, set_kind=True, manual_products=True, nothing_to_
                 continue
         else:
             page = after(page, key=key, temp=(key == "temp"), set_kind=set_kind, has_products=True, how_first=False,
-                         manual_products=manual_products, nothing_to_write=nothing_to_write)
+                         manual_products=manual_products, nothing_to_write=nothing_to_write, full=full)
     return out

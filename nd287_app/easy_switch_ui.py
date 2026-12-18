@@ -253,7 +253,7 @@ class SwitchMixin:
         self._sw_program(rec)
         if step == "readback":
             self._outcome = {"state": "done"}
-            self._go(MP.after("write"))
+            self._go(self._after_write())
         else:
             self._go(MP.after("switch"))
 

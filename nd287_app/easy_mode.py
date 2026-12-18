@@ -1633,7 +1633,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     lines.append("機械から読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
                                                           else "取り外しになりました。"))
         if sid == "ws_record" and "フル" in str(c.get("kind") or ""):
-            lines = list(lines) + ["クローズ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"]
+            lines = list(lines) + ["フルクロ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
@@ -2443,6 +2443,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["other_preset"] = dict(query)
         elif query:
             self.ctx["other_preset"] = {"query": query, "measure_tilt": tilt}
+            self.ctx["from_cond"] = True                   # もどったら、種類の頁まで進める（同じ頁を2回通らせない）
             try:                                           # 「何で回しますか」で選んだ物も、もどったとき残す（仮モーターが製品のモーターに戻っていた）
                 if self._wiz is not None and getattr(self._wiz, "_how_touched", False):
                     self.ctx["other_preset"]["how"] = str(getattr(self._wiz, "_how_pre", "") or "")
@@ -4248,7 +4249,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if self.rz is not None:                        # 連続測定: 今の工程に合わせて、初めの選びを決めておく（人が直せる）
                 env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"))
             if self.ctx.get("other_preset"):               # 2軸のもう片方: 同じ製品・測る方を入れて始める
-                env = dict(env, preset=self.ctx.pop("other_preset"))
+                env = dict(env, preset=self.ctx.pop("other_preset"), from_cond=bool(self.ctx.pop("from_cond", False)))
                 if self.ctx.get("last_axes"):
                     env["last_axes"] = self.ctx["last_axes"]
             else:

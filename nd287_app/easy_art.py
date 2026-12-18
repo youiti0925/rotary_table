@@ -153,6 +153,20 @@ def estop_press(done, phase=0.0):
     return _zoom_frame(body, "非常停止ボタンを押す")
 
 
+def fssb_screen(rows=()):
+    """FSSB の軸設定の画面の絵（軸と M1 の番号）。rows は [(軸の字, 口の番号。0＝まだ)]。実際の画面の見た目とは違う。"""
+    body = ('<rect x="14" y="34" width="272" height="176" rx="8" fill="#10283E" stroke="#1A2433" stroke-width="4"/>'
+            + _t(150, 62, 16, "FSSB ・ 軸設定", fill="#fff") + _t(96, 96, 15, "軸", fill="#9FC3E8") + _t(204, 96, 15, "M1", fill="#9FC3E8"))
+    for i, (axis, port) in enumerate(list(rows)[:3]):
+        y = 130 + i * 30
+        body += (_t(96, y, 18, f"{axis}", fill="#fff")
+                 + f'<rect x="174" y="{y - 20}" width="60" height="27" rx="4" fill="#FFD84D"/>' + _t(204, y, 18, str(port or "？")))
+    for i, key in enumerate(("SYSTEM", "FSSB", "軸設定", "SETTING")):
+        x = 14 + i * 70
+        body += f'<rect x="{x}" y="226" width="62" height="34" rx="6" fill="#fff" stroke="#1A2433" stroke-width="2"/>' + _t(x + 31, 248, 11, key)
+    return _zoom_frame(body + _t(150, 286, 13, "絵は目安です"), "FSSB の軸設定の画面")
+
+
 def power(done, cycle=False, phase=0.0):
     ring = "" if done else _ring(212 if cycle else 92, 130, 62, phase)
     note = (_t(212, 216, 15, "① 先に") + _t(92, 216, 15, "② 画面が消えたら")) if cycle else ""

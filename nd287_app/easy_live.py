@@ -289,6 +289,10 @@ def merge_tables(tables):
                         headers.append(h)
                 for r in grid:
                     name = r[0][0] if r[0] else ""
+                    got = [c for c in r[1:] if c is not None and c[0]]
+                    if len(got) == 1 and len(got[0][0]) > 16:      # 値ではなく長い文（「+90° の点がありません…」）: 列に入れると行の名前がつぶれる
+                        notes.append((f"{name}　{got[0][0]}", RED if got[0][1] == RED else "#000000"))
+                        continue
                     if name not in cells:
                         cells[name] = {}
                         order.append(name)

@@ -764,6 +764,9 @@ def check_readback(client, job):
             ok = True
             note = "原点を決め直したので、機械が原点のビットを 1 に戻しています（これで正しいです）"
         out.append({"no": it["no"], "label": it.get("label") or "", "want": it["new"], "now": now, "ok": ok, "note": note})
+    if job.get("fssb_want"):                      # FSSB 画面で人が入れた口の番号（アプリは書いていない。読むだけ）
+        from . import fssb
+        out += fssb.read_back(client, job)
     return out
 
 

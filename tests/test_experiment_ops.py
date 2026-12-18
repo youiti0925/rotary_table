@@ -35,8 +35,9 @@ class TestOps(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("保たれません", msg)
         self.assertEqual(c.calls[-1], ("pmc_set", {"name": "mode", "value": 1, "approved": True}))
-        c = FakeClient(set_result={"before": 1, "after": 1, "run_before": 0, "run_after": 0, "started": False})
+        c = FakeClient(set_result={"address": "G0007.2", "seen_on": False, "started": False})
         ok, msg = E.cycle_start(c)
+        self.assertEqual(c.calls[-1], ("cycle_start", {"confirm": "CYCLE_START_ST"}))
         self.assertFalse(ok)
         self.assertIn("始まっていません", msg)
 

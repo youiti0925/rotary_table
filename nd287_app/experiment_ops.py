@@ -8,6 +8,7 @@ import socket
 import time
 
 from . import power_sequence, switchbot
+from .focas_helper import CYCLE_START_CONFIRM
 
 # 読むだけの確認で並べる信号 (区分, 番号, 意味の説明＝仕様の知識で実機は未確認)
 WATCH = (
@@ -52,8 +53,11 @@ def set_mode(client, value):
 
 
 def cycle_start(client):
-    r = client.call("pmc_set", {"name": "cycle_start", "approved": True})
-    msg = f"STを立てて戻しました（G0007 {bits(r['before'])}→{bits(r['after'])}）。運転 {r['run_before']}→{r['run_after']}"
+    """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。"""
+    r = client.call("cycle_start", {"confirm": CYCLE_START_CONFIRM})
+    msg = f"{r.get('address')} を立てて戻しました"
+    if not r.get("seen_on"):
+        msg += "。※立てた信号が読み戻せません（ラダーが上書きしている可能性）"
     msg += "。起動を確認" if r.get("started") else "。※運転は始まっていません（ラダーが受け付けていない可能性）"
     return bool(r.get("started")), msg
 

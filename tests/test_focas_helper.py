@@ -23,7 +23,7 @@ from fake_fwlib import FakeFwlib, FakeMachine    # noqa: E402
 
 # 書く関数で一覧に入れてよいのは cnc_wrparam（パラメータ1件）だけ。
 # 削除・プログラム書込・運転開始・PMC・マクロ書込・サーチ系は、一覧に入れない
-# （pmc_wrpmcrng は cycle_start と pmc_set、cnc_search は prog_select のために一覧に入れた）
+# （pmc_wrpmcrng は cycle_start と pmc_set のモード、cnc_search は prog_select のために一覧に入れた）
 FORBIDDEN = ("cnc_start", "cnc_wrmacro", "cnc_delete", "cnc_wrpmcrng",
              "pmc_wrpmcrng2", "cnc_wrtofs", "cnc_pdf_rename",
              "cnc_setpath", "cnc_cyclestart", "cnc_reset", "cnc_wrpitchdata")
@@ -564,23 +564,22 @@ class TestFamilies(unittest.TestCase):
         lib, hp, run = connected({"status": {"run": 3, "aut": 1}})
         r = run("pmc_set", name="mode", value=1, approved=True)
         self.assertEqual(r["error"]["kind"], "refused")
-        r = run("pmc_set", name="cycle_start", approved=True)
-        self.assertEqual(r["error"]["kind"], "refused")
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertEqual(r["error"]["kind"], "not_ready")
         self.assertEqual(lib.writes_pmc, [])
 
-    def test_cycle_start_pulses_and_always_returns_to_zero(self):
-        lib, hp, run = connected({"status": {"aut": 1, "run": 0}, "pmc": {("G", 7): 0b00000001}})
-        r = run.ok("pmc_set", name="cycle_start", approved=True)
-        self.assertEqual(lib.writes_pmc, [("G", 7, 0b00000101), ("G", 7, 0b00000001)])
-        self.assertEqual(r["after"], 1)
+    def test_start_is_written_only_by_cycle_start(self):
+        lib, hp, run = connected({"status": {"aut": 1}})
+        r = run("pmc_set", name="cycle_start", approved=True)
+        self.assertEqual(r["error"]["kind"], "bad_args")
+        self.assertEqual(lib.writes_pmc, [])
 
-    def test_cycle_start_refuses_in_mdi_emergency_alarm_or_st_already_on(self):
-        for st in ({"aut": 0}, {"aut": 1, "emergency": 1}, {"aut": 1, "alarm": 1}):
+    def test_cycle_start_refuses_on_hold_or_dwell(self):
+        for st in ({"aut": 1, "run": 2}, {"aut": 1, "run": 4}, {"aut": 1, "motion": 2}):
             lib, hp, run = connected({"status": st})
-            self.assertEqual(run("pmc_set", name="cycle_start", approved=True)["error"]["kind"], "refused", st)
-            self.assertEqual(lib.writes_pmc, [])
-        lib, hp, run = connected({"status": {"aut": 1}, "pmc": {("G", 7): 4}})
-        self.assertEqual(run("pmc_set", name="cycle_start", approved=True)["error"]["kind"], "refused")
+            r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+            self.assertEqual(r["error"]["kind"], "not_ready", st)
+            self.assertEqual(lib.writes_pmc, [], st)
 
     def test_pmc_read_reads_detach_signals_and_refuses_other_areas(self):
         # 2026-12-05 29号機: 操作盤のスイッチで X・Y・Z を外していた（G0124=7・F0110=7）
@@ -955,7 +954,7 @@ class TestCycleStart(unittest.TestCase):
                 for n in ast.walk(fn):
                     if isinstance(n, ast.Attribute) and n.attr == "_pmc_write_g_byte":
                         callers.add(fn.name)
-        self.assertEqual(callers, {"cmd_cycle_start"})
+        self.assertEqual(callers, {"cmd_cycle_start", "cmd_pmc_set"})
 
 
 class TestAllowListWatch(unittest.TestCase):

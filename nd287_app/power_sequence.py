@@ -68,3 +68,64 @@ def start_measurement(deps, mode_value=None, use_focas_start=True):
     ok, msg = deps["start"]() if use_focas_start else deps["press"]("start")
     log.append(("OK " if ok else "NG ") + "起動: " + msg)
     return ok, log
+
+
+def run_program_unattended(deps, number, mode_value=None, finish_wait=3600.0, poll=3.0):
+    """測定プログラムを機械で無人で回す順番: モード→プログラム呼び出し→起動→終わるまで待つ。
+    deps: set_mode(v) / select_program(n) / start() / is_running()（True=運転中） / now / sleep。
+    どの段も (成功か, 一言)。失敗したらそこで止まり、後の段（特に起動）には進まない。
+    戻り: (成功か, ログ)。終わりを待つのは「運転が始まったあと、止まるまで」。始まらなければ失敗。"""
+    log = []
+
+    def run(label, fn, *a):
+        ok, msg = fn(*a)
+        log.append(("OK " if ok else "NG ") + label + ": " + msg)
+        return ok
+
+    if mode_value is not None and not run("モード", deps["set_mode"], mode_value):
+        return False, log
+    if not run("プログラム呼び出し", deps["select_program"], number):
+        return False, log
+    if not run("起動", deps["start"]):
+        return False, log
+    t0 = deps["now"]()
+    seen_running = False
+    while deps["now"]() - t0 < finish_wait:
+        running = bool(deps["is_running"]())
+        if running:
+            seen_running = True
+        elif seen_running:
+            log.append("OK 運転が終わりました")
+            return True, log
+        elif deps["now"]() - t0 > 30:
+            log.append("NG 起動したのに30秒たっても運転が始まりません")
+            return False, log
+        deps["sleep"](poll)
+    log.append("NG 待ち時間内に運転が終わりません（機械の状態を見てください）")
+    return False, log
+
+
+def restart_and_check(deps, times=None):
+    """セミ⇔フルの切替などの後の再起動: 電源OFF→待ち→ON→FOCASでつながるまで→状態とアラームを読んで確かめる。
+    deps に cnc_power_cycle の関数に加えて read_state()（FOCAS接続して {"alarm": 文, "emergency": 文, "alarms": [文...]} を返す）。
+    電源が入った直後は非常停止が出ているのがふつうなので、それは失敗にせず「人が解除する」と知らせる。
+    戻り: (成功か, ログ, 人がすること(文の一覧))。アラームがあればログに出して成功にしない。"""
+    ok, log = cnc_power_cycle(deps, times)
+    todo = []
+    if not ok:
+        return False, log, todo
+    try:
+        st = deps["read_state"]()
+    except Exception as e:                      # つながったのに読めない
+        log.append(f"NG つながったあとに状態を読めません: {e}")
+        return False, log, todo
+    emergency = st.get("emergency") not in (None, "", "なし")
+    alarms = list(st.get("alarms") or [])
+    if emergency:
+        log.append("OK 非常停止の状態です（電源を入れた直後はふつうです）")
+        todo.append("非常停止を解除する（人）")
+    if st.get("alarm") not in (None, "", "なし") or alarms:
+        log.append("NG アラームがあります: " + (" / ".join(alarms) or str(st.get("alarm"))))
+        return False, log, todo
+    log.append("OK アラームはありません")
+    return True, log, todo

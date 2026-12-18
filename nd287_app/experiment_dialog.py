@@ -21,7 +21,13 @@ class ExperimentDialog(QtWidgets.QDialog):
         self.rows = []
         self.setWindowTitle("電源・モード・起動の実験")
         self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
-        lay = QtWidgets.QVBoxLayout(self)
+        outer = QtWidgets.QVBoxLayout(self)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QtWidgets.QWidget()
+        scroll.setWidget(inner)
+        outer.addWidget(scroll)
+        lay = QtWidgets.QVBoxLayout(inner)
         note = QtWidgets.QLabel(
             "①は読むだけです（つまみを動かすたびに1回読んで、記録を作る）。②モードはG0043の下位3ビット、③はSTを短く立てて戻す"
             "（メモリ運転・非常停止なし・アラームなしのときだけ）、⑤は切る→消えるのを待つ→入れる→つながるまで待つ。"
@@ -31,7 +37,7 @@ class ExperimentDialog(QtWidgets.QDialog):
         lay.addWidget(note)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setMinimumHeight(140)
+        self.log.setMinimumHeight(90)
         lay.addWidget(self.log, 1)
 
         g1 = QtWidgets.QGroupBox("① 読むだけの確認")
@@ -78,7 +84,20 @@ class ExperimentDialog(QtWidgets.QDialog):
         r5.addWidget(self.b_cycle)
         lay.addWidget(g5)
 
-        self._writers = (self.b_mode, self.b_start, self.b_bot, self.b_cycle)
+        g6 = QtWidgets.QGroupBox("⑥ 呼び出し／無人実行")
+        r6 = QtWidgets.QGridLayout(g6)
+        self.s_prog = QtWidgets.QSpinBox()
+        self.s_prog.setRange(1, 9999)
+        self.s_prog.setValue(7920)
+        self.b_sel = QtWidgets.QPushButton("呼び出す")
+        self.b_run = QtWidgets.QPushButton("一括実行")
+        r6.addWidget(QtWidgets.QLabel("O番号"), 0, 0)
+        r6.addWidget(self.s_prog, 0, 1)
+        r6.addWidget(self.b_sel, 1, 0, 1, 2)
+        r6.addWidget(self.b_run, 2, 0, 1, 2)
+        lay.addWidget(g6)
+
+        self._writers = (self.b_mode, self.b_start, self.b_bot, self.b_cycle, self.b_sel, self.b_run)
         self.c_on.toggled.connect(self._gate)
         self._gate(False)
         self.b_read.clicked.connect(self.read_only)
@@ -91,6 +110,11 @@ class ExperimentDialog(QtWidgets.QDialog):
             f"「{self.c_role.currentText()}」のボットを1回押します。", self._do_bot))
         self.b_cycle.clicked.connect(lambda: self._confirm_run(
             "制御装置の電源を切って入れ直します。測定中・加工中でないことを確かめましたか。", self._do_cycle))
+        self.b_sel.clicked.connect(lambda: self._confirm_run(
+            f"O{self.s_prog.value()} を呼び出します。", self._do_select))
+        self.b_run.clicked.connect(lambda: self._confirm_run(
+            f"モード値 {self.s_mode.value()} → O{self.s_prog.value()} 呼び出し → 起動 → 終わるまで待ちます。"
+            "軸が動きます。", self._do_run))
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
         self.resize(640, 520)
@@ -177,3 +201,17 @@ class ExperimentDialog(QtWidgets.QDialog):
                 self.said.emit(l)
             self.said.emit("入れ直し 成功" if ok else "入れ直し 失敗（上のログを見てください）")
         self._run(work, need_client=False)
+
+    def _do_select(self):
+        n = self.s_prog.value()
+        self._run(lambda c: self.said.emit(("OK: " if (r := E.select_program(c, n))[0] else "NG: ") + r[1]))
+
+    def _do_run(self):
+        n, m = self.s_prog.value(), self.s_mode.value()
+
+        def work(c):
+            ok, log = E.power_sequence.run_program_unattended(E.unattended_deps(c), n, mode_value=m)
+            for l in log:
+                self.said.emit(l)
+            self.said.emit("無人実行 成功" if ok else "無人実行 失敗（上のログを見てください）")
+        self._run(work)

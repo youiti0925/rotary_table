@@ -23,7 +23,7 @@ from fake_fwlib import FakeFwlib, FakeMachine    # noqa: E402
 
 # 書く関数で一覧に入れてよいのは cnc_wrparam（パラメータ1件）だけ。
 # 削除・プログラム書込・運転開始・PMC・マクロ書込・サーチ系は、一覧に入れない
-FORBIDDEN = ("cnc_start", "cnc_search", "cnc_wrmacro", "cnc_delete", "cnc_wrpmcrng",
+FORBIDDEN = ("cnc_start", "cnc_wrmacro", "cnc_delete", "cnc_wrpmcrng",
              "pmc_wrpmcrng2", "cnc_wrtofs", "cnc_pdf_rename",
              "cnc_setpath", "cnc_cyclestart", "cnc_reset", "cnc_wrpitchdata")
 
@@ -75,7 +75,7 @@ class TestApi(unittest.TestCase):
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,
-                         {"cnc_wrparam", "cnc_wrpitchr", "pmc_wrpmcrng", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
+                         {"cnc_wrparam", "cnc_wrpitchr", "pmc_wrpmcrng", "cnc_search", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
         for bad in FORBIDDEN:
             self.assertNotIn(bad, H.ALLOWED_FUNCS)
         for bad in ("cnc_wrparam2", "cnc_wrpmcrng",
@@ -95,7 +95,7 @@ class TestApi(unittest.TestCase):
     def test_unlisted_function_cannot_be_fetched(self):
         lib = FakeFwlib()
         api = H.Api(lib)
-        for name in ("cnc_start", "cnc_search", "cnc_wrmacro"):
+        for name in ("cnc_start", "cnc_wrmacro"):
             with self.assertRaises(AttributeError):
                 getattr(api, name)
         self.assertEqual(lib.called("cnc_start"), 0)
@@ -108,7 +108,7 @@ class TestApi(unittest.TestCase):
                           ("param_read", {"no": 20}), ("param_dump", {"kind": "param"}),
                           ("prog_read", {"path": "//CNC_MEM/USER/PATH1/O901"})):
             run(cmd, **args)
-        for bad in FORBIDDEN + ("cnc_wrparam", "pmc_wrpmcrng", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"):
+        for bad in FORBIDDEN + ("cnc_wrparam", "pmc_wrpmcrng", "cnc_search", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"):
             self.assertEqual(lib.called(bad), 0, bad)            # 読む命令は、書く関数を呼ばない
 
     def test_missing_function_in_dll_is_not_fatal_until_used(self):
@@ -517,6 +517,22 @@ class TestFamilies(unittest.TestCase):
         self.assertTrue(r["supported"])
         self.assertTrue(run.ok("status")["interpreted"])
 
+    def test_prog_select_needs_approval_and_reads_back(self):
+        lib, hp, run = connected({"status": {"aut": 1}})
+        self.assertFalse(run("prog_select", number=7920)["ok"])
+        self.assertEqual(getattr(lib, "searched", []), [])
+        r = run.ok("prog_select", number=7920, approved=True)
+        self.assertTrue(r["selected"])
+        self.assertEqual(r["after"]["main"], 7920)
+        self.assertFalse(run("prog_select", number=0, approved=True)["ok"])
+
+    def test_prog_select_reports_when_not_selected_and_refuses_while_running(self):
+        lib, hp, run = connected({"status": {"aut": 1}, "search_ignored": True})
+        self.assertFalse(run.ok("prog_select", number=7920, approved=True)["selected"])
+        lib, hp, run = connected({"status": {"run": 3, "aut": 1}})
+        self.assertEqual(run("prog_select", number=7920, approved=True)["error"]["kind"], "refused")
+        self.assertEqual(getattr(lib, "searched", []), [])
+
     def test_pmc_set_needs_approval_and_only_two_signals(self):
         lib, hp, run = connected()
         self.assertFalse(run("pmc_set", name="mode", value=1)["ok"])
@@ -891,7 +907,7 @@ class TestAllowListWatch(unittest.TestCase):
             elif isinstance(n, ast.Attribute):
                 names |= set(pat.findall(n.attr))
         # 返事の項目名（DLL の関数ではない）。増えたときは、関数でないことを確かめてここへ足す
-        data_keys = {"cnc_id", "cnc_id_rc", "cnc_type", "pmc_read", "pmc_set"}   # pmc_read はヘルパーの命令名（読むだけ）
+        data_keys = {"cnc_id", "cnc_id_rc", "cnc_type", "pmc_read", "pmc_set", "prog_select"}   # pmc_read はヘルパーの命令名（読むだけ）
         names -= data_keys
         self.assertGreater(len(names), 10)
         self.assertEqual(names - set(H.ALLOWED_FUNCS), set())

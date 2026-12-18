@@ -75,3 +75,59 @@ class TestPower(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUnattended(unittest.TestCase):
+    def mk(self, running_script, **over):
+        c = Clock()
+        calls = []
+        r = list(running_script)
+        d = {"set_mode": lambda v: (calls.append("mode") or (True, "ok")),
+             "select_program": lambda n: (calls.append("sel") or (True, "ok")),
+             "start": lambda: (calls.append("start") or (True, "ok")),
+             "is_running": lambda: r.pop(0) if len(r) > 1 else r[0],
+             "now": c.now, "sleep": c.sleep}
+        d.update(over)
+        return d, calls
+
+    def test_order_and_finish(self):
+        d, calls = self.mk([False, True, True, False])
+        ok, log = PS.run_program_unattended(d, 7920, mode_value=1)
+        self.assertTrue(ok, log)
+        self.assertEqual(calls, ["mode", "sel", "start"])
+
+    def test_select_failure_never_starts(self):
+        d, calls = self.mk([False], select_program=lambda n: (False, "呼べない"))
+        self.assertFalse(PS.run_program_unattended(d, 7920, mode_value=1)[0])
+        self.assertNotIn("start", calls)
+
+    def test_never_starts_running_fails_after_30s(self):
+        d, _ = self.mk([False])
+        ok, log = PS.run_program_unattended(d, 7920)
+        self.assertFalse(ok)
+        self.assertIn("始まりません", log[-1])
+
+    def test_timeout(self):
+        d, _ = self.mk([True])
+        self.assertFalse(PS.run_program_unattended(d, 7920, finish_wait=20)[0])
+
+
+class TestRestartCheck(unittest.TestCase):
+    def test_ok_emergency_is_a_human_todo_not_failure(self):
+        d, _ = deps([True, False, True])
+        d["read_state"] = lambda: {"alarm": "なし", "emergency": "非常停止", "alarms": []}
+        ok, log, todo = PS.restart_and_check(d)
+        self.assertTrue(ok, log)
+        self.assertEqual(todo, ["非常停止を解除する（人）"])
+
+    def test_alarm_after_power_on_is_failure(self):
+        d, _ = deps([True, False, True])
+        d["read_state"] = lambda: {"alarm": "アラーム", "emergency": "なし", "alarms": ["SV0401"]}
+        ok, log, _ = PS.restart_and_check(d)
+        self.assertFalse(ok)
+        self.assertIn("SV0401", log[-1])
+
+    def test_cycle_failure_skips_reading(self):
+        d, _ = deps([True], fail=("cnc_off",))
+        d["read_state"] = lambda: 1 / 0
+        self.assertFalse(PS.restart_and_check(d)[0])

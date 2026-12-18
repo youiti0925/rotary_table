@@ -58,6 +58,24 @@ def cycle_start(client):
     return bool(r.get("started")), msg
 
 
+def select_program(client, number):
+    r = client.call("prog_select", {"number": int(number), "approved": True})
+    b, a = (r.get("before") or {}).get("main"), (r.get("after") or {}).get("main")
+    if r.get("selected"):
+        return True, f"O{int(number):04d} を呼び出しました（前 O{b}）"
+    return False, f"呼び出せていません（呼び出し中 O{a}）。メモリ運転・プログラムの有無を見てください"
+
+
+def unattended_deps(client, settings=None):
+    """無人実行の関数の組。client は FOCAS に接続済み。"""
+    def is_running():
+        v = client.call("status")["values"]
+        return v["run"] == 3 or v["motion"] != 0
+    return {"set_mode": lambda v: set_mode(client, v), "select_program": lambda n: select_program(client, n),
+            "start": lambda: cycle_start(client), "is_running": is_running,
+            "now": time.monotonic, "sleep": time.sleep}
+
+
 def tcp_up(host, port=8193, timeout=2.0):
     try:
         with socket.create_connection((host, int(port)), timeout=timeout):

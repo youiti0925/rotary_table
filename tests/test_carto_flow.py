@@ -262,3 +262,27 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.program()[1], 56)              # 再現性だけ
         self.assertGreater(full, 56)
         d.close()
+
+
+class TestLaunch(unittest.TestCase):
+    def cap(self, log):
+        class Cap:
+            def __getattr__(self, name):
+                return lambda *a, **k: log.append(name)
+        return Cap()
+
+    def test_launch_after_carto_ready_then_waits(self):
+        order, said = [], []
+        states = [("運転中", "移動中")] + [("運転中", "ドウェル")] * 25 + [("リセット", "なし")]
+        F.run_all(self.cap(order), watch_of(states), SHORT[:1], ["A"], say=said.append,
+                  launch=lambda: (order.append("launch") or (True, "ok")))
+        self.assertLess(order.index("release"), order.index("launch"))
+        self.assertTrue(any("アプリが機械を起動" in t for t in said))
+
+    def test_launch_failure_aborts_without_waiting(self):
+        order = []
+        with self.assertRaises(R.CartoError):
+            F.run_all(self.cap(order), watch_of([("リセット", "なし")]), SHORT[:1], ["A"],
+                      launch=lambda: (False, "呼べない"))
+        self.assertIn("abort", order)
+        self.assertNotIn("save", order)

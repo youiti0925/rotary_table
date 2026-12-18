@@ -342,6 +342,15 @@ class FakeFwlib:
             self.m.pmc[(area, s)] = raw[8]
         return 0
 
+    def _cnc_search(self, h, no):
+        self.searched = getattr(self, "searched", [])
+        self.searched.append(_val(no))
+        if self.sc.get("search_rc"):
+            return self.sc["search_rc"]
+        if not self.sc.get("search_ignored"):
+            self.sc["main_prog"] = _val(no)
+        return 0
+
     def _cnc_rdalmmsg(self, h, kind, num, buf):
         want = _val(num)
         out = b""

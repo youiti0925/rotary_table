@@ -51,6 +51,9 @@ ALLOWED_FUNCS = (
     # サイクルスタート ST=G0007 #2）だけで、画面で人が押したときだけ（2026-12-16 ゆうさん「全て挑戦」）。
     # 引数の並びは FOCAS の知識で実機では未確認。
     "pmc_wrpmcrng",
+    # プログラムの呼び出し（サーチ）。cmd_prog_select だけが使う。人が画面で押したときだけ・承認つき（2026-12-18 ゆうさん「無人化」）。
+    # 引数は cnc_search(FLIBHNDL, short プログラム番号)。FOCAS の説明書の知識で実機は未確認。
+    "cnc_search",
     "cnc_wrparam",
     # ピッチ誤差補正データの読み・書き（FOCAS 関数 cnc_rdpitchinfo / cnc_rdpitchr / cnc_wrpitchr。
     # 出典 https://www.inventcom.net/fanuc-focas-library/ncdata/cnc_wrpitchr 。実機（23号機）では未確認 2026-12-14）
@@ -1232,6 +1235,28 @@ class Helper:
                 "run_before": v["run"], "run_after": v2["run"], "started": v2["run"] in (2, 3) or v2["motion"] != 0,
                 "status": v2}
 
+    def cmd_prog_select(self, a, emit):
+        """メモリのプログラムを O番号で呼び出す（cnc_search）。承認つき(approved=True)だけ。
+        運転中・一時停止・動作中・非常停止・アラームのときは断る。呼び出したあと cnc_rdprgnum で読み戻し、
+        selected=True/False を返す（False なら呼び出せていない）。"""
+        self.need_handle()
+        if a.get("approved") is not True:
+            raise FocasError("bad_args", message="人が画面で押したときだけ呼び出せます（approved が必要です）")
+        try:
+            no = int(a.get("number"))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="number（プログラム番号）が要ります")
+        if not 1 <= no <= 9999:
+            raise FocasError("bad_args", message="プログラム番号は 1〜9999 です")
+        v = self._stat_values()
+        if v["motion"] != 0 or v["run"] in (2, 3, 4) or v["emergency"] != 0 or v["alarm"] == 1:
+            raise FocasError("refused", message="運転中・動作中・非常停止・アラームのときは呼び出しません", status=v)
+        before = self.cmd_prog_number({}, emit)
+        self.check("cnc_search", self.read_rc("cnc_search", self.h, ctypes.c_short(no)))
+        after = self.cmd_prog_number({}, emit)
+        return {"number": no, "before": before, "after": after, "selected": after.get("main") == no,
+                "aut": v["aut"]}
+
     def cmd_prog_number(self, a, emit):
         """いま呼び出してあるプログラム番号を読むだけ（cnc_rdprgnum。ODBPRO: short dummy[2]・long data（実行中）・long mdata（メイン））。
         はじめてモードの「プログラムを呼び出す」が済んだかを、機械から確かめるために使う。読むだけ。
@@ -1247,7 +1272,7 @@ class Helper:
         return {"bye": True}
 
     COMMANDS = {
-        "pmc_read": cmd_pmc_read, "pmc_set": cmd_pmc_set,
+        "pmc_read": cmd_pmc_read, "pmc_set": cmd_pmc_set, "prog_select": cmd_prog_select,
         "prog_number": cmd_prog_number,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,

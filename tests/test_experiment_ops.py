@@ -54,3 +54,12 @@ class TestOps(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSelect(unittest.TestCase):
+    def test_select_reports(self):
+        c = FakeClient(set_result={"selected": True, "before": {"main": 1}, "after": {"main": 7920}})
+        self.assertTrue(E.select_program(c, 7920)[0])
+        self.assertEqual(c.calls[-1], ("prog_select", {"number": 7920, "approved": True}))
+        c = FakeClient(set_result={"selected": False, "before": {"main": 1}, "after": {"main": 1}})
+        self.assertFalse(E.select_program(c, 7920)[0])

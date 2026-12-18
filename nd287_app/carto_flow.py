@@ -10,7 +10,7 @@ from .carto_run import CartoError
 
 LONG_STOP = 10.0              # これ以上のドウェルは「切り替えの停止」（ふだんは最長 5 秒）
 DONE_TEXT = "テストを完了しました"
-POINT_DWELL = 3.0             # これ以上のドウェルは測定点（行き過ぎの 1 秒は数えない）
+POINT_DWELL = 2.0             # これ以上のドウェルは測定点（行き過ぎの 0.5〜1 秒は数えない。測定点は 3.3 秒以上）
 CHECK_AFTER = 3               # 測定点の停止がこの回数来たら、CARTO の表に値が入ったかを見る
 
 

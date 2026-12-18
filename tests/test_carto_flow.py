@@ -1,4 +1,5 @@
 """通し測定のプログラムと進行（偽の CARTO・偽の機械）。"""
+import re
 import unittest
 
 from nd287_app import carto_flow as F
@@ -49,14 +50,14 @@ class TestTiltCartoForm(unittest.TestCase):
             if "G01B" in line:
                 v = float(line.split("G01B")[1].split("F")[0])
                 pos = round(pos + v, 4) if rel else v
-            if line == "G04X4.":
+            if line == "G04X3.5":
                 got.append(pos)
         return got, pos
 
     def test_goes_slowly_to_start_stops_then_measures(self):
         lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
         self.assertEqual(lines[:9], ["%", "O7930(CARTO MEASURE)", "G90G94G01B-110.F216.", "M00", "G91",
-                                     "G01B-4.F360.", "G04X0.5", "G01B4.F360.", "G04X4."])
+                                     "G01B-4.F600.", "G04X0.5", "G01B4.F600.", "G04X3.5"])
         got, end = self.run_lines(lines)
         self.assertEqual(shots, 46)
         self.assertEqual(got, list(range(-110, 111, 10)) + list(range(110, -111, -10)))
@@ -396,3 +397,93 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.program()[1], 56)              # 再現性だけ
         self.assertGreater(full, 56)
         d.close()
+
+
+class TestFasterTilt(unittest.TestCase):
+    """2026-12-18: 安定時間 0.5 秒・停止 3.5 秒・送り F600。"""
+
+    def timeline(self, lines):
+        """プログラム → [(始まる時刻, 終わる時刻, ブロック番号, 移動かドウェルか)]。"""
+        t, inc, pos, feed, out = 0.0, False, 0.0, 1.0, []
+        for n, line in enumerate(lines):
+            if "G90" in line:
+                inc = False
+            if "G91" in line:
+                inc = True
+            f = re.search(r"F([\d.]+)", line)
+            feed = float(f.group(1)) if f else feed
+            dwell = re.search(r"G04X([\d.]+)", line)
+            move = re.search(r"B(-?[\d.]+)", line)
+            if dwell:
+                sec, kind = float(dwell.group(1)), "ドウェル"
+            elif move:
+                x = float(move.group(1))
+                sec = abs(x if inc else x - pos) / feed * 60
+                pos, kind = (pos + x if inc else x), "移動中"
+            else:
+                continue
+            out.append((t, t + sec, n, kind))
+            t += sec
+        return out, t
+
+    def watch(self, lines, latency=0.05):
+        steps, total = self.timeline(lines)
+        m = FakeMachine([])
+
+        def call(cmd):
+            m.t += latency
+            for a, b, n, kind in steps:
+                if a <= m.t < b:
+                    return {"text": {"run": "運転中", "motion": kind, "alarm": "なし", "emergency": "なし"}, "blk": n}
+            return {"text": {"run": "リセット", "motion": "なし", "alarm": "なし", "emergency": "なし"}, "blk": 0}
+
+        m.call = call
+        seen = []
+        got = F.MachineWatch(m, clock=m.clock, sleep=m.sleep).wait(on_points=lambda: seen.append(m.t))
+        return got, seen
+
+    def test_dwell_follows_settle(self):
+        lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
+        self.assertIn("G04X3.5", lines)
+        self.assertEqual(shots, 46)
+        slow, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930, settle=1.0, measure_feed=216)
+        self.assertIn("G04X4.", slow)
+        self.assertIn("G01B10.F216.", slow)
+        self.assertEqual(shots, 46)
+        self.assertEqual((N.settle_value(None), N.settle_value(9), N.settle_value(0)), (0.5, 2.0, 0.3))
+        self.assertEqual((N.measure_feed_value("x"), N.measure_feed_value(9000), N.measure_feed_value(10)),
+                         (600.0, 1200.0, 216.0))
+        self.assertGreater(N.point_dwell(0.3), F.POINT_DWELL + 0.5)
+
+    def test_short_worm_moves_are_not_read_as_a_switch(self):
+        for settle in (0.3, 0.5):
+            for feed in (600, 1200):
+                for latency in (0.02, 0.1, 0.3):
+                    lines, _ = N.build_tilt([R.worm(5, 10)], number=7930, settle=settle, measure_feed=feed)
+                    start = next(i for i, x in enumerate(lines) if x == "G91")
+                    got, seen = self.watch(lines[start:], latency)
+                    self.assertEqual((got, len(seen)), ("end", 1), (settle, feed, latency))
+
+    def test_capture_puts_settle_time_in_the_tolerance_column(self):
+        put = []
+
+        class Probe(R.Capture):
+            def __init__(self):
+                pass
+
+            def tab(self, node):
+                pass
+
+            def _need(self, *a, **k):
+                return type("E", (), {"rect": lambda self: (100, 0, 200, 20)})()
+
+            def _put(self, label, value, x):
+                put.append((label, value, x))
+
+        c = Probe()
+        c.set_tolerance(R.wheel(10))
+        self.assertEqual(put, [("公差", "0.5", 150)])
+        put.clear()
+        c.settle = 0.5
+        c.set_tolerance(R.wheel(10))
+        self.assertEqual(put, [("公差", "0.5", 150), ("安定時間", "0.5", 150)])

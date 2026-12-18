@@ -66,6 +66,16 @@ class CartoRunDialog(QtWidgets.QDialog):
         form.insertRow(5, "傾斜の終了角度 [°]", self.s_end)
         self.s_start.setEnabled(False)
         self.s_end.setEnabled(False)
+        low, high = carto_nc.CARTO_MEASURE_FEED_RANGE
+        self.s_feed = spin(carto_nc.measure_feed_value(settings.get("carto_measure_feed")), low, high)
+        form.addRow("傾斜の測定中の送り [°/分]", self.s_feed)
+        self.s_feed.setEnabled(False)
+        self.s_feed.valueChanged.connect(lambda v: self.settings.__setitem__("carto_measure_feed", float(v)))
+        low, high = carto_nc.CARTO_SETTLE_RANGE
+        self.s_settle = spin(carto_nc.settle_value(settings.get("carto_settle")), low, high, 2)
+        form.addRow("CARTOの安定時間（読み取り） [秒]", self.s_settle)
+        self.s_settle.valueChanged.connect(lambda v: self.settings.__setitem__("carto_settle", float(v)))
+        self.remember = lambda: None          # 設定の保存（主画面が入れる）
         self.c_kind.currentTextChanged.connect(self._kind_changed)
         self.c_loop.currentTextChanged.connect(self._loop_changed)
         self.c_from = QtWidgets.QComboBox()
@@ -120,6 +130,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         tilt = self._tilt()
         self.s_start.setEnabled(tilt)
         self.s_end.setEnabled(tilt)
+        self.s_feed.setEnabled(tilt)
         self.s_points.setValue(5 if tilt else 4)
         self.e_axis.setText("B" if tilt else "A")
         self._loop_changed("")
@@ -181,7 +192,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         axis = self.e_axis.text().strip().upper() or "A"
         if self._tilt():
             lines, shots = carto_nc.build_tilt(self.chosen()[0], number=int(self.s_number.value()), axis=axis,
-                                               return_to=0.0)
+                                               return_to=0.0, measure_feed=self.s_feed.value(),
+                                               settle=self.s_settle.value())
         else:
             lines, shots = carto_nc.build(self.chosen()[0], number=int(self.s_number.value()), axis=axis)
         return carto_nc.nc_bytes(lines), shots
@@ -225,6 +237,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                f"回す軸: {self.e_axis.text().upper()}　測る回数: {shots}\n（{self.c_from.currentText()}）")
         if QtWidgets.QMessageBox.question(self, "プログラムを送る", ask) != QtWidgets.QMessageBox.Yes:
             return
+        self.remember()
 
         def work():
             client = self._connect()
@@ -255,22 +268,29 @@ class CartoRunDialog(QtWidgets.QDialog):
     def check_pc(self):
         """新しいPC・違う画面で最初に押す。条件を入れて読み戻すだけ（測定は始めない・機械も XR20 も要らない）。"""
         c = self.sections()[0]
+        settle = self.s_settle.value()
 
         def work():
             self.said.emit("CARTO に試しの条件を入れます。終わるまでマウスとキーに触らないでください")
             carto_app.open_capture(say=self.said.emit, need_xr20=False)
             capture = carto_run.Capture()
+            capture.settle = settle
             try:
                 capture.set_targets(c)
                 self.said.emit("ターゲットの欄: 入りました")
                 capture.set_tolerance(c)
-                self.said.emit("公差の欄: 入りました")
+                self.said.emit("公差と安定時間の欄: 入りました")
             finally:
                 capture.release()
             self.said.emit("このPCで条件の入力ができます（テスト名の欄は、実際の保存のときに確かめます）")
             carto_app.close_all(say=self.said.emit)
 
         self._run(work)
+
+    def _capture(self, settle):
+        capture = carto_run.Capture()
+        capture.settle = settle
+        return capture
 
     def start_read(self):
         """CARTO の取得は使わず、停止のたびに画面の角度を読んでウォームの結果を作る。"""
@@ -309,6 +329,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             return self.start_read()
         first = self.c_from.currentIndex()
         sections, titles = self.chosen()
+        settle = self.s_settle.value()
+        self.remember()
         if self._tilt():
             angle = f"{sections[0].first:g}"
             if not self._confirm(f"機械は {angle}° で一時停止（M00）していますか？\n\n"
@@ -330,7 +352,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             try:
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
-                carto_flow.run_all(carto_run.Capture(), carto_flow.MachineWatch(client), sections,
+                carto_flow.run_all(self._capture(settle), carto_flow.MachineWatch(client), sections,
                                    titles, say=say, stop_requested=self._stop.is_set)
             except Exception:
                 order = [i for i, _ in self.kinds() if i >= first]

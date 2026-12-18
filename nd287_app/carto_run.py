@@ -91,6 +91,8 @@ class CartoError(RuntimeError):
 
 
 class Capture:
+    settle = None                   # CARTO の安定時間[秒]。None なら CARTO の今の値のまま
+
     def __init__(self, window=None, sleep=time.sleep):
         self.w = window or U.Window(CAPTURE_TITLE)
         self.sleep = sleep
@@ -194,7 +196,10 @@ class Capture:
     def set_tolerance(self, c: Conditions):
         self.tab("Instruments")
         auto = self._need(name="自動", kind=U.TEXT).rect()      # 値の欄は「送り速度検出」の「自動」と同じ列
-        self._put("公差", f"{c.tolerance:g}", (auto[0] + auto[2]) // 2)
+        x = (auto[0] + auto[2]) // 2
+        self._put("公差", f"{c.tolerance:g}", x)
+        if self.settle is not None:            # 同じ列の欄。入れたあと読み戻して確かめる（違えば止まる）
+            self._put("安定時間", f"{self.settle:g}", x)
 
     # --- リファレンス（XR20 の基準取り） ------------------------------------------
     def reference(self, timeout=150):

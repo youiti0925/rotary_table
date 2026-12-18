@@ -104,14 +104,42 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
 
 CARTO_FEED = 216.0            # CARTO が作る傾斜の見本の送り[°/分]。速いと光線遮断になる（2026-12-18）
 # 測定中の送り。F216 は「今回スピード遅かった、もっと早くて良い」（2026-12-18 利用者）で F360 に。
-# 開始角への移動と終わりの 0° 戻しは CARTO_FEED のまま。早送り（G00）は光線遮断の前例があるので使わない
-CARTO_MEASURE_FEED = 360.0
-CARTO_DWELL = 4.0             # 測定点の停止（見本の 4 秒は変えない）
+# 2026-12-18 利用者「もっとはやくてもいい」で F600（10°/秒）。光線遮断の前例は 0°→-110° の大移動の早送りで、短い送りではない。
+# 開始角への移動と終わりの 0° 戻しは CARTO_FEED のまま。早送り（G00）は使わない。F360 も F600 も実機は未確認
+CARTO_MEASURE_FEED = 600.0
+CARTO_MEASURE_FEED_RANGE = (216.0, 1200.0)
+
+
+def _clamped(value, default, limits):
+    """設定の値 → 範囲に収めた値。読めなければ既定。"""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(max(v, limits[0]), limits[1]) if v == v else default
+
+
+def measure_feed_value(value):
+    return _clamped(value, CARTO_MEASURE_FEED, CARTO_MEASURE_FEED_RANGE)
+
+
+def settle_value(value):
+    return _clamped(value, CARTO_SETTLE, CARTO_SETTLE_RANGE)
+
+
+def point_dwell(settle):
+    """CARTO の安定時間 → プログラムの測定点の停止[秒]。"""
+    return round(settle_value(settle) + CARTO_SETTLE_MARGIN, 2)
+# CARTO の安定時間（読み取りの時間。RTA の TriggerDwell）。2026-12-18 利用者「読取0.5にしようか」。それまでは 1 秒・停止 4 秒
+CARTO_SETTLE = 0.5
+CARTO_SETTLE_RANGE = (0.3, 2.0)
+CARTO_SETTLE_MARGIN = 3.0     # 測定点の停止 = 安定時間 + これ（今日の 1 秒→4 秒と同じ余裕）
+CARTO_DWELL = CARTO_SETTLE + CARTO_SETTLE_MARGIN
 CARTO_OVERRUN_DWELL = 0.5     # 行き過ぎて切り返すときの停止（見本は 2 秒。2026-12-18 利用者「0.5秒でいい」）
 
 
 def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, start_at=None,
-               return_to=None):
+               return_to=None, measure_feed=CARTO_MEASURE_FEED, settle=CARTO_SETTLE):
     """傾斜: CARTO の見本と同じ形（2026-12-18）。(行, 測る回数)。
 
     開始角へ G90 でゆっくり行って M00 → 人はそこで XR20 が見える状態にし、CARTO の測定を始めてから起動。
@@ -119,18 +147,19 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
     0° の振り・手前からの入り・早送り・最後の戻りは無い。
     """
     feed = f"F{_num(CARTO_FEED)}"                 # 測定の外の移動
-    measure_feed = f"F{_num(CARTO_MEASURE_FEED)}"
+    measure_feed = f"F{_num(measure_feed_value(measure_feed))}"
     lines = ["%", f"O{number}({comment})"]
     shots = 0
+    at_point = point_dwell(settle)
 
     def move(v, sec):
         nonlocal shots
         lines.extend([f"G01{axis}{_num(v)}{measure_feed}", f"G04X{_num(sec)}"])
-        shots += sec == CARTO_DWELL
+        shots += sec == at_point
 
     def approach(c, sign):
         move(-sign * c.overrun, CARTO_OVERRUN_DWELL)
-        move(sign * c.overrun, CARTO_DWELL)
+        move(sign * c.overrun, at_point)
 
     pos = start_at
     for i, c in enumerate(sections):
@@ -142,7 +171,7 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
         if c.sequence == "pendulum":                 # その位置で連続
             for t in range(c.targets):
                 if t:
-                    move(c.interval, CARTO_DWELL)
+                    move(c.interval, at_point)
                 else:
                     approach(c, +1)
                 approach(c, -1)
@@ -153,10 +182,10 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
             for _ in range(c.runs):
                 approach(c, +1)
                 for _ in range(c.targets - 1):
-                    move(c.interval, CARTO_DWELL)
+                    move(c.interval, at_point)
                 approach(c, -1)
                 for _ in range(c.targets - 1):
-                    move(-c.interval, CARTO_DWELL)
+                    move(-c.interval, at_point)
     if return_to is not None:                        # 一連の最後のプログラムは 0° に戻して終わる（2026-12-18 利用者）
         lines.append(f"G90G01{axis}{_num(return_to)}{feed}")
     lines += ["G90", "M30", "%"]

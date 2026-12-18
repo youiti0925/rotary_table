@@ -20377,6 +20377,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from .carto_dialog import CartoRunDialog
         if getattr(self, "_carto_run", None) is None:
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
+            self._carto_run.remember = lambda: save_settings(self.settings)
         self._carto_run.show()
         self._carto_run.raise_()
 

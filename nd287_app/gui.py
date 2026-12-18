@@ -20334,6 +20334,9 @@ class MainWindow(QtWidgets.QMainWindow):
         wheel = info["targets"].get("wheel")
         if wheel and len(wheel) > 1:
             meta[META_KEYS["wheel_pitch"]] = f"{wheel[1] - wheel[0]:g}"
+            if info.get("tilt"):
+                meta[META_KEYS["wheel_start"]] = f"{wheel[0]:g}"
+                meta[META_KEYS["wheel_end"]] = f"{wheel[-1]:g}"
         worm = info["targets"].get("worm")
         if worm and len(worm) > 1:
             meta[META_KEYS["worm_pitch"]] = f"{worm[1] - worm[0]:.4f}"

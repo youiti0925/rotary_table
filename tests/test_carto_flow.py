@@ -8,6 +8,26 @@ from nd287_app import carto_run as R
 SHORT = [R.wheel(120), R.worm(2.5, 2), R.repeat(points=1)]
 
 
+class TestTiltProgram(unittest.TestCase):
+    def test_tilt_goes_to_each_start_in_machine_coordinates_and_returns(self):
+        sections = [R.tilt_wheel(-110, 110, 10), R.worm(5, 10), R.tilt_repeat(-110, 110, 5, 7)]
+        lines, shots = N.build(sections, number=7920, axis="B", home=0.0)
+        pos, got = None, []
+        for line in lines:
+            if line.startswith("G90G53G00B"):
+                pos = float(line[10:])
+            elif line.startswith("G00B"):
+                pos = round(pos + float(line[4:]), 4)
+            if line == "G04X5.":
+                got.append(pos)
+        self.assertEqual(shots, 46 + 22 + 70)
+        self.assertEqual(len(got), shots)
+        self.assertEqual(got[:23], list(range(-110, 111, 10)))
+        self.assertEqual(sorted(set(got[-70:])), [-110, -55, 0, 55, 110])
+        self.assertEqual((min(got), max(got), pos), (-110, 110, 0))
+        self.assertLessEqual(max(len(x) for x in lines), 20)
+
+
 class TestProgram(unittest.TestCase):
     def positions(self, lines):
         pos, shots = 0.0, []

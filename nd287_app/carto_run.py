@@ -52,6 +52,19 @@ def repeat(points=4, runs=7):
     return Conditions(0.0, 360.0 - interval if points > 1 else 0.0, interval, runs=runs, sequence="pendulum")
 
 
+# --- 傾斜（開始〜終了。2026-12-18 35号機 B軸 RTT-457,WB） -------------------------
+
+def tilt_wheel(start, end, pitch):
+    return Conditions(float(start), float(end), float(pitch))
+
+
+def tilt_repeat(start, end, points=5, runs=7):
+    """開始〜終了を points 箇所に等分して、その位置で連続。"""
+    interval = (end - start) / (points - 1) if points > 1 else 0.0
+    return Conditions(float(start), float(end) if points > 1 else float(start), float(interval),
+                      runs=runs, sequence="pendulum")
+
+
 # --- 失敗の見分け（2026-12-16 に実機で見たもの。§22） ---------------------------------
 
 def classify(*, message="", state="", xr20="", laser=""):

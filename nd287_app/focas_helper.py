@@ -795,7 +795,7 @@ class Family18i(Family):
 
 
 FAMILY_CLASSES = {"31i": Family31i, "0i-D": Family0iD, "0i-F": Family0iF, "18i": Family18i}
-ZERO_I_F_SERIES = ("D4F", "D6F")      # 0i-F の系列（D4F1＝M系・D6F1＝T系）
+ZERO_I_F_SERIES = ("D4F", "D6F", "D4G", "D6G")      # 0i-F（D4F/D6F）と 0i-F Plus（D4G/D6G。2026-12-18 35号機 D4G3 で読みを確かめた）
 
 
 # ---------------------------------------------------------------------------

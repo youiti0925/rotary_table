@@ -19,8 +19,12 @@ def _num(v):
     return text
 
 
-def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL):
-    """sections（carto_run.Conditions の並び）→ (プログラムの行, 測る回数)。"""
+def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, home=None):
+    """sections（carto_run.Conditions の並び）→ (プログラムの行, 測る回数)。
+
+    home（傾斜）: 各測定の最初の角度へ機械座標（G53）で動いてから測り、最後に home へ戻る。
+    今どこにいても同じ所へ行く（差し分だけだと、始める位置が違うと行き過ぎる）。
+    """
     lines = ["%", f"O{number}({comment})", "G91"]
     shots = 0
 
@@ -48,6 +52,9 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
     for i, c in enumerate(sections):
         if i:
             dwell(switch_dwell)
+        if home is not None:
+            lines.extend([f"G90G53G00{axis}{_num(c.first)}", "G91"])
+            dwell(OVERRUN_DWELL)
         if c.sequence == "pendulum":                 # その位置で連続（CARTO が作る見本と同じ順）
             for t in range(c.targets):
                 if t:
@@ -66,6 +73,8 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
                 approach(c, -1)
                 for _ in range(c.targets - 1):
                     step(-c.interval)
+    if home is not None:
+        lines.extend([f"G90G53G00{axis}{_num(home)}", "G91"])
     lines += ["M30", "%"]
     return lines, shots
 

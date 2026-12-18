@@ -56,6 +56,19 @@ class CartoRunDialog(QtWidgets.QDialog):
                          ("ウォームの分割数", self.s_div), ("再現性の位置の数", self.s_points),
                          ("再現性の回数", self.s_runs), ("回す軸", self.e_axis), ("プログラム番号", self.s_number)):
             form.addRow(label, w)
+        self.c_kind = QtWidgets.QComboBox()
+        self.c_kind.addItems(["回転", "傾斜"])
+        form.insertRow(2, "回転／傾斜", self.c_kind)
+        self.c_loop = QtWidgets.QComboBox()
+        self.c_loop.addItems(["指定なし", "フルクロ", "セミクロ"])
+        form.insertRow(3, "フルクロ／セミクロ", self.c_loop)
+        self.s_start, self.s_end = spin(-110, -360, 360, 3), spin(110, -360, 360, 3)
+        form.insertRow(4, "傾斜の開始角度 [°]", self.s_start)
+        form.insertRow(5, "傾斜の終了角度 [°]", self.s_end)
+        self.s_start.setEnabled(False)
+        self.s_end.setEnabled(False)
+        self.c_kind.currentTextChanged.connect(self._kind_changed)
+        self.c_loop.currentTextChanged.connect(self._loop_changed)
         self.c_from = QtWidgets.QComboBox()
         self.c_from.addItems(["ホイールから（全部）", "ウォームから", "再現性だけ"])
         form.addRow("どこから測るか", self.c_from)
@@ -94,6 +107,22 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
 
+    def _tilt(self):
+        return self.c_kind.currentText() == "傾斜"
+
+    def _kind_changed(self, _text):
+        tilt = self._tilt()
+        self.s_start.setEnabled(tilt)
+        self.s_end.setEnabled(tilt)
+        self.s_points.setValue(5 if tilt else 4)
+        self.e_axis.setText("B" if tilt else "A")
+        self._loop_changed("")
+
+    def _loop_changed(self, _text):
+        """傾斜の刻みは登録（測定条件_種類別）のとおり: フルクロ 10°・セミクロ 5°。"""
+        if self._tilt():
+            self.s_wheel.setValue({"フルクロ": 10, "セミクロ": 5}.get(self.c_loop.currentText(), 5))
+
     def _auto_read(self):
         """刻みが 0.002° 以下は CARTO の取得では帰りが取れないので、読み取りを選んでおく。"""
         self.x_read.setChecked(self.s_span.value() / max(1, int(self.s_div.value())) <= 0.002 + 1e-9)
@@ -103,12 +132,20 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     # --- 条件 ------------------------------------------------------------------
     def sections(self):
-        return [carto_run.wheel(self.s_wheel.value()),
-                carto_run.worm(self.s_span.value(), int(self.s_div.value())),
-                carto_run.repeat(int(self.s_points.value()), int(self.s_runs.value()))]
+        points, runs = int(self.s_points.value()), int(self.s_runs.value())
+        worm = carto_run.worm(self.s_span.value(), int(self.s_div.value()))
+        if self._tilt():
+            start, end = self.s_start.value(), self.s_end.value()
+            return [carto_run.tilt_wheel(start, end, self.s_wheel.value()), worm,
+                    carto_run.tilt_repeat(start, end, points, runs)]
+        return [carto_run.wheel(self.s_wheel.value()), worm, carto_run.repeat(points, runs)]
 
     def titles(self):
         head = f"{self.e_model.text().strip()}_{self.e_machine.text().strip()}"
+        if self._tilt():
+            head += "_傾斜"
+        if self.c_loop.currentIndex():
+            head += f"_{self.c_loop.currentText()}"
         return [f"{head}_{k}" for k in ("ホイール", "ウォーム", "再現性")]
 
     def program(self):
@@ -117,7 +154,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                                                axis=self.e_axis.text().strip().upper() or "A")
             return carto_nc.nc_bytes(lines), shots
         lines, shots = carto_nc.build(self.sections()[self.c_from.currentIndex():], number=int(self.s_number.value()),
-                                      axis=self.e_axis.text().strip().upper() or "A")
+                                      axis=self.e_axis.text().strip().upper() or "A",
+                                      home=0.0 if self._tilt() else None)
         return carto_nc.nc_bytes(lines), shots
 
     # --- 実行 ------------------------------------------------------------------

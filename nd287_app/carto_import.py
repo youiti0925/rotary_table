@@ -71,8 +71,7 @@ def read_rta(path):
     repeat = "再現性" in name["title"]
     if repeat:
         name["kind"] = "repeat"
-    if "傾斜" in name["title"]:
-        raise ValueError("傾斜の結果の取り込みは、まだできません")
+    name["tilt"] = "傾斜" in name["title"]      # 傾斜軸の結果（ファイル名に「傾斜」。中身の形は回転と同じ）
     if not name["kind"]:
         raise ValueError("ファイル名に「ホイール」か「ウォーム」がありません")
 
@@ -150,6 +149,8 @@ def load_files(paths):
     kinds = [r["name"]["kind"] for r in results]
     if len(set(kinds)) != len(kinds):
         raise ValueError("同じ種類（ホイール／ウォーム／再現性）のファイルが2つ選ばれています")
+    if len({bool(r["name"].get("tilt")) for r in results}) > 1:
+        raise ValueError("傾斜の結果と回転の結果が混ざっています")
     for key, label in (("model", "型式"), ("machine", "機番"), ("loop", "フルクロ／セミクロ")):
         values = {r["name"][key] for r in results}
         if len(values) > 1:
@@ -173,5 +174,6 @@ def load_files(paths):
         "comment": " ".join(x for x in note if x),
         "targets": {r["name"]["kind"]: r["targets"] for r in results},
         "repeat": rep,
+        "tilt": bool(first["name"].get("tilt")),
     }
     return info, data

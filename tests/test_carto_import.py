@@ -79,6 +79,27 @@ class TestReadRta(unittest.TestCase):
                 carto_import.read_rta(cut)
 
 
+class TestTiltRta(unittest.TestCase):
+    def test_tilt_name_is_read_and_feeds_center_height(self):
+        from nd287_app import tilt_center
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "RTT-457,WB_35_傾斜分割_フルクロ_ホイール.rta"
+            shutil.copy(WHEEL, f)
+            info, data = carto_import.load_files([f])
+        self.assertTrue(info["tilt"])
+        self.assertEqual(info["model"], "RTT-457,WB")
+        self.assertFalse(carto_import.load_files([WHEEL])[0]["tilt"])
+        r = tilt_center.plan(data)           # 0°・±90° が測った範囲なら出る（範囲外なら理由つきの error）
+        self.assertTrue("error" in r or r["points"])
+
+    def test_tilt_and_rotary_cannot_be_mixed(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "RTT-465_1_傾斜分割_ウォーム.rta"
+            shutil.copy(WHEEL, f)
+            with self.assertRaisesRegex(ValueError, "混ざ"):
+                carto_import.load_files([WHEEL, f])
+
+
 class TestLoadOnScreen(unittest.TestCase):
     def test_load_button_shows_the_result(self):
         import copy

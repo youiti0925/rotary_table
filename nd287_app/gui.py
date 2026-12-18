@@ -20320,7 +20320,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         rep = info["repeat"]
         indexing = any(t for t, _ in data.values())
-        mode = "回転分割+再現" if rep and indexing else "回転再現性" if rep else "回転分割"
+        axis_word = "傾斜" if info.get("tilt") else "回転"
+        mode = (f"{axis_word}分割+再現" if rep and indexing else
+                f"{axis_word}再現性" if rep else f"{axis_word}分割")
         meta = {
             MODE_KEY: mode,
             "型式": info["model"],

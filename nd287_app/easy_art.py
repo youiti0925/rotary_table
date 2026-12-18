@@ -620,6 +620,19 @@ def unsaved():
 
 # ------------------------------------------------------------------ 測り方（測定条件）を決める
 
+def tile_renishaw():
+    """三脚の上のレーザーから、回転テーブルの上の XR20 へ、光線が2本。"""
+    body = (f'<rect x="20" y="132" width="260" height="20" rx="6" fill="{PANEL_EDGE}"/>'
+            f'<rect x="196" y="84" width="70" height="48" rx="8" fill="{PANEL}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+            f'<rect x="214" y="52" width="34" height="34" rx="8" fill="{DARK}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+            f'<circle cx="224" cy="66" r="4" fill="{RED}"/><circle cx="238" cy="66" r="4" fill="{RED}"/>'
+            f'<rect x="30" y="56" width="62" height="26" rx="6" fill="{DARK}" stroke="{PANEL_EDGE}" stroke-width="3"/>'
+            f'<line x1="61" y1="82" x2="40" y2="132" stroke="{PANEL_EDGE}" stroke-width="5"/><line x1="61" y1="82" x2="82" y2="132" stroke="{PANEL_EDGE}" stroke-width="5"/>'
+            f'<line x1="92" y1="64" x2="212" y2="64" stroke="{RED}" stroke-width="3"/>'
+            f'<line x1="92" y1="72" x2="212" y2="68" stroke="{HERE}" stroke-width="3"/>')
+    return _tile(300, 165, body, "レニショー（CARTO）で測る")
+
+
 def tile_cond():
     body = (f'<rect x="30" y="20" width="150" height="124" rx="8" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="2"/>'
             + "".join(f'<rect x="44" y="{34 + i * 24}" width="{[90, 60, 100, 70][i]}" height="8" fill="#DDE2E7"/>'

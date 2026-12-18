@@ -134,3 +134,16 @@ class LongText(unittest.TestCase):
         m = EL.merge_tables([t])
         self.assertEqual([r[0][0] for r in m["rows"]], ["傾斜 CW"])
         self.assertIn("前後の測定点が無い", m["notes"][0][0])
+
+
+class KeepModelSuffix(unittest.TestCase):
+    def test_handoff_does_not_drop_the_comma_part(self):
+        from types import SimpleNamespace as NS
+        from nd287_app import gui
+        seen = []
+        e = NS(text=lambda: "RTT-457,WB", setText=seen.append)
+        host = NS(e_model=e, mode_combo=NS(setCurrentText=lambda t: None), current_mode=lambda: "回転分割",
+                  note_two_axis=lambda *a: None, on_model_entered=lambda: None, _refresh_flow=lambda: None,
+                  statusBar=lambda: NS(showMessage=lambda *a: None))
+        gui.MainWindow._apply_wizard_handoff(host, {"model": "RTT-457", "steps": [{"mode": "回転分割"}]})
+        self.assertEqual(seen, [])

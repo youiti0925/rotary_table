@@ -18892,7 +18892,10 @@ class MainWindow(QtWidgets.QMainWindow):
             # 今までの登録（測定条件.csv・ユーザー条件）に型式が無い（種類別の登録だけ・登録なし）: 製品の型式を入れる
             # （入れないと型式が空のまま「型式を入れてください」で測れなかった。2026-12-12 通常画面の傾斜だけ）
             model = str(h.get("product_model") or "").strip()
-        if model and model != self.e_model.text().strip():
+        current = self.e_model.text().strip()
+        if model and "," in current and current.split(",")[0].strip().upper() == model.upper():
+            model = current                   # 「,WB」は型式の一部。古い一覧の短い名前で上書きしない（種類の選びも消えていた。2026-12-18）
+        if model and model != current:
             self.e_model.setText(model)
             notes.append(f"型式を {model} にしました")
         modes = [str(st.get("mode") or "") for st in self._flow_steps]

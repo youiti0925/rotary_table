@@ -78,9 +78,9 @@ class ExperimentDialog(QtWidgets.QDialog):
         r4.addWidget(self.c_role, 1)
         r4.addWidget(self.b_bot)
         lay.addWidget(g4)
-        g5 = QtWidgets.QGroupBox("⑤ 制御装置の電源を入れ直す")
+        g5 = QtWidgets.QGroupBox("⑤ 再起動して確かめる")
         r5 = QtWidgets.QHBoxLayout(g5)
-        self.b_cycle = QtWidgets.QPushButton("入れ直す")
+        self.b_cycle = QtWidgets.QPushButton("再起動")
         r5.addWidget(self.b_cycle)
         lay.addWidget(g5)
 
@@ -196,10 +196,12 @@ class ExperimentDialog(QtWidgets.QDialog):
 
     def _do_cycle(self):
         def work(_c):
-            ok, log = E.power_cycle(self.settings)
+            ok, log, todo = E.restart_check(self.settings, self._client)
             for l in log:
                 self.said.emit(l)
-            self.said.emit("入れ直し 成功" if ok else "入れ直し 失敗（上のログを見てください）")
+            for t in todo:
+                self.said.emit("人がすること: " + t)
+            self.said.emit("再起動 成功（つながり・アラーム無し）" if ok else "再起動 失敗（上のログを見てください）")
         self._run(work, need_client=False)
 
     def _do_select(self):

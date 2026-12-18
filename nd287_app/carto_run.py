@@ -159,7 +159,15 @@ class Capture:
         left, top, right, bottom = self._need(name=label, kind=U.TEXT).rect()
         U.type_at(box_x, (top + bottom) // 2, value)
 
+    def keep_stopped_data(self):
+        """途中で止めた測定が保存されていないと、条件の欄が押せない（2026-12-18 実機 0x80040200）。名前を分けて残す。"""
+        button = self._find("DataCaptureView_SaveButton")
+        if button is None or not button.enabled or "テストを停止しました" not in (self.status() or {}).get("state", ""):
+            return
+        self.save("途中停止_" + time.strftime("%Y%m%d_%H%M%S"))
+
     def set_targets(self, c: Conditions):
+        self.keep_stopped_data()
         self.step("データ設定")
         self.tab("Targets")
         combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
@@ -228,6 +236,8 @@ class Capture:
         while True:
             s = self.status()
             bad = classify(**s)
+            if bad and bad[0] == "laser" and text == "テストを完了しました" and text in s["state"]:
+                return s["state"]        # 点は取り終わっている。戻りの移動で光が切れただけ（2026-12-18）
             if bad and not (bad[0] == "failed" and not s["message"]):     # 前の失敗の文字が残っているだけなら待つ
                 raise CartoError(*bad)
             if text in s["state"]:
@@ -261,4 +271,8 @@ class Capture:
         ok = ok or self._need(name="OK", kind=U.TEXT)
         ok.click()
         self.sleep(3.0)
+        button = self._find("DataCaptureView_SaveButton")
+        if (button is not None and not button.enabled
+                and self._find(name="テストタイトル", kind=U.TEXT) is None):
+            return                       # 保存済み。このあと 0° へ戻る途中の光線遮断は失敗にしない
         self.check()

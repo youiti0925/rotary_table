@@ -427,7 +427,7 @@ def encode_param_value(kind, text, dec=None):
     raise FocasError("bad_args", message=f"知らない型です: {kind}")
 
 
-_APP_COMMENT = re.compile(r"^(ND287|MEASURE)\b|BUNKATSU|SAIGEN")
+_APP_COMMENT = re.compile(r"^(ND287|MEASURE|CARTO MEASURE|CARTO REPEAT|CENTER HEIGHT)\b|BUNKATSU|SAIGEN")
 
 
 def app_head_comment(data):

@@ -178,9 +178,12 @@ class CartoRunDialog(QtWidgets.QDialog):
             lines, shots = carto_nc.build_read(self.worm_conditions(), number=int(self.s_number.value()),
                                                axis=self.e_axis.text().strip().upper() or "A")
             return carto_nc.nc_bytes(lines), shots
-        lines, shots = carto_nc.build(self.chosen()[0], number=int(self.s_number.value()),
-                                      axis=self.e_axis.text().strip().upper() or "A",
-                                      home=0.0 if self._tilt() else None)
+        axis = self.e_axis.text().strip().upper() or "A"
+        if self._tilt():
+            lines, shots = carto_nc.build_tilt(self.chosen()[0], number=int(self.s_number.value()), axis=axis,
+                                               return_to=0.0)
+        else:
+            lines, shots = carto_nc.build(self.chosen()[0], number=int(self.s_number.value()), axis=axis)
         return carto_nc.nc_bytes(lines), shots
 
     # --- 実行 ------------------------------------------------------------------
@@ -310,8 +313,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             angle = f"{sections[0].first:g}"
             if not self._confirm(f"機械は {angle}° で一時停止（M00）していますか？\n\n"
                                  f"まだなら「いいえ」を押して、先に進めてください。\n"
-                                 f"起動 1回目: 0° で振って止まる（ここでゼロ点を確認）\n"
-                                 f"起動 2回目: {sections[0].first - carto_nc.TILT_LEAD:g}° → {angle}° へ動いて止まる"):
+                                 f"起動を押すと {angle}° へゆっくり動いて止まります。\n"
+                                 f"そこで XR20 とレーザーが見えることを確かめてから「はい」を押してください。"):
                 return
         self.said.emit("始めます。機械の起動は、合図が出てから押してください")
 

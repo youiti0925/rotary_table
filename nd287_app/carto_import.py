@@ -89,6 +89,8 @@ def read_rta(path):
         raise ValueError("指令角度が読めません")
     if any(b <= a for a, b in zip(targets, targets[1:])):
         raise ValueError("指令角度が小さい順に並んでいません")
+    if targets[0] < 0:                          # 回転は 0〜360。マイナスがあれば傾斜（題名に「傾斜」が無くても）
+        name["tilt"] = True
 
     runs = {}
     for line in sec.get("DEVIATIONS", []):

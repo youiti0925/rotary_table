@@ -27,13 +27,25 @@ class MachineWatch:
         dwell_from, ran = None, False
         old = skip_current          # 前の区切りの停止は数えない（その停止の中で次の条件を入れるため）
         points, counted = 0, False
+        block = None
         while True:
             if stop_requested():
                 raise CartoError("stopped", "中止しました")
-            s = self.client.call("status").get("text", {})
+            got = self.client.call("status")
+            s = got.get("text", {})
+            # ブロックが変わったら別の停止。0.5°などの短い移動は読みと読みのあいだに終わり、
+            # ドウェルが続いているように見える（2026-12-18: ウォームを途中で「切り替え」と読んで止めた）
+            blk = got.get("blk")
+            if blk != block:
+                block, dwell_from, counted = blk, None, False
             now = self.clock()
-            if s.get("alarm") not in (None, "", "なし") or s.get("emergency") not in (None, "", "なし"):
-                raise CartoError("machine", "機械がアラームか非常停止です")
+            if _trouble(s):
+                # 1 回の読みだけでは止めない（2026-12-18: 機械にアラームが無いのに止まった）。何と出たかも言う
+                self.sleep(0.5)
+                s = self.client.call("status").get("text", {})
+                if _trouble(s):
+                    raise CartoError("machine", "機械がアラームか非常停止です（%s）" % _trouble(s))
+                continue
             if s.get("run") == "運転中":
                 ran = True
                 if s.get("motion") in ("ドウェル", "ドゥエル"):
@@ -54,6 +66,13 @@ class MachineWatch:
             self.sleep(0.5)
 
 
+def _trouble(s):
+    """止めるべき状態を言葉で返す。無ければ ""。「電池低下」は警告なので止めない。"""
+    bad = [v for v, ok in ((s.get("alarm"), ("なし", "電池低下")), (s.get("emergency"), ("なし",)))
+           if v not in (None, "") + ok]
+    return "・".join(bad)
+
+
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
@@ -71,9 +90,19 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         capture.release()
         try:
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c)
-        except CartoError:
-            capture.abort()                              # 起動待ちのまま残すと、次の開始が押せない
-            raise
+        except CartoError as e:
+            if e.kind != "machine" or DONE_TEXT not in (capture.status() or {}).get("state", ""):
+                capture.abort()                          # 起動待ちのまま残すと、次の開始が押せない
+                raise
+            # 点は全部取れている（2026-12-18: 70点そろったあとにアラームの扱いになり、保存されずに止まった）
+            say(f"★{title}: 測り終わったあとに機械がアラームか非常停止になりました。結果は保存します")
+            capture.save(title)
+            capture.release()
+            saved.append(title)
+            say(f"{title}: 保存しました")
+            if i + 1 < len(sections):
+                raise
+            return saved
         capture.save(title)
         capture.release()
         saved.append(title)

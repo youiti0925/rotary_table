@@ -632,6 +632,15 @@ def _log_item(log_path, ctx, cnc_id, it, result_text):
         result_text]])
 
 
+def apz_dropped(no, before, value, now):
+    """N1815 の別置検出器（#1）を変えた書込で、読み戻しが「書いた値の原点確立（#4）だけ 0」になっているか。"""
+    s = [str(x or "") for x in (before, value, now)]
+    if int(no) != 1815 or any(len(x) != 8 or set(x) - {"0", "1"} for x in s):
+        return False
+    b, v, n = (int(x, 2) for x in s)
+    return bool((b ^ v) & 0x02) and bool(v & 0x10) and n == v & ~0x10
+
+
 def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, backup_info,
                base_alarms, own_alarms=False, pwe_by_alarm=True):
     """1件の流れ。戻り値 (結果, 説明, 増えたアラーム)。結果は ok / alarm / stale / failed /
@@ -692,6 +701,13 @@ def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, b
             return "unknown", f"書いたあとの読み戻しができませんでした。{e.message}", []
         return "mismatch", f"書いたあとの読み戻しに失敗しました。{e.message}", []
     it["after"] = now
+    if not _same(k2, now, value) and apz_dropped(it["no"], expect_before, value, now):
+        # 位置を測る物（別置検出器）を切り替えると、機械が原点確立（APZ）を自分で 0 にする（2026-12-18 35号機の実機）。
+        # 書けているので続ける。原点の決め直しが要る（DS0300）
+        new = [a for a in client.call("alarms")["alarms"] if _alarm_key(a) not in base]
+        bad = [a for a in new if a.get("code") not in ok_codes]
+        if not bad:
+            return "ok", "機械が原点確立（APZ）を 0 にしました。原点を決め直してください", new
     if not _same(k2, now, value):
         return "mismatch", f"読み戻しが書いた値と違います（書いた {value}・読み戻し {now}）", []
     new = [a for a in client.call("alarms")["alarms"] if _alarm_key(a) not in base]
@@ -1435,7 +1451,7 @@ def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAU
 
 
 APP_MARK = "ND287"
-_APP_WORDS = re.compile(r"^(ND287|MEASURE)\b|BUNKATSU|SAIGEN")
+_APP_WORDS = re.compile(r"^(ND287|MEASURE|CARTO MEASURE|CARTO REPEAT|CENTER HEIGHT)\b|BUNKATSU|SAIGEN")
 
 
 def head_comment(data):

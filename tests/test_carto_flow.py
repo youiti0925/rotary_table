@@ -38,6 +38,62 @@ class TestTiltProgram(unittest.TestCase):
             "G90G53G01B-110.F1000.", "G91", "G04X1.", "G01B-4.F1000."])
 
 
+class TestTiltCartoForm(unittest.TestCase):
+    def run_lines(self, lines):
+        pos, rel, got = 0.0, False, []
+        for line in lines:
+            if line == "G91":
+                rel = True
+            elif line.startswith("G90"):
+                rel = False
+            if "G01B" in line:
+                v = float(line.split("G01B")[1].split("F")[0])
+                pos = round(pos + v, 4) if rel else v
+            if line == "G04X4.":
+                got.append(pos)
+        return got, pos
+
+    def test_goes_slowly_to_start_stops_then_measures(self):
+        lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
+        self.assertEqual(lines[:9], ["%", "O7930(CARTO MEASURE)", "G90G94G01B-110.F216.", "M00", "G91",
+                                     "G01B-4.F216.", "G04X2.", "G01B4.F216.", "G04X4."])
+        got, end = self.run_lines(lines)
+        self.assertEqual(shots, 46)
+        self.assertEqual(got, list(range(-110, 111, 10)) + list(range(110, -111, -10)))
+        self.assertEqual(end, -110)
+        self.assertEqual(lines.count("M00"), 1)
+        self.assertFalse([x for x in lines if "G00" in x or "G53" in x])
+        self.assertLessEqual(max(len(x) for x in lines), 24)
+
+    def test_repeat_and_both_sections(self):
+        rep = R.tilt_repeat(-110, 110, 5, 7)
+        lines, shots = N.build_tilt([rep], number=7931)
+        got, _ = self.run_lines(lines)
+        self.assertEqual(shots, 70)
+        self.assertEqual(sorted(set(got)), [-110, -55, 0, 55, 110])
+        both, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10), rep], number=7930)
+        self.assertEqual(shots, 46 + 70)
+        self.assertEqual(both.count("G04X150."), 1)
+        self.assertEqual(both.count("M00"), 1)
+        self.assertEqual(self.run_lines(both)[0][-70:], got)
+
+
+    def test_no_move_when_already_at_the_start(self):
+        wheel, rep = R.tilt_wheel(-110, 110, 10), R.tilt_repeat(-110, 110, 5, 7)
+        both, _ = N.build_tilt([wheel, rep], number=7930)
+        self.assertEqual(sum(x.startswith("G90G94G01") for x in both), 1)
+        lines, _ = N.build_tilt([rep], number=7931, start_at=-110.0)
+        self.assertEqual(lines[2:5], ["G94", "M00", "G91"])
+        self.assertEqual(self.run_lines(N.build_tilt([rep], number=7931)[0])[1], 110)
+
+
+    def test_last_program_returns_to_zero(self):
+        lines, shots = N.build_tilt([R.tilt_repeat(-110, 110, 5, 7)], number=7941, return_to=0.0)
+        self.assertEqual(lines[-4:], ["G90G01B0.F216.", "G90", "M30", "%"])
+        self.assertEqual(self.run_lines(lines)[1], 0)
+        self.assertEqual(shots, 70)
+
+
 class TestProgram(unittest.TestCase):
     def positions(self, lines):
         pos, shots = 0.0, []
@@ -92,6 +148,20 @@ class TestFlow(unittest.TestCase):
         states = ([("運転中", "ドウェル")] * 10 + [("運転中", "移動中")]) * 3 + [("リセット", "なし")]
         self.assertEqual(watch_of(states).wait(), "end")
 
+    def test_dwells_in_different_blocks_are_not_a_switch(self):
+        """短い移動は読めず「ドウェル」が続いて見えても、ブロックが進んでいれば切り替えにしない。"""
+        m = FakeMachine([])
+        n = [0]
+
+        def call(cmd):
+            n[0] += 1
+            run = "運転中" if n[0] < 200 else "リセット"
+            return {"text": {"run": run, "motion": "ドウェル", "alarm": "なし", "emergency": "なし"},
+                    "blk": n[0] // 8}
+
+        m.call = call
+        self.assertEqual(F.MachineWatch(m, clock=m.clock, sleep=m.sleep).wait(), "end")
+
     def test_long_dwell_is_a_switch(self):
         self.assertEqual(watch_of([("運転中", "ドウェル")] * 40).wait(), "switch")
 
@@ -112,6 +182,40 @@ class TestFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAlarmAfterDone(unittest.TestCase):
+    def run_one(self, state):
+        log = []
+
+        class Cap:
+            def status(self):
+                return {"state": state}
+
+            def __getattr__(self, name):
+                return lambda *a, **k: log.append(name)
+
+        class Watch:
+            def wait(self, **kw):
+                raise F.CartoError("machine", "機械がアラームか非常停止です")
+
+        try:
+            saved = F.run_all(Cap(), Watch(), SHORT[:1], ["A"])
+        except F.CartoError:
+            saved = None
+        return saved, log
+
+    def test_finished_result_is_saved(self):
+        saved, log = self.run_one("テストを完了しました")
+        self.assertEqual(saved, ["A"])
+        self.assertIn("save", log)
+        self.assertNotIn("abort", log)
+
+    def test_unfinished_result_is_not_saved(self):
+        saved, log = self.run_one("トリガー中")
+        self.assertIsNone(saved)
+        self.assertNotIn("save", log)
+        self.assertIn("abort", log)
 
 
 class TestNoPoints(unittest.TestCase):

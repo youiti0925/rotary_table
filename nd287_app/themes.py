@@ -139,6 +139,8 @@ QToolBar QComboBox {{ color: {text}; }}
 /* 測定の画面の上の2段（main_top.py。見本は案A）。1段目 #topBar ＝仕事の順のかたまり、2段目 #flowBar ＝案内 */
 QToolBar#topBar {{ padding: 3px 4px 5px 4px; spacing: 0px; }}
 QToolBar#topBar QWidget {{ background: transparent; }}
+/* 上の段のボタンのメニューは、上の「透明」を受けると背景が塗られず黒地に黒字になる（2026-12-18 会社PC） */
+QToolBar#topBar QMenu {{ background: {panel}; color: {text}; }}
 QToolBar#topBar QLabel#topCap {{ color: {tb_cap}; font-weight: bold; padding: 0px 1px; }}
 QToolBar#topBar QFrame#topSep {{ background: {tb_line}; margin: 3px 0px; }}
 QToolBar#topBar QPushButton, QToolBar#topBar QToolButton {{ background: transparent;

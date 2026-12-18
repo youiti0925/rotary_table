@@ -102,6 +102,63 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
     return lines, shots
 
 
+CARTO_FEED = 216.0            # CARTO が作る傾斜の見本の送り[°/分]。速いと光線遮断になる（2026-12-18）
+CARTO_DWELL = 4.0             # 見本の測定点の停止
+CARTO_OVERRUN_DWELL = 2.0     # 見本の行き過ぎの停止
+
+
+def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, start_at=None,
+               return_to=None):
+    """傾斜: CARTO の見本と同じ形（2026-12-18）。(行, 測る回数)。
+
+    開始角へ G90 でゆっくり行って M00 → 人はそこで XR20 が見える状態にし、CARTO の測定を始めてから起動。
+    前の測定の終了位置（最初の区切りは start_at）が次の開始角と同じなら、移動は入れない（2026-12-18 利用者）。
+    0° の振り・手前からの入り・早送り・最後の戻りは無い。
+    """
+    feed = f"F{_num(CARTO_FEED)}"
+    lines = ["%", f"O{number}({comment})"]
+    shots = 0
+
+    def move(v, sec):
+        nonlocal shots
+        lines.extend([f"G01{axis}{_num(v)}{feed}", f"G04X{_num(sec)}"])
+        shots += sec == CARTO_DWELL
+
+    def approach(c, sign):
+        move(-sign * c.overrun, CARTO_OVERRUN_DWELL)
+        move(sign * c.overrun, CARTO_DWELL)
+
+    pos = start_at
+    for i, c in enumerate(sections):
+        there = pos is not None and abs(pos - c.first) < 1e-6
+        lines.append("G94" if there else f"G90G94G01{axis}{_num(c.first)}{feed}")
+        pos = c.first if c.sequence != "pendulum" else c.last      # この区切りが終わる位置
+        lines.append(f"G04X{_num(switch_dwell)}" if i else "M00")
+        lines.append("G91")
+        if c.sequence == "pendulum":                 # その位置で連続
+            for t in range(c.targets):
+                if t:
+                    move(c.interval, CARTO_DWELL)
+                else:
+                    approach(c, +1)
+                approach(c, -1)
+                for _ in range(c.runs - 1):
+                    approach(c, +1)
+                    approach(c, -1)
+        else:                                        # 行き全部 → 帰り全部
+            for _ in range(c.runs):
+                approach(c, +1)
+                for _ in range(c.targets - 1):
+                    move(c.interval, CARTO_DWELL)
+                approach(c, -1)
+                for _ in range(c.targets - 1):
+                    move(-c.interval, CARTO_DWELL)
+    if return_to is not None:                        # 一連の最後のプログラムは 0° に戻して終わる（2026-12-18 利用者）
+        lines.append(f"G90G01{axis}{_num(return_to)}{feed}")
+    lines += ["G90", "M30", "%"]
+    return lines, shots
+
+
 READ_DWELL = 7.0              # 画面の数値を読むときの停止（待ち2.5秒＋3回読み約2秒＋余裕。利用者「6〜7秒」）
 READ_OVERRUN = 1.0            # テストを走らせないので XR20 は追わない。レーザーが届く範囲に小さくする
 

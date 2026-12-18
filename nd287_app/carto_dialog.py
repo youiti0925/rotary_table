@@ -136,9 +136,25 @@ class CartoRunDialog(QtWidgets.QDialog):
         worm = carto_run.worm(self.s_span.value(), int(self.s_div.value()))
         if self._tilt():
             start, end = self.s_start.value(), self.s_end.value()
-            return [carto_run.tilt_wheel(start, end, self.s_wheel.value()), worm,
-                    carto_run.tilt_repeat(start, end, points, runs)]
-        return [carto_run.wheel(self.s_wheel.value()), worm, carto_run.repeat(points, runs)]
+            all_ = (carto_run.tilt_wheel(start, end, self.s_wheel.value()), worm,
+                    carto_run.tilt_repeat(start, end, points, runs))
+        else:
+            all_ = (carto_run.wheel(self.s_wheel.value()), worm, carto_run.repeat(points, runs))
+        return [all_[i] for i, _ in self.kinds()]
+
+    def kinds(self):
+        """sections() と同じ並びの (何番目の区切りか, 名前)。今回の傾斜フルクロは特別なスケールでウォームを測らない
+        （2026-12-18 利用者）。"""
+        all_ = [(0, "ホイール"), (1, "ウォーム"), (2, "再現性")]
+        if self._tilt() and self.c_loop.currentText() == "フルクロ":
+            return [k for k in all_ if k[0] != 1]
+        return all_
+
+    def chosen(self):
+        """「どこから測るか」から後ろの (条件, 題名)。"""
+        first = self.c_from.currentIndex()
+        picked = [(c, t) for (i, _), c, t in zip(self.kinds(), self.sections(), self.titles()) if i >= first]
+        return [c for c, _ in picked], [t for _, t in picked]
 
     def titles(self):
         head = f"{self.e_model.text().strip()}_{self.e_machine.text().strip()}"
@@ -146,14 +162,14 @@ class CartoRunDialog(QtWidgets.QDialog):
             head += "_傾斜"
         if self.c_loop.currentIndex():
             head += f"_{self.c_loop.currentText()}"
-        return [f"{head}_{k}" for k in ("ホイール", "ウォーム", "再現性")]
+        return [f"{head}_{name}" for _, name in self.kinds()]
 
     def program(self):
         if self.x_read.isChecked():
             lines, shots = carto_nc.build_read(self.worm_conditions(), number=int(self.s_number.value()),
                                                axis=self.e_axis.text().strip().upper() or "A")
             return carto_nc.nc_bytes(lines), shots
-        lines, shots = carto_nc.build(self.sections()[self.c_from.currentIndex():], number=int(self.s_number.value()),
+        lines, shots = carto_nc.build(self.chosen()[0], number=int(self.s_number.value()),
                                       axis=self.e_axis.text().strip().upper() or "A",
                                       home=0.0 if self._tilt() else None)
         return carto_nc.nc_bytes(lines), shots
@@ -280,7 +296,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         if self.x_read.isChecked():
             return self.start_read()
         first = self.c_from.currentIndex()
-        sections, titles = self.sections()[first:], self.titles()[first:]
+        sections, titles = self.chosen()
         self.said.emit("始めます。機械の起動は、合図が出てから押してください")
 
         def work():
@@ -298,7 +314,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_flow.run_all(carto_run.Capture(), carto_flow.MachineWatch(client), sections,
                                    titles, say=say, stop_requested=self._stop.is_set)
             except Exception:
-                self.resume_at.emit(first + len(saved))
+                order = [i for i, _ in self.kinds() if i >= first]
+                self.resume_at.emit(order[min(len(saved), len(order) - 1)])
                 self.said.emit("原因を直してから②を押すと、失敗した所から測り直します"
                                "（機械が動いたあとなら、先に機械をリセットして①で送り直してください）")
                 raise

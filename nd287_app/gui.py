@@ -120,6 +120,7 @@ from .sequence import (
     rotary_blocks,
     tilt_blocks,
 )
+from .experiment_ops import focas_cycle_start
 from .settings import (
     PROFILE_LABELS,
     app_dir,
@@ -453,6 +454,11 @@ class SettingsDialog(QtWidgets.QDialog):
 
         sb_group = QtWidgets.QGroupBox("自動測定（SwitchBot Bot・BLE直結）")
         sb_form = QtWidgets.QFormLayout(sb_group)
+        self.cmb_start_method = QtWidgets.QComboBox()
+        self.cmb_start_method.addItem("SwitchBot（起動ボタンを押す）", "switchbot")
+        self.cmb_start_method.addItem("FOCAS（サイクルスタートの信号・実機は未確認）", "focas")
+        self.cmb_start_method.setCurrentIndex(max(0, self.cmb_start_method.findData(settings.get("auto_start_method"))))
+        sb_form.addRow("起動のしかた", self.cmb_start_method)
         sb_form.addRow("Bot BLE MAC", mac_row)
         sb_form.addRow("BLEパスワード", self.e_sb_pw)
         sb_form.addRow("押し方（押し回数）", self.cmb_sb_pattern)
@@ -716,6 +722,7 @@ class SettingsDialog(QtWidgets.QDialog):
                              for r, e in self.role_edits.items()
                              if e[0].text().strip()},
             switchbot_pattern_name=self.cmb_sb_pattern.currentText(),
+            auto_start_method=self.cmb_start_method.currentData(),
             switchbot_dry_run=self.c_sb_dry.isChecked(),
             auto_max_retries=self.sp_sb_retry.value(),
             auto_max_precision_retries=self.sp_sb_prec.value(),
@@ -17647,7 +17654,10 @@ class MainWindow(QtWidgets.QMainWindow):
             + " を測り直します（他はそのまま）")
 
     def auto_start(self):
-        """自動測定: 取込開始→SwitchBotで機械起動→完了後に傾き/精度判定→NGなら再測定"""
+        """自動測定: 取込開始→機械起動（SwitchBot か FOCAS）→完了後に傾き/精度判定→NGなら再測定"""
+        focas = self.settings.get("auto_start_method") == "focas" and not self.settings.get("switchbot_dry_run")
+        if focas and not self._ask_focas_start():
+            return
         self.start()
         if self.seq is None or not self.b_take.isEnabled():
             return  # 必須項目の検証で開始できなかった
@@ -17657,22 +17667,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.auto_prec_retries = 0
         if self.settings.get("switchbot_dry_run"):
             self.statusBar().showMessage("自動測定（空打ち: 実際には押しません）")
-        elif not bot_configured(self.settings):
+        elif not focas and not bot_configured(self.settings):
             self.statusBar().showMessage(
                 "自動測定（SwitchBot未設定のためボタンは押しません。"
                 "機械は手動で起動してください）"
             )
         self.trigger_bot()
 
+    def _ask_focas_start(self):
+        """FOCAS で起動する前の確認（測り直しの起動も、この「はい」の中）。"""
+        return QtWidgets.QMessageBox.question(
+            self, "実行の確認",
+            f"FOCAS でサイクルスタートを送ります（{self.settings.get('focas_host') or '接続先が未設定'}）。\n"
+            "軸が動きます。NG で測り直すときも、自動で起動します。\n\n"
+            "接続先はこの機械で、機械の前にいて、動かしても安全ですか？") == QtWidgets.QMessageBox.Yes
+
     def trigger_bot(self):
-        """SwitchBot Botを押しパターンに従ってバックグラウンドで起動する"""
+        """機械の起動を、押しパターンに従ってバックグラウンドで行う（SwitchBot か FOCAS）"""
         settings = dict(self.settings)
         patterns = settings.get("switchbot_patterns") or DEFAULT_PATTERNS
         name = settings.get("switchbot_pattern_name") or "1回押し"
         pattern = patterns.get(name) or [0.0]
         wait_before = float(settings.get("auto_wait_before_press") or 0.0)
         dry_run = bool(settings.get("switchbot_dry_run"))
-        configured = bot_configured(settings)
+        focas = settings.get("auto_start_method") == "focas"
+        configured = bool(settings.get("focas_host")) if focas else bot_configured(settings)
+        label = "FOCAS 起動" if focas else "SwitchBot"
 
         def work():
             if wait_before > 0:
@@ -17682,11 +17702,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 if dry_run:
                     self._bot_msg.emit(f"空打ち（リハーサル）: 押さずに進みます {i}/{total}")
                 elif not configured:
-                    self._bot_msg.emit(f"SwitchBot未設定: 押さずに進みます {i}/{total}")
+                    self._bot_msg.emit(f"{label}未設定: 押さずに進みます {i}/{total}")
                 else:
-                    ok, message = press_bot(settings)
+                    ok, message = focas_cycle_start(settings) if focas else press_bot(settings)
                     self._bot_msg.emit(
-                        f"SwitchBot {i}/{total}: {'OK' if ok else 'NG'} {message}")
+                        f"{label} {i}/{total}: {'OK' if ok else 'NG'} {message}")
                 if wait_after > 0:
                     time.sleep(wait_after)
 

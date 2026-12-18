@@ -7,7 +7,7 @@
 import socket
 import time
 
-from . import power_sequence, switchbot
+from . import focas_client, power_sequence, switchbot
 from .focas_helper import CYCLE_START_CONFIRM
 
 # 読むだけの確認で並べる信号 (区分, 番号, 意味の説明＝仕様の知識で実機は未確認)
@@ -60,6 +60,23 @@ def cycle_start(client):
         msg += "。※立てた信号が読み戻せません（ラダーが上書きしている可能性）"
     msg += "。起動を確認" if r.get("started") else "。※運転は始まっていません（ラダーが受け付けていない可能性）"
     return bool(r.get("started")), msg
+
+
+def focas_cycle_start(settings, client_factory=None):
+    """設定の接続先につないで、サイクルスタートを1回送る。戻り (起動を確認できたか, 一言)。失敗は例外にしない。"""
+    client = None
+    try:
+        client = (client_factory or focas_client.make_client)(settings)
+        client.start()
+        client.call("connect", {"host": settings.get("focas_host"), "port": int(settings.get("focas_port", 8193) or 8193),
+                                "timeout": focas_client.connect_timeout(settings),
+                                "families": dict(settings.get("focas_families") or {})})
+        return cycle_start(client)
+    except Exception as e:                      # 理由を画面に出す（人が起動ボタンを押せばよい）
+        return False, str(getattr(e, "message", "") or e)
+    finally:
+        if client is not None:
+            client.close()
 
 
 def select_program(client, number):

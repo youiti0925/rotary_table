@@ -20,6 +20,29 @@ class FakeClient:
         return self.set_result
 
 
+class TestFocasStart(unittest.TestCase):
+    def test_connects_starts_and_closes(self):
+        closed = []
+
+        class C(FakeClient):
+            def start(self):
+                pass
+
+            def close(self):
+                closed.append(1)
+
+        c = C(set_result={"address": "G0007.2", "seen_on": True, "started": True})
+        ok, msg = E.focas_cycle_start({"focas_host": "h"}, lambda s: c)
+        self.assertTrue(ok, msg)
+        self.assertEqual([x for x, _ in c.calls], ["connect", "cycle_start"])
+        self.assertEqual(closed, [1])
+
+    def test_failure_is_a_message_not_an_exception(self):
+        def boom(s):
+            raise RuntimeError("つながりません")
+        self.assertEqual(E.focas_cycle_start({}, boom), (False, "つながりません"))
+
+
 class TestOps(unittest.TestCase):
     def test_snapshot_reads_only_and_records_knob(self):
         c = FakeClient({("G", 43): 1})

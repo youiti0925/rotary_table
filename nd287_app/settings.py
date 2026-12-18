@@ -66,6 +66,7 @@ DEFAULTS = dict(
     },
     switchbot_roles={},          # 用途別のボット {"cnc_on": {"mac":..,"password":..}, "cnc_off":.., "xr20_on":..}
     switchbot_pattern_name="1回押し",
+    auto_start_method="switchbot",   # 自動測定の起動: "switchbot"（ボットがボタンを押す）/ "focas"（サイクルスタートの信号・実機未確認）
     switchbot_dry_run=False,     # True: 空打ち（実際には押さずにリハーサル）
     # 自動測定（XR20監視ツールの状態機械を移植）:
     # 取込開始→SwitchBotで機械起動→完了→傾き/精度判定→NGなら自動で再測定

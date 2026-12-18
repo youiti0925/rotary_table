@@ -103,8 +103,11 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
 
 
 CARTO_FEED = 216.0            # CARTO が作る傾斜の見本の送り[°/分]。速いと光線遮断になる（2026-12-18）
-CARTO_DWELL = 4.0             # 見本の測定点の停止
-CARTO_OVERRUN_DWELL = 2.0     # 見本の行き過ぎの停止
+# 測定中の送り。F216 は「今回スピード遅かった、もっと早くて良い」（2026-12-18 利用者）で F360 に。
+# 開始角への移動と終わりの 0° 戻しは CARTO_FEED のまま。早送り（G00）は光線遮断の前例があるので使わない
+CARTO_MEASURE_FEED = 360.0
+CARTO_DWELL = 4.0             # 測定点の停止（見本の 4 秒は変えない）
+CARTO_OVERRUN_DWELL = 0.5     # 行き過ぎて切り返すときの停止（見本は 2 秒。2026-12-18 利用者「0.5秒でいい」）
 
 
 def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, start_at=None,
@@ -115,13 +118,14 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
     前の測定の終了位置（最初の区切りは start_at）が次の開始角と同じなら、移動は入れない（2026-12-18 利用者）。
     0° の振り・手前からの入り・早送り・最後の戻りは無い。
     """
-    feed = f"F{_num(CARTO_FEED)}"
+    feed = f"F{_num(CARTO_FEED)}"                 # 測定の外の移動
+    measure_feed = f"F{_num(CARTO_MEASURE_FEED)}"
     lines = ["%", f"O{number}({comment})"]
     shots = 0
 
     def move(v, sec):
         nonlocal shots
-        lines.extend([f"G01{axis}{_num(v)}{feed}", f"G04X{_num(sec)}"])
+        lines.extend([f"G01{axis}{_num(v)}{measure_feed}", f"G04X{_num(sec)}"])
         shots += sec == CARTO_DWELL
 
     def approach(c, sign):

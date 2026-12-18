@@ -56,7 +56,7 @@ class TestTiltCartoForm(unittest.TestCase):
     def test_goes_slowly_to_start_stops_then_measures(self):
         lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
         self.assertEqual(lines[:9], ["%", "O7930(CARTO MEASURE)", "G90G94G01B-110.F216.", "M00", "G91",
-                                     "G01B-4.F216.", "G04X2.", "G01B4.F216.", "G04X4."])
+                                     "G01B-4.F360.", "G04X0.5", "G01B4.F360.", "G04X4."])
         got, end = self.run_lines(lines)
         self.assertEqual(shots, 46)
         self.assertEqual(got, list(range(-110, 111, 10)) + list(range(110, -111, -10)))

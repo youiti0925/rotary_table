@@ -9,7 +9,7 @@
 """
 from PySide6 import QtCore, QtWidgets
 
-from . import easy_art, easy_flow
+from . import easy_art, easy_flow, easy_switch as ES
 from . import renzoku as RZ
 from .easy_flow import STEPS, INDEX
 
@@ -17,9 +17,34 @@ RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_w
                     rz_return_answered=False, rz_first=None, rz_first_user=False, rz_semi=False, rz_choice=None,
                     rz_machine=None, rz_machine_note="", rz_prev_model="")
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"
+READY_TEXT = "切り替えの用意ができています。非常停止を押して、確認ボタンを押すだけです（途中で電源の入れ直しがあります）。"
 
 
 class RenzokuMixin:
+    # ------------------------------------------------------------ 前もって用意した切替
+    def _rz_switch(self, env=None, stage=None):
+        """stage（無ければ今の工程）への切替の用意が揃っていれば {"to","paths"}。無ければ None（今までの道）。
+        env が無いときは案内の文のため（設定だけ見る）。"""
+        try:
+            if self.rz is None or self.ctx.get("connect_both") or (self.ctx.get("params") or "auto") != "auto" \
+                    or self.ctx.get("other_preset"):
+                return None
+            if stage is None:
+                if self.ctx.get("rz_return_mode"):
+                    stage = RZ.STAGE_FULL
+                elif self.rz.relation() == "switch":
+                    stage = self.rz.current["stage"]
+                else:
+                    return None
+            env = env or {}
+            settings = env.get("settings") or self.host.settings
+            root = ES.root_of(settings, env.get("switch_root") or env.get("backup_root"))
+            model = self.host.e_model.text().strip()
+            paths = ES.find(root, model, stage, str(self.ctx.get("unit") or "")) if model else []
+            return {"to": stage, "paths": paths} if paths else None
+        except Exception:
+            return None
+
     # ------------------------------------------------------------ 状態
     def _rz_init(self):
         self.rz = None                 # いまの1台の進み具合（renzoku.Run）
@@ -346,8 +371,9 @@ class RenzokuMixin:
         cur = rz.current
         if not rz.is_last:
             nx = rz.upcoming
+            how = READY_TEXT if self._rz_switch(stage=nx["stage"]) else f"機械を切り替えます（{SWITCH_TEXT}）。"
             return (f"{cur['label']}が終わりました",
-                    [f"つぎは {nx['label']}（{RZ.STAGE_JA[nx['stage']]}）です。", f"機械を切り替えます（{SWITCH_TEXT}）。",
+                    [f"つぎは {nx['label']}（{RZ.STAGE_JA[nx['stage']]}）です。", how,
                      "保存した結果は、そのまま残ります。"], f"つぎは{RZ.STAGE_JA[nx['stage']]} ▶")
         lines = [f"{cur['label']}が終わりました。", "ぜんぶ測り終わりました。"]
         if self.ctx.get("rz_return_answered") and not self.ctx.get("rz_return_mode"):
@@ -398,6 +424,8 @@ class RenzokuMixin:
         r.setCursor(QtCore.Qt.PointingHandCursor)
         r.clicked.connect(self._rz_return_no)
         self.extra.addWidget(r)
+        if self._rz_switch(stage=RZ.STAGE_FULL):
+            self._small_note(READY_TEXT)
         self._small_note("もどすときは、受注伝票番号の製品の値を機械に書きます。いまの機械の値は、書く前に控えます。")
 
     def _rz_return_no(self):

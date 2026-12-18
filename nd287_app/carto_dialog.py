@@ -20,6 +20,21 @@ def send_message(result, number):
     return "送れませんでした: " + (" / ".join(n for n in notes if n) or str(result))
 
 
+def program_for(dialog, loop_text, tilt, axis=""):
+    """開いている画面の条件のまま、段（フルクロ／セミクロ）だけ変えたときの (プログラム番号, 中身)。画面は触らない。"""
+    copy = CartoRunDialog(None, dict(dialog.settings), dialog.e_model.text(), dialog.e_machine.text())
+    try:
+        copy.set_stage("指定なし", tilt)
+        for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle"):
+            getattr(copy, name).setValue(getattr(dialog, name).value())
+        copy.e_axis.setText(axis or dialog.e_axis.text())
+        copy.set_stage(loop_text, tilt)
+        data, _shots = copy.program()
+        return int(copy.s_number.value()), data
+    finally:
+        copy.deleteLater()
+
+
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
@@ -122,6 +137,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         if "起動ボタンを押してください" in text:
             self.raise_()
             self.activateWindow()
+
+    def set_stage(self, loop_text, tilt):
+        """切替の後: 回転／傾斜とフルクロ／セミクロを、その段にする（選ぶだけ。何も送らない）。"""
+        self.c_kind.setCurrentText("傾斜" if tilt else "回転")
+        self.c_loop.setCurrentText(loop_text)
 
     def _tilt(self):
         return self.c_kind.currentText() == "傾斜"

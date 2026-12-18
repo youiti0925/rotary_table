@@ -4225,6 +4225,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                        cond_register=lambda tilt: self.host.easy_cond_register(self._default_cond_kind(), bool(tilt)))   # ファナック以外・つながらない: 手で打つへ
             if hasattr(self.host, "easy_once_masters"):
                 env = dict(env, once_masters=self.host.easy_once_masters)
+            sw = self._rz_switch(env)                      # 連続測定の切り替え: 前もって用意した値があれば、切替の頁から
+            if sw:
+                env = dict(env, switch=sw)
             self.ctx["no_machine"] = False                 # 「そのほか」を選んで機械を使わない道は、頁をやり直したら選び直し
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)

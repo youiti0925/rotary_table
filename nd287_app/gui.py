@@ -18678,7 +18678,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_model.setText(m)
                 self.easy_reset_conditions()      # 前の製品の条件を残さない（登録があれば、このあと入る）
                 self.on_model_entered()
-        return {"how_first": True,                          # 「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん）
+        return {"carto_program": self.easy_carto_program,   # フル⇔セミの切替: 用意する CARTO のプログラムと、切替後の条件
+                "carto_stage": self.easy_carto_stage,
+                "how_first": True,                          # 「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん）
                 "settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
                 "client_factory": getattr(self, "_rz_client_factory", None), "port_open": getattr(self, "_rz_port_open", None),
                 "model_fn": lambda: self.e_model.text().strip(),
@@ -18698,6 +18700,21 @@ class MainWindow(QtWidgets.QMainWindow):
                 "open_motor_capacity": lambda parent, model="", motor_id="": __import__(
                     "nd287_app.motor_capacity_ui", fromlist=["x"]).open_editor(
                     parent, focus_model=model, focus_id=motor_id, path=_motor_table_path(self.settings))}
+
+    def easy_carto_program(self, loop_text, tilt, axis=""):
+        """CARTO の画面をこの回に使っていれば、その条件で段だけ変えた (番号, 中身)。使っていなければ None。"""
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is None:
+            return None
+        from .carto_dialog import program_for
+        return program_for(dlg, loop_text, tilt, axis)
+
+    def easy_carto_stage(self, loop_text, tilt):
+        """切替の後: CARTO の条件をその段にする（画面をまだ開いていなければ、開くときに入れる）。"""
+        self._carto_stage = (loop_text, bool(tilt))
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is not None:
+            dlg.set_stage(loop_text, tilt)
 
     def easy_apply_handoff(self, h):
         """専用画面で測定プログラムを送り終えた: 型式と測り方（モード）を、送ったプログラムに合わせて入れる。"""
@@ -20407,6 +20424,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "_carto_run", None) is None:
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
             self._carto_run.remember = lambda: save_settings(self.settings)
+            if getattr(self, "_carto_stage", None):
+                self._carto_run.set_stage(*self._carto_stage)
         self._carto_run.show()
         self._carto_run.raise_()
 

@@ -16,10 +16,11 @@ from . import controllers, easy_art, easy_machine_in as M, easy_machine_pages as
 from . import temp_motor as TM
 from . import wizard_programs as WP
 from .easy_manual_ui import ManualPagesMixin
+from .easy_switch_ui import SwitchMixin
 
-PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "write", "power", "prog", "mparams", "mprog", "dprog")
+PAGES = ("order", "how", "kind", "drive", "motor", "unit", "connect", "decide", "switch", "write", "power", "prog", "mparams", "mprog", "dprog")
 STAGES = ("伝票番号", "号機", "つなぐ", "決まったこと", "書く", "プログラム")            # ふつうの順
-STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと",
+STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive": "号機", "motor": "号機", "unit": "号機", "connect": "つなぐ", "decide": "決まったこと", "switch": "決まったこと",
             "write": "書く", "power": "書く", "prog": "プログラム", "mparams": "書く", "mprog": "プログラム", "dprog": "プログラム"}
 BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams", "dprog": "drive"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
@@ -272,7 +273,9 @@ class Planner:
             if r["stop"]:
                 e["stop"] = r["stop"][0]                   # 変換できない: 値は変えない
                 return None
-            e.update(applied=True, basis=M.semi_basis(r))
+            done = [c for c in r.get("changes") or [] if not c.get("unapplied")]      # 変えた番号（切替の用意に使う）
+            e.update(applied=True, basis=M.semi_basis(r), nums=[int(c["num"]) for c in done],
+                     review=[int(c["num"]) for c in done if c.get("review")])
             return r
         w._semi_convert_file = conv
         w._semi_choice = lambda: True
@@ -389,7 +392,7 @@ SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color
                 " border-radius:8px; padding:4px 12px;}")
 
 
-class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
+class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     """「機械に入れる」の画面一式。終わると finished(1) を出し、result() に結果を入れる。"""
     finished = QtCore.Signal(int)
     progress_sig = QtCore.Signal(str)
@@ -450,6 +453,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self.measure_tilt = None              # 2軸の製品で、今回測るのは傾斜か（True）回転か（False）。初めはどちらでもない（2026-12-12）
         self._prog_error = ""
         self._prog_checks = {}
+        self._sw_init()
         self._build(SvgView)
         self.progress_sig.connect(self._on_progress)
         self._timer = QtCore.QTimer(self)
@@ -658,7 +662,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
 
     def start(self):
         """「何で回しますか」から始める（how_first。2026-12-14 ゆうさん）。伝票番号は、その答えに合わせて要る物だけ出す。
-        すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。"""
+        すでにつながっている機械があれば、こっそり読んで（読むだけ）、号機の一覧の ★ にだけ使う。
+        env["switch"]（前もって用意した値がある）なら、切替の頁から始める。"""
+        if self.env.get("switch") and self._sw_start():
+            return
         pre0 = self.env.get("preset") or {}
         self._how_first_on = bool(self.env.get("how_first")) and not (pre0.get("query") or pre0.get("no_data") is not None)
         self._go(MP.first(self._how_first_on))
@@ -697,6 +704,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                "unit": self.unit, "program_manual": not self.prog_sent, "panel": True,
                "semi_written": any(self.semi_on(i) for i in range(len(self.products))),       # 連続測定: 実際にセミクロの値で書いたか
                "has_full_product": any(o.get("full") for o in self.semi_opts)}
+        if self.switch:                                       # 用意した値での切替
+            to = self.switch["to"]
+            out.update(switch_to=to, switch_done=bool(self.switch_done), has_full_product=True,
+                       semi_written=bool(self.switch_done and to == "semi"))
         try:                                                  # 書く前の控えの場所（測り終えたあと、バックラッシ補正の元の値を読む）
             if self._bk and self._bk.get("folder"):
                 out["backup_folder"] = str(self._bk["folder"])
@@ -733,7 +744,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             out["record"] = work_record.machine_in_rows(self)
         except Exception:
             out["record"] = []
-        if self.prog_sent and self.prog_plan:                 # 送ったプログラムに合わせて、測定の画面の型式・測り方を入れる
+        if self.prog_sent and self.prog_plan and not self.prog_plan.get("carto"):   # 送ったプログラムに合わせて、測定の画面の型式・測り方を入れる
             out["program_handoff"] = WP.handoff(self._masters(), self._model(), self.prog_plan)
         return out
 
@@ -760,6 +771,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         if self._busy or self._writing:
             return
         if self.page == "power":
+            return
+        if self.switch and self.page in ("switch", "write"):    # 切替の道: 書く頁のひとつ前は、切替の頁
+            if self.page == "write":
+                self._go(MP.first(False, switch=True))
             return
         if self.page == "prog":                      # パラメータを書いたあとは、もどれない（書き終わっている）
             if self.params_skipped and not self.prog_sent:
@@ -845,11 +860,16 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self._render()
                 return
             self._go("write")
+        elif self.page == "switch":
+            self._do_switch_backup()
         elif self.page == "write":
             self._do_write()
         elif self.page == "power":
             if self._checked and self._checked["all_ok"]:
-                self._enter_prog()
+                if self.switch:
+                    self._sw_origin_keep()
+                else:
+                    self._enter_prog()
             else:
                 self._do_check()
         elif self.page == "mparams":
@@ -972,7 +992,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog")
                                   and not (getattr(self, "_how_first_on", False)
                                            and (self.page == "how" or (self.page == "order" and getattr(self, "_how_pre", "") in ("drive", "other")))))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
-        self.b_prev.setVisible((self.page in BACK and not (self.page == "how" and getattr(self, "_how_first_on", False)))
+        self.b_prev.setVisible((self.page == "write" and bool(self.switch)) or (self.page in BACK and not (self.page == "how" and getattr(self, "_how_first_on", False)))
                                or (self.page == "order" and getattr(self, "_how_first_on", False))
                                or (self.page == "prog" and self.params_skipped and not self.prog_sent))
         self.lbl_text.setVisible(True)
@@ -3087,9 +3107,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
         self._semi_notes()
-        for line in needs["lines"]:
+        for line in (needs["lines"][:1] if self.switch else needs["lines"]):
             self._lab(line, AMBER)
-        zl = self._zero_lines(job["items"])
+        if self.switch and needs["ref_axes"]:
+            self._lab("原点のビット（N1815 の APZ）は 0 になります。決め直すかは、読み戻しのあとで選びます（基本は決め直さない）。", AMBER)
+        zl = "" if self.switch else self._zero_lines(job["items"])
         if zl:
             self._lab(zl, GREY)
         from . import focas_ops
@@ -3133,6 +3155,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
                       "全部を書き直します（書き終わった項目は同じ値なので変わりません）。"
                       "元に戻したいときは、書く前の控えから戻せます。", AMBER)
+        if self.switch and self._outcome.get("state") == "stopped":   # 切替: 控えを取り直して、残りだけ書く
+            self._btn("控えを取り直して、残りを書く", lambda: self._go(MP.first(False, switch=True)), "back")
 
     @staticmethod
     def _zero_lines(items):
@@ -3152,6 +3176,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             return
         self._busy = True
         self._msg("書けるか確かめています…", AMBER)
+        st = self._msettings()
 
         def work():
             client = self.factory(self.settings)
@@ -3159,8 +3184,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 client.call("connect", {"host": self.job["host"], "port": self.job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
                                         "families": dict(self.settings.get("focas_families") or {})})
-                return M.run_trial(client, self.settings, self.job, ignore_unit=self.unit,
-                                   save=lambda s: self.env.get("save_settings") and self.env["save_settings"](),
+                return M.run_trial(client, st, self.job, ignore_unit=self.unit, save=self._sw_save_verified,
                                    log_path=self._log_path())
             finally:
                 try:
@@ -3183,6 +3207,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._busy = self._writing = True
         self.b_main.setEnabled(False)
         self._msg("書いています…（終わるまで機械にさわらないでください）", AMBER)
+        self._sw_write_started()
+        st = self._msettings()
 
         def work():
             client = self.factory(self.settings)
@@ -3190,7 +3216,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 client.call("connect", {"host": self.job["host"], "port": self.job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
                                         "families": dict(self.settings.get("focas_families") or {})})
-                return M.run_write(client, self.settings, self.job, ignore_unit=self.unit, log_path=self._log_path(),
+                return M.run_write(client, st, self.job, ignore_unit=self.unit, log_path=self._log_path(),
                                    on_item=lambda i, it: self.progress_sig.emit(f"{i + 1}/{len(self.job['items'])} N{it['no']:05d}"))
             finally:
                 try:
@@ -3203,6 +3229,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             if not isinstance(res, dict) or "__error__" in res:
                 res = {"state": "stopped", "text": "書込が止まりました: " + str((res or {}).get("__error__")), "res": None}
             self._outcome = res
+            self._sw_write_ended(res["state"])
             if res["state"] == "protected":
                 self.trial_ok = False
             if res["state"] == "done":
@@ -3249,6 +3276,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._set_bands(self._battery_bands(M.split_alarms(ck["alarms"], self.settings, self.unit)[0]))
         self.b_main.setText("次へ ▶" if ck["all_ok"] else "もう一度確かめる")
         self.b_main.setEnabled(True)
+        if ck["all_ok"] and self.switch:
+            self._sw_power_extra(ck)
+        elif ck["all_ok"] and self._sw_ready_note:
+            self._lab(self._sw_ready_note, GREENB)
         bad = [r["no"] for r in ck["rows"] if not r["ok"]]
         if bad:                                          # 読み戻しが違う: 違う所だけ書き直す道（洗い出し D10）
             self._btn(f"違う項目だけ、もう一度書く（{len(bad)} 件）", lambda: self._rewrite_only(bad), "back")
@@ -3276,6 +3307,11 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 res = {"ok": False, "error": str((res or {}).get("__error__")), "rows": [], "alarms": []}
             res["all_ok"] = bool(res["ok"] and res["rows"] and all(r["ok"] for r in res["rows"]))
             self._checked = res
+            if res["all_ok"]:
+                if self.switch:
+                    self._sw_checked_ok(res["rows"])
+                else:
+                    self._prepare_switch()
             self._render()
         self._spawn(lambda: M.check_step(self.settings, self.factory, self.job), done)
 
@@ -3367,6 +3403,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._render()
 
     def _prog_make_plan(self):
+        ready = self._sw_prog_plan()                     # 切替: 前もって用意した CARTO のプログラム
+        if ready is not None:
+            self.prog_plan = ready
+            return
         try:
             kinds_of_products = [p["kind"] for p in self.products]
             tilt_now = self._prog_tilt if self._prog_tilt is not None else WP.decide_kind(kinds_of_products)[0]
@@ -3576,6 +3616,8 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
         self._busy = True
         self._prog_error = ""
         self._render()
+        st = self._msettings()
+        allowed = M.prog_allowed(st, self.unit)
 
         def done(res):
             self._busy = False
@@ -3586,7 +3628,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
                 self.prog_rd = res
             self._render()
         self._spawn(self._prog_client_work(lambda c: M.prog_read(
-            c, self.settings, plan, host=host, port=port, unit=self.unit, controllers_list=self.planner.controllers(),
+            c, self.settings, plan, host=host, port=port, unit=self.unit, controllers_list=self.planner.controllers(), allowed=allowed,
             progress=lambda d, t, n: self.progress_sig.emit(f"元の値の控え {d}/{t}: {n}"), root=self.env.get("backup_root"),
             full_folder=str(((self.job_full or self.job or {}).get("backup_folder")) or ""))), done)
 
@@ -3610,7 +3652,9 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             else:
                 self.prog_rd = res
             self._render()
-        self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit)), done)
+        allowed = M.prog_allowed(self._msettings(), self.unit)
+        self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
+                                                                    allowed=allowed)), done)
 
     def _prog_open_cleanup(self, items):
         """古い測定プログラムの片付け（消すのは人が選んで確かめたものだけ）。"""
@@ -3755,8 +3799,9 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             self.prog_results = {it["number"]: it for it in res["items"]}
             self._prog_log(res)
             self._render()
+        allowed = M.prog_allowed(self._msettings(), self.unit)
         self._spawn(self._prog_client_work(lambda c: M.prog_send(
-            c, self.settings, plan, rd, host=host, port=port, unit=self.unit, overwrite_numbers=ow,
+            c, self.settings, plan, rd, host=host, port=port, unit=self.unit, overwrite_numbers=ow, allowed=allowed,
             progress=lambda i, t, n: self.progress_sig.emit(f"{i}/{t} {n}"))), done)
 
     def _prog_log(self, res):
@@ -3829,7 +3874,10 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             return
         self.lbl_text.setText("送るのは " + "・".join(f"O{n:04d}" for n in nums) + "（型式 " + (self._model() or "-") + "）。"
                               "書く前に、機械の今の中身は控えます。")
-        if not self.prog_sent:                         # 送る前に中身をその場で変える（2026-12-12 利用者）
+        if plan.get("carto") and not self.prog_sent:
+            self._lab("前もって用意した CARTO の測定プログラムを送ります。", GREENB)
+            self._btn("今までの測定プログラムを送る", self._sw_use_normal_prog, "back")
+        if not self.prog_sent and not plan.get("carto"):     # 送る前に中身をその場で変える（2026-12-12 利用者）
             self._btn("カスタマイズ…（範囲・刻み・振り・待ち時間・途中の一時停止 M00 を変える）", self._prog_customize, "back")
         for line in self._prog_custom_lines():
             self._lab(line, AMBER)
@@ -3888,7 +3936,7 @@ class MachineInPanel(ManualPagesMixin, QtWidgets.QWidget):
             else:
                 self._lab("プログラムは、非常停止をもどした状態で送ります（機械の運転はしません）。", GREY)
                 self.b_main.setEnabled(not self._busy)
-            left = M.prog_leftovers(self.prog_plan, rd)
+            left = [] if plan.get("carto") else M.prog_leftovers(self.prog_plan, rd)
             if left:                             # 機械に増えた古いもの（2026-12-05 利用者）
                 self._btn(f"前にアプリが作った古いプログラムを片付ける（{len(left)}本）…",
                           lambda: self._prog_open_cleanup(left), "fallback")

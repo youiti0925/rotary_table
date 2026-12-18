@@ -13,7 +13,7 @@ from . import easy_art, easy_flow, easy_switch as ES
 from . import renzoku as RZ
 from .easy_flow import STEPS, INDEX
 
-RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False,
+RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False, rz_seiban="",
                     rz_return_answered=False, rz_first=None, rz_first_user=False, rz_semi=False, rz_choice=None,
                     rz_machine=None, rz_machine_note="", rz_prev_model="")
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"
@@ -40,7 +40,13 @@ class RenzokuMixin:
             settings = env.get("settings") or self.host.settings
             root = ES.root_of(settings, env.get("switch_root") or env.get("backup_root"))
             model = self.host.e_model.text().strip()
-            paths = ES.find(root, model, stage, str(self.ctx.get("unit") or "")) if model else []
+            seiban = str(self.ctx.get("rz_seiban") or "")              # この1台で「機械に入れる」に入れた伝票番号
+            if not model or not seiban:
+                return None
+            tilt = bool(self.host.is_tilt())                           # 今測る方（2軸: 測らない軸の記録は拾わない）
+            axes = {a for k, a in (self.ctx.get("axes") or []) if (k == "傾斜") == tilt and a}
+            paths = ES.find(root, model, stage, str(self.ctx.get("unit") or ""), tilt=tilt,
+                            axis=axes.pop() if len(axes) == 1 else "", seiban=seiban)
             return {"to": stage, "paths": paths} if paths else None
         except Exception:
             return None

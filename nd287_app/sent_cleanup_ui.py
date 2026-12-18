@@ -42,8 +42,22 @@ def _wait(fn):
     return th.out
 
 
+_open = False                                     # 片付けの途中（どの入口から押しても、二重には始めない）
+
+
 def open_cleanup(parent, settings, *, factory=None, run=_wait, show=None):
     """控えを取って一覧を出す。消すのは、一覧の窓で人が［消す］を押して確かめたものだけ。戻り値は窓（出さなければ None）。"""
+    global _open
+    if _open:
+        return None
+    _open = True
+    try:
+        return _open_cleanup(parent, settings, factory, run, show)
+    finally:
+        _open = False
+
+
+def _open_cleanup(parent, settings, factory, run, show):
     rows = SP.pending(settings)
     if not rows:
         return None

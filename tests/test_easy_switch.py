@@ -156,6 +156,77 @@ class TestSwitchFlow(PanelFlow):
         rec = self.record()
         self.assertEqual((rec["origin"], rec["ds0300_own"]), ("redo", False))
 
+    def test_keep_is_refused_when_another_axis_has_ds0300(self):
+        """2: 読み戻しの道（もう切替後）でも、別の軸の DS0300 は無視にしない。"""
+        self.first_full()
+        for no, v in SEMI.items():
+            self.lib.m.set_param(no, "A3", v)
+        self.lib.m.alarms = [(300, 10, 1, "APC ALARM: NEED REF RETURN")]      # X軸
+        p = self.switch_panel()
+        p._main()
+        self.assertEqual(p.page, "power")
+        p._main()
+        self.assertTrue(p._checked["all_ok"])
+        self.assertFalse(p.b_main.isEnabled())
+        p._main()
+        self.assertEqual(p.page, "power")
+        self.assertFalse(p._sw_ds0300)
+        self.assertIs(p._msettings(), p.settings)
+
+    def test_keep_is_refused_for_ds0300_after_writing_when_another_axis_joins(self):
+        self.first_full()
+        p = self.switch_panel()
+        p._main()
+        p._do_trial()
+        self.lib.sc["write_alarms"] = {1815: [list(DS300_Z), [300, 10, 1, "APC ALARM: NEED REF RETURN"]]}
+        p._do_write()
+        self.assertEqual(p.page, "power", p._outcome)
+        p._main()
+        p._main()
+        self.assertEqual(p.page, "power")
+        self.assertFalse(self.record()["ds0300_own"])
+
+    def test_own_flag_is_dropped_once_no_ds0300_is_read(self):
+        """3: アラームを読んで DS0300 が無ければ、印を下ろす（次の伝票の用意へ持ち越さない）。"""
+        self.first_full()
+        path = Path(self.records()[0])
+        ES.save(path, dict(ES.load(path), ds0300_own=True))
+        self.first_full_again = self.panel()
+        self.first_full_again._sw_note_alarms(ES.load(path)["cnc_id"], None)       # 読めなかった: そのまま
+        self.assertTrue(ES.load(path)["ds0300_own"])
+        self.first_full_again._sw_note_alarms(ES.load(path)["cnc_id"], [{"code": "DS0300", "axis": 3}])
+        self.assertTrue(ES.load(path)["ds0300_own"])
+        p = self.panel()                                                        # ふつうの道で機械を読む
+        self.to_decide(p, choose=False)
+        self.assertFalse(ES.load(path)["ds0300_own"])
+
+    def test_full_values_from_previous_product_are_not_prepared(self):
+        """1: セミを先に書くとき、前の製品のフルの値が機械に残っていても、それを用意しない。"""
+        prev = dict(FULL)
+        prev.update({1821: "36000", 2024: "55", 2084: "7", 2085: "13"})
+        for no, v in prev.items():
+            self.lib.m.set_param(no, "A3", v)
+        p = self.panel()
+        self.to_decide(p)
+        p._main()
+        self.write_and_read(p)
+        self.assertEqual(self.records("full"), [])
+        self.assertEqual(list((self.work / "控え" / ES.FOLDER).glob("*.json")), [])
+        for text in ("食い違います", "N01821", "36000", "45000"):
+            self.assertIn(text, self.texts(p))
+
+    def test_full_values_come_from_the_product_when_there_is_no_full_backup(self):
+        for no, v in SEMI.items():                                    # 機械は前からセミ: フルの控えが無い
+            self.lib.m.set_param(no, "A3", v)
+        p = self.panel()
+        self.to_decide(p)
+        p._main()
+        self.write_and_read(p)
+        rec = self.record()
+        for no, v in rec["values"]["full"].items():
+            self.assertEqual(v, FULL[int(no)], no)
+        self.assertEqual(rec["full_backup"], "")
+
     def test_ds0300_of_another_axis_is_not_own(self):
         rec = {"cnc_id": "a", "ds0300_own": True}
         al = [{"code": "DS0300", "axis": 3}, {"code": "DS0300", "axis": 1}]
@@ -392,10 +463,11 @@ class TestRenzokuHook(PanelFlow):
         x.host = type("H", (), {})()
         x.host.settings = dict(self.settings, focas_backup_dir=str(self.work / "控え"))
         x.host.e_model = type("E", (), {"text": lambda s: "RTV-510,WA"})()
+        x.host.is_tilt = lambda: False
         stages = [{"stage": RZ.STAGE_FULL, "kind": "", "what": "", "ck": "division", "label": "フル"},
                   {"stage": RZ.STAGE_SEMI, "kind": "", "what": "", "ck": "division", "label": "セミ"}]
         x.rz = RZ.Run({"stages": stages}, "full", "full")
-        x.ctx = dict(unit="23", **ctx)
+        x.ctx = dict(dict(unit="23", rz_seiban="50014984"), **ctx)
         return x
 
     def test_switch_is_offered_only_when_ready(self):
@@ -410,6 +482,23 @@ class TestRenzokuHook(PanelFlow):
         x.rz.advance()
         self.assertEqual(x._rz_switch()["to"], "semi")
         self.assertIsNone(self.mixin(connect_both=True)._rz_switch(stage="semi"))
+
+    def test_only_the_measured_axis_and_the_current_order(self):
+        """4: 2軸の製品で、測らない軸の記録・別の伝票の記録は拾わない。決められないときは自動で選ばない。"""
+        self.first_full()
+        rot = self.record()
+        rot_path = Path(self.records()[0])
+        tilt_path = rot_path.with_name(rot_path.stem[:-1] + "4.json")
+        ES.save(tilt_path, dict(rot, kind="傾斜", axis="C", axis_no=4))          # 傾斜の軸の記録も置く
+        x = self.mixin()
+        self.assertEqual(x._rz_switch(stage="semi")["paths"], [str(rot_path)])
+        x.host.is_tilt = lambda: True
+        self.assertEqual(x._rz_switch(stage="semi")["paths"], [str(tilt_path)])
+        self.assertIsNone(self.mixin(rz_seiban="50099999")._rz_switch(stage="semi"))   # 別の伝票
+        self.assertIsNone(self.mixin(rz_seiban="")._rz_switch(stage="semi"))           # 伝票が分からない
+        ES.save(tilt_path, dict(rot, axis="C", axis_no=4))                             # 回転の記録が2軸分: 決められない
+        self.assertIsNone(self.mixin()._rz_switch(stage="semi"))
+        self.assertEqual(self.mixin(axes=[("回転", "Z")])._rz_switch(stage="semi")["paths"], [str(rot_path)])
 
 
 if __name__ == "__main__":

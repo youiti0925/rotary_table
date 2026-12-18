@@ -184,13 +184,43 @@ class TestHooks(Base):
         d._sent_box.close()
         self.assertTrue(self.on_machine(7901))
 
+    def test_cleanup_cannot_start_twice(self):
+        """5: 片付けの途中（控えを取っている間）は、もう一度始められない。"""
+        from nd287_app.easy_mode import EasyModeDialog as Easy
+        self.send(7900)
+        seen = []
+
+        def run(fn):
+            seen.append(UI.open_cleanup(None, self.settings, factory=self.factory, run=lambda f: f(),
+                                        show=lambda d: seen.append("二重")))
+            return fn()
+        UI.open_cleanup(None, self.settings, factory=self.factory, run=run, show=lambda d: None)
+        self.assertEqual(seen, [None])
+        button = QtWidgets.QPushButton()
+        calls = []
+        x = type("X", (), {})()
+        x._extra_widgets = {"sent_cleanup": button}
+        x._enter = lambda i: None
+        x.i = 0
+        original = UI.open_cleanup
+
+        def fake(parent, settings, **kw):
+            calls.append(button.isEnabled())
+            Easy._open_sent_cleanup(x, settings)                  # 途中でもう一度押す
+        UI.open_cleanup = fake
+        try:
+            Easy._open_sent_cleanup(x, self.settings)
+        finally:
+            UI.open_cleanup = original
+        self.assertEqual(calls, [False])
+
     def test_easy_finish_page_offers_a_button(self):
         from nd287_app.easy_mode import EasyModeDialog as Easy
         made = []
         x = type("X", (), {})()
         x.host = type("H", (), {"settings": self.settings})()
         x._extra_widgets = {}
-        x._act_button = lambda text, slot: made.append(text) or text
+        x._act_button = lambda text, slot: made.append(text) or QtWidgets.QPushButton(text)
         Easy._finish_sent_cleanup(x)
         self.assertEqual(made, [])
         self.send(7900)

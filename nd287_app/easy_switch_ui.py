@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import time
+
 from . import easy_art, easy_flow, easy_switch as ES, fanuc_param, focas_find, focas_ops, wizard_probe
 from . import experiment_ops, focas_client, switchbot
 from . import easy_machine_in as M
@@ -49,8 +51,11 @@ class SwitchMixin:
         rec = self._sw_rec
         if not self._sw_wrote:
             return "DS0300 が出ていますが、この切替をこのアプリが書いた記録がありません。決め直さないでは進めません。"
-        if not ES.ds0300_is_own(dict(rec, ds0300_own=True), rec.get("cnc_id"), alarms, int(rec["axis_no"])):
+        now = ES.ds0300_print(alarms)
+        if not ES.ds0300_is_own(dict(rec, ds0300_own=True, ds0300_print=now), rec.get("cnc_id"), alarms, int(rec["axis_no"])):
             return f"DS0300 が {rec.get('axis')}軸のほかの軸にも出ています。決め直さないでは進めません。その軸の原点を確かめてください。"
+        if rec.get("ds0300_seen") and now != [list(x) for x in rec["ds0300_seen"]]:
+            return "書いた直後とは別のアラームになっています。決め直さないでは進めません。原点を確かめてください。"
         return ""
 
     def _sw_save(self):
@@ -215,6 +220,15 @@ class SwitchMixin:
         if not has:
             rec["ds0300_own"] = False
         own = has and ES.ds0300_is_own(rec, cnc, alarms, n, loop_now, to)
+        if has and not own and rec.get("ds0300_own"):
+            why = ("別のアラーム（DS0300）が出ています。前の切替の直後に読んだものと一致しません。" if rec.get("ds0300_print")
+                   else "DS0300 が前の切替で出たものか、確かめられません（直後に読んだ控えがありません）。")
+            raise M.EasyError(why + "原点を決め直すか、今までの画面で確かめてください")
+        if own and not self._sw_ask(
+                f"DS0300（原点を決め直して）が出ています。{rec.get('ds0300_at') or rec.get('when') or '前'} の切替で出したものですか？\n\n"
+                "そのあとに、原点復帰・電池の交換・モータや検出器の付け外しをしていたら「いいえ」を押してください。\n"
+                "（機械のアラームからは、同じ軸の別の原因と見分けられません）"):
+            raise M.EasyError("別のアラーム（DS0300）かもしれないので、書きません。原点を決め直すか、今までの画面で確かめてください")
         if has and not own and step == "write":
             raise M.EasyError("DS0300（原点を決め直して）が出ています。この切替で出たという記録が無いので、書きません。"
                               "原点を決め直すか、今までの画面で確かめてください")
@@ -229,6 +243,7 @@ class SwitchMixin:
         self.trial_ok, self._outcome, self._checked = False, {}, None
         needs = M.write_needs(job["items"])
         self.power_needed, self.ref_axes = needs["power_cycle"], []
+        rec.pop("ds0300_seen", None)
         rec.update(to_stage=to, host=res["host"], port=res["port"], step=step,
                    write_state=("done" if wrote else "") if step == "readback" else
                    (rec.get("write_state") if self._sw_partial and wrote else ""))
@@ -353,6 +368,9 @@ class SwitchMixin:
         """読み戻しが合ったあと: 原点を決め直すかの選び（既定は決め直さない）。"""
         has = ES.has_ds0300(ck.get("alarms"))
         self.b_main.setText("決め直さないで進む ▶")
+        if has and self._sw_wrote and not self._sw_rec.get("ds0300_seen"):
+            self._sw_rec["ds0300_seen"] = ES.ds0300_print(ck.get("alarms"))   # 書いて読み戻した直後の控え
+            self._sw_save()
         block = self._sw_keep_block(ck.get("alarms"))
         if block:
             self.b_main.setEnabled(False)
@@ -407,7 +425,8 @@ class SwitchMixin:
             self._msg(block, RED)
             return
         self._sw_ds0300 = ES.has_ds0300(alarms)
-        self._sw_rec.update(origin="keep", ds0300_own=self._sw_ds0300, write_state="done", step="prog")
+        self._sw_rec.update(origin="keep", ds0300_own=self._sw_ds0300, write_state="done", step="prog",
+                            ds0300_print=ES.ds0300_print(alarms), ds0300_at=time.strftime("%Y-%m-%d %H:%M"))
         self.ref_axes = []
         self._sw_save()
         self._enter_prog()
@@ -564,6 +583,7 @@ class SwitchMixin:
                "full_backup": ctx.get("full_backup", old.get("full_backup") or ""),
                "write_state": "", "origin": old.get("origin") or "",
                "ds0300_own": bool(old.get("ds0300_own")) and ES.has_ds0300((self._checked or {}).get("alarms")),
+               "ds0300_print": old.get("ds0300_print") or [], "ds0300_at": old.get("ds0300_at") or "",
                "to_stage": want, "step": "ready", "programs": dict(old.get("programs") or {}), "v": ES.VERSION}
         if not ES.ready(rec, want):
             return

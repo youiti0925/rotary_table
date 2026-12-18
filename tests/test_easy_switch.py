@@ -94,6 +94,64 @@ class PanelFlow(SwitchBase):
         self.assertEqual(self.now7(), FULL)
         return p
 
+    def panel(self, **extra):
+        p = super().panel(**extra)
+        self.asked = []
+        p._sw_ask = lambda text: self.asked.append(text) or True
+        return p
+
+    def kept_full_to_semi(self):
+        """フル→セミに切り替えて「決め直さない」で進んだ状態（DS0300 は出たまま）。"""
+        self.first_full()
+        p = self.switch_panel("semi")
+        p._main()
+        self.write_and_read(p, ds0300=True)
+        p._main()
+        self.assertTrue(self.record()["ds0300_own"])
+        self.assertTrue(self.record()["ds0300_print"])
+
+    def assert_back_is_stopped(self, word):
+        w = self.writes()
+        q = self.switch_panel("full")
+        q._main()
+        self.assertEqual(q.page, "switch")
+        self.assertIn(word, q._sw_error)
+        self.assertEqual(self.writes(), w)
+
+    def test_same_alarm_is_own_after_the_person_confirms(self):
+        self.kept_full_to_semi()
+        q = self.switch_panel("full")
+        q._main()
+        self.assertEqual(q.page, "write", q._sw_error)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_same_axis_from_another_cause_is_not_own(self):
+        self.kept_full_to_semi()
+        self.lib.m.alarms = [(300, 10, 3, "APC ALARM: ANOTHER CAUSE")]
+        self.assert_back_is_stopped("別のアラーム")
+
+    def test_same_alarm_but_the_person_says_no(self):
+        self.kept_full_to_semi()
+        real = type(self).panel
+
+        def no(**extra):
+            p = real(self, **extra)
+            p._sw_ask = lambda text: False
+            return p
+        self.panel = no
+        self.assert_back_is_stopped("別のアラーム")
+
+    def test_another_axis_joining_is_not_own(self):
+        self.kept_full_to_semi()
+        self.lib.m.alarms = [DS300_Z, (300, 10, 1, "APC ALARM: NEED REF RETURN")]
+        self.assert_back_is_stopped("別のアラーム")
+
+    def test_no_record_of_the_alarm_cannot_be_confirmed(self):
+        self.kept_full_to_semi()
+        path = next((self.work / "控え" / ES.FOLDER).glob("*.json"))
+        ES.save(path, dict(ES.load(path), ds0300_print=[]))
+        self.assert_back_is_stopped("確かめられません")
+
     def switch_panel(self, to="semi", **extra):
         paths = self.records(to)
         self.assertTrue(paths, f"{to} の用意がありません")
@@ -228,8 +286,8 @@ class TestSwitchFlow(PanelFlow):
         self.assertEqual(rec["full_backup"], "")
 
     def test_ds0300_of_another_axis_is_not_own(self):
-        rec = {"cnc_id": "a", "ds0300_own": True}
         al = [{"code": "DS0300", "axis": 3}, {"code": "DS0300", "axis": 1}]
+        rec = {"cnc_id": "a", "ds0300_own": True, "ds0300_print": ES.ds0300_print(al[:1])}
         self.assertFalse(ES.ds0300_is_own(rec, "a", al, 3))
         self.assertTrue(ES.ds0300_is_own(rec, "a", al[:1], 3))
         self.assertFalse(ES.ds0300_is_own(rec, "b", al[:1], 3))

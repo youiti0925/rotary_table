@@ -297,6 +297,13 @@ def build_job(bk, t, settings, *, axis_no, seiban, unit, axis, host, port, to_st
 
 
 # ------------------------------------------------------------------ DS0300（自分の切替で出たもの）
+def ds0300_print(alarms):
+    """いま出ている DS0300 の控え（番号・種類・軸・文言）。機械のアラーム一覧には出た時刻も回数も無いので、これより細かくは見分けられない。"""
+    return sorted([str(a.get("code") or "").upper(), int(a.get("type") or 0), int(a.get("axis") or 0),
+                   str(a.get("message") or a.get("msg") or a.get("text") or "")]
+                  for a in alarms or [] if str(a.get("code") or "").upper() == DS0300)
+
+
 def ds0300_is_own(rec, cnc_id, alarms, axis_no, loop_now=None, to_stage=""):
     """いま出ている DS0300 が、自分の切替で出たものか。
     ・切替を最後まで書いて（write_state=done）「原点を決め直さない」を選んだ記録がある
@@ -309,7 +316,8 @@ def ds0300_is_own(rec, cnc_id, alarms, axis_no, loop_now=None, to_stage=""):
     if any(int(a.get("axis") or 0) != int(axis_no) for a in own):
         return False
     if rec.get("ds0300_own"):
-        return True
+        # 書いた直後に読んだものと同じときだけ。控えが無ければ確かめられないので、自分のものとしない
+        return bool(rec.get("ds0300_print")) and ds0300_print(alarms) == [list(x) for x in rec["ds0300_print"]]
     return bool(rec.get("write_state") in ("writing", "stopped") and rec.get("to_stage") == to_stage
                 and loop_now == to_stage)
 

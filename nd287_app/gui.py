@@ -16365,7 +16365,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.e_worm.setValue(p["worm_pitch"])
             self.e_range.setValue(p["worm_range"])
             self.e_start.setValue(p["worm_start"])
-            self._populate_order_list()
+            self._populate_order_list(["wheel_cw", "wheel_ccw"] if p.get("no_worm") else None)     # ウォームを測らない登録
             msgs.append(f"ホイール{p['wheel_pitch']:g}°刻み" + (f"（{p['_note']}）" if p.get("_note") else ""))
             self._kind_vs_list = None if tilt else self._compare_with_list(text, kind, p)
         if self.is_repeat() or self.is_combined():
@@ -16454,6 +16454,12 @@ class MainWindow(QtWidgets.QMainWindow):
         vals = self.easy_cond_get()
         rep_on = self.is_repeat() or self.is_combined()
         rec = KR.screen_row(tilt, vals, division=not self.is_repeat(), repeat=rep_on)
+        model, kind = self.e_model.text().strip(), self.chosen_kind()
+        if tilt and model and kind:                       # ウォームを測らない登録: ウォームの欄は比べない・書かない
+            cur, _p, _e = KR.resolve(self.kind_table, model, True, kind, self.measure_scale)
+            if cur is not None and KR.K.params(cur, True).get("no_worm"):
+                for k in ("ウォーム刻み", "ウォーム範囲", "ウォーム開始"):
+                    rec.pop(k, None)
         if self.measure_scale:
             rec[KR.K.VARIANT] = self.measure_scale        # 選んでいる特殊な条件の行に書く（標準の行は触らない）
         return rec
@@ -18410,8 +18416,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 cond.append(f"ホイール: 1周を {self.e_wheel.value():g}° ごと")
             wn = next((n for label, n in rows if "ウォーム" in label), None)
             from . import masters as _MS
-            cond.append(_MS.worm_text(self.e_start.value(), self.e_range.value(), self.e_worm.value(), wn))
+            if wn is not None:                                   # ウォームを測らないときは、条件にも規格にも出さない
+                cond.append(_MS.worm_text(self.e_start.value(), self.e_range.value(), self.e_worm.value(), wn))
             for grp, name in (("wheel", "傾斜" if tilt_names else "ホイール"), ("worm", "ウォーム")):
+                if grp == "worm" and wn is None:
+                    continue
                 parts = [f"{label} {self._spec_text(grp, kind)}" for kind, label in
                          (("single", "単一誤差"), ("adjacent", "隣接誤差"), ("slope", "傾き")) if self._spec_limit(grp, kind)]
                 if parts:

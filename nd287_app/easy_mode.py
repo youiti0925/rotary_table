@@ -2224,8 +2224,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     DRIVE_KIND = "セミ・駆動装置"
 
     def _drop_drive(self, st):
-        """最初の問いで社内の号機（製品／仮モーター）と答えたら、測定の種類に「駆動装置」は出さない（駆動装置は最初の問いだけで決める）。"""
-        if self.ctx.get("how_choice") not in ("unit", "temp") or not isinstance(st, dict):
+        """最初の問いで社内の号機（製品／仮モーター）と答えたら、測定の種類に「駆動装置」は出さない（駆動装置は最初の問いだけで決める）。
+        型式に種類の登録があって、そこに駆動装置が無いときも出さない（今回使わない選びを並べない。2026-12-18）。"""
+        how = self.ctx.get("how_choice")
+        if not isinstance(st, dict) or how == "drive":
+            return st
+        registered = [k.get("kind") for k in st.get("kinds") or []]
+        unused = bool(registered) and self.DRIVE_KIND not in registered and st.get("chosen") != self.DRIVE_KIND
+        if how not in ("unit", "temp") and not unused:
             return st
         st = dict(st)
         for key in ("kinds", "all"):

@@ -1423,8 +1423,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         choices = list(KC.KINDS)
         if detector == "semi":
             choices = [k for k in choices if k in KR.SEMI_KINDS]
-        if getattr(self, "_how_touched", False) \
-                and getattr(self, "_how_pre", "") in ("unit", "temp"):
+        unused = bool(kinds) and "セミ・駆動装置" not in kinds and kind != "セミ・駆動装置"     # 登録のある型式は、登録に無い駆動装置を出さない
+        if getattr(self, "_how_pre", "") != "drive" and (unused or (getattr(self, "_how_touched", False)
+                and getattr(self, "_how_pre", "") in ("unit", "temp"))):
             choices = [k for k in choices if k != "セミ・駆動装置"]     # 駆動装置は最初の問いだけで決める
         chosen = kind
         fn = self.env.get("chosen_kind_fn")
@@ -1505,6 +1506,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                       "フルクロで測るときは、機械がフルクロになっていれば、機械とつながった画面で"
                       "「パラメータは書かない（測定プログラムだけ送る）」を選びます。"
                       "フルクロの製品データ（別の伝票番号）があれば、上でその番号を入れ直します。", AMBER)
+            self._lab("フルクロは、別置のスケールを差した口を、機械の FSSB 画面で軸に割り当てておく必要があります（回転軸・傾斜軸とも）。"
+                      "MDI にして［SYSTEM］→ 続きキー（▶）→［FSSB］→ 軸設定の M1 に、差した口の番号（1〜4）を入れます。"
+                      "入れたら［SETTING］を押して、電源を入れ直します。", "color:#5A6876; font-size:13px;")
         axis_ja = "傾斜" if cs["tilt"] else "回転"
         no_semi = any(o.get("full") and o.get("kind") == axis_ja and o.get("stop") for o in (self.semi_opts or []))   # セミクロにできない製品
         if (chosen == "フル・スケール付き" or cs.get("detector") == "full") and self.env.get("cond_flow") and not no_semi:

@@ -290,6 +290,8 @@ def params(rec, tilt):
     out["_note"] = note
     out["_ok"] = pitch is not None and not bad
     out["_bad"] = bad
+    # 傾斜で、登録のメモに「ウォームを測らない」とある行（特別なスケール。2026-12-18 利用者）。欄が空なだけの行は今までどおり初めの値で測る
+    out["no_worm"] = bool(tilt) and "ウォームを測らない" in str(rec.get("メモ") or "")
     return out
 
 

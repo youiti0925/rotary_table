@@ -364,7 +364,7 @@ def _generate(div, rep, cfg, *, tilt, include_division, include_repeat, title):
     return fanuc.generate(
         cfg, rotary=not tilt, title=title,
         wheel_pitch=p.get("wheel_pitch") or 10.0, wheel_start=p.get("wheel_start", 0.0),
-        wheel_end=p.get("wheel_end", 360.0), worm_pitch=p.get("worm_pitch") or 0.0,
+        wheel_end=p.get("wheel_end", 360.0), worm_pitch=0.0 if p.get("no_worm") else (p.get("worm_pitch") or 0.0),
         worm_range=p.get("worm_range") or 0.0, worm_start=p.get("worm_start", 0.0),
         blocks=list(blocks or []), repeats=int(repeats or 0),
         include_division=bool(include_division),
@@ -380,6 +380,8 @@ def summarize(number, *, tilt, params, rep, include_division, include_repeat, re
         n = int((params.get("wheel_end", 360.0) - params.get("wheel_start", 0.0)) / pitch + 1e-9) + 1       # 端数は切り捨て（0〜90を12°ごと → 0〜84の8点）
         parts.append(f"{kind} {pitch:g}°ごとに {n}点を（行きと帰りで）測って")
         wp, wr = params.get("worm_pitch") or 0.0, params.get("worm_range") or 0.0
+        if params.get("no_worm"):
+            wp = 0.0
         if wp and wr:
             parts.append(f"ウォームを {wp:g}°ごとに {round(wr / wp) + 1}点測って")
     if include_repeat and rep:

@@ -147,3 +147,30 @@ class KeepModelSuffix(unittest.TestCase):
                   statusBar=lambda: NS(showMessage=lambda *a: None))
         gui.MainWindow._apply_wizard_handoff(host, {"model": "RTT-457", "steps": [{"mode": "回転分割"}]})
         self.assertEqual(seen, [])
+
+
+class NoWorm(unittest.TestCase):
+    def test_memo_row_measures_the_wheel_only(self):
+        from nd287_app import kind_conditions as K, fanuc
+        rec = {"型式": "X", "開始角度": -110, "終了角度": 110, "刻み": 10, "メモ": "このスケールはウォームを測らない"}
+        p = K.params(rec, True)
+        self.assertTrue(p["no_worm"])
+        self.assertFalse(K.params(dict(rec, **{"メモ": ""}), True)["no_worm"])
+        text = fanuc.generate(fanuc.FanucConfig(), rotary=False, wheel_pitch=10, wheel_start=-110, wheel_end=110,
+                              worm_pitch=0.0 if p["no_worm"] else p["worm_pitch"], worm_range=p["worm_range"],
+                              include_repeat=False)
+        self.assertNotIn("WORM", text)
+        self.assertIn("WHEEL CW", text)
+
+
+class DriveChoice(unittest.TestCase):
+    def test_hidden_when_the_model_has_no_drive_row(self):
+        from nd287_app import easy_mode as E
+        cls = next(c for c in vars(E).values() if isinstance(c, type) and "_drop_drive" in vars(c))
+        me = type("M", (), {"ctx": {}, "DRIVE_KIND": "セミ・駆動装置"})()
+        allk = [{"kind": k} for k in ("セミ・モーター", "セミ・駆動装置", "フル・スケール付き")]
+        st = {"kinds": [allk[0], allk[2]], "all": allk, "chosen": ""}
+        self.assertEqual(len(cls._drop_drive(me, st)["all"]), 2)
+        self.assertEqual(len(cls._drop_drive(me, dict(st, kinds=[]))["all"]), 3)      # 登録の無い型式は今までどおり
+        me.ctx = {"how_choice": "drive"}
+        self.assertEqual(len(cls._drop_drive(me, st)["all"]), 3)

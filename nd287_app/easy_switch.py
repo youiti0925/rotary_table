@@ -136,18 +136,43 @@ def ready(rec, to_stage):
     return LOOP_NO in t and is_switch({LOOP_NO: t[LOOP_NO]["from"]}, {LOOP_NO: t[LOOP_NO]["to"]})
 
 
-def find(root, model, to_stage, unit=""):
-    """型式（と号機）が同じで、to_stage への用意が揃った記録の場所（新しい順）。機械の番号は、つないでから確かめる。"""
+def find(root, model, to_stage, unit="", *, tilt=None, axis="", seiban=None):
+    """型式（と号機）が同じで、to_stage への用意が揃った記録の場所（新しい順）。機械の番号は、つないでから確かめる。
+    tilt・axis・seiban を渡すと、今測る方（傾斜か回転か・軸）と今の伝票の記録だけ。軸が1つに決まらないときは [] （自動では選ばない）。"""
     out = []
     try:
         for p in (Path(root) / FOLDER).glob("*.json"):
             rec = load(p)
             if rec and str(rec.get("model") or "") == str(model or "") and ready(rec, to_stage) \
-                    and (not unit or str(rec.get("unit") or "") == str(unit)):
-                out.append((str(rec.get("when") or ""), str(p)))
+                    and (not unit or str(rec.get("unit") or "") == str(unit)) \
+                    and (tilt is None or (str(rec.get("kind") or "") == "傾斜") == bool(tilt)) \
+                    and (not axis or str(rec.get("axis") or "") == str(axis)) \
+                    and (seiban is None or str(rec.get("seiban") or "") == str(seiban)):
+                out.append((str(rec.get("when") or ""), str(p), int(rec["axis_no"])))
     except OSError:
         return []
-    return [p for _w, p in sorted(out, reverse=True)]
+    if len({n for _w, _p, n in out}) > 1:
+        return []
+    return [p for _w, p, _n in sorted(out, reverse=True)]
+
+
+def has_ds0300(alarms):
+    return any(str(a.get("code") or "").upper() == DS0300 for a in alarms or [])
+
+
+def clear_ds0300(root, cnc_id):
+    """この機械で DS0300 が出ていないと読めた: 「自分の切替の DS0300」の印を、その機械の記録すべてから下ろす。"""
+    try:
+        paths = list((Path(root) / FOLDER).glob("*.json"))
+    except OSError:
+        return
+    for p in paths:
+        rec = load(p)
+        if rec and cnc_id and rec.get("cnc_id") == cnc_id and rec.get("ds0300_own"):
+            try:
+                save(p, dict(rec, ds0300_own=False))
+            except OSError:
+                pass
 
 
 def targets_from_job(items, nums, label):

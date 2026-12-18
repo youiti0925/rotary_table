@@ -29,6 +29,28 @@ class SwitchMixin:
         self._sw_normal_prog = False     # 用意した CARTO のプログラムではなく、今までの測定プログラムを送る
         self._sw_partial = False
         self._sw_ready_note = ""
+        self._sw_ready_warn = ""         # 次の切替を用意しなかった理由（食い違いなど）
+        self._sw_wrote = False           # この切替を、このアプリが書いた（DS0300 を自分のものと言える）
+
+    def _sw_note_alarms(self, cnc_id, alarms):
+        """機械のアラームを読めて DS0300 が出ていなければ、「自分の切替の DS0300」の印をすべて下ろす。"""
+        if alarms is None or not cnc_id or ES.has_ds0300(alarms):
+            return
+        ES.clear_ds0300(self._sw_root(), cnc_id)
+        if self._sw_rec is not None and self._sw_rec.get("cnc_id") == cnc_id:
+            self._sw_rec["ds0300_own"] = False
+        self._sw_ds0300 = False
+
+    def _sw_keep_block(self, alarms):
+        """「決め直さないで進む」を通せない理由。通せるときは ""。"""
+        if not ES.has_ds0300(alarms):
+            return ""
+        rec = self._sw_rec
+        if not self._sw_wrote:
+            return "DS0300 が出ていますが、この切替をこのアプリが書いた記録がありません。決め直さないでは進めません。"
+        if not ES.ds0300_is_own(dict(rec, ds0300_own=True), rec.get("cnc_id"), alarms, int(rec["axis_no"])):
+            return f"DS0300 が {rec.get('axis')}軸のほかの軸にも出ています。決め直さないでは進めません。その軸の原点を確かめてください。"
+        return ""
 
     def _sw_save(self):
         if self._sw_rec is None or not self._sw_path:
@@ -108,7 +130,8 @@ class SwitchMixin:
                               "確かめます（読むだけです。まだ何も書きません）。")
         self.art.set_svg(easy_art.estop_press(False))
         t = ES.targets(rec, to)
-        self._lab(f"{rec.get('kind') or ''}・{rec.get('axis')}軸（型式 {rec.get('model') or '-'}）　前もって用意した {len(t)} 件",
+        self._lab(f"{rec.get('kind') or ''}・{rec.get('axis')}軸（型式 {rec.get('model') or '-'}・伝票番号 {rec.get('seiban') or '-'}）"
+                  f"　前もって用意した {len(t)} 件",
                   "color:#17212B; font-size:15px; font-weight:bold;")
         self._lab("\n".join(f"N{no:05d}　{v['from']} → {v['to']}" for no, v in t.items()), "font-size:13px;")
         for no in rec.get("review") or []:
@@ -169,6 +192,7 @@ class SwitchMixin:
     def _sw_checked(self, res, to, paths):
         bk, alarms = res["bk"], res["alarms"]
         cnc = bk["ident"].get("cnc_id")
+        self._sw_note_alarms(cnc, alarms)
         model = str(self._sw_rec.get("model") or "")
         picked = None
         for p in paths:
@@ -186,7 +210,7 @@ class SwitchMixin:
         if step == "stop":
             raise M.EasyError("／".join(checked[:4]))
         loop_now = ES.loop_of(fanuc_param.value_on_axis(bk["raw"], ES.LOOP_NO, n))
-        has = any(str(a.get("code") or "").upper() == ES.DS0300 for a in alarms)
+        has = ES.has_ds0300(alarms)
         if not has:
             rec["ds0300_own"] = False
         own = has and ES.ds0300_is_own(rec, cnc, alarms, n, loop_now, to)
@@ -198,6 +222,7 @@ class SwitchMixin:
                            host=res["host"], port=res["port"], to_stage=to, already=(step == "readback"))
         wrote = rec.get("write_state") in ("writing", "stopped", "done") and rec.get("to_stage") == to
         self._sw_ds0300 = bool(own)
+        self._sw_wrote = bool(wrote or own)
         self._sw_partial = checked == ["partial"]
         self.job, self.job_full, self._bk, self._bk_key = job, job, bk, None
         self.trial_ok, self._outcome, self._checked = False, {}, None
@@ -247,6 +272,7 @@ class SwitchMixin:
 
     def _sw_write_ended(self, state):
         if self.switch and self._sw_rec is not None:
+            self._sw_wrote = self._sw_wrote or state in ("done", "stopped")
             self._sw_rec["write_state"] = {"done": "done", "stopped": "stopped"}.get(state, getattr(self, "_sw_before", ""))
             self._sw_rec["step"] = "power" if state == "done" else "write"
             self._sw_save()
@@ -273,9 +299,13 @@ class SwitchMixin:
 
     def _sw_power_extra(self, ck):
         """読み戻しが合ったあと: 原点を決め直すかの選び（既定は決め直さない）。"""
-        has = any(str(a.get("code") or "").upper() == ES.DS0300 for a in ck.get("alarms") or [])
+        has = ES.has_ds0300(ck.get("alarms"))
         self.b_main.setText("決め直さないで進む ▶")
-        if has:
+        block = self._sw_keep_block(ck.get("alarms"))
+        if block:
+            self.b_main.setEnabled(False)
+            self._lab(block, RED)
+        elif has:
             self._lab("DS0300（原点を決め直して）が出ています。自分の切替で出たものなので、決め直さないで進むときは、"
                       "このアプリの次の書込・送信では止めません。", AMBER)
         axis = str(self._sw_rec.get("axis") or "")
@@ -307,19 +337,25 @@ class SwitchMixin:
                 self._render()
                 self._msg("機械を読めませんでした。もう一度押してください", RED)
                 return
-            if any(str(a.get("code") or "").upper() == ES.DS0300 for a in res.get("alarms") or []):
+            if ES.has_ds0300(res.get("alarms")):
                 self._render()
                 self._msg("まだ DS0300 が出ています。原点復帰が終わってから、もう一度押してください", RED)
                 return
-            self._sw_ds0300 = False
+            self._sw_note_alarms(job.get("cnc_id"), res.get("alarms") or [])
             self._sw_rec.update(origin="redo", ds0300_own=False, step="prog")
             self._sw_save()
             self._enter_prog()
         self._spawn(lambda: M.check_step(self.settings, self.factory, job), done)
 
     def _sw_origin_keep(self):
-        self._sw_ds0300 = True
-        self._sw_rec.update(origin="keep", ds0300_own=True, write_state="done", step="prog")
+        alarms = (self._checked or {}).get("alarms") or []
+        block = self._sw_keep_block(alarms)
+        if block:
+            self._render()
+            self._msg(block, RED)
+            return
+        self._sw_ds0300 = ES.has_ds0300(alarms)
+        self._sw_rec.update(origin="keep", ds0300_own=self._sw_ds0300, write_state="done", step="prog")
         self.ref_axes = []
         self._sw_save()
         self._enter_prog()
@@ -339,7 +375,7 @@ class SwitchMixin:
     # ---------------------------------------------------------------- 次の切替の用意（今までの道で書いて、読み戻しが合ったあと）
     def _prepare_switch(self):
         """次の切替の値を記録に用意する（機械には触らない）。用意できないときは何も書かない（今までの道のまま）。"""
-        self._sw_ready_note = ""
+        self._sw_ready_note, self._sw_ready_warn = "", ""
         try:
             job = self.job
             if self.switch or job is None or self.params_skipped or len(self.rows) != 1 or not self.rows[0].get("axis"):
@@ -362,10 +398,11 @@ class SwitchMixin:
             ctx = {"job": job, "bk": self._bk, "rows": [dict(r) for r in self.rows], "cur": cur, "want": want, "axis": axis,
                    "n": n, "raw": raw, "model": model, "path": path, "old": old, "seiban": self.seiban, "unit": self.unit,
                    "report": list(self.semi_report)}
-            if known:
-                self._sw_store(ctx, known, list((old or {}).get("review") or []))
-            elif cur == "semi":
+            if cur == "semi":                                   # 戻すフルの値は、いつも今回の製品データから作る
+                ctx["known"] = known
                 self._sw_from_semi(ctx)
+            elif known:
+                self._sw_store(ctx, known, list((old or {}).get("review") or []))
             else:
                 self._sw_from_full(ctx)
         except Exception:
@@ -383,28 +420,63 @@ class SwitchMixin:
         return wplan["items"], report
 
     def _sw_from_semi(self, ctx):
-        """いまセミ → フル: 前のフルの控えから。無ければ、製品データ（フル）の値。"""
+        """いまセミ → フル: 値は今回の製品データ（フル）から作ったもの。前の控えや前に確かめた値が食い違えば、用意しない。"""
         entry = next((e for e in ctx["report"] if e.get("applied")), None)
         nums = list((entry or {}).get("nums") or [])
         review = list((entry or {}).get("review") or [])
         if not nums:
             return
         n, cnc = ctx["n"], ctx["job"]["cnc_id"]
-        folder = str((ctx["old"] or {}).get("full_backup") or "")
+        vals, missing = {}, []
+        try:
+            plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[False], soft="skip")
+            kw = {"keep_motor": True} if any(r["motor"] == "temp" for r in ctx["rows"]) else {}
+            text = plan_fn(ctx["raw"], zero_scope="product", axis=None, **kw)["newtext"]
+            for no in nums:
+                v = fanuc_param.value_on_axis(text, no, n)
+                if v is None or not (entry.get("full") or {}).get(no):
+                    missing.append(no)
+                else:
+                    vals[no] = str(v)
+        except Exception as e:
+            self._sw_refuse(ctx, f"今回の製品データからフルクロの値を作れません（{e}）")
+            return
+        if missing or ES.loop_of(vals.get(ES.LOOP_NO)) != "full":
+            self._sw_refuse(ctx, "今回の製品データからフルクロの値を作れません（"
+                            + "・".join(f"N{no:05d}" for no in missing or [ES.LOOP_NO]) + "）")
+            return
+        # 見比べる元: 今回セミを書く前の控え（フルのとき）・前の控え・前に書いて確かめた値
         bk = ctx["bk"] or {}
+        sources, folder = [], ""
         if bk.get("folder") and ES.loop_of(fanuc_param.value_on_axis(bk["raw"], ES.LOOP_NO, n)) == "full":
-            folder = str(bk["folder"])                          # 今回セミを書く前の控えがフル
-        vals = None
-        if folder:
+            sources.append(("書く前の控え", str(bk["folder"])))
+        if (ctx["old"] or {}).get("full_backup"):
+            sources.append(("前の控え", str(ctx["old"]["full_backup"])))
+        found = []
+        for label, f in sources:
             try:
-                vals = ES.targets_from_backup(folder, nums, n, cnc)
+                got = ES.targets_from_backup(f, nums, n, cnc)
             except M.EasyError:
-                vals, folder = None, ""
-        if vals is None:
-            items, _r = self._sw_items(ctx, False)
-            vals = {no: v["to"] for no, v in ES.targets_from_job(items, nums, f"A{n}").items()}
+                continue                                        # 読めない控えは使わない
+            found.append((label, got))
+            folder = folder or f
+        if ctx.get("known"):
+            found.append(("前に確かめた値", ctx["known"]))
+        diffs = [f"N{no:05d}　{label} {got[no]}／製品 {vals[no]}"
+                 for label, got in found for no in nums if no in got and not ES.same(no, got[no], vals[no])]
+        if diffs:
+            self._sw_refuse(ctx, "フルクロの値が、今回の製品データと食い違います:\n" + "\n".join(diffs[:10]))
+            return
         ctx["full_backup"] = folder
         self._sw_store(ctx, vals, review)
+
+    def _sw_refuse(self, ctx, why):
+        """用意しない: 理由を画面に出し、同じ場所の前の記録も使わないようにする。"""
+        self._sw_ready_warn = why + "\nフルクロへの切り替えは用意していません（今までの画面で書いてください）。"
+        try:
+            ctx["path"].unlink()
+        except OSError:
+            pass
 
     def _sw_from_full(self, ctx):
         """いまフル → セミ: かんたん作成と同じ変換（同じ型式の組を探してから）。"""
@@ -438,7 +510,8 @@ class SwitchMixin:
                "values": {cur: verified[cur], want: {str(k): v for k, v in to_vals.items()}}, "verified": verified,
                "stage": cur, "review": [int(x) for x in review],
                "full_backup": ctx.get("full_backup", old.get("full_backup") or ""),
-               "write_state": "", "origin": old.get("origin") or "", "ds0300_own": bool(old.get("ds0300_own")),
+               "write_state": "", "origin": old.get("origin") or "",
+               "ds0300_own": bool(old.get("ds0300_own")) and ES.has_ds0300((self._checked or {}).get("alarms")),
                "to_stage": want, "step": "ready", "programs": dict(old.get("programs") or {}), "v": ES.VERSION}
         if not ES.ready(rec, want):
             return

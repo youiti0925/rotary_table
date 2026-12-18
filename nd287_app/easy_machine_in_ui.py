@@ -276,7 +276,8 @@ class Planner:
                 return None
             done = [c for c in r.get("changes") or [] if not c.get("unapplied")]      # 変えた番号（切替の用意に使う）
             e.update(applied=True, basis=M.semi_basis(r), nums=[int(c["num"]) for c in done],
-                     review=[int(c["num"]) for c in done if c.get("review")])
+                     review=[int(c["num"]) for c in done if c.get("review")],
+                     full={int(c["num"]): str(c.get("full") or "") for c in done})      # 製品のフルの値があるか
             return r
         w._semi_convert_file = conv
         w._semi_choice = lambda: True
@@ -714,6 +715,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 out["backup_folder"] = str(self._bk["folder"])
         except Exception:
             pass
+        if self.seiban:
+            out["seiban"] = str(self.seiban)
         if getattr(self, "_how_touched", False):            # 2軸の2回目（_how_first_on でない）も、引き継いだ答えを返す
             out["how_choice"] = getattr(self, "_how_pre", "")
         if getattr(self, "_dp_area", ""):
@@ -1048,6 +1051,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         """入ったときの、こっそり読み。つながっていなくても何も言わない。分かった号機は、一覧の ★ にだけ使う。"""
         if not isinstance(res, dict) or not res.get("ok"):
             return
+        self._sw_note_alarms((res.get("probe") or {}).get("cnc_id"), res.get("alarms"))
         try:
             self.planner.reload_controllers()
             self.known_units = [str(u) for u in M.identify(res["probe"], self.planner.controllers())["units"]]
@@ -1109,6 +1113,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _on_read(self, res):
         self._busy = False
         self.rd = res if isinstance(res, dict) and "ok" in res else {"ok": False, "error": str((res or {}).get("__error__"))}
+        if self.rd.get("ok"):
+            self._sw_note_alarms((self.rd.get("probe") or {}).get("cnc_id"), self.rd.get("alarms"))
         if self.rd["ok"]:
             self.planner.reload_controllers()
             self.idn = M.identify(self.rd["probe"], self.planner.controllers())
@@ -3281,6 +3287,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._sw_power_extra(ck)
         elif ck["all_ok"] and self._sw_ready_note:
             self._lab(self._sw_ready_note, GREENB)
+        elif ck["all_ok"] and self._sw_ready_warn:
+            self._lab(self._sw_ready_warn, AMBER)
         bad = [r["no"] for r in ck["rows"] if not r["ok"]]
         if bad:                                          # 読み戻しが違う: 違う所だけ書き直す道（洗い出し D10）
             self._btn(f"違う項目だけ、もう一度書く（{len(bad)} 件）", lambda: self._rewrite_only(bad), "back")
@@ -3308,6 +3316,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 res = {"ok": False, "error": str((res or {}).get("__error__")), "rows": [], "alarms": []}
             res["all_ok"] = bool(res["ok"] and res["rows"] and all(r["ok"] for r in res["rows"]))
             self._checked = res
+            if res["ok"]:
+                self._sw_note_alarms((self.job or {}).get("cnc_id"), res.get("alarms"))
             if res["all_ok"]:
                 if self.switch:
                     self._sw_checked_ok(res["rows"])

@@ -1324,10 +1324,20 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         b = self._act_button("送ったプログラムを消しますか…（非常停止を戻してから押します）",
                              lambda: self._open_sent_cleanup(settings))
+        b.setEnabled(not getattr(self, "_sent_busy", False))
         self._extra_widgets["sent_cleanup"] = b
 
     def _open_sent_cleanup(self, settings):
-        sent_cleanup_ui.open_cleanup(self, settings)
+        if getattr(self, "_sent_busy", False):              # 控えを取っている間の二度押し（画面は固まらないので押せてしまう）
+            return
+        self._sent_busy = True
+        b = self._extra_widgets.get("sent_cleanup")
+        if b is not None:
+            b.setEnabled(False)
+        try:
+            sent_cleanup_ui.open_cleanup(self, settings)
+        finally:
+            self._sent_busy = False
         self._enter(self.i)
 
     def _finish_register(self):
@@ -4298,6 +4308,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if res["backup_folder"] not in pb:
                 pb.append(res["backup_folder"])
         self._rz_after_wizard(res)
+        if res.get("seiban"):
+            self.ctx["rz_seiban"] = str(res["seiban"])
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
         self.ctx["connect_both"] = bool(res.get("connect_both"))   # 続けて再現性・もう片方を測るとき、同じつなぎ方で始める

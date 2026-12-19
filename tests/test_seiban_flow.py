@@ -272,7 +272,8 @@ class TestCapableControllers(unittest.TestCase):
         # 400V製品は400V号機(27/28)のみ。号機27は AV400V で 20A 軸あり
         got = S.capable_controllers(self.ctls, ["20A"], voltage="400V")
         units = {c.unit for c, _ in got}
-        self.assertEqual(units, {"27", "28"})
+        # 35号機は 400V、33・34号機は電圧が空欄（不明は外さない）。200V の号機は入らない
+        self.assertEqual(units, {"27", "28", "33", "34", "35"})
         for c, _ in got:
             self.assertEqual(S.controller_voltage(c), "400V")
 

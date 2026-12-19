@@ -312,13 +312,33 @@ def is_battery_less(motor_det: str) -> bool:
     return bool(re.search(r"\d\s*BL(\b|-|$)", str(motor_det or "").strip(), re.I))
 
 
-def only_battery_less(cands: list, all_controllers: list) -> tuple:
-    """バッテリーレスの製品は、マスタの「バッテリーレス」が ○ の号機だけに絞る。
+def battery_less_ok(cell, models=(), voltage="") -> bool:
+    """マスタの「バッテリーレス」欄で、この製品を載せてよいか。
+    欄が ○ で始まれば対応。「○ RTT-215,AB専用」のように「専用」が付くときは、その型式の製品だけ（型式は , や / で並べてよい）。
+    「○ 400V専用」は 400V の製品だけ。"""
+    c = str(cell or "").strip()
+    if not c or c[0] not in "○〇◯Oo":
+        return False
+    if "専用" not in c:
+        return True
+    cond = c.split("専用")[0].lstrip("○〇◯Oo").strip()
+    if re.fullmatch(r"\d{3}V", cond.upper()):
+        return str(voltage or "").upper() == cond.upper()
+    norm = lambda x: re.sub(r"[\s\-_]", "", str(x or "")).upper()
+    names = [n for n in re.split(r"[／/、]|\s+(?=RT|RW|RH|TW)", cond) if n.strip()]
+    out = []
+    for n in names:                                   # 「RTT-311,312」→ RTT-311 と RTT-312（カンマの後ろが数字だけなら別の型式）
+        m2 = re.fullmatch(r"\s*([A-Za-z]+-)(\d+),(\d+)\s*", n)
+        out += [m2.group(1) + m2.group(2), m2.group(1) + m2.group(3)] if m2 else [n]
+    return any(norm(m).startswith(norm(n)) for n in out for m in models if norm(m))
+
+
+def only_battery_less(cands: list, all_controllers: list, models=(), voltage="") -> tuple:
+    """バッテリーレスの製品は、マスタの「バッテリーレス」欄が ○ の号機だけに絞る（「専用」の条件つきは型式・電圧を見る）。
     マスタのどの号機にも ○ が無い（まだ誰も入れていない）間は絞らない。戻り値 (候補, 絞ったか)。"""
-    yes = ("○", "〇", "◯", "O", "o")
-    if not any(str(getattr(c, "bl", "") or "").strip() in yes for c in all_controllers):
+    if not any(str(getattr(c, "bl", "") or "").strip()[:1] in ("○", "〇", "◯", "O", "o") for c in all_controllers):
         return cands, False
-    return [ca for ca in cands if str(getattr(ca[0], "bl", "") or "").strip() in yes], True
+    return [ca for ca in cands if battery_less_ok(getattr(ca[0], "bl", ""), models, voltage)], True
 
 
 def only_d_drive(cands: list) -> list:

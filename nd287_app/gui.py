@@ -8973,7 +8973,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         # バッテリーレス（検出器 …BL）の製品は、マスタで ○ の号機だけ（○が1台も無い間は絞らない）
         self._bl_note = ""
         if not temp and any(seiban_flow.is_battery_less(f["meta"].get("motor_det", "")) for f in sel):
-            self._cand, _narrowed = seiban_flow.only_battery_less(self._cand, self._controllers)
+            self._cand, _narrowed = seiban_flow.only_battery_less(
+                self._cand, self._controllers, [f["meta"].get("model", "") for f in sel],
+                next((f["meta"].get("voltage", "") for f in sel if f["meta"].get("voltage")), ""))
             self._bl_note = ("バッテリーレスのモーターなので、マスタで『バッテリーレス ○』の号機だけに絞りました。" if _narrowed
                              else "バッテリーレスのモーターです。マスタに『バッテリーレス ○』の号機がまだ無いので、号機は絞っていません（対応する号機かを確かめてください）。")
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)

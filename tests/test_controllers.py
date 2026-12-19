@@ -16,7 +16,7 @@ class TestControllerMaster(unittest.TestCase):
 
     def test_loads_all_units(self):
         units = [c.unit for c in self.ctls]
-        self.assertEqual(len(units), 26)
+        self.assertEqual(len(units), 27)
         self.assertIn("10", units)
         self.assertIn("86", units)
 
@@ -40,7 +40,7 @@ class TestControllerMaster(unittest.TestCase):
         self.assertIn("10", got)       # X=20A
         self.assertNotIn("17", got)    # 17 は全軸160A
         # 容量空なら全件
-        self.assertEqual(len(C.filter_by_capacity(self.ctls, "")), 26)
+        self.assertEqual(len(C.filter_by_capacity(self.ctls, "")), 27)
 
     def test_axes_with_capacity(self):
         c10 = next(c for c in self.ctls if c.unit == "10")
@@ -614,3 +614,16 @@ class TestBatteryLess(unittest.TestCase):
     def test_column_roundtrip(self):
         ctls = C.parse_controllers("号機,CNCユニット,X容量,バッテリーレス\n5,0i-F,20A,○\n")
         self.assertEqual(ctls[0].bl, "○")
+
+
+class TestBatteryLessConditions(unittest.TestCase):
+    def test_conditions(self):
+        from nd287_app import seiban_flow as S
+        ok = S.battery_less_ok
+        self.assertTrue(ok("○", ["RTV-1"], "200V"))
+        self.assertTrue(ok("○ 400V専用", ["X"], "400V"))
+        self.assertFalse(ok("○ 400V専用", ["X"], "200V"))
+        self.assertTrue(ok("○ RTT-215,AB専用", ["RTT-215,AB"], ""))
+        self.assertFalse(ok("○ RTT-215,AB専用", ["RTT-215,AC"], ""))
+        self.assertTrue(ok("○ RTT-311,312専用", ["RTT-312,ZA"], ""))
+        self.assertFalse(ok("", ["RTT-312"], ""))

@@ -155,7 +155,7 @@ class Planner:
             m = f.get("meta") or {}
             out.append({"kind": f["kind"], "cap": m.get("capacity") or "", "voltage": m.get("voltage") or "",
                         "motor_id": wizard_probe.file_motor_id(f), "model": m.get("model") or "",
-                        "motor": m.get("motor") or "", "motor_det": m.get("motor_det") or "", "dd": m.get("dd") or "", "name": f.get("name") or "", "values": f.get("values") or {},
+                        "motor": m.get("motor") or "", "motor_det": m.get("motor_det") or "", "motor_no": m.get("motor_no") or "", "dd": m.get("dd") or "", "name": f.get("name") or "", "values": f.get("values") or {},
                         "gear": M.file_gear(f), "path": f.get("path") or ""})                             # 2084/2085（軸の見当に使う。読むだけ）
         return out
 

@@ -581,6 +581,8 @@ def capable_controllers(controllers, needs: list, voltage: str = "", convert: bo
     out = []
     for c in pool:
         cv = controller_voltage(c)
+        if voltage == "200V" and cv == "400V":
+            continue                                    # 200V のモーターは 400V の号機に付けない（付けると壊れる）。逆（400V品→200V機）だけ読み替える
         use = needs
         if convert and voltage and cv and cv != voltage:
             use = [equivalent_cap(n, voltage, cv) if n else "" for n in needs]

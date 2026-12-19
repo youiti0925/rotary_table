@@ -11,6 +11,12 @@ import re
 from . import seiban_flow
 
 _BRAKE = re.compile(r"ブレーキ|ﾌﾞﾚｰｷ|brake|BRK", re.I)
+# モーター図番 A06B-xxxx-Bnnn の B の次の数字が 3・4・5 ならブレーキ付き（B-65262 で確認。製品データ全件で696件。2026-12-19）
+_BRAKE_NO = re.compile(r"A06B-\w{4}-B([345])\d\d", re.I)
+
+
+def is_brake_motor_no(motor_no) -> bool:
+    return bool(_BRAKE_NO.search(str(motor_no or "")))
 
 
 def _is_hv(motor):
@@ -46,12 +52,11 @@ def cautions_for(items) -> list:
                 "対応していない号機に付けると壊れます。号機の一覧は、対応する号機だけに絞ります。"
                 "一覧に出ない・○が足りない時は、号機を無理に選ばず、ゆうさんに確かめてください。",
                 "何が壊れるか（モーターか、制御装置か）と、書くパラメータにバッテリーレス用の設定があるか", kind)
-        if _BRAKE.search(motor) or _BRAKE.search(name):
-            add("brake", "stop", "ブレーキ付きのモーターです",
+        if is_brake_motor_no(m.get("motor_no")) or _BRAKE.search(motor) or _BRAKE.search(name):
+            add("brake", "stop", "ブレーキ付きのモーターです（図番 " + str(m.get("motor_no") or "—") + "）",
                 "ブレーキ付きモーターは、ブレーキを外す・つなぐ手順を間違えると壊れます。"
                 "測る前に、ブレーキの扱い（解除の信号・電源）を確かめてから進めてください。",
-                "ブレーキ付きかを、製品データ・モーター型式のどこで見分けるか（今は型式や条件の名前に『ブレーキ』と書いてある時だけ分かる）"
-                "／何を間違うと何が壊れるか／ブレーキを外す手順", kind)
+                "何を間違うと何が壊れるか／ブレーキを外す手順（図番での見分けは B-65262 で確認済み）", kind)
         if _is_hv(motor) or str(m.get("voltage") or "").upper().startswith("400"):
             add("hv", "care", "400V（HV）のモーターです",
                 "電圧の合う制御装置（400V）か、読み替えの決まりで選んだ号機かを確かめてください。"

@@ -237,3 +237,22 @@ class TestCautions(unittest.TestCase):
         self.assertIn("hv", keys)
         self.assertIn("d", keys)
         self.assertEqual(C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000"}}]), [])
+
+
+class TestBrakeAndVoltage(unittest.TestCase):
+    def test_brake_by_motor_no(self):
+        from nd287_app import cautions as C
+        self.assertTrue(C.is_brake_motor_no("A06B-2238-B408#0100"))
+        self.assertFalse(C.is_brake_motor_no("A06B-2235-B100"))
+        keys = [c["key"] for c in C.cautions_for([{"kind": "回転", "meta": {
+            "motor": "αiS12/4000-B", "motor_det": "αiA4000BL", "motor_no": "A06B-2238-B408#0100"}}])]
+        self.assertEqual(keys, ["bl", "brake"])                 # 両方の注意を出す
+
+    def test_200v_not_on_400v_unit(self):
+        from nd287_app import controllers as CT, seiban_flow as S
+        cs = CT.load_controllers(str(Path(__file__).resolve().parent.parent / "マスタ" / "制御装置マスタ.csv"))
+        units = {c.unit for c, _a in S.capable_controllers(cs, ["40A"], "200V", convert=True)}
+        self.assertNotIn("35", units)
+        self.assertNotIn("27", units)
+        units4 = {c.unit for c, _a in S.capable_controllers(cs, ["40A"], "400V", convert=True)}
+        self.assertIn("35", units4)

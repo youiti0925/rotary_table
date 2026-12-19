@@ -229,14 +229,14 @@ if __name__ == "__main__":
 class TestCautions(unittest.TestCase):
     def test_bl_brake_hv(self):
         from nd287_app import cautions as C
-        cs = C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000BL", "voltage": "200V"}},
+        cs = C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000BL", "voltage": "200V", "motor_no": "A06B-2238-B408#0100"}},
                              {"kind": "傾斜", "meta": {"motor": "αiF22/3000 HV-D", "motor_det": "αiA4000-D", "voltage": "400V"},
                               "name": "RTT ブレーキ付き"}])
         keys = [c["key"] for c in cs]
         self.assertEqual(keys[:2], ["bl", "brake"])            # 壊すおそれが先
         self.assertIn("hv", keys)
         self.assertIn("d", keys)
-        self.assertEqual(C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000"}}]), [])
+        self.assertEqual([c["key"] for c in C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000"}}])], ["brake?"])
 
 
 class TestBrakeAndVoltage(unittest.TestCase):
@@ -256,3 +256,27 @@ class TestBrakeAndVoltage(unittest.TestCase):
         self.assertNotIn("27", units)
         units4 = {c.unit for c, _a in S.capable_controllers(cs, ["40A"], "400V", convert=True)}
         self.assertIn("35", units4)
+
+
+class TestCautionRules(unittest.TestCase):
+    def keys(self, no, motor, det="", usage="product"):
+        from nd287_app import cautions as C
+        return [c["key"] for c in C.cautions_for([{"kind": "傾斜", "meta": {"motor": motor, "motor_no": no, "motor_det": det}}], usage)]
+
+    def test_design_table(self):                      # 設計書 4章の実物の組
+        self.assertEqual(self.keys("A06B-0205-B000", "αiF2/5000", "αiA1000"), [])
+        self.assertEqual(self.keys("A06B-0238-B400", "αiS12/4000", "αiA1000"), ["brake"])
+        self.assertEqual(self.keys("A06B-2238-B408#0100", "αiS12/4000-B", "αiA4000BL"), ["bl", "brake"])
+        self.assertEqual(self.keys("A06B-2265-B108", "αiS22/4000-B", "αiA4000BL"), ["bl"])
+        self.assertEqual(self.keys("A06B-3204-B400", "αiF30/4000-D", "αiA4000-D"), ["brake", "d"])
+        self.assertEqual(self.keys("A06B-0372-B088", "α2/2000", "αA1000"), ["brake?"])      # 古いα: ブレーキ不明・BLにしない
+        self.assertIn("brake?", self.keys("A06B-0494-B300", "Dis150/300"))                  # DDは付きにしない
+        self.assertEqual(self.keys("", "SGM7P"), ["brake?"])
+
+    def test_bl_by_number_only(self):
+        self.assertIn("bl", self.keys("A06B-2235-B108#0100", "αiS8/4000-B", "αiA4000"))     # 図番の最後が8（検出器欄は BL でない＝食い違い）
+
+    def test_temp_motor_is_gray(self):
+        from nd287_app import cautions as C
+        cs = C.cautions_for([{"kind": "傾斜", "meta": {"motor": "αiS12/4000-B", "motor_no": "A06B-2238-B408", "motor_det": "αiA4000BL"}}], "temp")
+        self.assertEqual([c["level"] for c in cs], ["info"])

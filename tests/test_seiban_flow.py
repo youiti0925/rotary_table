@@ -275,7 +275,7 @@ class TestCapableControllers(unittest.TestCase):
         # 35号機は 400V、33・34号機は電圧が空欄（不明は外さない）。200V の号機は入らない
         self.assertEqual(units, {"27", "28", "33", "34", "35"})
         for c, _ in got:
-            self.assertEqual(S.controller_voltage(c), "400V")
+            self.assertIn(S.controller_voltage(c), ("400V", ""))     # 電圧不明（33・34号機）は外さない
 
     def test_voltage_filter_200v_excludes_400v(self):
         got = S.capable_controllers(self.ctls, ["20A"], voltage="200V")

@@ -2479,11 +2479,25 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.b_main.setEnabled(True)
 
     # ---------------------------------------------------------------- ② 号機（合う一覧から人が選ぶ）
+    def _stop_cautions(self):
+        """いま選んでいる製品の、壊すおそれのある注意（赤）。仮モーターで回す時は製品のモーターの物は含めない。"""
+        from . import cautions
+        try:
+            ms = self.motors()
+            usage = "temp" if (ms and any(m is not None for m in ms)) else "product"
+            return [c for c in cautions.cautions_for(self.products, usage) if c["level"] == "stop"]
+        except Exception:                                  # noqa: BLE001
+            return []
+
     def _page_unit(self):
         """号機の一覧（2026-12-12 作り直し）。上: この製品のモーターを動かせる号機。下: ほかの号機（仮モーターで測るとき）。
         一覧に無い制御装置は「一覧に無い制御装置を使う」→ つないで読んで、登録の箱（BASIC を取って登録）。行き止まりにしない。"""
         cand = self.cand
         self._set_bands([])
+        _sc = self._stop_cautions()                          # 壊れる注意は、号機を選ぶ所にも残す（題だけ）
+        if _sc:
+            from . import cautions
+            self._lab(cautions.text_of(_sc, short=True) + "\n対応していない号機は、一覧から外してあります。", RED)
         # 絵の下は、製品の容量・電圧のまま（号機名に入れ替わっていた。2026-12-12 利用者）。号機は横に足す
         self.art.set_svg(easy_art.kinds([(p["kind"], (f"{p.get('cap') or '容量不明'} {p.get('voltage') or ''}".strip()
                                                       + (f"　{self.unit}号機" if self.unit else ""))) for p in self.products],
@@ -3240,6 +3254,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._set_bands([])
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
+        _sc = self._stop_cautions()                          # 書く前にも、壊れる注意を全文で出す（書くボタンを押すとき、読んだかを1回聞く）
+        if _sc:
+            from . import cautions
+            self._lab(cautions.text_of(_sc), RED)
         self._semi_notes()
         for line in (needs["lines"][:1] if self.switch else needs["lines"]):
             self._lab(line, AMBER)
@@ -3338,6 +3356,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _do_write(self):
         if not self.trial_ok or self._busy:
             return
+        _sc = self._stop_cautions()
+        if _sc and getattr(self, "_caution_ack", None) != tuple(c["key"] for c in _sc):
+            from . import cautions
+            r = QtWidgets.QMessageBox.warning(
+                self, "書く前の注意（間違うと壊れます）", cautions.text_of(_sc) + "\n\n読んで、確かめましたか？",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            if r != QtWidgets.QMessageBox.Yes:
+                return
+            self._caution_ack = tuple(c["key"] for c in _sc)            # 同じ製品では1回だけ聞く
         self._busy = self._writing = True
         self.b_main.setEnabled(False)
         self._msg("書いています…（終わるまで機械にさわらないでください）", AMBER)

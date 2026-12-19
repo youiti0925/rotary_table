@@ -606,7 +606,7 @@ class TestBatteryLess(unittest.TestCase):
         self.assertFalse(S.is_battery_less("αiA4000"))
         a, b = C.Controller("1", bl=""), C.Controller("2", bl="○")
         cands = [(a, ["X"]), (b, ["X"])]
-        self.assertEqual(S.only_battery_less(cands, [a, a])[0], cands)          # ○が無い間は絞らない
+        self.assertEqual(S.only_battery_less([(a, ["X"])], [a, a])[0], [])             # ○が1台も無くても絞る（壊す側の間違いを防ぐ）
         out, narrowed = S.only_battery_less(cands, [a, b])
         self.assertTrue(narrowed)
         self.assertEqual([c.unit for c, _ in out], ["2"])

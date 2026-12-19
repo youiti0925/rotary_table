@@ -335,9 +335,8 @@ def battery_less_ok(cell, models=(), voltage="") -> bool:
 
 def only_battery_less(cands: list, all_controllers: list, models=(), voltage="") -> tuple:
     """バッテリーレスの製品は、マスタの「バッテリーレス」欄が ○ の号機だけに絞る（「専用」の条件つきは型式・電圧を見る）。
-    マスタのどの号機にも ○ が無い（まだ誰も入れていない）間は絞らない。戻り値 (候補, 絞ったか)。"""
-    if not any(str(getattr(c, "bl", "") or "").strip()[:1] in ("○", "〇", "◯", "O", "o") for c in all_controllers):
-        return cands, False
+    マスタに ○ の号機が1台も無くても絞る（一覧は空になり、画面が「対応の号機が登録されていません」と出す）。
+    戻り値 (候補, 絞ったか)。"""
     return [ca for ca in cands if battery_less_ok(getattr(ca[0], "bl", ""), models, voltage)], True
 
 

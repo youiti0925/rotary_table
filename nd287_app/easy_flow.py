@@ -389,6 +389,10 @@ STEPS = [
     dict(id="ch_zero", ch=None, fl={"center": 2}, kind="machine", title="傾斜の軸を、0°にCWで寄せて置く",
          lines=["いちど0°より下（たとえば-10°）へ動かしてから、角度が増える向きで0°に止めます。",
                 "表示器を使っている場合は、その位置で0になっていることを確かめます。"], art="ch3"),
+    dict(id="ch_height", ch=None, fl={"center": 2}, kind="machine", title="0°で、テーブルの平均高さ（通りの差）を測って、平行を出す",
+         lines=["センタハイトの前に、0°で、テーブルの平均高さ（通りの差）を測ります。必ず測ります。",
+                "ここで平行を出してあるから、そのあとのセンタハイトが測れます。",
+                "0°はCWで寄せた所のまま、動かさずに測ります。測り終えたら、次へ進みます。"], art="ch3"),
     dict(id="ch_run", ch=None, fl={"center": 3}, kind="pc", title="結果を選んで、PCのボタンで動かして測る",
          lines=["次のボタンで開く画面が、5つの段で順に案内します。",
                 "結果を選ぶ → 0°の確認 → プログラムを送る → 制御装置の前でやること → 1つずつ動かして測る。",
@@ -445,6 +449,7 @@ WHY = {
     "meter": "どちらで測るかで、このあとの準備と取り込み方が変わります。",
     "ch_switch": "フルクロの傾斜分割の結果は、フルクロで動かさないと合いません。",
     "ch_origin": "電源を入れ直すと原点が分からなくなり、0°の位置が決まりません。",
+    "ch_height": "平行が出ていないと、センタハイトが測れません。0°の平均高さで平行を出します。",
     "ch_zero": "ずれは「CWで寄せた0°」から数えているので、同じ所から始めます。",
     "ch_restore": "始める前の設定にもどして、次の作業で困らないようにします。",
     "intro": "LAN でつなぐと、PC が製品の設定と測定プログラムを機械に入れ、機械の様子（非常停止・操作モード）を読めます。表示器は、測った角度を PC に送ります。",
@@ -937,7 +942,7 @@ def needed(step_id, st, ctx):
     if step_id == "rz_plan":
         return bool(ctx.get("rz_active")) and not ctx.get("rz_planned")
     if step_id == "rz_return":
-        return bool(ctx.get("rz_can_return")) and not ctx.get("rz_return_mode") and not ctx.get("rz_return_done")
+        return bool(ctx.get("rz_can_return")) and not ctx.get("rz_return_mode") and not ctx.get("rz_return_done") and not ctx.get("rz_center")   # センタハイトをするときは、その流れの中でフルへ切り替える
     if step_id == "cond_check" and (ctx.get("rz_pos") or (ctx.get("rz_unit") or 1) >= 2 or ctx.get("rz_return_mode")):
         return False
     params0, prog0 = ctx.get("params") or "auto", ctx.get("prog") or "auto"

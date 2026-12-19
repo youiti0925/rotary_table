@@ -1211,6 +1211,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.host.note_vertical(bool(self.ctx.get("vertical")))
             except Exception:
                 pass
+        if s["id"] == "ch_restore" and self.ctx.get("rz_center_back"):     # 連続測定の途中のセンタハイト: 終わったら測定の終わりの画面へ戻る
+            self._rz_center_back()
+            return
         if s["id"] == "finish" and self.rz is not None and not self.rz.is_last and not self.ctx.get("rz_return_mode"):
             self._rz_advance()
             return
@@ -1795,7 +1798,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 pb = self._act_button("客先に渡すピッチ補正表を印刷…", lambda: self.host.show_pitch_correction())
                 pb.setObjectName("fallback")
                 pb.setToolTip("ピッチエラー補正の窓が開きます。「補正パラメータ生成」で FANUC／三菱を選び「客先に渡す表を印刷」を押します")
-            if self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
+            if self._rz_center_pending():
+                self._act_button("つづけてセンタハイトを測る（載せ替える前に）", self._rz_go_center)
+            elif self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
                 self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":
             self.lbl_lines.setVisible(False)            # 型式と測り方は左の箱に出ている。ここで重ねて言うと、温度の欄が札の下にはみ出す（会社PCで20）

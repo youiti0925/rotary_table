@@ -447,6 +447,38 @@ class TestDialogFlow(HostBase):
             self.assertNotIn(sid, seen)
         self.assertIn("フルクロにもどしました", d.lbl_title.text())
 
+    def test_center_height_between_units_returns_to_finish_then_next_unit(self):
+        """制御装置1つ・センタハイトあり（2026-12-19 ゆうさん）: 1台目のセミのあと、載せ替える前にセンタハイト。終わったら戻って載せ替え。"""
+        d = self.dlg
+        self.w.is_tilt = lambda: True
+        self.to_plan()
+        self.assertIsNotNone(d.findChild(type(d.lbl_title), "rz_center_q"))
+        d._rz_center_pick(True)
+        d._next()
+        self.finish_wizard(semi_written=False)
+        self.run_stage_to_save()
+        d._next()
+        d._next()
+        self.finish_wizard(semi_written=True)
+        self.run_stage_to_save()
+        d._next()
+        d._enter(F.INDEX["finish"])                                        # フルへ戻す質問は出さない（センタハイトの中で切り替える）
+        self.assertNotIn("rz_return", [F.STEPS[j]["id"] for j in d.history])
+        self.assertTrue(d._rz_center_pending())
+        d._rz_go_center()
+        self.assertEqual(d.flow, "center")
+        self.assertEqual(d.ctx["ch_state"], "semi")
+        d._enter(F.INDEX["ch_restore"])
+        d._next()                                                          # センタハイトが終わった
+        self.assertEqual(d.flow, "measure")
+        self.assertEqual(self.sid(), "finish")
+        self.assertTrue(d.ctx["rz_center_done"])
+        self.assertFalse(d._rz_center_pending())
+        self.assertEqual(d.rz.machine, "full")                             # センタハイトはフルで動かす
+        d._rz_next_unit()                                                  # 2台目
+        self.assertTrue(d.ctx["rz_center"])                                # 予定は2台目にも引き継ぐ
+        self.assertFalse(d.ctx["rz_center_done"])
+
     def test_not_returning_goes_to_finish_with_machine_state(self):
         d = self.dlg
         self.machine.stage = "semi"

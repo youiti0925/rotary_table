@@ -15,7 +15,7 @@ from .easy_flow import STEPS, INDEX
 
 RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False, rz_seiban="",
                     rz_return_answered=False, rz_first=None, rz_first_user=False, rz_semi=False, rz_choice=None,
-                    rz_machine=None, rz_machine_note="", rz_prev_model="")
+                    rz_machine=None, rz_machine_note="", rz_prev_model="", rz_center=False, rz_center_done=False, rz_center_back=False)
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"
 READY_TEXT = "切り替えの用意ができています。非常停止を押して、確認ボタンを押すだけです（途中で電源の入れ直しがあります）。"
 
@@ -278,11 +278,65 @@ class RenzokuMixin:
             t.setWordWrap(True)
             t.setStyleSheet("color:#5A6876; font-size:12px;")
             self.extra.addWidget(t)
+        self._rz_center_row()
         r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
         r.setObjectName("sub")
         r.setCursor(QtCore.Qt.PointingHandCursor)
         r.clicked.connect(self._rz_reread)
         self.extra.addWidget(r)
+
+    def _rz_center_row(self):
+        """傾斜のとき: 測り終えたあと、続けてセンタハイトも測るか（2026-12-19 ゆうさん「間にセンタハイトあることもある」）。
+        する: 1台目のセミのあと、載せ替える前に、センタハイトの流れへ（終わったらここへ戻る）。"""
+        try:
+            if not self.host.is_tilt():
+                return
+        except Exception:
+            return
+        on = bool(self.ctx.get("rz_center"))
+        q = QtWidgets.QLabel("測り終えたあと、続けてセンタハイト（±90°）も測りますか？")
+        q.setObjectName("rz_center_q")
+        q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+        self.extra.addWidget(q)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        for label, val in (("測らない", False), ("測る（載せ替える前に）", True)):
+            b = QtWidgets.QPushButton(("✓ " if on == val else "") + label)
+            b.setObjectName("rz_center_" + ("on" if val else "off"))
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setStyleSheet("padding:4px 10px; font-size:13px;" + (" background:#E3F4EA; border:2px solid #16864C; font-weight:700;" if on == val else ""))
+            b.clicked.connect(lambda _c=False, v=val: self._rz_center_pick(v))
+            row.addWidget(b)
+        row.addStretch(1)
+        self.extra.addLayout(row)
+
+    def _rz_center_pick(self, on):
+        self.ctx["rz_center"] = bool(on)
+        self._render()
+
+    def _rz_center_pending(self):
+        """最後の工程が終わって、センタハイトをする予定で、まだ済んでいない。"""
+        return bool(self.rz is not None and self.rz.is_last and self.ctx.get("rz_center")
+                    and not self.ctx.get("rz_center_done") and not self.ctx.get("rz_return_mode"))
+
+    def _rz_go_center(self):
+        """つづけてセンタハイトへ。機械の今の状態（セミ／フル）を先に選んでおき、終わったらこの測定の終わりの画面へ戻る。"""
+        if not self._unsaved_ok():
+            return
+        self.ctx["ch_state"] = "semi" if (self.rz is not None and self.rz.machine == RZ.STAGE_SEMI) else "full"
+        self.ctx["rz_center_back"] = True
+        self._start_flow("center")
+
+    def _rz_center_back(self):
+        """センタハイトが終わった: 機械はフルクロ（センタハイトはフルで動かす）。測定の終わりの画面へ戻り、載せ替えられる。"""
+        c = self.ctx
+        c.update(rz_center_done=True, rz_center_back=False)
+        if self.rz is not None:
+            self.rz.mark_machine(RZ.STAGE_FULL)
+            c["rz_machine"] = RZ.STAGE_FULL
+        self.flow = "measure"
+        self.history = []
+        self._enter(INDEX["finish"])
 
     def _rz_pick_first(self, stage):
         self.ctx["rz_first"], self.ctx["rz_first_user"] = stage, True
@@ -415,8 +469,9 @@ class RenzokuMixin:
             self._notice = f"次の1台を始められませんでした: {e}"
         prev_choice = dict(prog=self.ctx.get("prog") or "auto", params=self.ctx.get("params") or "auto")      # 人が選んだ「手で」を引き継ぐ
         once = self.ctx.get("rz_once") or {}
+        center = bool(self.ctx.get("rz_center"))
         self.ctx.update(RZ_CTX_RESET)
-        self.ctx.update(rz_once=once, rz_unit=unit, rz_prev_model=model, ws_done=False, ws_skip=False, handoff=False, skip_machine=False, cycled=False,
+        self.ctx.update(rz_once=once, rz_center=center, rz_unit=unit, rz_prev_model=model, ws_done=False, ws_skip=False, handoff=False, skip_machine=False, cycled=False,
                         cycled_in_wizard=False, powered_on=False, prog=prev_choice["prog"], params=prev_choice["params"], finish_seen=False)
         self.history.append(self.i)
         self._enter(INDEX["rz_plan"])

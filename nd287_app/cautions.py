@@ -126,7 +126,7 @@ def cautions_for(items, usage="product") -> list:
         if seiban_flow.is_dd_motor(motor) or str(m.get("dd") or "") in ("1", "True", "true"):
             add("dd", "care", "DD（直接駆動）モーターです",
                 "特注の『DD初期設定』の表を全部、機械に書きます（2000#1 は表のとおりのまま、1回で書きます。2段階にはしません）。"
-                "書いたあとの電源の入れ直しは、人がします。号機は、表のCNCの名前・電圧・容量で絞ります。", "", kind)
+                "書いたあとの電源の入れ直しは、人がします。号機は、表のCNCの系統・電圧・容量で絞ります（DiS-B は、サーボソフトが 90J0 系列の号機だけ）。", "", kind)
         if seiban_flow.is_dis_b(motor):
             add("disb", "care", "DiS-B のモーターです（DiS とは別物）",
                 "DiS-B は、サーボソフトが 90J0 系列の号機でだけ回せます（ゆうさん確定）。号機の一覧は、制御装置マスタの SERVO 欄で絞っています。"

@@ -1828,8 +1828,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self.extra.addLayout(row)
             return
         n_prod = sum(1 for g in groups if not g.get("source"))
-        self._lab(f"型式『{self.kata_query}』: {len(groups)} 通り（製品データ {res.get('n_files', 0)} 件を、中身の同じものでまとめました）。"
-                  "使うものを押してください。上ほど型式が近く、件数の多いものです", GREY)
+        _nf = res.get("n_files", 0)
+        self._lab(f"型式『{self.kata_query}』: {len(groups)} 通り"
+                  + (f"（製品データ {_nf} 件を、中身の同じものでまとめました）" if _nf else "（特注パラメータの表から探しました）")
+                  + "。使うものを押してください。上ほど型式が近く、件数の多いものです", GREY)
         if res.get("too_many"):
             self._lab(f"合うものが多いので、新しい伝票から {PS.MAX_DETAIL} 件だけ中身を読みました。型式を詳しく入れると全部出ます", AMBER)
         if picked is not None and not getattr(self, "_kata_all", False):     # 選んだあとは、選んだ札だけ（ほかは押すと出る）

@@ -489,6 +489,10 @@ def plan_axis(prod, axis, choose=None, machine_2165=None) -> dict:
 AMP_BY_2165 = {"25": "20A", "45": "40A", "85": "80A", "165": "160A", "365": "360A"}
 
 
+def _is_dis_b(motor) -> bool:
+    return bool(re.search(r"DIS[^\n]*?-\s*B\b", str(motor or ""), re.I))
+
+
 def _cnc_family(x) -> str:
     """CNCの系統: 30i・31i・32i・35i（-B・Plus 含む）は同じ系統 "30"。0i は "0"（英字の O で書かれても同じ）。分からなければ ""。"""
     t = re.sub(r"[\s\-_]", "", str(x or "")).upper()
@@ -542,7 +546,10 @@ def axis_record(prod, axis, choose=None, machine_2165=None) -> dict:
             "dd": "1" if any(sh.get("dd") for sh in slot.values()) else "", "cnc": main.get("cnc", ""), "volt": main.get("volt", "") or (dd_sheet or {}).get("volt", ""), "gear": main.get("gear", ""),
             "name": name, "sheet": "／".join(bits), "path": prod.get("path", ""),
             "values": values, "capacity_2165": cap,
-            "blocked": [c["message"] for c in plan["conflicts"] if not c.get("picked") or c.get("machine")],
+            "blocked": ([c["message"] for c in plan["conflicts"] if not c.get("picked") or c.get("machine")]
+                        + (["DiS-B のモーターに、0i 用の表は使えません（0i-MD の号機では、なめらか補正が入りません）。"
+                            "35i の号機には、31iM 用の表を選んでください。（ゆうさん確定 12-19）"]
+                           if _is_dis_b(main.get("motor_name") or main.get("motor", "")) and _cnc_family(main.get("cnc", "")) == "0" else [])),
             "tk": {"path": prod.get("path", ""), "axis": axis, "internal": prod.get("internal", False),
                    "no_submit": prod.get("no_submit", False), "conflicts": plan["conflicts"],
                    "sources": {r["addr"]: r["source"] for r in plan["rows"]}, "choose": dict(choose or {})}}

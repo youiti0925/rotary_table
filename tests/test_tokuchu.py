@@ -307,3 +307,10 @@ class TestCncFamily:
         assert not m("30i", "Oi-MD") and not m("0i-D", "35i-MB")
         assert not m("30i", "")          # 号機のCNCが空 → 残さない
         assert m("", "35i-MB")           # 表が空 → 絞らない
+
+
+class TestDisB0i:
+    def test_0i_table_blocked_for_dis_b(self):
+        from nd287_app import tokuchu as T
+        assert T._is_dis_b("Dis80/400HV-B") and not T._is_dis_b("Dis60/400")
+        assert T._cnc_family("0i-D") == "0" and T._cnc_family("31iM") == "30"

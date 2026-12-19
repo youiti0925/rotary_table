@@ -27,11 +27,13 @@ NUMBERS = {
     "alarm_look": 49, "cond_kind": 50, "cond_div": 51, "cond_rep": 52,
     "cond_reg": 53, "cond_done": 54, "placement": 55,
     "rn_intro": 56, "rn_jig": 57, "rn_xr20": 58, "rn_tripod": 59,
-    "rn_laser": 60, "rn_target": 61, "rn_align": 62, "rn_vertical": 63,
+    "rn_laser": 60,                                   # 61〜63（rn_target・rn_align・rn_vertical）は 2026-12-19 の作り直しで消した。使い回さない
     "rn_pc": 64, "rn_status": 65, "rn_run": 66, "rn_done": 67,
     "ch_t1": 68, "ch_t2": 69, "ch_t3": 70, "ch_t4": 71, "ch_t5": 72, "ch_t6": 73, "ch_t7": 74,
     "ch_state": 75, "ch_switch": 76, "ch_origin": 77, "ch_zero": 78, "ch_run": 79, "ch_stop": 80, "ch_restore": 81, "meter": 82,
     "rn_start_angle": 83, "rn_prepare": 84, "rn_hands_off": 85, "rn_rot_start": 86, "rn_settings": 87,
+    "rn_layout_t": 88, "rn_layout_r": 89, "rn_shutter_t": 90, "rn_shutter_r": 91, "rn_knobs": 92,
+    "rn_interf_t": 93, "rn_interf_r": 94, "rn_face_t": 95, "rn_face_r": 96, "rn_flip_t": 97, "rn_signal": 98, "rn_flip_r": 99, "rn_mount_t": 100,
 }
 
 # 「機械に入れる」の中の頁（easy_machine_in_ui.PAGES）。キーは "page:<名前>"

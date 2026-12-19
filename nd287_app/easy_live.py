@@ -93,7 +93,9 @@ def status_chips(c, st, ctx=None):
     if axes:
         out.append(("軸", "　".join(f"{k}→{a}軸" if k else f"{a}軸" for k, a in axes), "plain"))
     # 表示器
-    if c.get("nd_dummy"):
+    if (ctx or {}).get("meter") == "carto":
+        out.append(("測定器", "CARTO（レニショー）", "plain"))       # レニショーで測るときは ND287 の表示器を出さない（2026-12-19）
+    elif c.get("nd_dummy"):
         out.append(("表示器", "練習用（にせ物の値）", "wait"))
     elif c.get("nd_ok") is True:
         out.append(("表示器", "つながっています", "ok"))

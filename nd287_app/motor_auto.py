@@ -25,7 +25,7 @@ AMP_400 = {"10": "10A", "185": "180A", "545": "540A"}
 
 
 def capacity_for_2165(amr) -> str:
-    k = str(amr or "").strip().split(".")[0]
+    k = str(amr or "").strip().split(".")[0].lstrip("0")
     return AMP_COMMON.get(k) or AMP_200.get(k) or AMP_400.get(k) or ""
 
 
@@ -97,6 +97,22 @@ def propose_from_products(products, skip_ids=()) -> list:
             out.append({"モーター番号": no, "モーター型式": model, "容量": cap, "根拠": "特注表",
                         "メモ": f"{p.get('model', '')} の {axis}（2020={no}・2165={amr}）" + ("／" + "・".join(tag) if tag else "")})
     return out
+
+
+def propose_from_product_meta(meta, skip_ids=()) -> list:
+    """製品データ（.prm）を読んだ結果 meta（seiban_flow.read_product_meta）→ 提案。
+    モーター番号（2020）と 2165 がそろっていて、DD でない時だけ。図番・型式・電圧・検出器はメモに残す。"""
+    m = meta or {}
+    no = str(m.get("motor_id") or "").strip().split(".")[0].lstrip("0")
+    cap = capacity_for_2165(m.get("amr"))
+    model = str(m.get("motor") or "")
+    if not no.isdigit() or not cap or seiban_flow.is_dd_motor(model) or no in set(map(str, skip_ids)):
+        return []
+    tag = classify(m.get("motor_no", ""), model)
+    bits = [f"図番 {m['motor_no']}" if m.get("motor_no") else "", f"検出器 {m['motor_det']}" if m.get("motor_det") else "",
+            f"電圧 {m['voltage']}" if m.get("voltage") else "", "・".join(tag)]
+    return [{"モーター番号": no, "モーター型式": model, "容量": cap, "根拠": "製品データ",
+             "メモ": f"{m.get('model', '')}（2020={no}・2165={m.get('amr')}）" + "／".join(x for x in [""] + bits if x)}]
 
 
 def dd_ids(products) -> set:

@@ -29,3 +29,15 @@ class TestMotorAuto(unittest.TestCase):
         self.assertIn("400V(HV)", M.classify("A06B-3185-B100", "αiF12/4000HV-D"))
         self.assertIn("ブレーキ付き", M.classify("A06B-0268-B300", "αiS8/4000"))
         self.assertIn("DiS-B(なめらか補正が要る)", M.classify("", "Dis80/400HV-B"))
+
+
+class TestFromProduct(unittest.TestCase):
+    def test_product_meta(self):
+        meta = {"model": "RTT-9", "motor": "αiF12/4000-B", "motor_no": "A06B-0268-B300#0100", "motor_id": "281",
+                "amr": "45", "voltage": "", "motor_det": "αiA4000"}
+        r = M.propose_from_product_meta(meta)
+        self.assertEqual(r[0]["モーター番号"], "281"); self.assertEqual(r[0]["容量"], "40A")
+        self.assertIn("ブレーキ付き", r[0]["メモ"]); self.assertEqual(r[0]["根拠"], "製品データ")
+        self.assertEqual(M.propose_from_product_meta({**meta, "amr": ""}), [])
+        self.assertEqual(M.propose_from_product_meta({**meta, "motor": "Dis80/400HV-B"}), [])
+        self.assertEqual(M.propose_from_product_meta(meta, skip_ids={"281"}), [])

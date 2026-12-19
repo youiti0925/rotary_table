@@ -557,6 +557,10 @@ def read_product_meta(text: str, *, kind="", motor_caps=None) -> dict:
         meta["motor_id"] = (prm_format.param_value(doc, "2020") or "").strip()
     except Exception:
         meta["motor_id"] = ""
+    try:                                       # パラメータ2165＝アンプの最大電流（モーター番号表への自動追加に使う）
+        meta["amr"] = (prm_format.param_value(doc, "2165") or "").strip()
+    except Exception:
+        meta["amr"] = ""
     meta["capacity"], meta["capacity_src"] = product_capacity(
         meta["amp_model"], meta["motor"], meta["motor_no"], meta["motor_id"], motor_caps)
     meta["voltage"] = motor_voltage(meta["motor"])    # HV記載→400V

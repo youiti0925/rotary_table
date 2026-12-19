@@ -8498,6 +8498,20 @@ class ParamWizardDialog(QtWidgets.QDialog):
             if fdict["meta"].get("model"):
                 models.add(fdict["meta"]["model"])
             items.append(fdict)
+        try:                                        # 製品に出た新しいモーターを、モーター番号表へ自動で足す（根拠「製品データ」。手の行は触らない）
+            from . import motor_auto
+            _skip = motor_auto.dd_ids(self._tk_products())
+            _props = [p for f in items for p in motor_auto.propose_from_product_meta(f["meta"], _skip)]
+            if _props:
+                _mt = _motor_table_path(self.settings)
+                _res = motor_auto.apply(_mt, _props)
+                _note = motor_auto.note(_res)
+                if _note:
+                    self.warnings = getattr(self, "warnings", []) + [_note]
+                    if _res.get("added") or _res.get("filled"):
+                        self._motor_table = seiban_flow.load_motor_table(_mt)
+        except Exception:                           # noqa: BLE001
+            pass
         return items, models
 
     def _show_items(self, items, note):

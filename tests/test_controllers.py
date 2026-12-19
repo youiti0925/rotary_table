@@ -642,3 +642,17 @@ class TestBrakeRelease(unittest.TestCase):
         out2, n2 = S.only_brake_release([(none[0], ["X"])], none)
         self.assertFalse(n2)                                   # ○が1台も無い間は絞れない
         self.assertEqual(len(out2), 1)
+
+
+class TestBCorrAuto:
+    def test_auto_from_servo(self):
+        from nd287_app.controllers import Controller, b_corr_mismatches
+        a = Controller("1", servo="90J0/26.0")
+        b = Controller("2", servo="90C5/0006")
+        assert a.b_corr == "○" and b.b_corr == "×"
+        c = Controller("3", servo="90J0/26.0", b_corr="×")
+        d = Controller("4", servo="90C5/0006", b_corr="○")
+        e = Controller("5", servo="90C5/0006", b_corr="×")
+        f = Controller("6", servo="", b_corr="○")
+        assert c.b_corr == "○" and d.b_corr == "×" and f.b_corr == "○"
+        assert [m[0] for m in b_corr_mismatches([a, b, c, d, e, f])] == ["3", "4"]

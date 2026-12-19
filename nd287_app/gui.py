@@ -155,6 +155,7 @@ from . import batch_build
 from . import param_origin
 from . import param_view
 from . import xls_param
+from . import tokuchu
 
 ISO230_MODE = "位置決め精度(ISO230)"
 MODES = ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性",
@@ -6638,11 +6639,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
             mtpath = str(app_dir() / mtpath)
         self._motor_table = seiban_flow.load_motor_table(mtpath)   # 2020 の番号 → モーター型式・容量
         # 特注パラ索引（型式で引く。再索引で更新。毎回フォルダを解析しないため）
-        ipath = settings.get("param_custom_index_csv", "")
+        ipath = settings.get("param_custom_index_json", "")
         if ipath and not Path(ipath).is_absolute():
             ipath = str(app_dir() / ipath)
         self._cindex_path = ipath
-        self._custom_index = xls_param.read_index(ipath)
+        self._tk_index = tokuchu.read_index(ipath)          # 1ファイル＝1製品（段1・設計 3-1）
+        self._custom_index = self._tk_index["products"]
         # パラメータDB（実機ダンプ由来などの登録済み変更点）。型式/受注番号で候補に混ぜる
         dbpath = settings.get("param_change_csv", "")
         if dbpath and not Path(dbpath).is_absolute():
@@ -8424,13 +8426,14 @@ class ParamWizardDialog(QtWidgets.QDialog):
         # ① 製品データ(.prm) を探す（フォルダ名一致だけ＝速い）。型式が分かる。
         if pd and Path(pd).is_dir():
             items, models = self._load_product_fdicts(seiban_flow.find_seiban_files(pd, seiban))
-        # ② 特注パラ＝索引から「製品の型式」で引く（特注は製番が無い）＋製番直一致も
-        recs = []
+        # ② 特注パラ＝索引から「製品の型式」で引く（特注は製番が無い）。型式がそのまま同じ物だけ（設計 3-2）
+        tk_found = []
         for m in models:
-            recs += xls_param.search_index(self._custom_index, model=m)
-        recs += xls_param.search_index(self._custom_index, seiban=seiban)
-        for rec in self._dedup_recs(recs):
-            items.append(self._custom_item(rec))
+            exact, _sim, _old = self._tk_find(m)
+            tk_found += [p for p in exact[:1]]               # 日付が一番新しい版（社内用は同日付なら先）
+        recs = tk_found
+        for prod in tk_found:
+            items += self._tk_axis_items(prod)
         # ③ パラメータDB（実機ダンプ由来など登録済みの変更点）も型式・受注番号で候補に
         db_hits = []
         for m in models:
@@ -8443,7 +8446,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._update_candidates(); return
         extra = []
         if models and recs:
-            extra.append(f"特注は型式 {('・'.join(sorted(models)))} で照合")
+            extra.append(f"特注は型式 {('・'.join(sorted(models)))} とそのまま同じ物（{recs[0].get('name', '')}）を使います")
         if db_hits:
             extra.append("DB＝登録済みの変更点（実機から読み取った値など）")
         note = ("見つかったものにチェックを入れてください（両方／必要な方）"
@@ -8495,8 +8498,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         from . import product_search as PS
         loop = (self.settings.get("closed_loop_number", "1815"), int(self.settings.get("closed_loop_bit", 1)),
                 int(self.settings.get("closed_loop_full", 1)))
-        rows = [PS.group_from_item(self._custom_item(r), "特注パラ", loop)
-                for r in self._dedup_recs(xls_param.search_index(self._custom_index, model=model))]
+        rows = self._tk_groups(model, loop)
         rows += [PS.group_from_item(self._db_item(e), "登録(DB)", loop)
                  for e in self._dedup_entries(self._db_by_model(model))]
         return rows
@@ -8523,9 +8525,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         loop = (self.settings.get("closed_loop_number", "1815"), int(self.settings.get("closed_loop_bit", 1)),
                 int(self.settings.get("closed_loop_full", 1)))
         if src == "特注パラ":
-            for r in xls_param.search_index(self._custom_index, model=rec.get("型式", "")):
-                if r.get("path", "") == rec.get("特注の場所", "") and r.get("sheet", "") == rec.get("特注のシート", ""):
-                    return PS.group_from_item(self._custom_item(r), "特注パラ", loop)
+            for prod in self._tk_products():
+                if prod.get("path", "") == rec.get("特注の場所", ""):
+                    return PS.group_from_items(self._tk_axis_items(prod), "特注パラ", loop, self._tk_note(prod))
             return None
         if src == "登録(DB)":
             for e in self._db_entries:
@@ -8561,7 +8563,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 self.warnings = getattr(self, "warnings", []) + [f"型式の標準を保存できませんでした: {e}"]
         self._clear_found()
         if g.get("item"):                                # 特注パラ・登録(DB)
-            items = [g["item"]]
+            items = list(g.get("items") or [g["item"]])
             note = f"型式から選んだ {g.get('source')} の値です（出力名用に受注伝票番号も入れられます）。"
         else:
             fds = [{"kind": k, "prefix": seiban_flow.KIND_PREFIX[k], "path": p, "name": Path(p).name}
@@ -8616,6 +8618,105 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return base + "\n特注パラを使うなら『索引を更新』を押してから『型式で探す』を押してください。"
         return base + "\n特注パラ・登録(DB)は『型式で探す』で型式から探せます。"
 
+    # ----- 特注パラ（段3。設計 3-1〜3-5。索引は tokuchu.py）-----
+    def _tk_products(self):
+        return self._tk_index.get("products", [])
+
+    def _tk_rebuild(self, cd, full=False):
+        """特注フォルダを読んで索引を作り直す。full でなければ、変わった Excel だけ読み直す。"""
+        old = None if full else self._tk_index
+        idx = tokuchu.build_index(cd, old_index=old)
+        if self._cindex_path:
+            p = Path(self._cindex_path)
+            if p.parent and not p.parent.exists():
+                p.parent.mkdir(parents=True, exist_ok=True)
+            tokuchu.write_index(self._cindex_path, idx)
+        self._tk_index = idx
+        self._custom_index = idx["products"]
+
+    def _tk_refresh_if_stale(self):
+        """Excel が増えた・変わったときだけ、その分を読み直す（『索引を更新』の押し忘れで古くならない）。
+        共有ドライブが見えない（0本）ときは今の索引のまま使う。"""
+        cd = self._abs_dir("param_custom_dir")
+        if not cd or not Path(cd).is_dir():
+            return
+        try:
+            if not tokuchu.scan_files(cd):
+                return
+            if not tokuchu.index_is_stale(self._tk_index, cd):
+                return
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                self._tk_rebuild(cd)
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+            self._refresh_cidx_note()
+        except Exception as e:                                   # noqa: BLE001
+            self.warnings = getattr(self, "warnings", []) + [f"特注パラの索引を更新できませんでした（今の索引のまま使います）: {e}"]
+
+    def _tk_find(self, model):
+        self._tk_refresh_if_stale()
+        return tokuchu.find_products(self._tk_index, model)
+
+    def _tk_axis_items(self, prod, choose=None):
+        """1ファイル → 軸ごとの候補（傾斜, 回転の順）。"""
+        axes = [a for a in ("傾斜", "回転") if a in (prod.get("axes") or {})]
+        return [self._custom_item(tokuchu.axis_record(prod, a, choose=choose)) for a in axes]
+
+    @staticmethod
+    def _tk_note(prod):
+        bits = []
+        if prod.get("internal"):
+            bits.append("社内用")
+        if prod.get("no_submit"):
+            bits.append("提出不可（お客さんには出さない）")
+        for u in prod.get("unresolved", [])[:1]:
+            bits.append(f"軸が決まらないシートあり（{u.get('sheet')}）")
+        return "／".join(bits)
+
+    def _tk_groups(self, model, loop):
+        """型式で探した一覧に混ぜる特注パラの行。型式がそのまま同じ物 → 似た型式（「,」の前だけ同じ。自動では選ばない）の順。"""
+        from . import product_search as PS
+        exact, similar, _old = self._tk_find(model)
+        rows = []
+        for prod in exact:
+            rows.append(PS.group_from_items(self._tk_axis_items(prod), "特注パラ", loop, self._tk_note(prod)))
+        for prod in similar:
+            note = "似た型式（型式が違います。使うなら中身を確かめてください）"
+            g = PS.group_from_items(self._tk_axis_items(prod), "特注パラ", loop, note + ("／" + self._tk_note(prod) if self._tk_note(prod) else ""))
+            g["similar"] = True
+            rows.append(g)
+        return rows
+
+    def _tk_resolve(self, sel, title):
+        """選んだ特注の中に、2020・2022・2165 の食い違いが残っていれば、どの値を使うか選んでもらう。
+        選ばなければ書かない（False）。"""
+        for f in sel:
+            tk = f.get("tk")
+            if f.get("source") != "custom" or not tk or not f.get("blocked"):
+                continue
+            prod = next((p for p in self._tk_products() if p.get("path") == tk.get("path")), None)
+            if prod is None:
+                QtWidgets.QMessageBox.warning(self, title, f"{f['kind']}: 特注パラの索引に元のファイルがありません。『索引を更新』を押してください。")
+                return False
+            choose = dict(tk.get("choose") or {})
+            for c in tk.get("conflicts", []):
+                if c.get("machine") or c["addr"] in choose:
+                    continue
+                labels = [f"{k}  {v}" for k, v in c["values"].items()]
+                got, ok = QtWidgets.QInputDialog.getItem(
+                    self, title, f"{f['kind']}（{f['name']}）\n\n{c['message']}\n\nどの値を使いますか？",
+                    labels, 0, False)
+                if not ok:
+                    return False
+                choose[c["addr"]] = got.split("  ")[0]
+            new = self._custom_item(tokuchu.axis_record(prod, tk["axis"], choose=choose))
+            f["values"], f["blocked"], f["tk"] = new["values"], new["blocked"], new["tk"]
+            if f["blocked"]:
+                QtWidgets.QMessageBox.warning(self, title, "\n".join(f["blocked"]))
+                return False
+        return True
+
     def _custom_item(self, rec):
         """特注パラ索引レコード → 検索結果アイテム（値は作成時に1枚だけ読む＝速い）。"""
         motor = rec.get("motor", "")
@@ -8624,13 +8725,16 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if not cap and self._motor_caps:
             cap = seiban_flow.capacity_for_motor(self._motor_caps, "", motor)
             src = "対応表" if cap else ""
+        if rec.get("capacity_2165"):                       # DD: 表の 2165 が容量（番手からの推定はしない）
+            cap, src = rec["capacity_2165"], "特注の表の2165"
         meta = {"model": rec.get("model", ""), "kind": rec.get("kind", "") or "回転",
                 "motor": motor, "system": "FANUC", "capacity": cap, "capacity_src": src,
                 "voltage": seiban_flow.motor_voltage(motor), "dd": str(rec.get("dd", "")) == "1",
                 "gear": str(rec.get("gear", "") or "")}
         nm = rec.get("name", "") + (f"：{rec['sheet']}" if rec.get("sheet") else "")
         return {"kind": meta["kind"], "name": nm, "meta": meta, "source": "custom",
-                "path": rec.get("path", ""), "sheet_name": rec.get("sheet", ""),
+                "path": rec.get("path", ""), "sheet_name": "" if rec.get("tk") else rec.get("sheet", ""),
+                "blocked": list(rec.get("blocked") or []), "tk": rec.get("tk"),
                 "values": dict(rec.get("values") or {})}   # 索引に取り込んだ数値（フォルダ不要）
 
     def _db_item(self, e):
@@ -8690,26 +8794,20 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
-            recs = xls_param.index_records(cd)
-            if self._cindex_path:
-                p = Path(self._cindex_path)
-                if p.parent and not p.parent.exists():
-                    p.parent.mkdir(parents=True, exist_ok=True)
-                xls_param.write_index(self._cindex_path, recs)
-            self._custom_index = recs
+            self._tk_rebuild(cd, full=True)
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
         self._refresh_cidx_note()
         QtWidgets.QMessageBox.information(
             self, "索引",
-            f"特注パラを索引に登録しました（{len(self._custom_index)}件）。\n"
+            f"特注パラを索引に登録しました（Excel {len(self._custom_index)}本）。\n"
+            "1つの Excel を1製品として読みます（回転・傾斜・DD初期設定・調整用をまとめて）。\n"
             "パラメータの数値も索引に取り込んだので、登録後はフォルダが無くても作成できます。\n"
-            "元Excelの場所も索引に残しているので、何かあればすぐ調べられます。\n"
-            "※ 新しい特注パラが入った／中身を直したときは、もう一度この『索引を更新』を押してください。")
+            "※ 起動のあと、変わった Excel だけ自動で読み直します（『型式で探す』を押した時に確かめます）。")
 
     def _refresh_cidx_note(self):
         n = len(self._custom_index)
-        self.lbl_cidx.setText(f"特注パラ索引: {n}件" + ("（『索引を更新』で再作成）" if n
+        self.lbl_cidx.setText(f"特注パラ索引: Excel {n}本" + ("（『索引を更新』で再作成）" if n
                               else "　← まだ空です。『索引を更新』を押して登録してください"))
 
     def _make_found_checkbox(self, fdict):
@@ -8732,6 +8830,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 parts.append(meta["voltage"])
         else:
             parts.append("⚠ 今は FANUC の製品だけ作れます")
+        if fdict.get("blocked"):
+            parts.append("⚠ 表の値に食い違いあり→書く前にどれを使うか選びます")
         chk = QtWidgets.QCheckBox(" / ".join(parts) + f"　（{fdict['name']}）")
         # 同じ種別（傾斜/回転）が既にチェック済みなら2件目以降は外して出す。
         # 製品ファイル＋同型式のDB登録などの重複を「2軸ぶん必要」と誤解釈しないため
@@ -9171,6 +9271,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 "『DGPRを0にする』『原点確立』は、機械へ直接書くときは使えません"
                 "（機械の今の値の、ほかのビットを壊さないため）。\n"
                 "チェックを外す（原点確立は『変更しない』）か、ファイルを作って入れてください。")
+            return None
+        if not self._tk_resolve(sel, title):                # 特注の表の食い違いは、選ぶまで書かない
             return None
         # 各ファイル → 変更値（平坦）→ 割当軸番号
         axis_values, per_meta, semi_used = {}, {}, []

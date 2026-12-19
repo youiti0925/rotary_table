@@ -122,7 +122,8 @@ DEFAULTS = dict(
     # \\svn03\… の形で入れる（PC によって K: などの割り当てが違っても届く）
     param_product_dir=r"\\svn03\文書共有\工機部内\共用\システム\パラメータ表\data",
     param_custom_dir="",      # 特注パラ(Excel)の置き場（MKPRMで作れない=DD等。系列別フォルダ）
-    param_custom_index_csv=r"マスタ/特注パラ索引.csv",  # 特注パラの索引（型式で引く・再索引で更新）
+    param_custom_index_csv=r"マスタ/特注パラ索引.csv",  # 旧い索引（読まない。残すだけ）
+    param_custom_index_json=r"マスタ/特注パラ索引2.json",  # 特注パラの索引（1ファイル＝1製品。起動後に変わったファイルだけ読み直す）
     param_out_folder="",      # 確認表・差分ファイルの出力先（カードのドライブ or LAN共有）
     # 機械へ渡すパラメータファイルの拡張子。実機が自分で出力するのが .DAT で、
     # そちらは読み込めることを確認済み（.prm は読めなかった）。

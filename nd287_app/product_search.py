@@ -404,6 +404,19 @@ def group_from_item(fdict, source_label, loop=("1815", 1, 1)) -> dict:
             "source": source_label, "item": fdict, "name": fdict.get("name", "")}
 
 
+def group_from_items(fdicts, source_label, loop=("1815", 1, 1), note="") -> dict:
+    """特注パラ1ファイル（回転・傾斜の1〜2軸ぶんの候補）→ 一覧の1行。2軸なら two_axis（製品データの T と R の組と同じ形）。
+    g["item"] は先頭の1件（型式の標準に出どころを残す用）、g["items"] が全部。"""
+    gs = [group_from_item(f, source_label, loop) for f in fdicts]
+    g = dict(gs[0])
+    g["axes"] = [x["axes"][0] for x in gs]
+    g["two_axis"] = len(gs) > 1
+    g["items"] = list(fdicts)
+    if note:
+        g["name"] = f"{g.get('name', '')}　{note}".strip()
+    return g
+
+
 def source_text(g) -> str:
     """もとのデータの欄: 受注伝票の製品データなら番号と件数、特注・登録ならその名前。"""
     if g.get("source"):

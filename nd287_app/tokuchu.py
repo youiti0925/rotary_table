@@ -326,6 +326,21 @@ def build_index(custom_dir, old_index=None, progress=None) -> dict:
     return {"v": INDEX_VERSION, "dir": str(custom_dir), "products": prods}
 
 
+def index_is_stale(index, custom_dir) -> bool:
+    """索引が古いか（ファイルが増えた・消えた・更新日時かサイズが変わった）。フォルダを開かず stat だけで見る。"""
+    have = {p["path"]: (p.get("mtime"), p.get("size")) for p in (index or {}).get("products", [])}
+    if not have and not custom_dir:
+        return False
+    now = {}
+    for p in scan_files(custom_dir):
+        try:
+            st = p.stat()
+            now[str(p)] = (int(st.st_mtime), int(st.st_size))
+        except Exception:                                         # noqa: BLE001
+            now[str(p)] = (0, 0)
+    return now != have
+
+
 def write_index(path, index):
     Path(path).write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
 
@@ -466,3 +481,45 @@ def plan_axis(prod, axis, choose=None, machine_2165=None) -> dict:
     unresolved = [c for c in out["conflicts"] if not c.get("picked") or c.get("machine")]
     out["can_write"] = bool(out["rows"]) and not unresolved
     return out
+
+
+# ---- 画面へ渡す形（段3の橋。gui.py の _custom_item が受け取る「索引レコード」の形） ----------
+AMP_BY_2165 = {"25": "20A", "45": "40A", "85": "80A", "165": "160A", "365": "360A"}
+
+
+def capacity_from_2165(v) -> str:
+    """表の 2165（アンプの最大電流）→ 容量。45→40A 85→80A 165→160A。知らない値は ""（推定しない）。"""
+    return AMP_BY_2165.get(str(v).strip().split(".")[0], "")
+
+
+def axis_record(prod, axis, choose=None, machine_2165=None) -> dict:
+    """製品の1軸 → 画面の候補1件（gui の _custom_item に渡す索引レコードの形）。
+    values は重ねた結果（plan_axis）。食い違いが残る間は blocked に理由を入れる。"""
+    plan = plan_axis(prod, axis, choose=choose, machine_2165=machine_2165)
+    slot = (prod.get("axes") or {}).get(axis) or {}
+    main = slot.get(ROLE_TABLE) or slot.get(ROLE_ADJUST) or next(iter(slot.values()), {})
+    dd_sheet = slot.get(ROLE_DD)
+    values = {r["addr"]: r["value"] for r in plan["rows"]}
+    cap = capacity_from_2165(values.get("2165", "")) if values.get("2165") else ""
+    kinds = []
+    if dd_sheet:
+        kinds.append(f"DD初期設定{dd_sheet['n']}件")
+    adj = slot.get(ROLE_ADJUST)
+    kinds.append(f"調整用{adj['n']}件" if adj else f"表{(slot.get(ROLE_TABLE) or {}).get('n', 0)}件")
+    bits = ["＋".join(kinds)]
+    if plan["diffs"]:
+        bits.append(f"提出用と違う番地 {len(plan['diffs'])}件")
+    if plan["blanks"]:
+        bits.append(f"1台ごとに決める値 {len(plan['blanks'])}件（書きません）")
+    if plan["spindle"]:
+        bits.append("主軸として使う時の値あり（書きません）")
+    name = Path(prod.get("name", "")).stem
+    if prod.get("date"):
+        name = f"{name}（{prod['date'][:4]}-{prod['date'][4:6]}-{prod['date'][6:]}）"
+    return {"model": prod.get("model", ""), "kind": axis, "motor": main.get("motor_name") or main.get("motor", ""),
+            "dd": "1" if any(sh.get("dd") for sh in slot.values()) else "", "gear": main.get("gear", ""),
+            "name": name, "sheet": "／".join(bits), "path": prod.get("path", ""),
+            "values": values, "capacity_2165": cap,
+            "blocked": [c["message"] for c in plan["conflicts"] if not c.get("picked") or c.get("machine")],
+            "tk": {"path": prod.get("path", ""), "axis": axis, "internal": prod.get("internal", False),
+                   "no_submit": prod.get("no_submit", False), "conflicts": plan["conflicts"], "choose": dict(choose or {})}}

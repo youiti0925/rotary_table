@@ -18,7 +18,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import controllers, focas_backup, focas_find
+from . import controllers, focas_backup, focas_find, seiban_flow
 
 DIR_NAME = "機械から取ったBASIC"
 PARAM_DAT = "パラメータ.DAT"
@@ -77,6 +77,16 @@ def _dat_path(folder):
     return p
 
 
+def _axes_of(ctl):
+    """Controller の amps（"ID767/AMR45"）→ {軸: {"motor_id": 2020, "amr": 2165}}。"""
+    axes = {}
+    for k, v in (ctl.amps or {}).items():
+        m = re.match(r"ID(\d+)?(?:/)?(?:AMR(\d+))?", str(v or ""))
+        if m:
+            axes[k] = {"motor_id": m.group(1) or "", "amr": m.group(2) or ""}
+    return axes
+
+
 def provisional_controller(folder, info, unit):
     """控えから読める範囲だけで Controller を作る。読めない項目（電圧・SERVO・容量が決まらない軸）は空欄。"""
     text = _dat_path(folder).read_bytes().decode("cp932", errors="replace")
@@ -86,7 +96,30 @@ def provisional_controller(folder, info, unit):
     mt = str(cnc.get("mt_type") or "").strip()
     ctl.cnc = (f"{typ}i-{mt}" if mt else f"{typ}i") if typ else ""
     ctl.ver = str(cnc.get("version") or "").strip()
+    ctl.servo = str(cnc.get("servo") or "").strip()                     # サーボソフト（系列/版。例 90J7/18.0）
+    axes = _axes_of(ctl)
+    volt, _why = seiban_flow.machine_voltage(axes)
+    if volt:
+        ctl.voltage = "AC400V" if volt == "400V" else "AC200V"
+    if ctl.servo:                                                      # なめらか補正は、サーボが 90J7 系列なら ○（ゆうさんの表）
+        ctl.b_corr = "○" if seiban_flow.servo_has_smooth(ctl.servo) else "×"
     return ctl
+
+
+def reading_summary(ctl, info) -> list:
+    """機械から読んだ全情報と、決まりで決めた所・人が決める所を、画面に出す文の一覧にする。"""
+    cnc = (info or {}).get("cnc") or {}
+    out = [f"CNC: {ctl.cnc or '読めません'}（系列 {cnc.get('series') or '?'}／版 {cnc.get('version') or '?'}）",
+           f"サーボソフト: {ctl.servo or '読めませんでした（空欄のまま）'}",
+           f"軸: {'・'.join(ctl.axes()) or '読めません'}（軸名 {'・'.join(str(x) for x in (cnc.get('axis_names') or [])) or '?'}）"]
+    for a in ctl.axes():
+        out.append(f"  {a}軸: 容量 {ctl.caps.get(a) or '不明'}／{ctl.amps.get(a) or '2020・2165 が読めません'}")
+    volt, why = seiban_flow.machine_voltage(_axes_of(ctl))
+    out.append(f"電圧: {ctl.voltage or '決められません（2165 が 25・45・85 だけだと、2165 では分かりません）'}" + (f"（{why}）" if why else ""))
+    out.append("アンプのID情報: 読めていません（この機械で cnc_rdservoid2 が使えるかは、まだ確かめていません）")
+    out.append(f"決まりで決めた: -Bなめらか補正={ctl.b_corr or '空欄'}（サーボが 90J7 系列なら ○）")
+    out.append("人が決める（決まりで決まらない）: -D駆動・バッテリーレス・ブレーキ解除。制御装置マスタの編集で、対応する時だけ ○ を付けます")
+    return out
 
 
 def add_provisional_to_master(master_path, ctl):
@@ -154,7 +187,8 @@ def register_first_unit(settings, folder, info, unit, *, app_dir=None):
     focas_find.remember(focas_find.registry_path(settings, app_dir), cnc_id, unit=u)
     blank = [n for n, v in (("電圧", ctl.voltage), ("SERVO", ctl.servo)) if not v]
     blank += [f"{a}軸の容量" for a in controllers.AXES if ctl.amps.get(a) and not ctl.caps.get(a)]
-    return {"unit": u, "file": str(dest), "master": master_state, "controller": ctl, "blank": blank}
+    return {"unit": u, "file": str(dest), "master": master_state, "controller": ctl, "blank": blank,
+            "summary": reading_summary(ctl, info)}
 
 
 def register_from_machine(settings, client, unit, *, host, port, controllers_list=None, cancel=None, progress=None,

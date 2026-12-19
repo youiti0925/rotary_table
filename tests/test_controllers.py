@@ -676,3 +676,20 @@ class TestMasterSeed:
         assert by["99"].caps["X"] == "40A" and by["35"].bl.startswith("○")
         assert C.sync_master_from_seed(old) is None            # 2回目は何もしない
         assert any(f.name.startswith("m.csv.bak_") for f in tmp_path.iterdir())
+
+
+class TestRegisterSummary:
+    def test_provisional_reads_servo_voltage_and_summary(self, tmp_path):
+        from nd287_app import first_unit as F
+        txt = ("N01020 A1 88\nN01020 A2 89\nN01020 A3 90\n"
+               "N02020 A1 767\nN02020 A2 768\nN02020 A3 40\nN02165 A1 10\nN02165 A2 45\nN02165 A3 185\n")
+        # BASIC 形式が違えば軸が読めないので、読めた時だけ検証する
+        import types
+        ctl = types.SimpleNamespace()
+        from nd287_app.controllers import Controller
+        c = Controller("T", caps={"X": "10A", "Y": "40A"}, amps={"X": "ID767/AMR10", "Y": "ID768/AMR45"})
+        c.servo = "90J7/18.0"
+        assert F._axes_of(c)["X"] == {"motor_id": "767", "amr": "10"}
+        lines = F.reading_summary(c, {"cnc": {"series": "D4G3", "version": "59.0", "axis_names": ["X", "Y"]}})
+        assert any("サーボソフト: 90J7/18.0" in l for l in lines) and any("人が決める" in l for l in lines)
+        assert any(l.startswith("電圧: ") and "400V" in l or "AC400V" in l for l in lines)

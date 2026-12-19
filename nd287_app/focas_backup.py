@@ -213,7 +213,7 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
         "taken_at": time.strftime("%Y-%m-%d %H:%M:%S", stamp),
         "host": host, "port": port,
         "cnc": {k: ident.get(k) for k in ("cnc_type", "mt_type", "series", "version", "axes",
-                                          "max_axis", "axis_names")},
+                                          "max_axis", "axis_names", "servo", "soft", "family")},
         "cnc_id": ident.get("cnc_id"), "unit": unit,
         "unit_candidates": unit_candidates(ident, controllers),
     }

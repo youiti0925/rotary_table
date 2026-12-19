@@ -7314,6 +7314,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
                     f"機械から読んだ電圧は {probe['voltage']}（{probe['voltage_why']}）ですが、号機{cu.unit}のマスタは {mv} です。確かめてください。"]
         except Exception:                    # noqa: BLE001
             probe["voltage"], probe["voltage_why"] = "", ""
+        try:                                 # 機械の 2020＋2165 の組で、モーター番号表に無い番号を自動で足す（根拠「機械」。手で足した行は触らない）
+            from . import motor_auto
+            _mt = _motor_table_path(self.settings)
+            _res = motor_auto.apply(_mt, motor_auto.propose_from_machine(
+                probe.get("axes") or {}, str(probe.get("unit") or ""), skip_ids=motor_auto.dd_ids(self._tk_products())))
+            _note = motor_auto.note(_res)
+            if _note:
+                self.warnings = getattr(self, "warnings", []) + [_note]
+                if _res.get("added") or _res.get("filled"):
+                    self._motor_table = seiban_flow.load_motor_table(_mt)
+        except Exception:                    # noqa: BLE001
+            pass
         self._machine_probe = probe
         self._conn_cache = None
         self._fill_reg_box()
@@ -7413,7 +7425,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_reg_msg.setStyleSheet("")
         self._show_done(
             f"号機{u}として登録しました" + (f"（BASIC は {res['file']} に保存）" if res.get("file")
-                                          else f"（号機{u}の BASIC はもうあるので、上書きせず台帳にだけ残しました）"))
+                                          else f"（号機{u}の BASIC はもうあるので、上書きせず台帳にだけ残しました）")
+            + ("\n機械から読んだ事:\n" + "\n".join(res["summary"]) if res.get("summary") else ""))
         self._refresh_conn()
         self._auto_key = None
         self._apply_probe()                 # 号機が決まったので、軸・モーターの自動入力を続ける

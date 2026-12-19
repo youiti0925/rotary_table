@@ -301,3 +301,21 @@ class TestCapableControllers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDisB:
+    def test_is_dis_b(self):
+        from nd287_app import seiban_flow as sf
+        assert sf.is_dis_b("Dis80/400HV-B") and sf.is_dis_b("Dis60/1500-B")
+        assert not sf.is_dis_b("Dis60/400") and not sf.is_dis_b("αiF12/4000-B")
+
+    def test_only_90j0_matches_master_marks(self):
+        from nd287_app import seiban_flow as sf, controllers as C
+        import os
+        cs = C.load_controllers(os.path.join(os.path.dirname(__file__), "..", "マスタ", "制御装置マスタ.csv")) \
+            if hasattr(C, "load_controllers") else []
+        if not cs:
+            return
+        j = {c.unit for c in cs if sf.servo_is_90j0(c.servo)}
+        o = {c.unit for c in cs if c.b_corr.startswith("○")}
+        assert j == o == {"31", "82", "84"}

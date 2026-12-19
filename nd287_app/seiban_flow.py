@@ -351,6 +351,21 @@ def only_brake_release(cands: list, all_controllers: list) -> tuple:
             and str(getattr(ca[0], "brake", "") or "").strip()], True
 
 
+def is_dis_b(motor_model: str) -> bool:
+    """DD モーターの DiS-B（末尾が -B の DiS）なら True。DiS（-B なし）は False。"""
+    return is_dd_motor(motor_model) and bool(re.search(r"DIS[^\n]*?-\s*B\b", str(motor_model or ""), re.I))
+
+
+def servo_is_90j0(servo: str) -> bool:
+    """SERVO 欄が 90J0 系列か（ゆうさん確定: DiS-B は 90J0 系列のサーボソフトで回せる）。"""
+    return str(servo or "").strip().upper().startswith("90J0")
+
+
+def only_dis_b(cands: list) -> list:
+    """DiS-B の製品は、SERVO が 90J0 系列の号機だけに絞る（cands は [(controller, 軸...)]）。"""
+    return [ca for ca in cands if servo_is_90j0(getattr(ca[0], "servo", ""))]
+
+
 def only_d_drive(cands: list) -> list:
     """制御装置マスタの「-D駆動」が ○ の号機だけに絞る（cands は [(controller, 軸...)]）。"""
     return [ca for ca in cands if str(getattr(ca[0], "d_drive", "") or "").strip() in ("○", "〇", "◯", "O", "o")]

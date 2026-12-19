@@ -9001,6 +9001,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._cand, _bn = seiban_flow.only_brake_release(self._cand, self._controllers)
             self._brake_note = ("ブレーキ付きのモーターなので、マスタで『ブレーキ解除 ○』の号機だけに絞りました。" if _bn else
                                 "ブレーキ付きのモーターです。ブレーキ解除に対応した号機が、マスタにまだ登録されていません（絞れません）。古い制御装置ではブレーキを外せないので、選んだ号機が対応か、解除用の線がつながっているかを確かめてから回してください。")
+        # DiS-B（DD）は、サーボソフトが 90J0 系列の号機だけ（ゆうさん確定 12-19）
+        self._disb_note = ""
+        if not temp and any(seiban_flow.is_dis_b(f["meta"].get("motor", "")) for f in sel):
+            self._cand = seiban_flow.only_dis_b(self._cand)
+            self._disb_note = ("DiS-B のモーターなので、サーボソフトが 90J0 系列の号機だけに絞りました。" if self._cand
+                               else "DiS-B のモーターですが、サーボソフトが 90J0 系列の号機が見つかりません（制御装置マスタの SERVO 欄を確かめてください）。")
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]
@@ -9040,6 +9046,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.lbl_need.setText(self.lbl_need.text() + "　" + self._bl_note)
         if getattr(self, "_brake_note", ""):
             self.lbl_need.setText(self.lbl_need.text() + "　" + self._brake_note)
+        if getattr(self, "_disb_note", ""):
+            self.lbl_need.setText(self.lbl_need.text() + "　" + self._disb_note)
         try:                                        # 号機の一覧の上にも、壊れる注意の題を残す
             _cs = [c for c in cautions.cautions_for(sel, "temp" if temp else "product") if c["level"] == "stop"]
             _nm = {"bl": "バッテリーレス", "brake": "ブレーキ付き"}

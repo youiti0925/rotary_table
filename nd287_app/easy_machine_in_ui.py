@@ -40,6 +40,17 @@ def _practice_on():
         return False
 
 
+class _WrapLabel(QtWidgets.QLabel):
+    """折り返す字の札。幅が決まったら、その幅で要る高さを確保する（黄色の枠の上下が欠けた 12-19）。"""
+
+    def resizeEvent(self, e):                              # noqa: N802
+        super().resizeEvent(e)
+        if self.wordWrap() and self.width() > 0:
+            h = self.heightForWidth(self.width())
+            if h > 0 and self.minimumHeight() != h:
+                self.setMinimumHeight(h)
+
+
 class PlanError(Exception):
     pass
 
@@ -606,7 +617,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._wait_lab = None                      # 画面が描き直されて、札はもう無い
 
     def _lab(self, text, style="", lay=None):
-        lb = QtWidgets.QLabel(text)
+        lb = _WrapLabel(text)
         lb.setWordWrap(True)
         if style:
             lb.setStyleSheet(style)

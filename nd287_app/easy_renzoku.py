@@ -15,7 +15,7 @@ from .easy_flow import STEPS, INDEX
 
 RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False, rz_seiban="",
                     rz_return_answered=False, rz_first=None, rz_first_user=False, rz_semi=False, rz_choice=None,
-                    rz_machine=None, rz_machine_note="", rz_prev_model="", rz_center=False, rz_center_done=False, rz_center_back=False)
+                    rz_machine=None, rz_machine_note="", rz_prev_model="", rz_center=False, rz_center_done=False, rz_center_back=False, rz_ctrl="one")
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"
 READY_TEXT = "切り替えの用意ができています。非常停止を押して、確認ボタンを押すだけです（途中で電源の入れ直しがあります）。"
 
@@ -54,6 +54,7 @@ class RenzokuMixin:
     # ------------------------------------------------------------ 状態
     def _rz_init(self):
         self.rz = None                 # いまの1台の進み具合（renzoku.Run）
+        self._rz_semi_data = None      # 直前に測ったセミの傾斜分割の結果（センタハイトに使う）
         self.rz_last_machine = None    # 前の1台が終わったときの、機械の状態（順番の目安にだけ使う。飛ばす根拠にはしない）
         self.ctx.update(RZ_CTX_RESET)
 
@@ -187,7 +188,9 @@ class RenzokuMixin:
         if not plan or len(plan["stages"]) < 2:
             return
         machine, note = None, ""
-        if self.st.get("online"):
+        if (self.ctx.get("rz_unit") or 1) >= 2 and self._rz_two_ctrl():      # つながっているのは前の号機。次の号機の状態は、つないでから読む
+            note = "次の号機は、まだつないでいないので、検出器の状態は読んでいません。"
+        elif self.st.get("online"):
             if self.poller is not None:
                 self.poller.pause()
             try:
@@ -256,7 +259,9 @@ class RenzokuMixin:
         if first is not None:
             rel = RZ.relation(m, first["stage"])
             same_model = bool(unit >= 2 and model and model == self.ctx.get("rz_prev_model"))
-            if unit >= 2 and rel == "same" and same_model:
+            if unit >= 2 and self._rz_two_ctrl():
+                msg, col = "台ごとに別の号機です。測定機とLANを次の号機へ移して、機械に入れる手順から進みます。", "#8A6A00"
+            elif unit >= 2 and rel == "same" and same_model:
                 msg, col = "このまま測れます。機械に書く・プログラムを送る手順は、飛ばします。", "#16864C"
             elif unit >= 2 and rel == "same":
                 msg, col = "型式が前の1台と違うので、機械に入れる手順から進みます。", "#8A6A00"
@@ -278,12 +283,44 @@ class RenzokuMixin:
             t.setWordWrap(True)
             t.setStyleSheet("color:#5A6876; font-size:12px;")
             self.extra.addWidget(t)
+        self._rz_ctrl_row()
         self._rz_center_row()
         r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
         r.setObjectName("sub")
         r.setCursor(QtCore.Qt.PointingHandCursor)
         r.clicked.connect(self._rz_reread)
         self.extra.addWidget(r)
+
+    def _rz_two_ctrl(self):
+        return self.ctx.get("rz_ctrl") == "two"
+
+    def _rz_ctrl_row(self):
+        """同じ製品が2台あるとき、制御装置は1つか2つか（2026-12-19 ゆうさん「制御装置がひとつなのか二つなのかでフローチャートが変わる」）。
+        1つ: 製品を載せ替える（同じ状態なら書く・送るを飛ばす）。2つ: 製品は別の号機につないだまま、測定機とLANを次の号機へ移す
+        （次の1台も、その号機に書く・送る）。最初の1台のときだけ聞く。"""
+        if (self.ctx.get("rz_unit") or 1) >= 2:
+            return
+        two = self._rz_two_ctrl()
+        q = QtWidgets.QLabel("同じ製品がもう1台あるとき、制御装置は？")
+        q.setObjectName("rz_ctrl_q")
+        q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+        self.extra.addWidget(q)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        for label, val in (("1つ（載せ替える）", "one"), ("2つ（台ごとに別の号機）", "two")):
+            on = (two and val == "two") or (not two and val == "one")
+            b = QtWidgets.QPushButton(("✓ " if on else "") + label)
+            b.setObjectName("rz_ctrl_" + val)
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setStyleSheet("padding:4px 10px; font-size:13px;" + (" background:#E3F4EA; border:2px solid #16864C; font-weight:700;" if on else ""))
+            b.clicked.connect(lambda _c=False, v=val: self._rz_ctrl_pick(v))
+            row.addWidget(b)
+        row.addStretch(1)
+        self.extra.addLayout(row)
+
+    def _rz_ctrl_pick(self, val):
+        self.ctx["rz_ctrl"] = val
+        self._render()
 
     def _rz_center_row(self):
         """傾斜のとき: 測り終えたあと、続けてセンタハイトも測るか（2026-12-19 ゆうさん「間にセンタハイトあることもある」）。
@@ -315,28 +352,41 @@ class RenzokuMixin:
         self._render()
 
     def _rz_center_pending(self):
-        """最後の工程が終わって、センタハイトをする予定で、まだ済んでいない。"""
-        return bool(self.rz is not None and self.rz.is_last and self.ctx.get("rz_center")
+        """セミクロの工程が終わって、センタハイトをする予定で、まだ済んでいない（センタハイトはセミクロのまま、セミの分割の結果で測る）。"""
+        return bool(self.rz is not None and self.rz.current["stage"] == RZ.STAGE_SEMI and self.ctx.get("rz_center")
                     and not self.ctx.get("rz_center_done") and not self.ctx.get("rz_return_mode"))
 
+    def _rz_keep_semi_data(self):
+        """セミクロの傾斜分割を保存したとき、その結果を覚えておく（センタハイトの指令角に使う。再現性の結果では上書きしない）。"""
+        try:
+            if self.rz is None or self.rz.current["stage"] != RZ.STAGE_SEMI or not self.host.is_tilt():
+                return
+            d = self.host.data
+            if d and d.get("wheel_cw") and d["wheel_cw"][0]:
+                import copy
+                self._rz_semi_data = copy.deepcopy(d)
+        except Exception:
+            pass
+
     def _rz_go_center(self):
-        """つづけてセンタハイトへ。機械の今の状態（セミ／フル）を先に選んでおき、終わったらこの測定の終わりの画面へ戻る。"""
+        """つづけてセンタハイトへ。セミクロのまま、直前に測ったセミの分割の結果で。終わったらこの測定の終わりの画面へ戻る。"""
         if not self._unsaved_ok():
             return
-        self.ctx["ch_state"] = "semi" if (self.rz is not None and self.rz.machine == RZ.STAGE_SEMI) else "full"
+        self.ctx["ch_state"] = "keep"
         self.ctx["rz_center_back"] = True
         self._start_flow("center")
 
     def _rz_center_back(self):
-        """センタハイトが終わった: 機械はフルクロ（センタハイトはフルで動かす）。測定の終わりの画面へ戻り、載せ替えられる。"""
+        """センタハイトが終わった: 機械はセミクロのまま（フルへ切り替えていない）。測定の終わりの画面へ戻る。
+        最後の工程がセミで、フルへもどす選びがあるときは、先にその質問へ。"""
         c = self.ctx
         c.update(rz_center_done=True, rz_center_back=False)
-        if self.rz is not None:
-            self.rz.mark_machine(RZ.STAGE_FULL)
-            c["rz_machine"] = RZ.STAGE_FULL
         self.flow = "measure"
         self.history = []
-        self._enter(INDEX["finish"])
+        if self.rz is not None and self.rz.can_return() and not c.get("rz_return_done") and not c.get("rz_return_mode"):
+            self._enter(INDEX["rz_return"])
+        else:
+            self._enter(INDEX["finish"])
 
     def _rz_pick_first(self, stage):
         self.ctx["rz_first"], self.ctx["rz_first_user"] = stage, True
@@ -369,7 +419,7 @@ class RenzokuMixin:
         unit = c.get("rz_unit") or 1
         self.rz = RZ.Run(plan, first, machine, unit)
         model = self.host.e_model.text().strip()
-        skip = self.rz.skip_write(model, c.get("rz_prev_model"), machine)
+        skip = self.rz.skip_write(model, c.get("rz_prev_model"), machine) and not self._rz_two_ctrl()     # 別の制御装置は、書く・送るを飛ばさない
         c.update(rz_planned=True, rz_pos=0, rz_skip_write=skip, handoff=False, skip_machine=False, cycled=False,
                  cycled_in_wizard=False, powered_on=False, prog=c.get("prog") or "auto", params=c.get("params") or "auto")
         self._rz_apply_current()
@@ -459,7 +509,9 @@ class RenzokuMixin:
         """載せ替えて、同じ型式の次の1台。機械はいまの状態のまま（同じ状態なら、書く・送るを飛ばせる）。"""
         if self.rz is None:
             return
-        self.rz_last_machine = self.rz.machine
+        two = self._rz_two_ctrl()
+        self.rz_last_machine = None if two else self.rz.machine         # 別の制御装置の状態は、前の1台からは分からない
+        seiban = str(self.ctx.get("rz_seiban") or "")
         model = self.host.e_model.text().strip()
         unit = (self.ctx.get("rz_unit") or 1) + 1
         self.rz = None
@@ -470,9 +522,18 @@ class RenzokuMixin:
         prev_choice = dict(prog=self.ctx.get("prog") or "auto", params=self.ctx.get("params") or "auto")      # 人が選んだ「手で」を引き継ぐ
         once = self.ctx.get("rz_once") or {}
         center = bool(self.ctx.get("rz_center"))
+        ctrl = self.ctx.get("rz_ctrl") or "one"
         self.ctx.update(RZ_CTX_RESET)
-        self.ctx.update(rz_once=once, rz_center=center, rz_unit=unit, rz_prev_model=model, ws_done=False, ws_skip=False, handoff=False, skip_machine=False, cycled=False,
+        self.ctx.update(rz_once=once, rz_center=center, rz_ctrl=ctrl, rz_unit=unit, rz_prev_model=model, ws_done=False, ws_skip=False, handoff=False, skip_machine=False, cycled=False,
                         cycled_in_wizard=False, powered_on=False, prog=prev_choice["prog"], params=prev_choice["params"], finish_seen=False)
+        if two:                                            # 次の号機を選び直す。伝票番号・測り方は、前の1台のものを初めから入れる
+            self.ctx.pop("last_axes", None)
+            self.ctx["unit"] = ""
+            try:
+                if seiban:
+                    self.ctx["other_preset"] = {"query": seiban, "measure_tilt": bool(self.host.is_tilt())}
+            except Exception:
+                pass
         self.history.append(self.i)
         self._enter(INDEX["rz_plan"])
 

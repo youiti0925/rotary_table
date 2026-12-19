@@ -1017,6 +1017,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 done.append({"label": label, "name": name})
         except Exception:
             pass
+        self._rz_keep_semi_data()
 
     def _record_recent(self):
         try:
@@ -1799,9 +1800,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 pb.setObjectName("fallback")
                 pb.setToolTip("ピッチエラー補正の窓が開きます。「補正パラメータ生成」で FANUC／三菱を選び「客先に渡す表を印刷」を押します")
             if self._rz_center_pending():
-                self._act_button("つづけてセンタハイトを測る（載せ替える前に）", self._rz_go_center)
+                self._act_button("つづけてセンタハイトを測る（セミクロのまま）", self._rz_go_center)
             elif self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
-                self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
+                if self._rz_two_ctrl():
+                    self._small_note("測定機と LAN を、次の号機へ移します。次の1台も、その号機に書く・送るところから始めます。")
+                    self._act_button("つぎの1台へ（次の号機へ移る）", self._rz_next_unit)
+                else:
+                    self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":
             self.lbl_lines.setVisible(False)            # 型式と測り方は左の箱に出ている。ここで重ねて言うと、温度の欄が札の下にはみ出す（会社PCで20）
             if self.ctx.get("meter") != "carto":        # 分割測定機の測定条件（点数・O7900）は、レニショーでは使わない
@@ -1811,7 +1816,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._extra_widgets["act"] = self._act_button("結果をさがす…", self._open_past)
         elif sid == "ch_state":
             now = self.ctx.get("ch_state") or "full"
-            for key, text in (("full", "いまフルクロで、傾斜分割を測り終えたところ"), ("semi", "いまセミクロ（フルクロに切り替える）"),
+            for key, text in ((("keep", "いまセミクロのまま、セミの傾斜分割の結果で測る"),) if c.get("rz_center_back") else ()) + (("full", "いまフルクロで、傾斜分割を測り終えたところ"), ("semi", "いまセミクロ（フルクロに切り替える）"),
                               ("off", "後日・電源を切ったあと（フルクロの設定は残っている）")):
                 self._act_button(("✓ " if now == key else "") + text, lambda k=key: self._pick_center_state(k))
         elif sid == "ch_run":
@@ -3053,7 +3058,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._start_flow("center")
 
     def _open_center(self):
-        self.host.show_tilt_center()
+        data = getattr(self, "_rz_semi_data", None) if self.ctx.get("rz_center_back") else None     # 連続測定から来たとき: 直前に測ったセミの分割の結果を使う
+        if data is not None:
+            self.host.show_tilt_center(data=data)
+        else:
+            self.host.show_tilt_center()
 
     def _pick_meter(self, meter):
         self.ctx["meter"] = meter

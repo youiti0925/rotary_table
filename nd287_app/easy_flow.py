@@ -430,6 +430,7 @@ STEPS = [
     dict(id="ch_restore", ch=None, fl={"center": 4}, kind="machine", title="機械を、始める前の状態にもどす",
          lines=["テコ式を外してから、傾斜の軸を0°にもどします。",
                 "フルクロに切り替えて始めたときは、ふつうはパラメータと FSSB（M1 を 0）をもどして、電源を入れ直します。",
+                "セミクロのまま測ったときは、パラメータを書き換えていないので、もどす物はありません（傾斜の軸を0°にもどすだけ）。",
                 "このままフルクロで使うときは、もどさなくて構いません。"], art="scene", button="ホームへ"),
     dict(id="open_past", ch=None, fl={"results": 0}, kind="pc", title="保存した結果をえらぶ",
          lines=["型式や機番でさがせます。"], art="folder", button="結果をさがす…"),
@@ -973,7 +974,7 @@ def needed(step_id, st, ctx):
     if step_id == "rz_plan":
         return bool(ctx.get("rz_active")) and not ctx.get("rz_planned")
     if step_id == "rz_return":
-        return bool(ctx.get("rz_can_return")) and not ctx.get("rz_return_mode") and not ctx.get("rz_return_done") and not ctx.get("rz_center")   # センタハイトをするときは、その流れの中でフルへ切り替える
+        return bool(ctx.get("rz_can_return")) and not ctx.get("rz_return_mode") and not ctx.get("rz_return_done") and (not ctx.get("rz_center") or ctx.get("rz_center_done"))   # センタハイトをするときは、センタハイトが済んでから聞く（センタハイトはセミクロのまま測る）
     if step_id == "cond_check" and (ctx.get("rz_pos") or (ctx.get("rz_unit") or 1) >= 2 or ctx.get("rz_return_mode")):
         return False
     params0, prog0 = ctx.get("params") or "auto", ctx.get("prog") or "auto"

@@ -2002,6 +2002,9 @@ class ParamPreviewDialog(QtWidgets.QDialog):
         head.setWordWrap(True)
         v.addWidget(head)
         cols = ["番号", "軸", "区分", "旧値(BASIC)", "新値"]
+        src_map = getattr(parent, "_tk_src_map", None) or {}
+        if src_map:
+            cols.append("出どころ")
         t = QtWidgets.QTableWidget(len(norm), len(cols))
         t.setHorizontalHeaderLabels(cols)
         t.verticalHeader().setVisible(False)
@@ -2010,7 +2013,8 @@ class ParamPreviewDialog(QtWidgets.QDialog):
                   param_build.KIND_ZERO: "#b45309",      # 0にする（個体データの消去）
                   param_build.KIND_SOFT: "#1d4ed8"}      # ソフトリミット
         for i, (num, axis, old, new, kind, is_chg) in enumerate(norm):
-            for j, text in enumerate((num, str(axis), kind, old, new)):
+            cells = (num, str(axis), kind, old, new) + ((src_map.get(str(num).lstrip("N"), ""),) if src_map else ())
+            for j, text in enumerate(cells):
                 it = QtWidgets.QTableWidgetItem(text)
                 color = colors.get(kind)
                 if color and j in (2, 4):
@@ -8670,6 +8674,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             bits.append("社内用")
         if prod.get("no_submit"):
             bits.append("提出不可（お客さんには出さない）")
+        if len(prod.get("axes") or {}) == 1:
+            bits.append(f"この表は{next(iter(prod['axes']))}の分だけ（もう一方の軸は製品データの行を選ぶ）")
         for u in prod.get("unresolved", [])[:1]:
             bits.append(f"軸が決まらないシートあり（{u.get('sheet')}）")
         return "／".join(bits)
@@ -8730,7 +8736,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         meta = {"model": rec.get("model", ""), "kind": rec.get("kind", "") or "回転",
                 "motor": motor, "system": "FANUC", "capacity": cap, "capacity_src": src,
                 "voltage": seiban_flow.motor_voltage(motor), "dd": str(rec.get("dd", "")) == "1",
-                "gear": str(rec.get("gear", "") or "")}
+                "gear": str(rec.get("gear", "") or ""), "table_cnc": rec.get("cnc", "")}
+        if meta["dd"] and rec.get("volt") in ("200", "400"):   # DD: 電圧はモーター型式から決められないので表の記載
+            meta["voltage"] = rec["volt"] + "V"
         nm = rec.get("name", "") + (f"：{rec['sheet']}" if rec.get("sheet") else "")
         return {"kind": meta["kind"], "name": nm, "meta": meta, "source": "custom",
                 "path": rec.get("path", ""), "sheet_name": "" if rec.get("tk") else rec.get("sheet", ""),
@@ -8937,6 +8945,13 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 fixed += [(c, letters[::-1]) for c, _a in list(fixed)]      # 傾斜と回転の入れ替えは人が選べる
                 self._cand = fixed + [(c, a) for c, a in self._cand if str(c.unit) != un]
                 fixed_multi = True
+        # DDモーターの特注: 表のCNC名（0i-D→0i-MD・31iM→31i-MA）と同じ系統の号機だけ（電圧・容量は上で絞り済み）
+        tcnc = {f["meta"].get("table_cnc") for f in sel if f["meta"].get("dd") and f["meta"].get("table_cnc")}
+        if len(tcnc) == 1 and not temp:
+            tc = tcnc.pop()
+            narrowed = [(c, a) for c, a in self._cand if tokuchu.cnc_matches(tc, getattr(c, "cnc", ""))]
+            if narrowed:
+                self._cand = narrowed
         # 末尾 -D のモーター（仮モーターならその型式、製品のままなら製品のモーター）は -D駆動 ○ の号機だけ
         if temp:
             d_models = [seiban_flow.motor_info(self._motor_table, self.e_motor_id.text()).get("model", "")]
@@ -9276,8 +9291,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return None
         # 各ファイル → 変更値（平坦）→ 割当軸番号
         axis_values, per_meta, semi_used = {}, {}, []
+        self._tk_src_map = {}                               # 番号 → 出どころ（特注の表の層）。プレビューに出す
         for f, a in zip(sel, asg):
             axnum = seiban_flow_axis(a)
+            for _a, _s in ((f.get("tk") or {}).get("sources") or {}).items():
+                self._tk_src_map[str(_a)] = _s
             if f.get("source") == "db":
                 vals = dict(f.get("values") or {})         # パラメータDBの登録済み変更点
             elif f.get("source") == "custom":

@@ -440,13 +440,15 @@ def plan_axis(prod, axis, choose=None, machine_2165=None) -> dict:
         for a in sorted(set(adj["values"]) | set(tab["values"]), key=int):
             va, vt = adj["values"].get(a), tab["values"].get(a)
             if va != vt:
-                out["diffs"].append({"addr": a, "adjust": va, "submit": vt, "guard": a in GUARD_ADDRS})
+                out["diffs"].append({"addr": a, "adjust": va, "submit": vt, "guard": a in GUARD_ADDRS and a != "2020"})
     # 写し間違いの見張り: 調整用 と 提出用・DD初期設定 とで 2020/2022/2165 が違う
     for a in GUARD_ADDRS:
         vals = {}
         if adj and a in adj["values"]:
             vals["調整用"] = adj["values"][a]
-        if tab and a in tab["values"]:
+        # 2020(モーター番号): 調整用があれば、提出用と違って当然（制御装置に番号が無いので仮の番号を入れて
+        # 細かい値は手で打つため。ゆうさん 12-19）→ 調整用を使い、赤で止めない（違いは diffs に出る）
+        if tab and a in tab["values"] and not (a == "2020" and adj):
             vals["提出用"] = tab["values"][a]
         if dd and a in dd["values"]:
             vals["初期設定"] = dd["values"][a]
@@ -487,6 +489,16 @@ def plan_axis(prod, axis, choose=None, machine_2165=None) -> dict:
 AMP_BY_2165 = {"25": "20A", "45": "40A", "85": "80A", "165": "160A", "365": "360A"}
 
 
+def cnc_matches(table_cnc, unit_cnc) -> bool:
+    """表のCNC名（0i-D・31iM）と、制御装置マスタの号機のCNC名（0i-MD・31i-MA）が同じ系統か。どちらかが空なら True（絞らない）。"""
+    def n(x):
+        return re.sub(r"[\s\-_]", "", str(x or "")).upper().replace("M", "")
+    a, b = n(table_cnc), n(unit_cnc)
+    if not a or not b:
+        return True
+    return b.startswith(a)
+
+
 def capacity_from_2165(v) -> str:
     """表の 2165（アンプの最大電流）→ 容量。45→40A 85→80A 165→160A。知らない値は ""（推定しない）。"""
     return AMP_BY_2165.get(str(v).strip().split(".")[0], "")
@@ -517,9 +529,10 @@ def axis_record(prod, axis, choose=None, machine_2165=None) -> dict:
     if prod.get("date"):
         name = f"{name}（{prod['date'][:4]}-{prod['date'][4:6]}-{prod['date'][6:]}）"
     return {"model": prod.get("model", ""), "kind": axis, "motor": main.get("motor_name") or main.get("motor", ""),
-            "dd": "1" if any(sh.get("dd") for sh in slot.values()) else "", "gear": main.get("gear", ""),
+            "dd": "1" if any(sh.get("dd") for sh in slot.values()) else "", "cnc": main.get("cnc", ""), "volt": main.get("volt", "") or (dd_sheet or {}).get("volt", ""), "gear": main.get("gear", ""),
             "name": name, "sheet": "／".join(bits), "path": prod.get("path", ""),
             "values": values, "capacity_2165": cap,
             "blocked": [c["message"] for c in plan["conflicts"] if not c.get("picked") or c.get("machine")],
             "tk": {"path": prod.get("path", ""), "axis": axis, "internal": prod.get("internal", False),
-                   "no_submit": prod.get("no_submit", False), "conflicts": plan["conflicts"], "choose": dict(choose or {})}}
+                   "no_submit": prod.get("no_submit", False), "conflicts": plan["conflicts"],
+                   "sources": {r["addr"]: r["source"] for r in plan["rows"]}, "choose": dict(choose or {})}}

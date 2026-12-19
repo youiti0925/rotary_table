@@ -181,17 +181,19 @@ class TestPlanAxis(unittest.TestCase):
         self.assertEqual(rows["2013"]["others"], [(T.LAYER_DD, "00001000")])  # 食い違いは黙って落とさない
         self.assertEqual(rows["2040"]["source"], T.LAYER_DD)                # 初期設定の値は全部入る
         self.assertNotIn("1815", rows)                                      # 提出用だけの番地は書かない
-        self.assertEqual({d["addr"] for d in pl["diffs"] if d["guard"]}, {"2020", "2022"})
-        self.assertEqual({c["addr"] for c in pl["conflicts"]}, {"2020", "2022"})   # 2001 は止めない
+        self.assertEqual({d["addr"] for d in pl["diffs"] if d["guard"]}, {"2022"})
+        self.assertIn("2020", {d["addr"] for d in pl["diffs"]})                  # 違いは見せる
+        self.assertEqual(rows["2020"]["value"], "553")                           # 2020 は調整用を使う（ゆうさん 12-19）
+        self.assertEqual({c["addr"] for c in pl["conflicts"]}, {"2022"})           # 2020 は赤で止めない・2001 も止めない
         self.assertFalse(pl["can_write"])                                   # 選ぶまで書かない
         self.assertEqual([b["addr"] for b in pl["blanks"]], ["1851"])       # 空欄は書かず別に出す
 
     def test_choose_unblocks(self):
         pr = self._prod()
-        pl = T.plan_axis(pr, "傾斜", choose={"2020": "提出用", "2022": "提出用"})
+        pl = T.plan_axis(pr, "傾斜", choose={"2022": "提出用"})
         self.assertTrue(pl["can_write"])
         rows = {r["addr"]: r for r in pl["rows"]}
-        self.assertEqual((rows["2020"]["value"], rows["2022"]["value"]), ("557", "111"))
+        self.assertEqual((rows["2020"]["value"], rows["2022"]["value"]), ("553", "111"))
 
     def test_no_conflict_when_same(self):
         pr = self._prod(adj_2020=557)

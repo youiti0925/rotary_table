@@ -8522,6 +8522,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 box = QtWidgets.QLabel(cautions.text_of(cs))
                 box.setWordWrap(True)
                 box.setObjectName("motor_cautions")
+                box.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.MinimumExpanding)   # 折り返しの高さを確保（字が上下で欠けた 12-19）
+                box.setMinimumHeight(box.fontMetrics().lineSpacing() * (cautions.text_of(cs).count("\n") + 3) + 24)
                 red = any(c["level"] == "stop" for c in cs)
                 box.setStyleSheet("background:%s; color:%s; border:2px solid %s; border-radius:6px; padding:8px; font-weight:bold;"
                                   % (("#FEF2F2", "#B91C1C", "#DC2626") if red else ("#FFFBEB", "#92400E", "#F59E0B")))

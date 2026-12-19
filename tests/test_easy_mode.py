@@ -598,6 +598,19 @@ class TestDialog(unittest.TestCase):
             self.assertNotIn(x, c)
         self.assertLess(c.index("fields"), c.index("rn_run"))
 
+    def test_renishaw_prep_pages_split_tilt_and_rotation(self):
+        """CARTO の準備: 開始角の頁は傾斜だけ・0°の頁は回転だけ。触らない注意の頁は両方に出る（2026-12-19）。"""
+        ids = lambda tilt: [s["id"] for s in F.STEPS if "measure" in s["fl"] and F.needed(s["id"], F.OFFLINE, dict(meter="carto", tilt=tilt))]
+        t, r = ids(True), ids(False)
+        self.assertIn("rn_start_angle", t)
+        self.assertNotIn("rn_start_angle", r)
+        self.assertIn("rn_rot_start", r)
+        self.assertNotIn("rn_rot_start", t)
+        for x in ("rn_prepare", "rn_hands_off", "rn_settings"):
+            self.assertIn(x, t)
+            self.assertIn(x, r)
+        self.assertLess(t.index("rn_hands_off"), t.index("rn_run"))
+
     def test_center_flow_shows_only_what_the_state_needs(self):
         ids = lambda state: [s["id"] for s in F.STEPS if "center" in s["fl"] and F.needed(s["id"], F.OFFLINE, dict(ch_state=state))]
         self.assertEqual(ids("full")[:7], [f"ch_t{i}" for i in range(1, 8)])

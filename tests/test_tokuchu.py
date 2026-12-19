@@ -280,3 +280,21 @@ class TestCautionRules(unittest.TestCase):
         from nd287_app import cautions as C
         cs = C.cautions_for([{"kind": "傾斜", "meta": {"motor": "αiS12/4000-B", "motor_no": "A06B-2238-B408", "motor_det": "αiA4000BL"}}], "temp")
         self.assertEqual([c["level"] for c in cs], ["info"])
+
+
+class TestCautionOverrides(unittest.TestCase):
+    def test_override_text(self):
+        from nd287_app import cautions as C
+        d = Path(tempfile.mkdtemp()) / "モーター注意.csv"
+        d.write_text("名前,題,文,説明\nbl,,直した文,x\n", encoding="utf-8-sig")
+        try:
+            C.load_overrides(str(d))
+            cs = C.cautions_for([{"kind": "回転", "meta": {"motor": "m", "motor_no": "A06B-2265-B108", "motor_det": "αiA4000BL"}}])
+            self.assertEqual(cs[0]["body"].split("\n")[0], "直した文")
+        finally:
+            C.OVERRIDES.clear()
+
+    def test_drive_usage_text(self):
+        from nd287_app import cautions as C
+        cs = C.cautions_for([{"kind": "回転", "meta": {"motor": "m", "motor_no": "A06B-2265-B108", "motor_det": "αiA4000BL"}}], "drive")
+        self.assertIn("社内の号機にはつなぎません", cs[0]["body"])

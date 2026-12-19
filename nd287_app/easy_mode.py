@@ -1609,6 +1609,17 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             # 駆動装置: 起動するのは駆動装置の制御装置。手順は、まだ聞いていない（2026-12-12。知ったら入れる）
             lines = ["駆動装置の制御装置で、テーブルを回し始めます（社内の号機の緑のボタンではありません）。",
                      "駆動装置の操作は、駆動装置の取扱説明書のとおりに行ってください。"]
+        if sid in ("start1", "start2"):                      # ブレーキ付き・バッテリーレスは、動かす前にもう一度（壊れる注意）
+            try:
+                from . import cautions
+                sel = [f for f in self.host._files if f.get("chk") is not None and f["chk"].isChecked()]
+                ks = [x["key"] for x in cautions.cautions_for(sel, "drive" if c.get("drive_unit") else "product")]
+                if "brake" in ks:
+                    lines = list(lines) + ["⛔ ブレーキ付きのモーターです。ブレーキを外す電源（24V）がつながっているか、確かめてから押してください。"]
+                if "bl" in ks:
+                    lines = list(lines) + ["⛔ バッテリーレスのモーターです。バッテリーレス対応の号機につないでいるか、確かめてから押してください。"]
+            except Exception:                                # noqa: BLE001
+                pass
         if sid == "jog_origin":
             title, lines = easy_flow.origin_lines(self.ctx.get("axes") or (), self.ctx.get("ref_axes"))
         if sid == "axis_on":

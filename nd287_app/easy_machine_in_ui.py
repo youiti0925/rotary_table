@@ -474,6 +474,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_stage = QtWidgets.QLabel("")
         self.lbl_stage.setStyleSheet("font-size:14px; color:#5A6876;")
         root.addWidget(self.lbl_stage)
+        self.badge = QtWidgets.QLabel("")                    # 壊れる注意が出ている間、ずっと見える小さい赤い札
+        self.badge.setStyleSheet("background:#DC2626; color:white; border-radius:8px; padding:2px 10px; font-weight:bold; font-size:13px;")
+        self.badge.setVisible(False)
+        root.addWidget(self.badge, 0, QtCore.Qt.AlignLeft)
         self.bands = QtWidgets.QVBoxLayout()
         self.bands.setSpacing(6)
         root.addLayout(self.bands)
@@ -956,6 +960,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _set_bands(self, items):
         """items: [(文, 色, [(ボタン文, 押したとき)])]。"""
+        try:
+            names = []
+            for c in self._stop_cautions():
+                names.append({"bl": "バッテリーレス", "brake": "ブレーキ付き"}.get(c["key"], c["key"]))
+            self.badge.setText("⛔ " + "・".join(names) if names else "")
+            self.badge.setVisible(bool(names))
+        except Exception:                                  # noqa: BLE001
+            pass
         self._clear(self.bands)
         for text, style, buttons in items:
             row = QtWidgets.QHBoxLayout()
@@ -2006,7 +2018,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB)
         try:                                           # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
             from . import cautions
-            for c in cautions.cautions_for([] if nod else self.products):
+            if nod:                                    # 製品データが無い: モーターが分からないので、黄で1行（黙らない）
+                self._lab("⚠ " + cautions.NO_DATA_TEXT, AMBER)
+            ms_ = self.motors() if hasattr(self, "motors") else None
+            usage_ = "temp" if (ms_ and any(m is not None for m in ms_)) else ("drive" if self._drive_kind() else "product")
+            for c in cautions.cautions_for([] if nod else self.products, usage_):
                 self._lab(("⛔ " if c["level"] == "stop" else "⚠ ") + c["title"] + "\n" + c["body"], RED if c["level"] == "stop" else AMBER)
         except Exception:                              # noqa: BLE001
             pass
@@ -2472,6 +2488,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_title.setText("駆動装置で測ります（号機は使いません）")
         self.lbl_text.setText("駆動装置は、モーターと制御装置がセットになっています。社内の号機の制御装置にはつなぎません。"
                               "号機を選ぶ・つなぐ・パラメータを書く・プログラムを送る手順は、飛ばします。")
+        _sc = self._stop_cautions()
+        if _sc:
+            from . import cautions
+            self._lab(cautions.text_of(_sc), RED)
         self._lab("テーブルは、駆動装置の制御装置で回します。駆動装置の操作は、駆動装置の取扱説明書のとおりに行ってください。", AMBER)
         self._lab("号機で測るときは、もどって「どの種類で測りますか」をモーターかフルクロに選び直してください。",
                   f"color:#5A6876; font-size:{self._fs(13)}px;")
@@ -2484,7 +2504,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         from . import cautions
         try:
             ms = self.motors()
-            usage = "temp" if (ms and any(m is not None for m in ms)) else "product"
+            usage = "temp" if (ms and any(m is not None for m in ms)) else ("drive" if self._drive_kind() else "product")
             return [c for c in cautions.cautions_for(self.products, usage) if c["level"] == "stop"]
         except Exception:                                  # noqa: BLE001
             return []

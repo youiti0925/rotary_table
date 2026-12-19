@@ -18,6 +18,32 @@ _NO = re.compile(r"A06B-(\w{4})-B(\d)(\d)(\d)", re.I)
 _GEN_OK = ("02", "20", "21", "22", "00", "30", "31", "32")
 
 
+# マスタ/モーター注意.csv（ゆうさんが直せる文）。列: 名前,題,文。空の欄はアプリの文のまま。名前: bl brake brake? dd hv d
+OVERRIDES = {}
+
+
+def load_overrides(path) -> dict:
+    """文の直しを読む（読めなければ空）。起動時に1回呼ぶ。"""
+    import csv
+    out = {}
+    try:
+        for enc in ("utf-8-sig", "cp932"):
+            try:
+                with open(path, newline="", encoding=enc) as f:
+                    for r in csv.DictReader(f):
+                        k = (r.get("名前") or "").strip()
+                        if k and not k.startswith("#"):
+                            out[k] = {"title": (r.get("題") or "").strip(), "body": (r.get("文") or "").strip()}
+                break
+            except UnicodeDecodeError:
+                continue
+    except OSError:
+        pass
+    OVERRIDES.clear()
+    OVERRIDES.update(out)
+    return out
+
+
 def brake_state(motor_no, motor="") -> tuple:
     """(状態, 根拠)。状態: "yes"（ブレーキ付き）/"no"（ブレーキ無し）/"unknown"（図番から読み取れない）。"""
     s = str(motor_no or "").strip()
@@ -111,10 +137,18 @@ def cautions_for(items, usage="product") -> list:
     out = []
     for k in order:
         c = found[k]
+        ov = OVERRIDES.get(k) or {}
+        if ov.get("body"):
+            c["body"] = ov["body"]
+        c["title"] = ov["title"] if ov.get("title") else c["title"]
         c["title"] = (f"{'・'.join(c['kinds'])}: " if c["kinds"] else "") + c["title"]
         out.append(c)
     out.sort(key=lambda c: {"stop": 0, "care": 1}.get(c["level"], 2))
     return out
+
+
+NO_DATA_TEXT = ("モーターが分からないので、ブレーキ付き・バッテリーレスの注意を出せません。"
+                "モーターの銘板（A06B-xxxx-B の B の次の数字が 3・4・5 ならブレーキ付き）と、検出器の名前（…BL ならバッテリーレス）を見てください。")
 
 
 def has_stop(cs) -> bool:

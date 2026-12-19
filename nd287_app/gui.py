@@ -6648,6 +6648,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if ipath and not Path(ipath).is_absolute():
             ipath = str(app_dir() / ipath)
         self._cindex_path = ipath
+        try:
+            cautions.load_overrides(str(app_dir() / "マスタ" / "モーター注意.csv"))
+        except Exception:                           # noqa: BLE001
+            pass
         self._tk_index = tokuchu.read_index(ipath)          # 1ファイル＝1製品（段1・設計 3-1）
         self._custom_index = self._tk_index["products"]
         # パラメータDB（実機ダンプ由来などの登録済み変更点）。型式/受注番号で候補に混ぜる
@@ -8991,6 +8995,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 next((f["meta"].get("voltage", "") for f in sel if f["meta"].get("voltage")), ""))
             self._bl_note = ("バッテリーレスのモーターなので、マスタで『バッテリーレス ○』の号機だけに絞りました。" if self._cand
                              else "バッテリーレスのモーターですが、対応の号機がマスタに登録されていません（制御装置マスタの『バッテリーレス』列に ○ を入れてください）。")
+        # ブレーキ付きの製品は、マスタで『ブレーキ解除 ○』の号機だけ（○が1台も無い間は絞れない→選んだ後の確かめの帯で守る）
+        self._brake_note = ""
+        if not temp and any(cautions.brake_state(f["meta"].get("motor_no", ""), f["meta"].get("motor", ""))[0] == "yes" for f in sel):
+            self._cand, _bn = seiban_flow.only_brake_release(self._cand, self._controllers)
+            self._brake_note = ("ブレーキ付きのモーターなので、マスタで『ブレーキ解除 ○』の号機だけに絞りました。" if _bn else
+                                "ブレーキ付きのモーターです。ブレーキを外す24Vがある号機が、マスタにまだ登録されていません（絞れません）。選んだ号機で24Vがつながっているかを確かめてから回してください。")
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]
@@ -9028,8 +9038,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
                                   + "／".join(self._used_rule_notes) + "）で号機を絞っています。")
         if getattr(self, "_bl_note", ""):
             self.lbl_need.setText(self.lbl_need.text() + "　" + self._bl_note)
+        if getattr(self, "_brake_note", ""):
+            self.lbl_need.setText(self.lbl_need.text() + "　" + self._brake_note)
         try:                                        # 号機の一覧の上にも、壊れる注意の題を残す
             _cs = [c for c in cautions.cautions_for(sel, "temp" if temp else "product") if c["level"] == "stop"]
+            _nm = {"bl": "バッテリーレス", "brake": "ブレーキ付き"}
+            self.setWindowTitle(re.sub(r"　⛔.*$", "", self.windowTitle()) + (("　⛔" + "・".join(_nm.get(c["key"], c["key"]) for c in _cs)) if _cs else ""))   # 小さい赤い札の代わり: 窓の題にずっと残す
             if _cs:
                 self.lbl_need.setText(self.lbl_need.text() + "\n" + cautions.text_of(_cs, short=True))
         except Exception:                           # noqa: BLE001

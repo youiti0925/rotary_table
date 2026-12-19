@@ -627,3 +627,18 @@ class TestBatteryLessConditions(unittest.TestCase):
         self.assertFalse(ok("○ RTT-215,AB専用", ["RTT-215,AC"], ""))
         self.assertTrue(ok("○ RTT-311,312専用", ["RTT-312,ZA"], ""))
         self.assertFalse(ok("", ["RTT-312"], ""))
+
+
+class TestBrakeRelease(unittest.TestCase):
+    def test_column_and_filter(self):
+        from nd287_app import seiban_flow as S
+        ctls = C.parse_controllers("号機,CNCユニット,X容量,ブレーキ解除\n5,0i-F,20A,○\n6,0i-F,20A,\n")
+        self.assertEqual([c.brake for c in ctls], ["○", ""])
+        cands = [(c, ["X"]) for c in ctls]
+        out, narrowed = S.only_brake_release(cands, ctls)
+        self.assertTrue(narrowed)
+        self.assertEqual([c.unit for c, _ in out], ["5"])
+        none = C.parse_controllers("号機,X容量\n7,20A\n")
+        out2, n2 = S.only_brake_release([(none[0], ["X"])], none)
+        self.assertFalse(n2)                                   # ○が1台も無い間は絞れない
+        self.assertEqual(len(out2), 1)

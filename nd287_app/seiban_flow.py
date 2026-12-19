@@ -340,6 +340,17 @@ def only_battery_less(cands: list, all_controllers: list, models=(), voltage="")
     return [ca for ca in cands if battery_less_ok(getattr(ca[0], "bl", ""), models, voltage)], True
 
 
+def only_brake_release(cands: list, all_controllers: list) -> tuple:
+    """ブレーキ付きのモーターは、マスタの「ブレーキ解除」が ○ の号機だけに絞る。
+    ○ が1台も無い間（まだ分かっていない）は絞れない → (候補, False)。号機を選んだ時の確かめの帯で守る。"""
+    yes = ("○", "〇", "◯", "O", "o")
+    if not any(str(getattr(c, "brake", "") or "").strip()[:1] in yes and str(getattr(c, "brake", "") or "").strip()
+               for c in all_controllers):
+        return cands, False
+    return [ca for ca in cands if str(getattr(ca[0], "brake", "") or "").strip()[:1] in yes
+            and str(getattr(ca[0], "brake", "") or "").strip()], True
+
+
 def only_d_drive(cands: list) -> list:
     """制御装置マスタの「-D駆動」が ○ の号機だけに絞る（cands は [(controller, 軸...)]）。"""
     return [ca for ca in cands if str(getattr(ca[0], "d_drive", "") or "").strip() in ("○", "〇", "◯", "O", "o")]

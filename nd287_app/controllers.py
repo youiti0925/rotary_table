@@ -726,6 +726,45 @@ def upsert_controller(path, controller) -> str:
     return "updated" if updated else "added"
 
 
+def sync_master_from_seed(path, seed_text=None):
+    """このPCの制御装置マスタに、同梱の内容（master_seed）で足りない所だけを足す（手で入れた行・値は消さない）。
+    足すもの: ①マスタに無い列（バッテリーレス・ブレーキ解除。その列の ○ は同梱の値で埋める）②マスタに無い号機の行。
+    何も足りなければ何もしない（None）。足す前の控え（.bak_日時）を同じフォルダに残す。
+    戻り値: {"added_units": [...], "added_cols": [...], "backup": 控えのパス}"""
+    import shutil
+    import time
+    from pathlib import Path
+    if seed_text is None:
+        from . import master_seed
+        seed_text = master_seed.SEED_CSV
+    p = Path(path) if path else None
+    if not p or not p.exists():
+        return None
+    has_header, rows = _read_master_rows(p)
+    head = [c.strip() for c in rows[0]] if has_header and rows else []
+    added_cols = [h for h in MASTER_HEADER if h not in head] if head else []
+    local = load_controllers(p)
+    seed = parse_controllers(seed_text)
+    have = {str(c.unit).strip() for c in local}
+    new_units = [c for c in seed if str(c.unit).strip() not in have]
+    if not added_cols and not new_units:
+        return None
+    seed_by = {str(c.unit).strip(): c for c in seed}
+    bak = p.with_name(p.name + ".bak_" + time.strftime("%Y%m%d%H%M%S"))
+    shutil.copy2(p, bak)
+    for c in local:
+        sc = seed_by.get(str(c.unit).strip())
+        if sc is None:
+            continue
+        if "バッテリーレス" in added_cols and not c.bl:
+            c.bl = sc.bl
+        if "ブレーキ解除" in added_cols and not c.brake:
+            c.brake = sc.brake
+    body = [_master_row(c) for c in local] + [_master_row(c) for c in new_units]
+    _write_master_rows(p, body)
+    return {"added_units": [str(c.unit) for c in new_units], "added_cols": added_cols, "backup": str(bak)}
+
+
 def delete_controller(path, unit) -> bool:
     """号機を1台削除する。削除できたら True。"""
     has_header, rows = _read_master_rows(path)

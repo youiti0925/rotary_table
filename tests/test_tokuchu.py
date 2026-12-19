@@ -298,3 +298,12 @@ class TestCautionOverrides(unittest.TestCase):
         from nd287_app import cautions as C
         cs = C.cautions_for([{"kind": "回転", "meta": {"motor": "m", "motor_no": "A06B-2265-B108", "motor_det": "αiA4000BL"}}], "drive")
         self.assertIn("社内の号機にはつなぎません", cs[0]["body"])
+
+
+class TestCncFamily:
+    def test_family(self):
+        from nd287_app.tokuchu import cnc_matches as m
+        assert m("30i", "35i-MB") and m("31iM", "31i-MA") and m("0i-D", "Oi-MD") and m("0i-D", "0i-MD")
+        assert not m("30i", "Oi-MD") and not m("0i-D", "35i-MB")
+        assert not m("30i", "")          # 号機のCNCが空 → 残さない
+        assert m("", "35i-MB")           # 表が空 → 絞らない

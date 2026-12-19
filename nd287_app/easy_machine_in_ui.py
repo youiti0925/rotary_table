@@ -3274,6 +3274,18 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._set_bands([])
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
+        try:                                                 # 特注の表から来た値は、どの表（層）の値かを数えて出す
+            smap = getattr(self.w, "_tk_src_map", None) or {}
+            cnt = {}
+            for it in job["items"]:
+                lay = smap.get(str(int(it["no"])))
+                if lay:
+                    cnt[lay] = cnt.get(lay, 0) + 1
+            if cnt:
+                self._lab("書く値の出どころ（特注の表）: " + "・".join(f"{k} {v}件" for k, v in cnt.items())
+                          + "。残りは、製品データと標準の値です。", GREY)
+        except Exception:                                    # noqa: BLE001
+            pass
         _sc = self._stop_cautions()                          # 書く前にも、壊れる注意を全文で出す（書くボタンを押すとき、読んだかを1回聞く）
         if _sc:
             from . import cautions

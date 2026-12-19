@@ -8736,9 +8736,14 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 if c.get("machine") or c["addr"] in choose:
                     continue
                 labels = [f"{k}  {v}" for k, v in c["values"].items()]
-                got, ok = QtWidgets.QInputDialog.getItem(
-                    self, title, f"{f['kind']}（{f['name']}）\n\n{c['message']}\n\nどの値を使いますか？",
-                    labels, 0, False)
+                dlg = QtWidgets.QInputDialog(self)
+                dlg.setWindowTitle(title)
+                dlg.setLabelText(f"{f['kind']}（{f['name']}）\n\n{c['message']}\n\nどの値を使いますか？")
+                dlg.setComboBoxItems(labels)
+                dlg.setComboBoxEditable(False)
+                dlg.setOkButtonText("この値を使う")
+                dlg.setCancelButtonText("やめる")
+                ok, got = dlg.exec() == QtWidgets.QDialog.Accepted, dlg.textValue()
                 if not ok:
                     return False
                 choose[c["addr"]] = got.split("  ")[0]
@@ -8973,7 +8978,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 fixed_multi = True
         # DDモーターの特注: 表のCNC名（0i-D→0i-MD・31iM→31i-MA）と同じ系統の号機だけ（電圧・容量は上で絞り済み）
         tcnc = {f["meta"].get("table_cnc") for f in sel if f["meta"].get("dd") and f["meta"].get("table_cnc")}
-        if len(tcnc) == 1 and not temp:
+        if len(tcnc) == 1 and not temp and not any(seiban_flow.is_dis_b(f["meta"].get("motor", "")) for f in sel):   # DiS-B は 90J0 の決まりで絞る
             tc = tcnc.pop()
             narrowed = [(c, a) for c, a in self._cand if tokuchu.cnc_matches(tc, getattr(c, "cnc", ""))]
             if narrowed:
@@ -9322,8 +9327,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
         out = self.e_out.text().strip()
         seiban = self.e_seiban.text().strip()
         if not seiban:
-            # 型式検索から来ると未入力のことがある。空のまま作ると「R.prm」の
-            # ような名無しファイル・Seiban無しの履歴ができてしまうので必須にする
+            # 型式検索（伝票の無い修理品）から来ると未入力。名無しファイルを作らないよう、選んだ製品の型式を伝票番号の代わりにする
+            _m = next((str((f.get("meta") or {}).get("model") or "") for f in sel if (f.get("meta") or {}).get("model")), "")
+            seiban = re.sub(r'[\\/:*?"<>|\s]+', "_", _m).strip("_")
+        if not seiban:
             QtWidgets.QMessageBox.warning(
                 self, title, "受注伝票番号を入力してください（出力ファイル名になります）")
             return None
@@ -21596,6 +21603,13 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     apply_theme(app, settings.get("ui_theme", DEFAULT_THEME))
     from . import shared_ui                  # 共有サーバーの最新マスタを、画面を作る前に写す（つながらなければ前の写しで動く）
     shared_rep = shared_ui.startup(settings, app)
+    try:                                     # このPCの制御装置マスタに、同梱の新しい号機・列（バッテリーレス・ブレーキ解除）を足す（足す前の控えを残す）
+        _mp = settings.get("controller_master_csv", "")
+        if _mp:
+            _mp = str(_mp if Path(_mp).is_absolute() else app_dir() / _mp)
+            controllers.sync_master_from_seed(_mp)
+    except Exception:                        # noqa: BLE001
+        pass
     win = MainWindow(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings)
     shared_ui.attach(win, settings, shared_rep)
     win.fit_before_show()  # 低い画面では、最大にする前に最低の高さを画面に入る高さまで下げる

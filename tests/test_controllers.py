@@ -656,3 +656,23 @@ class TestBCorrAuto:
         f = Controller("6", servo="", b_corr="○")
         assert c.b_corr == "○" and d.b_corr == "×" and f.b_corr == "○"
         assert [m[0] for m in b_corr_mismatches([a, b, c, d, e, f])] == ["3", "4"]
+
+
+class TestMasterSeed:
+    def test_seed_equals_file(self):
+        import os
+        from nd287_app import master_seed
+        p = os.path.join(os.path.dirname(__file__), "..", "マスタ", "制御装置マスタ.csv")
+        assert open(p, "rb").read().decode("cp932") == master_seed.SEED_CSV, "マスタを直したら master_seed.py も作り直す"
+
+    def test_sync_adds_columns_and_units(self, tmp_path):
+        from nd287_app import controllers as C, master_seed
+        old = tmp_path / "m.csv"
+        old.write_bytes("号機,CNCユニット,Ver,制御電圧,SERVO,X容量,-Bなめらか補正,-D駆動\n31,35i-MB,39.0,,90J0/26.0,80A,○,○\n99,手入力,,,,40A,,\n".encode("cp932"))
+        r = C.sync_master_from_seed(old)
+        assert r and "バッテリーレス" in r["added_cols"] and "35" in r["added_units"] and "99" not in r["added_units"]
+        by = {c.unit: c for c in C.load_controllers(old)}
+        assert by["31"].bl == "" and by["82"].bl.startswith("○") if "82" in by else True
+        assert by["99"].caps["X"] == "40A" and by["35"].bl.startswith("○")
+        assert C.sync_master_from_seed(old) is None            # 2回目は何もしない
+        assert any(f.name.startswith("m.csv.bak_") for f in tmp_path.iterdir())

@@ -506,6 +506,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._notice = ""
         self._pending_next = False
         self._wiz = None                 # 中に入れたかんたん作成
+        self._last_products = []         # 閉じた後も、起動前の注意に使う製品
         self._wiz_closing = False
         self.st = easy_flow.OFFLINE
         self._build()
@@ -1612,7 +1613,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if sid in ("start1", "start2"):                      # ブレーキ付き・バッテリーレスは、動かす前にもう一度（壊れる注意）
             try:
                 from . import cautions
-                sel = [f for f in self.host._files if f.get("chk") is not None and f["chk"].isChecked()]
+                w = self._wiz
+                if w is not None and type(w).__name__ == "MachineInPanel":
+                    sel = list(w.products or [])              # 伝票番号から決まった製品（はじめてモード）
+                elif getattr(self, "_last_products", None):
+                    sel = list(self._last_products)
+                else:
+                    sel = [f for f in getattr(self.host, "_files", []) if f.get("chk") is not None and f["chk"].isChecked()]
                 ks = [x["key"] for x in cautions.cautions_for(sel, "drive" if c.get("drive_unit") else "product")]
                 if "brake" in ks:
                     lines = list(lines) + ["⛔ ブレーキ付きのモーターです。解除用の線をつなぎ合わせてあるか、確かめてから押してください（つないでいないまま回すと壊れます。古い制御装置ではブレーキを外せません）。"]
@@ -4469,6 +4476,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     def _drop_wizard(self):
         w, self._wiz = self._wiz, None
+        if w is not None and type(w).__name__ == "MachineInPanel" and getattr(w, "products", None):
+            self._last_products = list(w.products)         # 起動前の案内（ブレーキ・バッテリーレス）で使う
         if self.poller is not None:
             self.poller.resume()
         if w is not None:

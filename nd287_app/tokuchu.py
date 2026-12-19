@@ -489,14 +489,24 @@ def plan_axis(prod, axis, choose=None, machine_2165=None) -> dict:
 AMP_BY_2165 = {"25": "20A", "45": "40A", "85": "80A", "165": "160A", "365": "360A"}
 
 
+def _cnc_family(x) -> str:
+    """CNCの系統: 30i・31i・32i・35i（-B・Plus 含む）は同じ系統 "30"。0i は "0"（英字の O で書かれても同じ）。分からなければ ""。"""
+    t = re.sub(r"[\s\-_]", "", str(x or "")).upper()
+    t = re.sub(r"^O(?=I)", "0", t)
+    m = re.match(r"^(\d+)I", t)
+    if not m:
+        return ""
+    return "30" if m.group(1) in ("30", "31", "32", "35") else m.group(1)
+
+
 def cnc_matches(table_cnc, unit_cnc) -> bool:
-    """表のCNC名（0i-D・31iM）と、制御装置マスタの号機のCNC名（0i-MD・31i-MA）が同じ系統か。どちらかが空なら True（絞らない）。"""
-    def n(x):
-        return re.sub(r"[\s\-_]", "", str(x or "")).upper().replace("M", "")
-    a, b = n(table_cnc), n(unit_cnc)
-    if not a or not b:
+    """表のCNC名（0i-D・31iM・30i）と、制御装置マスタの号機のCNC名（0i-MD・31i-MA・35i-MB）が同じ系統か。
+    系統で見る（30i・31i・32i・35i は同じ。0i は 0i）。表側が空・読めない時は True（絞らない）。
+    号機側の CNC が空・読めない時は False（どの系統か分からない号機は、DD の候補に残さない）。"""
+    a = _cnc_family(table_cnc)
+    if not a:
         return True
-    return b.startswith(a)
+    return a == _cnc_family(unit_cnc)
 
 
 def capacity_from_2165(v) -> str:

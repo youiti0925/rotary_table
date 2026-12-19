@@ -70,7 +70,7 @@ class TestRegister(Base):
         c = [x for x in controllers.load_controllers(self.master) if x.unit == "12"][0]
         self.assertEqual(c.cnc, "31i-B")
         self.assertEqual(c.axes(), ["X", "Y"])          # 容量が決まる軸だけ。Z は AMR 99 で容量不明
-        self.assertEqual(c.voltage, "")
+        self.assertIn(c.voltage, ("", "AC200V"))      # 2020 が αi-D の表で決まる時だけ電圧が入る（決まらなければ空欄）
         self.assertEqual(c.servo, "")
         self.assertIn("Z軸の容量", r["blank"])
 

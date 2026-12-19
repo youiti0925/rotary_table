@@ -1,0 +1,46 @@
+画面: 1280x720 使える範囲 1280x672 倍率 1.5
+[tilt] 出る頁 21: rn_intro rn_jig rn_xr20 rn_mount_t rn_layout_t rn_tripod rn_laser rn_shutter_t rn_knobs rn_interf_t rn_face_t rn_flip_t rn_pc rn_signal rn_status rn_start_angle rn_settings rn_prepare rn_hands_off rn_run rn_done
+[tilt] 出ない頁: rn_layout_r rn_shutter_r rn_interf_r rn_face_r rn_flip_r rn_rot_start
+tilt_01_rn_intro.png: 窓 1260x632 画面内 切れの検出なし
+tilt_02_rn_jig.png: 窓 1260x632 画面内 切れの検出なし
+tilt_03_rn_xr20.png: 窓 1260x632 画面内 切れの検出なし
+tilt_04_rn_mount_t.png: 窓 1260x632 画面内 切れの検出なし
+tilt_05_rn_layout_t.png: 窓 1260x632 画面内 切れの検出なし
+tilt_06_rn_tripod.png: 窓 1260x632 画面内 切れの検出なし
+tilt_07_rn_laser.png: 窓 1260x632 画面内 切れの検出なし
+tilt_08_rn_shutter_t.png: 窓 1260x632 画面内 切れの検出なし
+tilt_09_rn_knobs.png: 窓 1260x632 画面内 切れの検出なし
+tilt_10_rn_interf_t.png: 窓 1260x632 画面内 切れの検出なし
+tilt_11_rn_face_t.png: 窓 1260x632 画面内 切れの検出なし
+tilt_12_rn_flip_t.png: 窓 1260x632 画面内 切れの検出なし
+tilt_13_rn_pc.png: 窓 1260x632 画面内 切れの検出なし
+tilt_14_rn_signal.png: 窓 1260x632 画面内 切れの検出なし
+tilt_15_rn_status.png: 窓 1260x632 画面内 切れの検出なし
+tilt_16_rn_start_angle.png: 窓 1260x632 画面内 切れの検出なし
+tilt_17_rn_settings.png: 窓 1260x632 画面内 送らないと全部見えない所あり: QScrollArea 縦106 横0
+tilt_18_rn_prepare.png: 窓 1260x632 画面内 切れの検出なし
+tilt_19_rn_hands_off.png: 窓 1260x632 画面内 切れの検出なし
+tilt_20_rn_run.png: 窓 1260x632 画面内 切れの検出なし
+tilt_21_rn_done.png: 窓 1260x632 画面内 切れの検出なし
+[rot] 出る頁 20: rn_intro rn_jig rn_xr20 rn_layout_r rn_tripod rn_laser rn_shutter_r rn_knobs rn_interf_r rn_face_r rn_flip_r rn_pc rn_signal rn_status rn_rot_start rn_settings rn_prepare rn_hands_off rn_run rn_done
+[rot] 出ない頁: rn_mount_t rn_layout_t rn_shutter_t rn_interf_t rn_face_t rn_flip_t rn_start_angle
+rot_01_rn_intro.png: 窓 1260x632 画面内 切れの検出なし
+rot_02_rn_jig.png: 窓 1260x632 画面内 切れの検出なし
+rot_03_rn_xr20.png: 窓 1260x632 画面内 切れの検出なし
+rot_04_rn_layout_r.png: 窓 1260x632 画面内 切れの検出なし
+rot_05_rn_tripod.png: 窓 1260x632 画面内 切れの検出なし
+rot_06_rn_laser.png: 窓 1260x632 画面内 切れの検出なし
+rot_07_rn_shutter_r.png: 窓 1260x632 画面内 切れの検出なし
+rot_08_rn_knobs.png: 窓 1260x632 画面内 切れの検出なし
+rot_09_rn_interf_r.png: 窓 1260x632 画面内 切れの検出なし
+rot_10_rn_face_r.png: 窓 1260x632 画面内 切れの検出なし
+rot_11_rn_flip_r.png: 窓 1260x632 画面内 切れの検出なし
+rot_12_rn_pc.png: 窓 1260x632 画面内 切れの検出なし
+rot_13_rn_signal.png: 窓 1260x632 画面内 切れの検出なし
+rot_14_rn_status.png: 窓 1260x632 画面内 切れの検出なし
+rot_15_rn_rot_start.png: 窓 1260x632 画面内 切れの検出なし
+rot_16_rn_settings.png: 窓 1260x632 画面内 送らないと全部見えない所あり: QScrollArea 縦106 横0
+rot_17_rn_prepare.png: 窓 1260x632 画面内 切れの検出なし
+rot_18_rn_hands_off.png: 窓 1260x632 画面内 切れの検出なし
+rot_19_rn_run.png: 窓 1260x632 画面内 切れの検出なし
+rot_20_rn_done.png: 窓 1260x632 画面内 切れの検出なし

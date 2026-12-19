@@ -41,3 +41,12 @@ class TestFromProduct(unittest.TestCase):
         self.assertEqual(M.propose_from_product_meta({**meta, "amr": ""}), [])
         self.assertEqual(M.propose_from_product_meta({**meta, "motor": "Dis80/400HV-B"}), [])
         self.assertEqual(M.propose_from_product_meta(meta, skip_ids={"281"}), [])
+
+
+class TestFromProductAmp(unittest.TestCase):
+    def test_amp_model_when_no_2165(self):
+        meta = {"model": "X", "motor": "αiS8/4000", "motor_no": "A06B-0235-B000", "motor_id": "269", "amr": "",
+                "capacity": "40A", "capacity_src": "アンプ", "amp_model": "A06B-6240-H206"}
+        r = M.propose_from_product_meta(meta)
+        self.assertEqual(r[0]["容量"], "40A"); self.assertIn("アンプ", r[0]["メモ"])
+        self.assertEqual(M.propose_from_product_meta({**meta, "capacity_src": "標準"}), [])   # 推定の容量では足さない

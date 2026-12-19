@@ -24,7 +24,7 @@ class TestControllerMaster(unittest.TestCase):
         c10 = next(c for c in self.ctls if c.unit == "10")
         self.assertEqual(c10.cnc, "18i-M")
         self.assertEqual([c10.caps[a] for a in ("X", "Y", "Z", "A")],
-                         ["10A", "20A", "40A", "80A", "160A"])
+                         ["20A", "40A", "80A", "160A"])
         # 号機23 は B/C 軸まである
         c23 = next(c for c in self.ctls if c.unit == "23")
         self.assertEqual(c23.caps["B"], "80A")

@@ -18200,9 +18200,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"接続先を {PROFILE_LABELS[key]} に切り替えました（ダミーモード中）"
             )
 
-    def show_help(self):
-        """アプリ全体＋新機能の詳細ヘルプを開く。"""
-        HelpDialog(self).exec()
+    def show_help(self, start_title=None):
+        """アプリ全体＋新機能の詳細ヘルプを開く。start_title があれば、その見出しから開く。"""
+        HelpDialog(self, start_title=start_title).exec()
 
     # ----- 作業の案内（いま何をすればよいかを、1つだけ出す帯。flow_guide.main_flow）-----
 

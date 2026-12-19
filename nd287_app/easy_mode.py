@@ -722,6 +722,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_alarm.clicked.connect(self.open_alarm)
         self.b_alarm.setVisible(False)
         foot.addWidget(self.b_alarm)
+        self.b_motor_help = QtWidgets.QPushButton("モーターのヘルプ")        # 壊れるモーター・DD・DiS-B などのまとめ（通常画面の詳細ヘルプと同じ頁）
+        self.b_motor_help.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_motor_help.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
+        self.b_motor_help.clicked.connect(self._open_motor_help)
+        foot.addWidget(self.b_motor_help)
         self.b_pause = QtWidgets.QPushButton("■ 一旦やめる")
         self.b_pause.setObjectName("sub")
         self.b_pause.setCursor(QtCore.Qt.PointingHandCursor)
@@ -4473,6 +4478,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             QtCore.QTimer.singleShot(0, self._next)
         else:
             self._render()
+
+    def _open_motor_help(self):
+        try:
+            from . import help_text
+            title = next(t for t, _ in help_text.HELP_SECTIONS if t.startswith("難しいモーターの話"))
+            self.host.show_help(start_title=title)
+        except Exception as e:                              # noqa: BLE001
+            QtWidgets.QMessageBox.information(self, "ヘルプ", f"ヘルプを開けませんでした: {e}")
 
     def _drop_wizard(self):
         w, self._wiz = self._wiz, None

@@ -2517,7 +2517,16 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         _sc = self._stop_cautions()                          # 壊れる注意は、号機を選ぶ所にも残す（題だけ）
         if _sc:
             from . import cautions
-            self._lab(cautions.text_of(_sc, short=True) + "\n対応していない号機は、一覧から外してあります。", RED)
+            _tail = ""
+            _gw = getattr(self.planner, "w", None)
+            _bn = str(getattr(_gw, "_brake_note", "") or "")
+            _bln = str(getattr(_gw, "_bl_note", "") or "")
+            if any(c["key"] == "bl" for c in _sc) and _bln.startswith("バッテリーレスのモーターなので"):
+                _tail = "\n対応していない号機は、一覧から外してあります。"
+            if any(c["key"] == "brake" for c in _sc):
+                _tail += ("\nブレーキ解除に対応した号機だけに絞ってあります。" if _bn.startswith("ブレーキ付きのモーターなので") else
+                          "\nブレーキに対応した号機は、まだ分かっていないので、一覧は絞れていません。選んだ号機で、解除用の線がつながっているかを必ず確かめてください。")
+            self._lab(cautions.text_of(_sc, short=True) + _tail, RED)
         # 絵の下は、製品の容量・電圧のまま（号機名に入れ替わっていた。2026-12-12 利用者）。号機は横に足す
         self.art.set_svg(easy_art.kinds([(p["kind"], (f"{p.get('cap') or '容量不明'} {p.get('voltage') or ''}".strip()
                                                       + (f"　{self.unit}号機" if self.unit else ""))) for p in self.products],
@@ -3064,13 +3073,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 row = QtWidgets.QHBoxLayout()
                 lb = self._lab(f"使う製品データ（{r['kind']}）: {p.get('name') or os.path.basename(p['path'])}",
                                f"font-size:{self._fs(13)}px;", lay=row)
-                lb.setWordWrap(False)                          # 名前は1行で（折り返して読みにくくしない）
+                lb.setWordWrap(True)                           # 長い名前は折り返す（右で切れて読めなかった: 2026-12-19 写真 A-09）
+                lb.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
                 lb.setToolTip(p["path"])
                 b = QtWidgets.QPushButton("開く")
                 b.setObjectName("back")
                 b.clicked.connect(lambda _c=False, path=p["path"]: self._open_file(path))
                 row.addWidget(b)
-                row.addStretch(1)
+                row.setStretch(0, 1)
                 self.extra.addLayout(row)
         row = QtWidgets.QHBoxLayout()
         self._lab("範囲（1320・1321）:", f"font-size:{self._fs(14)}px; font-weight:bold;", lay=row)
@@ -3275,7 +3285,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
         try:                                                 # 特注の表から来た値は、どの表（層）の値かを数えて出す
-            smap = getattr(self.w, "_tk_src_map", None) or {}
+            smap = getattr(self.planner.w, "_tk_src_map", None) or {}
             cnt = {}
             for it in job["items"]:
                 lay = smap.get(str(int(it["no"])))

@@ -156,6 +156,7 @@ from . import param_origin
 from . import param_view
 from . import xls_param
 from . import tokuchu
+from . import cautions
 
 ISO230_MODE = "位置決め精度(ISO230)"
 MODES = ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性",
@@ -8484,6 +8485,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
     def _show_items(self, items, note):
         self.lbl_found.setText(note)
+        try:                                        # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
+            cs = cautions.cautions_for(items)
+            if cs:
+                box = QtWidgets.QLabel(cautions.text_of(cs))
+                box.setWordWrap(True)
+                box.setObjectName("motor_cautions")
+                red = any(c["level"] == "stop" for c in cs)
+                box.setStyleSheet("background:%s; color:%s; border:2px solid %s; border-radius:6px; padding:8px; font-weight:bold;"
+                                  % (("#FEF2F2", "#B91C1C", "#DC2626") if red else ("#FFFBEB", "#92400E", "#F59E0B")))
+                self.found_lay.addWidget(box)
+        except Exception:                           # noqa: BLE001  注意の表示で製品選びを止めない
+            pass
         for fdict in items:
             self.found_lay.addWidget(self._make_found_checkbox(fdict))
             self._files.append(fdict)

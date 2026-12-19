@@ -155,7 +155,7 @@ class Planner:
             m = f.get("meta") or {}
             out.append({"kind": f["kind"], "cap": m.get("capacity") or "", "voltage": m.get("voltage") or "",
                         "motor_id": wizard_probe.file_motor_id(f), "model": m.get("model") or "",
-                        "motor": m.get("motor") or "", "name": f.get("name") or "", "values": f.get("values") or {},
+                        "motor": m.get("motor") or "", "motor_det": m.get("motor_det") or "", "dd": m.get("dd") or "", "name": f.get("name") or "", "values": f.get("values") or {},
                         "gear": M.file_gear(f), "path": f.get("path") or ""})                             # 2084/2085（軸の見当に使う。読むだけ）
         return out
 
@@ -2004,6 +2004,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self._lab(f"{p['kind']}　製品データなし", "background:#EEF1F4; color:#5A6876; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;")
                 continue
             self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB)
+        try:                                           # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
+            from . import cautions
+            for c in cautions.cautions_for([] if nod else self.products):
+                self._lab(("⛔ " if c["level"] == "stop" else "⚠ ") + c["title"] + "\n" + c["body"], RED if c["level"] == "stop" else AMBER)
+        except Exception:                              # noqa: BLE001
+            pass
         models = sorted({p["model"] for p in self.products if p["model"]})
         if models:
             self._lab("型式: " + "・".join(models) + ("（手で入れた型式です。製品データはありません）" if getattr(self, "_no_data", False) else "（製品のデータから入れました）"), GREY)

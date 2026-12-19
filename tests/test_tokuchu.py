@@ -224,3 +224,16 @@ class TestMachineVoltage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCautions(unittest.TestCase):
+    def test_bl_brake_hv(self):
+        from nd287_app import cautions as C
+        cs = C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000BL", "voltage": "200V"}},
+                             {"kind": "傾斜", "meta": {"motor": "αiF22/3000 HV-D", "motor_det": "αiA4000-D", "voltage": "400V"},
+                              "name": "RTT ブレーキ付き"}])
+        keys = [c["key"] for c in cs]
+        self.assertEqual(keys[:2], ["bl", "brake"])            # 壊すおそれが先
+        self.assertIn("hv", keys)
+        self.assertIn("d", keys)
+        self.assertEqual(C.cautions_for([{"kind": "回転", "meta": {"motor": "αiS12/4000-B", "motor_det": "αiA4000"}}]), [])

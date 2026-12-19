@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""特注パラ(Excel)を1ファイル＝1製品で読む tokuchu.py の試験（実物の形を写した小さな見本を作って読む）。"""
+import tempfile
+import unittest
+from pathlib import Path
+
+import openpyxl
+
+from nd287_app import tokuchu as T
+
+W = 9
+
+
+def _row(*cells):
+    r = list(cells) + [""] * (W - len(cells))
+    return r[:W]
+
+
+def table_sheet(model, rt, motor_order, motor_name, pairs, cnc="31iM"):
+    """NC ATT.PARAMETER LIST の形。rt は R か T。pairs は [(番地, 値)]（左の表に並べる）。"""
+    rows = [_row(), _row("NC ATT.PARAMETER LIST"),
+            _row(" 型  式", model, "", "", " GEAR RATE.(減速比)", "", "1/1"),
+            _row("受注伝票番号", "", "", "", " ROT.(回転) / TILT.(傾斜･ｽ", "", rt),
+            _row("", "", "", "", " MOTOR MODEL", "", motor_order),
+            _row("", "", "", "", "", "", motor_name),
+            _row("番 地", "", "項  目", "設定値"),
+            _row(cnc, "---")]
+    for a, v in pairs:
+        rows.append(_row(float(a), "---", "x", v))
+    return rows
+
+
+def dd_sheet(model, title, pairs):
+    rows = [_row(), _row("NC PARAMETER LIST"), _row("(FANUC Series 30i/31i/", "", " MODEL", model),
+            _row(title), _row("Initialization parameter"), _row("No.", "Value")]
+    for a, v in pairs:
+        rows.append(_row(float(a), v))
+    return rows
+
+
+def save(path, sheets):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for name, grid in sheets:
+        ws = wb.create_sheet(name)
+        for row in grid:
+            ws.append(row)
+    wb.save(path)
+
+
+class TestNames(unittest.TestCase):
+    def test_model_exact_and_base(self):
+        self.assertEqual(T.norm_model("ＲＴＴ－112,JB"), T.norm_model("rtt-112,jb"))
+        self.assertNotEqual(T.norm_model("RTT-112"), T.norm_model("RTT-112,JB"))
+        self.assertEqual(T.model_base("RTT-112,JB"), T.norm_model("RTT-112"))
+
+    def test_old_path(self):
+        self.assertTrue(T.is_old_path("G:/特注/RTT/OLD/a.xls"))
+        self.assertTrue(T.is_old_path("G:/特注/RWE Series/_OLD/a.xls"))
+        self.assertTrue(T.is_old_path("G:/特注/RTH-612/旧/a.xls"))
+        self.assertFalse(T.is_old_path("G:/特注/RTT/RTT-112/a.xls"))
+
+    def test_marks(self):
+        m = T.filename_marks("【現場駆動用、提出禁止】RTT-219,AA(社内0i-MD駆動用).xlsx")
+        self.assertTrue(m["internal"] and m["no_submit"])
+        m = T.filename_marks("20260401_RTT-112,JB(サーボ調整対応).xls")
+        self.assertEqual(m["date"], "20260401")
+        self.assertFalse(m["internal"])
+
+
+class TestReadProduct(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+
+    def test_two_axis_dd_with_adjust(self):
+        p = self.d / "20260401_RTT-112,JB(サーボ調整対応).xlsx"
+        save(p, [
+            ("1 ROT(提出用)", table_sheet("RTT-112,JB", "R", "A06B-0493-B200", "Dis60/400",
+                                           [(2020, 557), (2022, 111), (2300, "1***111*")])),
+            ("1 ROT(調整用)", table_sheet("RTT-112,JB", "R", "A06B-0493-B200", "Dis60/400",
+                                           [(2020, 553), (2022, -111)])),
+            ("2 ROT DD", dd_sheet("RTT-112,JB", "FANUC Dis60/400モータ初期設定", [(2165, 45), (2013, "00001000")])),
+            ("3 TILT(提出用)", table_sheet("RTT-112,JB", "T", "A06B-0494-B300", "Dis150/300", [(2020, 557)])),
+            ("4 TILT DD", dd_sheet("RTT-112,JB", "FANUC Dis150/300モータ初期設定", [(2165, 85)])),
+        ])
+        pr = T.read_product(p)
+        self.assertEqual(pr["model"], "RTT-112,JB")
+        self.assertEqual(pr["date"], "20260401")
+        self.assertEqual(sorted(pr["axes"]), ["傾斜", "回転"])
+        rot = pr["axes"]["回転"]
+        self.assertEqual(sorted(rot), sorted([T.ROLE_TABLE, T.ROLE_ADJUST, T.ROLE_DD]))
+        self.assertEqual(rot[T.ROLE_DD]["values"]["2165"], "45")           # DD初期設定の軸は題のモーター名で決まる
+        self.assertEqual(pr["axes"]["傾斜"][T.ROLE_DD]["values"]["2165"], "85")
+        self.assertEqual(rot[T.ROLE_ADJUST]["values"]["2020"], "553")
+        self.assertEqual(rot[T.ROLE_TABLE]["motor_name"], "Dis60/400")
+        self.assertTrue(rot[T.ROLE_TABLE]["dd"])
+        self.assertEqual(pr["unresolved"], [])
+
+    def test_single_axis_rt_cell(self):
+        p = self.d / "20260515_RTH-904,BA.xlsx"
+        save(p, [("印刷(FANUC)", table_sheet("RTH-904,BA", "R", "A06B-2253-B100", "αiF30/4000-B",
+                                          [(1815, "*01*0000"), (2020, 193)]))])
+        pr = T.read_product(p)
+        self.assertEqual(list(pr["axes"]), ["回転"])
+        self.assertFalse(pr["axes"]["回転"][T.ROLE_TABLE]["dd"])            # 減速比1/1だけではDDにしない
+
+    def test_unknown_axis_is_not_rotation(self):
+        p = self.d / "RTV-216,AA.xlsx"
+        grid = table_sheet("RTV-216,AA", "", "A06B-0000-B000", "αiF8/3000", [(2020, 1)])
+        grid[3] = _row("受注伝票番号")                                       # R/T 欄なし
+        save(p, [("固定側", grid), ("移動側", grid)])
+        pr = T.read_product(p)
+        self.assertEqual(pr["axes"], {})
+        self.assertEqual(len(pr["unresolved"]), 2)
+
+    def test_spindle_and_other_maker(self):
+        p = self.d / "RTH-202,AA.xlsx"
+        save(p, [("1 ROT", table_sheet("RTH-202,AA", "R", "A06B-1", "αiF4/5000", [(2020, 1)])),
+                 ("2 ROT (ｻｰﾎﾞ主軸制御)", table_sheet("RTH-202,AA", "R", "A06B-1", "αiF4/5000", [(4133, 1)])),
+                 ("印刷(MELDAS)", table_sheet("RTH-202,AA", "R", "HG", "x", [(1100, 1)], cnc="CNC80"))])
+        pr = T.read_product(p)
+        self.assertIn(T.ROLE_SPINDLE, pr["axes"]["回転"])
+        self.assertEqual(len(pr["other"]), 1)
+        self.assertEqual(pr["other"][0]["role"], T.ROLE_OTHER_MAKER)
+
+
+class TestIndexAndFind(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        (self.d / "RTT-112").mkdir()
+        (self.d / "OLD").mkdir()
+        for sub, nm, model in (("RTT-112", "20251128_RTT-112(a).xlsx", "RTT-112"),
+                               ("RTT-112", "20260401_RTT-112,JB(a).xlsx", "RTT-112,JB"),
+                               ("RTT-112", "【社内】20260401_RTT-112,JB(社内).xlsx", "RTT-112,JB"),
+                               ("OLD", "20180101_RTT-112,JB.xlsx", "RTT-112,JB")):
+            save(self.d / sub / nm, [("1 ROT", table_sheet(model, "R", "A06B-1", "αiF4/5000", [(2020, 1)]))])
+
+    def test_find_exact_similar_old(self):
+        idx = T.build_index(self.d)
+        ex, sim, old = T.find_products(idx, "RTT-112,JB")
+        self.assertEqual(len(ex), 2)                                         # RTT-112 は混ざらない
+        self.assertTrue(ex[0]["internal"])                                   # 同じ日付なら社内用が先
+        self.assertEqual([p["model"] for p in sim], ["RTT-112"])             # ,の前だけ同じは似た型式
+        self.assertEqual(len(old), 1)                                        # OLD は一致に入れない
+        ex2, sim2, _ = T.find_products(idx, "RTT-112")
+        self.assertEqual(len(ex2), 1)
+        self.assertEqual(len(sim2), 2)
+
+    def test_incremental_reuse(self):
+        idx = T.build_index(self.d)
+        first = {p["path"]: id(p) for p in idx["products"]}
+        again = T.build_index(self.d, old_index=idx)
+        self.assertEqual({p["path"]: id(p) for p in again["products"]}, first)  # 変わらないファイルは読み直さない
+        out = self.d / "idx.json"
+        T.write_index(out, again)
+        self.assertEqual(len(T.read_index(out)["products"]), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

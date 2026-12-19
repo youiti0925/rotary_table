@@ -210,5 +210,17 @@ class TestPlanAxis(unittest.TestCase):
         self.assertTrue(pl2["can_write"])
 
 
+class TestMachineVoltage(unittest.TestCase):
+    def test_35(self):
+        from nd287_app import seiban_flow as S
+        ax = {1: {"motor_id": 767, "amr": 10}, 5: {"motor_id": 40, "amr": 45}, 6: {"motor_id": 811, "amr": 85}}
+        self.assertEqual(S.machine_voltage(ax)[0], "400V")
+
+    def test_unknown_when_only_shared_values(self):
+        from nd287_app import seiban_flow as S
+        self.assertEqual(S.machine_voltage({1: {"motor_id": "", "amr": 45}, 2: {"motor_id": "", "amr": 85}}), ("", ""))
+        self.assertEqual(S.machine_voltage({1: {"motor_id": "", "amr": 165}})[0], "200V")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -195,6 +195,46 @@ ALPHA_ID_CSV = "αiD_モーターID_2165.csv"            # サーボ説明書 B-
 _AMP_BY_2165 = {"10": "10A", "25": "20A", "45": "40A", "85": "80A", "165": "160A"}   # 設定 amp_current_map の逆（10 はデータ）
 
 
+# 2165（アンプの最大電流）の値のうち、400V の表にだけ / 200V の表にだけ出る物（B-65270JA で数えた。25・45・85・365 は両方にある）
+_ONLY_400V_2165 = {"10", "185", "545"}
+_ONLY_200V_2165 = {"4", "165"}
+
+
+def machine_voltage(axes, csv_path=None):
+    """機械から読んだ軸ごとの 2020（モーター番号）・2165 から、アンプ・モーターの電圧（200V/400V）を決める。
+    戻り値 (電圧 '' / '200V' / '400V', 理由の文)。決められない・食い違うときは ''。
+    根拠は2つ: ①2020 が αi-D の表（B-65270JA）で1つの電圧にだけ当たる ②2165 が 400V専用(10・185・545)／200V専用(4・165)。
+    25・45・85 だけの機械は、2165 では分からない（2020 だけが頼り）。2020 の番号の意味は -D 世代のサーボソフトの時だけ表どおり。"""
+    by_id = {}
+    try:
+        path = Path(csv_path) if csv_path else _default_alpha_d_csv()
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                no = (r.get("モーターID(2020)") or "").strip().lstrip("0")
+                v = (r.get("電圧") or "").strip().upper()
+                if no and v:
+                    by_id.setdefault(no, set()).add(v)
+    except Exception:
+        by_id = {}
+    votes, notes = set(), []
+    for k, ax in sorted((axes or {}).items()):
+        mid = str((ax or {}).get("motor_id") or "").strip().lstrip("0")
+        amr = str((ax or {}).get("amr") or "").strip().split(".")[0]
+        if mid and mid != "0" and len(by_id.get(mid, ())) == 1:
+            v = next(iter(by_id[mid]))
+            votes.add(v)
+            notes.append(f"軸{k}: モーター番号{mid}→{v}")
+        if amr in _ONLY_400V_2165:
+            votes.add("400V"); notes.append(f"軸{k}: 2165={amr}→400V")
+        elif amr in _ONLY_200V_2165:
+            votes.add("200V"); notes.append(f"軸{k}: 2165={amr}→200V")
+    if len(votes) == 1:
+        return next(iter(votes)), "／".join(notes)
+    if len(votes) > 1:
+        return "", "電圧が混ざっています: " + "／".join(notes)
+    return "", ""
+
+
 def _model_key(m):
     return re.sub(r"[\s\-_]", "", str(m or "")).upper().replace("Α", "A")
 

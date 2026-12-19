@@ -7300,6 +7300,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 if len(units) == 1:         # 1台に決まった（推定。台帳には書かない。登録で確かめる）
                     probe["unit"] = units[0]
         guess = list(probe.get("unit_guess") or [])
+        try:                                 # 機械の 2020・2165 から電圧（400V/200V）を読む。マスタの号機の電圧と違えば知らせる
+            probe["voltage"], probe["voltage_why"] = seiban_flow.machine_voltage(probe.get("axes") or {})
+            cu = next((x for x in self._controllers if str(x.unit) == str(probe.get("unit") or "")), None)
+            mv = seiban_flow.controller_voltage(cu) if cu is not None else ""
+            if probe["voltage"] and mv and probe["voltage"] != mv:
+                self.warnings = getattr(self, "warnings", []) + [
+                    f"機械から読んだ電圧は {probe['voltage']}（{probe['voltage_why']}）ですが、号機{cu.unit}のマスタは {mv} です。確かめてください。"]
+        except Exception:                    # noqa: BLE001
+            probe["voltage"], probe["voltage_why"] = "", ""
         self._machine_probe = probe
         self._conn_cache = None
         self._fill_reg_box()

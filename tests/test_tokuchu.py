@@ -156,5 +156,57 @@ class TestIndexAndFind(unittest.TestCase):
         self.assertEqual(len(T.read_index(out)["products"]), 4)
 
 
+class TestPlanAxis(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+
+    def _prod(self, adj_2020=553):
+        p = self.d / "20260401_RTT-112,JB.xlsx"
+        blank_row = [("1850", "")]
+        tbl = table_sheet("RTT-112,JB", "T", "A06B-0494-B300", "Dis150/300",
+                          [(2013, "*******1"), (2020, 557), (2022, 111), (1815, "00100000"), (2001, "00100000")])
+        tbl.append(_row(1851.0, "---", "ﾊﾞｯｸﾗｯｼ", ""))
+        adj = table_sheet("RTT-112,JB", "T", "A06B-0494-B300", "Dis150/300",
+                          [(2013, "*******1"), (2020, adj_2020), (2022, -111), (2001, "00011000")])
+        dd = dd_sheet("RTT-112,JB", "FANUC Dis150/300モータ初期設定", [(2165, 85), (2013, "00001000"), (2040, 1234)])
+        save(p, [("3 TILT(提出用)", tbl), ("3 TILT(調整用)", adj), ("4 TILT DD", dd)])
+        return T.read_product(p)
+
+    def test_layers_and_guard(self):
+        pr = self._prod()
+        pl = T.plan_axis(pr, "傾斜")
+        rows = {r["addr"]: r for r in pl["rows"]}
+        self.assertEqual(rows["2013"]["value"], "*******1")                 # 調整用が初期設定に勝つ
+        self.assertEqual(rows["2013"]["source"], T.LAYER_ADJUST)
+        self.assertEqual(rows["2013"]["others"], [(T.LAYER_DD, "00001000")])  # 食い違いは黙って落とさない
+        self.assertEqual(rows["2040"]["source"], T.LAYER_DD)                # 初期設定の値は全部入る
+        self.assertNotIn("1815", rows)                                      # 提出用だけの番地は書かない
+        self.assertEqual({d["addr"] for d in pl["diffs"] if d["guard"]}, {"2020", "2022"})
+        self.assertEqual({c["addr"] for c in pl["conflicts"]}, {"2020", "2022"})   # 2001 は止めない
+        self.assertFalse(pl["can_write"])                                   # 選ぶまで書かない
+        self.assertEqual([b["addr"] for b in pl["blanks"]], ["1851"])       # 空欄は書かず別に出す
+
+    def test_choose_unblocks(self):
+        pr = self._prod()
+        pl = T.plan_axis(pr, "傾斜", choose={"2020": "提出用", "2022": "提出用"})
+        self.assertTrue(pl["can_write"])
+        rows = {r["addr"]: r for r in pl["rows"]}
+        self.assertEqual((rows["2020"]["value"], rows["2022"]["value"]), ("557", "111"))
+
+    def test_no_conflict_when_same(self):
+        pr = self._prod(adj_2020=557)
+        pl = T.plan_axis(pr, "傾斜", choose={"2022": "提出用"})
+        self.assertEqual([c["addr"] for c in pl["conflicts"]], ["2022"])
+        self.assertTrue(pl["can_write"])
+
+    def test_machine_2165_mismatch_blocks(self):
+        pr = self._prod(adj_2020=557)
+        pl = T.plan_axis(pr, "傾斜", choose={"2022": "提出用"}, machine_2165=45)
+        self.assertFalse(pl["can_write"])
+        self.assertTrue(any(c.get("machine") for c in pl["conflicts"]))
+        pl2 = T.plan_axis(pr, "傾斜", choose={"2022": "提出用"}, machine_2165=85)
+        self.assertTrue(pl2["can_write"])
+
+
 if __name__ == "__main__":
     unittest.main()

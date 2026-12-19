@@ -158,6 +158,40 @@ def _mname_key(s) -> str:
 
 
 # ---- 1ファイル＝1製品 --------------------------------------------------------
+def blank_items(grid) -> list:
+    """表の中で番地はあるのに設定値が空欄の行 → [(番地, 項目名)]。1台ごとに決める値（1850〜1852・2139・2377〜2381など）。
+    xls_param._extract_values は値が空の番地を黙って落とすので、ここで別に拾って画面に出す。"""
+    out, seen = [], set()
+    r, n = 0, len(grid)
+    while r < n:
+        pairs = X._header_pairs(grid[r])
+        if not pairs:
+            r += 1
+            continue
+        dr = r + 1
+        while dr < n and not X._header_pairs(grid[dr]):
+            rowtxt = " ".join(str(x) for x in grid[dr])
+            if "注意" in rowtxt or "CAUTION" in rowtxt.upper():
+                break
+            for ac, vc in pairs:
+                av = X._cell(grid, dr, ac)
+                if av == "" or not X.is_addr(av) or X._cell(grid, dr, vc) != "":
+                    continue
+                a = X.norm_addr(av)
+                label = ""
+                for cc in range(ac + 1, vc):
+                    t = str(X._cell(grid, dr, cc)).strip()
+                    if t and t != "---":
+                        label = t
+                        break
+                if a not in seen:
+                    seen.add(a)
+                    out.append((a, label))
+            dr += 1
+        r = dr
+    return out
+
+
 def _sheet_record(name, grid) -> dict:
     parsed = X.parse_grid(grid, name)
     header = sheet_header(grid)
@@ -172,6 +206,7 @@ def _sheet_record(name, grid) -> dict:
            "model": parsed.get("model") or header.get("model_label") or "", "serial": parsed.get("serial") or "",
            "motor": parsed.get("motor") or "", "motor_name": mname, "gear": parsed.get("gear") or "",
            "dd": dd, "dd_title": header.get("dd_title", ""), "volt": header.get("volt", ""),
+           "blank": [list(x) for x in blank_items(grid) if x[0] not in values],
            "values": values}
     return rec
 
@@ -333,3 +368,101 @@ def find_products(index, model):
     similar.sort(key=lambda p: p.get("date", ""), reverse=True)
     old.sort(key=lambda p: p.get("date", ""), reverse=True)
     return exact, similar, old
+
+
+# ---- 重ねる・書く表（段2。設計 3-3） -----------------------------------------
+LAYER_DD = "初期設定"
+LAYER_ADJUST = "調整用"
+LAYER_TABLE = "表"
+# 赤で止める「製品そのものを決める番地」。2001 はビット列で普通の調整でも違うので止めない（設計8章）。
+GUARD_ADDRS = ("2020", "2022", "2165")
+NAMES = {"2020": "モーター番号", "2022": "回る向き", "2165": "アンプの最大電流", "2001": "ビット(検出器など)"}
+
+
+def _first(slot, role):
+    """slot の中の role の最初のシート（'DD初期設定#2' のように番号付きは数えない）。"""
+    return slot.get(role)
+
+
+def plan_axis(prod, axis, choose=None, machine_2165=None) -> dict:
+    """1軸ぶんの「書く表」。機械の今の値を土台に、下の順で上に重ねる（後の物が勝つ）:
+       1. DD初期設定（ある時だけ・全部）  2. 調整用の表（無ければ 提出用の表）
+    提出用は書かない。調整用があるときは「提出用と違う番地」を数えて見せるだけ。
+    戻り値: rows[{addr, value, source, others[(source,value)]}]、conflicts（赤で止める）、diffs（見せるだけ）、
+            blanks（1台ごとに決める値・書かない）、spindle（主軸として使う時の値・書かない）、warnings、can_write。
+    choose: {addr: 'a'|'b'} 食い違いを人が選んだ結果（a=調整用/b=提出用か初期設定）。
+    """
+    slot = (prod.get("axes") or {}).get(axis)
+    out = {"axis": axis, "rows": [], "conflicts": [], "diffs": [], "blanks": [], "spindle": {}, "warnings": [],
+           "sources": [], "can_write": False}
+    if not slot:
+        out["warnings"].append(f"{axis}の表がありません")
+        return out
+    dd = _first(slot, ROLE_DD)
+    adj = _first(slot, ROLE_ADJUST)
+    tab = _first(slot, ROLE_TABLE)
+    main = adj or tab                                           # 書くのは調整用。無ければ表1枚
+    layers = []
+    if dd:
+        layers.append((LAYER_DD, dd))
+    if main:
+        layers.append((LAYER_ADJUST if adj else LAYER_TABLE, main))
+    if not layers:
+        out["warnings"].append("書ける表がありません")
+        return out
+    merged = {}
+    for src, sh in layers:
+        for a, v in sh["values"].items():
+            merged.setdefault(a, []).append((src, v))
+    for a in sorted(merged, key=lambda x: int(x)):
+        lst = merged[a]
+        src, val = lst[-1]                                      # 後の物が勝つ
+        others = [(s2, v2) for s2, v2 in lst[:-1] if v2 != val]
+        out["rows"].append({"addr": a, "value": val, "source": src, "others": others})
+    out["sources"] = [{"layer": s, "sheet": sh["sheet"], "n": sh["n"]} for s, sh in layers]
+    # 提出用との違い（見せるだけ）
+    if adj and tab:
+        for a in sorted(set(adj["values"]) | set(tab["values"]), key=int):
+            va, vt = adj["values"].get(a), tab["values"].get(a)
+            if va != vt:
+                out["diffs"].append({"addr": a, "adjust": va, "submit": vt, "guard": a in GUARD_ADDRS})
+    # 写し間違いの見張り: 調整用 と 提出用・DD初期設定 とで 2020/2022/2165 が違う
+    for a in GUARD_ADDRS:
+        vals = {}
+        if adj and a in adj["values"]:
+            vals["調整用"] = adj["values"][a]
+        if tab and a in tab["values"]:
+            vals["提出用"] = tab["values"][a]
+        if dd and a in dd["values"]:
+            vals["初期設定"] = dd["values"][a]
+        if len(set(vals.values())) > 1:
+            pick = (choose or {}).get(a)
+            out["conflicts"].append({"addr": a, "name": NAMES.get(a, ""), "values": vals, "picked": pick,
+                                     "message": f"{a} {NAMES.get(a, '')}: " + " / ".join(f"{k} {v}" for k, v in vals.items())
+                                                + "。Excel の写し間違いかもしれません。どれを使うか選ぶまで書きません。"})
+    # 人が選んだ値で置き換える（'調整用' など元の層の名前で選ぶ）
+    if choose:
+        byaddr = {r["addr"]: r for r in out["rows"]}
+        for c in out["conflicts"]:
+            pk = c["picked"]
+            if pk in c["values"] and c["addr"] in byaddr:
+                byaddr[c["addr"]]["value"] = c["values"][pk]
+                byaddr[c["addr"]]["source"] = pk
+    # 空欄（1台ごとに決める値）
+    seen = set(merged)
+    for sh in [x for x in (dd, adj, tab) if x]:              # 空欄は提出用の表にだけあることも多い
+        for a, label in sh.get("blank", []):
+            if a not in seen and a not in {b["addr"] for b in out["blanks"]}:
+                out["blanks"].append({"addr": a, "name": label})
+    for k, sh in slot.items():
+        if k.startswith(ROLE_SPINDLE):
+            out["spindle"] = dict(sh["values"])
+    if machine_2165 is not None and "2165" in {r["addr"] for r in out["rows"]}:
+        v = next(r["value"] for r in out["rows"] if r["addr"] == "2165")
+        if str(v) != str(machine_2165):
+            out["conflicts"].append({"addr": "2165", "name": NAMES["2165"], "values": {"表": v, "機械": str(machine_2165)},
+                                     "picked": None, "machine": True,
+                                     "message": f"表の 2165={v} と、つないだ機械の軸の 2165={machine_2165} が違います（アンプが合いません）。書きません。"})
+    unresolved = [c for c in out["conflicts"] if not c.get("picked") or c.get("machine")]
+    out["can_write"] = bool(out["rows"]) and not unresolved
+    return out

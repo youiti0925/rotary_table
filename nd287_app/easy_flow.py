@@ -299,21 +299,26 @@ STEPS = [
                 "回転は1周します。一周のどこでも緑のままか見ておきます。黄や赤の所は、レーザーの向きと高さを直します。",
                 "ジョグは、リファレンスを取ってから使えます。",
                 "測りはじめは、機械が最初のターゲット（0°）にいるときです。開始すると、XR20-W が自動で光学の校正をします（数秒）。そのあいだ動かしません。"],
-         art="table", ws_photo="rn_ill_start_rot"),
-    dict(id="rn_settings", ch=None, fl={"renishaw": 3}, kind="info", title="CARTO の条件の意味（メーカーの説明書から）",
-         lines=["ターゲット: 測る位置です。往復（Bidirectional）は、各位置に両方向から行きます。オーバーランは、両はしで行き過ぎて戻る距離です。",
-                "送り速度の検出は「自動」にします。機械が最初にオーバーラン移動をして、XR20 が送り速度を自動で計算します。",
-                "公差・安定時間・安定範囲: 機械が止まって、安定範囲の中に安定時間だけ入っていれば、その点を取ります。外れると、その点は取られません。",
-                "機械の回転軸にクランプ（ブレーキ）があるときは、締めたあとの振動で取り込みが失敗することがあります。そのときは「ロック前の待ち（Pre-lock dwell）」を入れて、止まるのを待ちます。",
-                "平均化（レーザー値の平均）は「Fast（速い）」が、ふつうはおすすめです。送り速度の単位は °/分・°/秒・回転/分から選べます。",
-                "CARTO が作る測定プログラムは、はじめは必ず低い速度で確かめます（社内は早送り 25%）。",
-                "この値は、アプリが CARTO に入れます。人が打ち直す必要はありません。"],
+         art="table", ws_photo="rn2_start_rot"),
+    dict(id="rn_settings", ch=None, fl={"renishaw": 3}, kind="info", title="CARTO の条件の意味",
+         lines=["メーカーの説明書からです。この値はアプリが CARTO に入れます。人が打ち直す必要はありません。",
+                "ターゲット: 測る位置。往復は、各位置に両方向から行きます。オーバーランは、両はしで行き過ぎて戻る距離です。",
+                "送り速度の検出は「自動」。機械が最初にオーバーラン移動をして、XR20 が送り速度を計算します。",
+                "公差・安定時間・安定範囲: 機械が止まって、安定範囲の中に安定時間だけ入っていれば、その点を取ります。外れると取られません。",
+                "クランプ（ブレーキ）の振動で取り込みが失敗するときは「ロック前の待ち（Pre-lock dwell）」を入れます。",
+                "CARTO が作る測定プログラムは、はじめは必ず低い速度で確かめます（社内は早送り 25%）。"],
          art="table", button="次へ ▶"),
     dict(id="rn_prepare", ch=None, fl={"renishaw": 3}, kind="info", title="リファレンスと、名前のこと",
          lines=["リファレンス（基準取り）は、測る前に必ず取ります。時期は2回: XR20-W をつないだとき（まだ取っていないとき）と、測りはじめる前の確かめのとき。",
                 "テスト名と RTA 名は、アプリが入れます。人は打ちません。",
                 "機番の末尾は、傾斜のセミクロ＝TY、フルクロ＝CTY。温度は CARTO に残らないので、アプリの「機番・名前・温度」の値を使います。"],
          art="table", ws_photo="rn_ill_names", button="次へ ▶"),
+    # 回転: 名前に「傾斜」は入らない。機番の末尾は回転の決まりを利用者に確かめていないので、ここでは言わない（傾斜の TY/CTY を出さない）。
+    dict(id="rn_prepare_r", ch=None, fl={"renishaw": 3}, kind="info", title="リファレンスと、名前のこと",
+         lines=["リファレンス（基準取り）は、測る前に必ず取ります。時期は2回: XR20-W をつないだとき（まだ取っていないとき）と、測りはじめる前の確かめのとき。",
+                "テスト名と RTA 名は、アプリが入れます。人は打ちません。",
+                "温度は CARTO に残らないので、アプリの「機番・名前・温度」の値を使います。"],
+         art="table", ws_photo="rn2_names_rot", button="次へ ▶"),
     dict(id="rn_hands_off", ch=None, fl={"renishaw": 3}, kind="info", title="測っている間、さわらないこと",
          lines=["アプリが CARTO を操作します。終わるまで、画面・マウス・キーボードに触らないでください。",
                 "レーザーと XR20-W の間に入らないでください。光線遮断で失敗します。",
@@ -330,7 +335,7 @@ STEPS = [
          lines=["CARTO は「保存」を押すまでデータを保存しません。アプリが保存を押します。保存したあと、Explore で解析できます。",
                 "CARTO で保存した結果は、Explore から RTA で書き出して、このアプリの「ロード」で読み込みます。",
                 "型式・機番・ホイールかウォームかは、RTA のファイル名から読みます（RTA の中の日本語は文字化けするため）。",
-                "機番の末尾は、傾斜のセミクロは TY、フルクロは CTY です。温度は CARTO に残らないので、アプリに入れた値が検査表に出ます。"],
+                "温度は CARTO に残らないので、アプリに入れた値が検査表に出ます。"],      # 末尾（傾斜の TY/CTY）は傾斜の名前の頁だけに書く（回転にも出る頁なので）
          art="folder", button="ホームへ"),
     dict(id="summary", ch=5, kind="pc", title="こういう結果でした",
          lines=[], art="verdict", button="保存へ進む ▶"),
@@ -456,9 +461,9 @@ for _s in STEPS:                      # 各手順が、どの流れの何章目�
         _s["fl"]["measure"] = _s["ch"]
     if _s["id"] == "home":
         _s["fl"]["home"] = 0
-RN_TILT_ONLY = ("rn_mount_t", "rn_layout_t", "rn_shutter_t", "rn_interf_t", "rn_face_t", "rn_flip_t")
-RN_ROT_ONLY = ("rn_layout_r", "rn_shutter_r", "rn_interf_r", "rn_face_r", "rn_flip_r")
-RN_CHAPTER = {"rn_start_angle": 4, "rn_rot_start": 4, "rn_settings": 4, "rn_prepare": 4, "rn_hands_off": 4, "rn_run": 4, "rn_done": 5}
+RN_TILT_ONLY = ("rn_prepare", "rn_mount_t", "rn_layout_t", "rn_shutter_t", "rn_interf_t", "rn_face_t", "rn_flip_t")
+RN_ROT_ONLY = ("rn_prepare_r", "rn_layout_r", "rn_shutter_r", "rn_interf_r", "rn_face_r", "rn_flip_r")
+RN_CHAPTER = {"rn_start_angle": 4, "rn_rot_start": 4, "rn_settings": 4, "rn_prepare": 4, "rn_prepare_r": 4, "rn_hands_off": 4, "rn_run": 4, "rn_done": 5}
 for _s in STEPS:                      # レニショーの頁は「測る」の流れにも入る（出すのは、レニショーを選んだときだけ）
     if _s["id"].startswith("rn_"):
         _s["fl"]["measure"] = RN_CHAPTER.get(_s["id"], 3)
@@ -556,6 +561,7 @@ WHY = {
     "rn_rot_start": "信号が弱い（黄）ままで測ると、精度が下がります。赤だと、その点は取れません。",
     "rn_settings": "条件の意味を知っておくと、CARTO の画面に出る言葉（オーバーラン・安定時間など）で迷いません。",
     "rn_prepare": "リファレンスと名前が合っていないと、測れなかったり、結果が取り込めなかったりします。",
+    "rn_prepare_r": "リファレンスと名前が合っていないと、測れなかったり、結果が取り込めなかったりします。",
     "rn_hands_off": "アプリが CARTO を操作している間に人が触ると、操作がずれて測定が失敗します。",
     "rn_run": "CARTO の操作（条件の入力・開始・切り替え）をアプリがするので、人は機械の起動だけに集中できます。",
     "rn_done": "このアプリで読み込むと、ほかの測定と同じ形の結果と検査表が出せます。",

@@ -606,9 +606,21 @@ class TestDialog(unittest.TestCase):
         self.assertNotIn("rn_start_angle", r)
         self.assertIn("rn_rot_start", r)
         self.assertNotIn("rn_rot_start", t)
-        for x in ("rn_prepare", "rn_hands_off", "rn_settings"):
+        for x in ("rn_hands_off", "rn_settings"):
             self.assertIn(x, t)
             self.assertIn(x, r)
+        # 名前の頁は傾斜と回転で別（回転に、傾斜の名前の例と末尾 TY/CTY を出さない。会社PCの写真で見つけた）
+        self.assertIn("rn_prepare", t)
+        self.assertNotIn("rn_prepare_r", t)
+        self.assertIn("rn_prepare_r", r)
+        self.assertNotIn("rn_prepare", r)
+        pr = next(s for s in F.STEPS if s["id"] == "rn_prepare_r")
+        self.assertFalse([ln for ln in pr["lines"] if "傾斜" in ln or "TY" in ln])
+        # 回転に出る頁のどこにも、傾斜の言葉・末尾が無い（rn_done に残っていた）
+        for st in F.STEPS:
+            if st["id"] in r and st["id"].startswith("rn_"):
+                for ln in [st["title"]] + list(st["lines"]) + [F.WHY.get(st["id"], "")]:
+                    self.assertFalse("傾斜" in ln or "TY" in ln, (st["id"], ln))
         self.assertLess(t.index("rn_hands_off"), t.index("rn_run"))
 
     def test_center_flow_shows_only_what_the_state_needs(self):

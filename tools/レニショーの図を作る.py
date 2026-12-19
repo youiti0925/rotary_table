@@ -584,7 +584,58 @@ def fig_mount():
     f.save("rn2_laser")
 
 
+# ============================================================ 回転: 0° から。一周のどこでも緑
+def fig_start_rot():
+    f = Fig()
+    title(f, "回転: 0° から始める。一周のどこでも信号が「緑」")
+    cx, cy, r = 360, 470, 250
+    f.circle(cx, cy, r, fill=LIGHT, outline=NAVY, w=7)
+    for ang, s in ((0, "0°"), (90, "90°"), (180, "180°"), (270, "270°")):
+        a = math.radians(ang - 90)
+        f.line([(cx + (r - 18) * math.cos(a), cy + (r - 18) * math.sin(a)), (cx + (r + 18) * math.cos(a), cy + (r + 18) * math.sin(a))], w=6)
+        f.text(cx + (r + 58) * math.cos(a), cy + (r + 46) * math.sin(a), s, 30, anchor="mm")
+    pts = [(cx + 170 * math.cos(math.radians(t - 90)), cy + 170 * math.sin(math.radians(t - 90))) for t in range(25, 331, 5)]
+    f.line(pts, fill=ORANGE, w=9)
+    f.arrow(pts[-2][0], pts[-2][1], pts[-1][0] - 6, pts[-1][1] - 16, fill=ORANGE, w=9, head=30, outline=False)
+    f.text(cx, cy, "1周する", 34, anchor="mm")
+    f.circle(cx, cy - r, 30, fill=ORANGE, outline=NAVY, w=4)
+    f.text(cx, cy - r, "XR", 24, WHITE, anchor="mm")
+    tx = 730
+    f.text(tx, 110, "CARTO の「信号の強さ」の棒", 34)
+    yy = 170
+    for col, a in (((30, 140, 60), "緑 ＝ 良い。このまま測れる"), ((235, 160, 0), "黄 ＝ 弱い。精度が下がる"), ((215, 35, 45), "赤 ＝ 光線が遮られた。測れない")):
+        f.box(tx, yy, tx + 630, yy + 76, fill=col, outline=None, r=10)
+        f.text(tx + 24, yy + 20, a, 32, WHITE)
+        yy += 96
+    f.text(tx, 480, "黄・赤になる角度があったら、\nその角度で止めて、\nレーザーの向きと高さを直す", 32)
+    f.box(tx, 650, tx + 630, 800, fill=LIGHT, outline=None, r=12)
+    f.text(tx + 20, 668, "ジョグ（0.5°／0.1°）は、\nリファレンスを取ってから使えます", 30)
+    f.save("rn2_start_rot")
+
+
+# ============================================================ 回転: 名前とリファレンス
+def fig_names_rot():
+    f = Fig()
+    title(f, "名前は、アプリが入れます（人は打ちません）")
+    f.box(60, 110, W - 60, 300, fill=WHITE, outline=NAVY, w=5, r=14)
+    f.text(90, 126, "CARTO のテスト名・RTA 名（回転）", 28, GRAY, bold=False)
+    f.text(90, 176, "型式 _ 機番 _ ホイール", 44)
+    f.text(90, 240, "フルクロのときは  型式 _ 機番 _ フルクロ _ ホイール   （ウォーム・再現性も同じ形）", 26, bold=False)
+    f.text(60, 340, "リファレンス（基準取り）は、測る前に必ず取る", 38)
+    f.badge(100, 430, 1)
+    f.text(144, 408, "XR20-W をつないだ直後（まだ取っていないとき）", 34)
+    f.badge(100, 520, 2)
+    f.text(144, 498, "測りはじめる前の、状態の確かめのとき", 34)
+    f.box(60, 610, W - 60, 800, fill=LIGHT, outline=None, r=14)
+    f.text(90, 632, "温度は CARTO の記録に残りません", 36, RED)
+    f.arrow(100, 730, 150, 730, fill=NAVY, w=6, head=18, outline=False)
+    f.text(170, 708, "アプリの「機番・名前・温度」に入れた値が使われます", 34)
+    f.save("rn2_names_rot")
+
+
 if __name__ == "__main__":
+    fig_start_rot()
+    fig_names_rot()
     fig_layout(False)
     fig_layout(True)
     fig_shutter(False)

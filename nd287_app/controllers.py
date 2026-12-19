@@ -121,10 +121,10 @@ def _norm_cap(cap) -> str:
 
 class Controller:
     __slots__ = ("unit", "cnc", "ver", "voltage", "servo", "caps", "amps",
-                 "b_corr", "d_drive")
+                 "b_corr", "d_drive", "bl")
 
     def __init__(self, unit, cnc="", ver="", voltage="", servo="",
-                 caps=None, amps=None, b_corr="", d_drive=""):
+                 caps=None, amps=None, b_corr="", d_drive="", bl=""):
         self.unit = str(unit or "").strip()
         self.cnc = str(cnc or "").strip()
         self.ver = str(ver or "").strip()
@@ -134,6 +134,7 @@ class Controller:
         self.amps = {a: str((amps or {}).get(a) or "").strip() for a in AXES}
         self.b_corr = str(b_corr or "").strip()
         self.d_drive = str(d_drive or "").strip()
+        self.bl = str(bl or "").strip()                 # バッテリーレス（アブソリュートパルスコーダ）のモーターを回せる号機は ○
 
     def axes(self):
         """容量が入っている（実装されている）軸の文字 [X,Y,...]。"""
@@ -164,6 +165,7 @@ _COLMAP = {
     "servo": ("servo", "servo series/edition", "サーボ"),
     "b_corr": ("-bなめらか補正", "なめらか補正", "-b"),
     "d_drive": ("-d駆動", "駆動可否", "-d"),
+    "bl": ("バッテリーレス", "バッテリレス", "ﾊﾞｯﾃﾘｰﾚｽ", "battery-less", "batteryless", "bl"),
 }
 
 
@@ -198,7 +200,7 @@ def parse_controllers(text):
         out.append(Controller(
             unit, cnc=cell("cnc"), ver=cell("ver"), voltage=cell("voltage"),
             servo=cell("servo"), caps=caps, amps=amps,
-            b_corr=cell("b_corr"), d_drive=cell("d_drive")))
+            b_corr=cell("b_corr"), d_drive=cell("d_drive"), bl=cell("bl")))
     return out
 
 
@@ -630,7 +632,7 @@ def basic_choice_for_unit(folder, unit) -> tuple:
 MASTER_HEADER = ["号機", "CNCユニット", "Ver", "制御電圧", "SERVO",
                  "X容量", "Y容量", "Z容量", "A容量", "B容量", "C容量",
                  "Xアンプ", "Yアンプ", "Zアンプ", "Aアンプ", "Bアンプ", "Cアンプ",
-                 "-Bなめらか補正", "-D駆動"]
+                 "-Bなめらか補正", "-D駆動", "バッテリーレス"]
 
 
 def _master_row(ctl) -> list:
@@ -643,6 +645,7 @@ def _master_row(ctl) -> list:
     row["SERVO"] = ctl.servo
     row["-Bなめらか補正"] = ctl.b_corr
     row["-D駆動"] = ctl.d_drive
+    row["バッテリーレス"] = ctl.bl
     for a in AXES:
         if ctl.caps.get(a):
             row[f"{a}容量"] = ctl.caps[a]
@@ -693,6 +696,8 @@ def upsert_controller(path, controller) -> str:
     updated = False
     for i, r in enumerate(body):
         if r and str(r[0]).strip() == u:
+            if not controller.bl and len(r) >= len(MASTER_HEADER) and r[-1].strip():
+                new_row[-1] = r[-1].strip()      # 画面の編集で、手で入れた ○ を消さない
             body[i] = new_row
             updated = True
             break

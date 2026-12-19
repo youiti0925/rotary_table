@@ -8970,6 +8970,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if rpath and not Path(rpath).is_absolute():
             rpath = str(app_dir() / rpath)
         self._cand, used_rules = motor_rules.apply(self._cand, d_models, motor_rules.load_rules(rpath))
+        # バッテリーレス（検出器 …BL）の製品は、マスタで ○ の号機だけ（○が1台も無い間は絞らない）
+        self._bl_note = ""
+        if not temp and any(seiban_flow.is_battery_less(f["meta"].get("motor_det", "")) for f in sel):
+            self._cand, _narrowed = seiban_flow.only_battery_less(self._cand, self._controllers)
+            self._bl_note = ("バッテリーレスのモーターなので、マスタで『バッテリーレス ○』の号機だけに絞りました。" if _narrowed
+                             else "バッテリーレスのモーターです。マスタに『バッテリーレス ○』の号機がまだ無いので、号機は絞っていません（対応する号機かを確かめてください）。")
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]
@@ -9005,6 +9011,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if self._used_rule_notes:
             self.lbl_need.setText(self.lbl_need.text() + "　モーターの末尾の規則（"
                                   + "／".join(self._used_rule_notes) + "）で号機を絞っています。")
+        if getattr(self, "_bl_note", ""):
+            self.lbl_need.setText(self.lbl_need.text() + "　" + self._bl_note)
         if not self._cand:
             self.cmb_ctrl.addItem(f"（容量 {capstr}{vtxt} を満たす制御装置がありません）", -1)
         else:

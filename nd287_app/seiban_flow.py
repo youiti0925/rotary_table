@@ -307,6 +307,20 @@ def only_ib_generation(cands: list) -> list:
     return [ca for ca in cands if pat.search(str(getattr(ca[0], "cnc", "") or ""))]
 
 
+def is_battery_less(motor_det: str) -> bool:
+    """製品データの「Motor Detector」が バッテリーレス（αiA4000BL・αiA4000BL-D など、BL が付く）なら True。"""
+    return bool(re.search(r"\d\s*BL(\b|-|$)", str(motor_det or "").strip(), re.I))
+
+
+def only_battery_less(cands: list, all_controllers: list) -> tuple:
+    """バッテリーレスの製品は、マスタの「バッテリーレス」が ○ の号機だけに絞る。
+    マスタのどの号機にも ○ が無い（まだ誰も入れていない）間は絞らない。戻り値 (候補, 絞ったか)。"""
+    yes = ("○", "〇", "◯", "O", "o")
+    if not any(str(getattr(c, "bl", "") or "").strip() in yes for c in all_controllers):
+        return cands, False
+    return [ca for ca in cands if str(getattr(ca[0], "bl", "") or "").strip() in yes], True
+
+
 def only_d_drive(cands: list) -> list:
     """制御装置マスタの「-D駆動」が ○ の号機だけに絞る（cands は [(controller, 軸...)]）。"""
     return [ca for ca in cands if str(getattr(ca[0], "d_drive", "") or "").strip() in ("○", "〇", "◯", "O", "o")]
@@ -456,7 +470,7 @@ def read_product_meta(text: str, *, kind="", motor_caps=None) -> dict:
     """
     meta = {"model": "", "kind": kind, "capacity": "", "capacity_src": "",
             "voltage": "", "system": "", "amp_model": "", "motor": "", "motor_no": "",
-            "motor_id": "", "gear": "", "direction": "", "sep_detector": "",
+            "motor_id": "", "gear": "", "direction": "", "sep_detector": "", "motor_det": "",
             "mode_hint": ""}
     if not text:
         return meta
@@ -481,6 +495,7 @@ def read_product_meta(text: str, *, kind="", motor_caps=None) -> dict:
     meta["gear"] = g("Gear Rate").lstrip("'")
     meta["direction"] = g("Direction")
     meta["sep_detector"] = g("Separate Detector")
+    meta["motor_det"] = g("Motor Detector")
     try:                                       # パラメータ2020＝モーター型式ID
         meta["motor_id"] = (prm_format.param_value(doc, "2020") or "").strip()
     except Exception:

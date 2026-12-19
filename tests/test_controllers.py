@@ -16,7 +16,7 @@ class TestControllerMaster(unittest.TestCase):
 
     def test_loads_all_units(self):
         units = [c.unit for c in self.ctls]
-        self.assertEqual(len(units), 23)
+        self.assertEqual(len(units), 26)
         self.assertIn("10", units)
         self.assertIn("86", units)
 
@@ -24,7 +24,7 @@ class TestControllerMaster(unittest.TestCase):
         c10 = next(c for c in self.ctls if c.unit == "10")
         self.assertEqual(c10.cnc, "18i-M")
         self.assertEqual([c10.caps[a] for a in ("X", "Y", "Z", "A")],
-                         ["20A", "40A", "80A", "160A"])
+                         ["10A", "20A", "40A", "80A", "160A"])
         # 号機23 は B/C 軸まである
         c23 = next(c for c in self.ctls if c.unit == "23")
         self.assertEqual(c23.caps["B"], "80A")
@@ -32,7 +32,7 @@ class TestControllerMaster(unittest.TestCase):
         self.assertEqual(c23.axes(), ["X", "Y", "Z", "A", "B", "C"])
 
     def test_all_capacities_sorted(self):
-        self.assertEqual(C.all_capacities(self.ctls), ["20A", "40A", "80A", "160A"])
+        self.assertEqual(C.all_capacities(self.ctls), ["10A", "20A", "40A", "80A", "160A"])
 
     def test_filter_by_capacity(self):
         # 20A の軸を持つ号機だけ
@@ -40,7 +40,7 @@ class TestControllerMaster(unittest.TestCase):
         self.assertIn("10", got)       # X=20A
         self.assertNotIn("17", got)    # 17 は全軸160A
         # 容量空なら全件
-        self.assertEqual(len(C.filter_by_capacity(self.ctls, "")), 23)
+        self.assertEqual(len(C.filter_by_capacity(self.ctls, "")), 26)
 
     def test_axes_with_capacity(self):
         c10 = next(c for c in self.ctls if c.unit == "10")
@@ -596,3 +596,21 @@ class TestAxisNamesInFolder(unittest.TestCase):
         from nd287_app import controllers as C
         self.assertEqual(C.axis_names_in_folder(self.d, limit_bytes=4096),
                          ["X", "Y", "Z", "A", "B", "C"])
+
+
+class TestBatteryLess(unittest.TestCase):
+    def test_detector_and_filter(self):
+        from nd287_app import seiban_flow as S
+        self.assertTrue(S.is_battery_less("αiA4000BL"))
+        self.assertTrue(S.is_battery_less("αiA4000BL-D"))
+        self.assertFalse(S.is_battery_less("αiA4000"))
+        a, b = C.Controller("1", bl=""), C.Controller("2", bl="○")
+        cands = [(a, ["X"]), (b, ["X"])]
+        self.assertEqual(S.only_battery_less(cands, [a, a])[0], cands)          # ○が無い間は絞らない
+        out, narrowed = S.only_battery_less(cands, [a, b])
+        self.assertTrue(narrowed)
+        self.assertEqual([c.unit for c, _ in out], ["2"])
+
+    def test_column_roundtrip(self):
+        ctls = C.parse_controllers("号機,CNCユニット,X容量,バッテリーレス\n5,0i-F,20A,○\n")
+        self.assertEqual(ctls[0].bl, "○")

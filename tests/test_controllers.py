@@ -32,7 +32,7 @@ class TestControllerMaster(unittest.TestCase):
         self.assertEqual(c23.axes(), ["X", "Y", "Z", "A", "B", "C"])
 
     def test_all_capacities_sorted(self):
-        self.assertEqual(C.all_capacities(self.ctls), ["10A", "20A", "40A", "80A", "160A"])
+        self.assertEqual(C.all_capacities(self.ctls), ["10A", "20A", "40A", "80A", "160A", "180A"])
 
     def test_filter_by_capacity(self):
         # 20A の軸を持つ号機だけ
@@ -647,10 +647,10 @@ class TestBrakeRelease(unittest.TestCase):
 class TestBCorrAuto:
     def test_auto_from_servo(self):
         from nd287_app.controllers import Controller, b_corr_mismatches
-        a = Controller("1", servo="90J0/26.0")
+        a = Controller("1", servo="90J7/13.0")
         b = Controller("2", servo="90C5/0006")
         assert a.b_corr == "○" and b.b_corr == "×"
-        c = Controller("3", servo="90J0/26.0", b_corr="×")
+        c = Controller("3", servo="90J7/13.0", b_corr="×")
         d = Controller("4", servo="90C5/0006", b_corr="○")
         e = Controller("5", servo="90C5/0006", b_corr="×")
         f = Controller("6", servo="", b_corr="○")
@@ -668,7 +668,7 @@ class TestMasterSeed:
     def test_sync_adds_columns_and_units(self, tmp_path):
         from nd287_app import controllers as C, master_seed
         old = tmp_path / "m.csv"
-        old.write_bytes("号機,CNCユニット,Ver,制御電圧,SERVO,X容量,-Bなめらか補正,-D駆動\n31,35i-MB,39.0,,90J0/26.0,80A,○,○\n99,手入力,,,,40A,,\n".encode("cp932"))
+        old.write_bytes("号機,CNCユニット,Ver,制御電圧,SERVO,X容量,-Bなめらか補正,-D駆動\n31,35i-MB,39.0,,90J7/13.0,80A,○,○\n99,手入力,,,,40A,,\n".encode("cp932"))
         r = C.sync_master_from_seed(old)
         assert r and "バッテリーレス" in r["added_cols"] and "35" in r["added_units"] and "99" not in r["added_units"]
         by = {c.unit: c for c in C.load_controllers(old)}

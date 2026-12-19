@@ -356,14 +356,26 @@ def is_dis_b(motor_model: str) -> bool:
     return is_dd_motor(motor_model) and bool(re.search(r"DIS[^\n]*?-\s*B\b", str(motor_model or ""), re.I))
 
 
-def servo_is_90j0(servo: str) -> bool:
-    """SERVO 欄が 90J0 系列か（ゆうさん確定: DiS-B は 90J0 系列のサーボソフトで回せる）。"""
-    return str(servo or "").strip().upper().startswith("90J0")
+SMOOTH_SERIES = ("90J7",)      # なめらか補正（DiS-B に要る）が入るサーボソフトの系列。根拠: 生産課FANUC制御装置の表（なめらか補正 ○ は 32〜35号機＝90J7）
 
 
-def only_dis_b(cands: list) -> list:
-    """DiS-B の製品は、SERVO が 90J0 系列の号機だけに絞る（cands は [(controller, 軸...)]）。"""
-    return [ca for ca in cands if servo_is_90j0(getattr(ca[0], "servo", ""))]
+def servo_has_smooth(servo: str) -> bool:
+    """SERVO 欄が、なめらか補正の入る系列（90J7）か。"""
+    t = str(servo or "").strip().upper()
+    return any(t.startswith(x) for x in SMOOTH_SERIES)
+
+
+servo_is_90j0 = servo_has_smooth      # 古い名前（呼び出しが残っていても動くように）
+
+
+def only_dis_b(cands: list, voltage: str = "") -> list:
+    """DiS-B の製品は、なめらか補正の入る号機（SERVO が 90J7 系列）だけに絞る。voltage（製品の電圧 "400V" 等）と
+    同じ電圧の号機を先に並べる（400V の DiS-B は 400V の号機が先。cands は [(controller, 軸...)]）。"""
+    keep = [ca for ca in cands if servo_has_smooth(getattr(ca[0], "servo", ""))]
+    v = re.sub(r"\D", "", str(voltage or ""))
+    if v:
+        keep.sort(key=lambda ca: 0 if re.sub(r"\D", "", str(getattr(ca[0], "voltage", ""))) == v else 1)
+    return keep
 
 
 def only_d_drive(cands: list) -> list:

@@ -132,12 +132,12 @@ class Controller:
         self.servo = str(servo or "").strip()
         self.caps = {a: _norm_cap((caps or {}).get(a)) for a in AXES}
         self.amps = {a: str((amps or {}).get(a) or "").strip() for a in AXES}
-        # 「-Bなめらか補正」は SERVO が 90J0 系列かで決まる（ゆうさん確定 12-19）。SERVO が分かる号機は自動で決め、
+        # 「-Bなめらか補正」は SERVO が 90J7 系列かで決まる（ゆうさんの表: なめらか補正 ○ は 32〜35号機＝90J7）。SERVO が分かる号機は自動で決め、
         # マスタに手で入れた ○/× と食い違えば b_corr_diff に手の値を残す（画面・点検で知らせる）。
         hand = str(b_corr or "").strip()
         self.b_corr_diff = ""
         if self.servo:
-            auto = "○" if self.servo.upper().startswith("90J0") else "×"
+            auto = "○" if self.servo.upper().startswith("90J7") else "×"
             if hand and (hand[:1] in ("○", "〇", "◯", "O", "o")) != (auto == "○"):
                 self.b_corr_diff = hand
             self.b_corr = auto

@@ -8978,7 +8978,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 fixed_multi = True
         # DDモーターの特注: 表のCNC名（0i-D→0i-MD・31iM→31i-MA）と同じ系統の号機だけ（電圧・容量は上で絞り済み）
         tcnc = {f["meta"].get("table_cnc") for f in sel if f["meta"].get("dd") and f["meta"].get("table_cnc")}
-        if len(tcnc) == 1 and not temp and not any(seiban_flow.is_dis_b(f["meta"].get("motor", "")) for f in sel):   # DiS-B は 90J0 の決まりで絞る
+        if len(tcnc) == 1 and not temp and not any(seiban_flow.is_dis_b(f["meta"].get("motor", "")) for f in sel):   # DiS-B は、なめらか補正の号機（90J7）で絞る
             tc = tcnc.pop()
             narrowed = [(c, a) for c, a in self._cand if tokuchu.cnc_matches(tc, getattr(c, "cnc", ""))]
             if narrowed:
@@ -9006,12 +9006,13 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._cand, _bn = seiban_flow.only_brake_release(self._cand, self._controllers)
             self._brake_note = ("ブレーキ付きのモーターなので、マスタで『ブレーキ解除 ○』の号機だけに絞りました。" if _bn else
                                 "ブレーキ付きのモーターです。ブレーキ解除に対応した号機が、マスタにまだ登録されていません（絞れません）。古い制御装置ではブレーキを外せないので、選んだ号機が対応か、解除用の線がつながっているかを確かめてから回してください。")
-        # DiS-B（DD）は、サーボソフトが 90J0 系列の号機だけ（ゆうさん確定 12-19）
+        # DiS-B（DD）は、なめらか補正の入る号機（サーボソフト 90J7 系列）だけ。400V の製品は 400V の号機を先に
         self._disb_note = ""
         if not temp and any(seiban_flow.is_dis_b(f["meta"].get("motor", "")) for f in sel):
-            self._cand = seiban_flow.only_dis_b(self._cand)
-            self._disb_note = ("DiS-B のモーターなので、サーボソフトが 90J0 系列の号機だけに絞りました。" if self._cand
-                               else "DiS-B のモーターですが、サーボソフトが 90J0 系列の号機が見つかりません（制御装置マスタの SERVO 欄を確かめてください）。")
+            self._cand = seiban_flow.only_dis_b(
+                self._cand, next((f["meta"].get("voltage", "") for f in sel if f["meta"].get("voltage")), ""))
+            self._disb_note = ("DiS-B のモーターなので、なめらか補正の入る号機（サーボソフト 90J7 系列）だけに絞りました。" if self._cand
+                               else "DiS-B のモーターですが、なめらか補正の入る号機（サーボソフト 90J7 系列）が見つかりません（制御装置マスタの SERVO 欄を確かめてください）。")
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]

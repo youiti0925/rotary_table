@@ -95,7 +95,8 @@ def apply(cands, models, rules):
     used = []
     for m in models:
         r = rule_for_motor(m, rules)
-        if r is not None and r not in used:
+        # 根拠が「推測」の規則では絞らない（-B の条件は未確認。DiS-B は 90J7 の号機で絞る）
+        if r is not None and r.get("根拠") != "推測" and r not in used:
             used.append(r)
     out = cands
     for r in used:

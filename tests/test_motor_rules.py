@@ -25,7 +25,8 @@ class TestMotorRules(unittest.TestCase):
         out, used = mr.apply(self.cands, ["αiF12/4000-D"], rules)
         self.assertEqual(_units(out), ["31", "32", "35", "82", "84"])
         out, used = mr.apply(self.cands, ["αiS8/4000-B"], rules)
-        self.assertEqual(_units(out), ["20", "21", "22", "23", "31", "82", "84"])
+        self.assertEqual(len(out), len(self.cands))      # 根拠が「推測」の -B 規則では絞らない（DiS-B が0台になった不具合 12-19）
+        self.assertEqual(used, [])
         out, used = mr.apply(self.cands, ["αiS8/4000", "DiS 100"], rules)
         self.assertEqual(len(out), len(self.cands))
         self.assertEqual(used, [])

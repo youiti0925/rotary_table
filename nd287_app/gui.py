@@ -21147,9 +21147,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 "温度": self.e_temp.text().strip()}
         Iso230Dialog(self, stats, meta).exec()
 
-    def show_tilt_center(self):
+    def show_tilt_center(self, data=None):
+        """data: 使う傾斜分割の結果を渡すとき（はじめてモードの連続測定で、直前に測ったセミの結果）。無ければ画面の今の結果。"""
         from .tilt_center_ui import TiltCenterDialog
-        data = self.data if (self.is_tilt() and self.data.get("wheel_cw")) else None
+        if data is None:
+            data = self.data if (self.is_tilt() and self.data.get("wheel_cw")) else None
         # 傾斜の軸: 機械につないで決まっているときだけ初期値にする（決まっていなければ空）
         axes = getattr(self, "_decided_axes", {}) or {}
         axis = next((v for k, v in axes.items() if "傾斜" in str(k)), "")

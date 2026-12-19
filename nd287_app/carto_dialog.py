@@ -48,6 +48,9 @@ def program_for(dialog, loop_text, tilt, axis=""):
         copy.deleteLater()
 
 
+HANDS_OFF_TEXT = "CARTOを起動します。終わるまで、画面・マウス・キーボードに触らないでください（触ると、測定が失敗します）"
+
+
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
@@ -133,7 +136,15 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_check = QtWidgets.QPushButton("このPCのCARTOで操作できるか確かめる")
         row2.addWidget(self.b_check)
         self.b_check.clicked.connect(self.check_pc)
+        self.lbl_hands_off = QtWidgets.QLabel(HANDS_OFF_TEXT)
+        self.lbl_hands_off.setObjectName("handsOff")
+        self.lbl_hands_off.setWordWrap(True)
+        self.lbl_hands_off.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_hands_off.setStyleSheet("#handsOff{background:#c62828;color:white;font-weight:bold;font-size:%dpt;padding:10px;border-radius:6px;}"
+                                         % (self.font().pointSize() + 6 if self.font().pointSize() > 0 else 14))
+        self.lbl_hands_off.hide()
         box = QtWidgets.QVBoxLayout(self)
+        box.addWidget(self.lbl_hands_off)
         box.addLayout(form)
         box.addLayout(row)
         box.addLayout(row2)
@@ -243,10 +254,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_check.setEnabled(not on)
         self.c_from.setEnabled(not on)
         self.b_stop.setEnabled(on)
+        if not on:
+            self.lbl_hands_off.hide()
 
-    def _run(self, work):
+    def _run(self, work, hands_off=False):
         self._stop.clear()
         self._busy(True)
+        self.lbl_hands_off.setVisible(bool(hands_off))    # アプリが CARTO を動かす間は、触らないよう大きく出す
 
         def body():
             try:
@@ -325,7 +339,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.said.emit("このPCで条件の入力ができます（テスト名の欄は、実際の保存のときに確かめます）")
             carto_app.close_all(say=self.said.emit)
 
-        self._run(work)
+        self._run(work, hands_off=True)
 
     def _capture(self, settle):
         capture = carto_run.Capture()
@@ -362,7 +376,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.exported.emit([str(path)])
             carto_app.close_all(say=self.said.emit)
 
-        self._run(work)
+        self._run(work, hands_off=True)
 
     def start(self):
         if self.x_read.isChecked():
@@ -409,7 +423,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.said.emit("保存できました。書き出して取り込みます")
             self._export_work()
 
-        self._run(work)
+        self._run(work, hands_off=True)
 
     # --- 書き出して取り込む ------------------------------------------------------
     def _export_work(self):
@@ -423,7 +437,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         carto_app.close_all(say=self.said.emit)          # 終わったら CARTO を閉じる（元から開いていた場合も）
 
     def export(self):
-        self._run(self._export_work)
+        self._run(self._export_work, hands_off=True)
 
     def _load(self, files):
         self.parent().load_carto(files)

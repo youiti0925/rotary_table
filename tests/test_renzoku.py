@@ -447,6 +447,102 @@ class TestDialogFlow(HostBase):
             self.assertNotIn(sid, seen)
         self.assertIn("フルクロにもどしました", d.lbl_title.text())
 
+    def test_center_height_stays_semi_uses_semi_data_then_returns(self):
+        """センタハイトは、セミクロのまま、直前に測ったセミの分割の結果で測る（2026-12-19 ゆうさん「フルクロに戻さなくていい」「セミのデータ使って」）。"""
+        d = self.dlg
+        self.w.is_tilt = lambda: True
+        self.to_plan()
+        self.assertIsNotNone(d.findChild(type(d.lbl_title), "rz_center_q"))
+        d._rz_center_pick(True)
+        d._next()
+        self.finish_wizard(semi_written=False)
+        self.run_stage_to_save()
+        d._next()
+        d._next()
+        self.finish_wizard(semi_written=True)
+        self.run_stage_to_save()                                           # セミの分割を保存（結果が画面にある）
+        d._plan_done_add()                                                 # 「保存」ボタンを押したあとの記録（実画面ではボタンから呼ばれる）
+        self.assertIsNotNone(d._rz_semi_data)                              # その結果を覚えた
+        d._next()
+        self.assertNotEqual(self.sid(), "rz_return")                       # センタハイトが済むまで、フルへもどす質問は出さない
+        d._enter(F.INDEX["finish"])
+        self.assertTrue(d._rz_center_pending())
+        self.w.data = {}                                                   # 画面の結果が空でも、覚えたセミの結果を渡す
+        d._rz_go_center()
+        self.assertEqual(d.flow, "center")
+        self.assertEqual(d.ctx["ch_state"], "keep")
+        self.assertFalse(F.needed("ch_switch", d.st, d._all_ctx()))        # フルへ切り替える頁は出ない
+        self.assertFalse(F.needed("ch_origin", d.st, d._all_ctx()))
+        opened = []
+        self.w.show_tilt_center = lambda data=None: opened.append(data)
+        d._open_center()
+        self.assertIs(opened[0], d._rz_semi_data)
+        d._enter(F.INDEX["ch_restore"])
+        d._next()                                                          # センタハイトが終わった
+        self.assertEqual(d.flow, "measure")
+        self.assertTrue(d.ctx["rz_center_done"])
+        self.assertEqual(d.rz.machine, "semi")                             # 機械はセミクロのまま
+        self.assertEqual(self.sid(), "rz_return")                          # そのあとで、フルへもどすか聞く
+        d._rz_return_no()
+        d._enter(F.INDEX["finish"])
+        d._rz_next_unit()                                                  # 2台目
+        self.assertTrue(d.ctx["rz_center"])                                # 予定は2台目にも引き継ぐ
+        self.assertFalse(d.ctx["rz_center_done"])
+
+    def test_center_between_semi_and_full_when_semi_is_first(self):
+        """2台目がセミ先のとき: セミが終わったあと、フルへ進む前にセンタハイト（フルへ切り替える前に、セミのまま）。"""
+        d = self.dlg
+        self.w.is_tilt = lambda: True
+        self.machine.stage = "semi"
+        self.to_plan()
+        self.assertEqual(d.ctx["rz_first"], "semi")
+        d._rz_center_pick(True)
+        d._next()
+        self.finish_wizard(semi_written=True)
+        self.run_stage_to_save()
+        d._next()
+        d._enter(F.INDEX["finish"])
+        self.assertFalse(d.rz.is_last)
+        self.assertTrue(d._rz_center_pending())                            # セミの工程のあと、まだフルが残っていてもセンタハイトを出す
+        d._rz_go_center()
+        d._enter(F.INDEX["ch_restore"])
+        d._next()
+        self.assertEqual(self.sid(), "finish")                             # 戻ったら、「つぎはフル」へ進める
+        self.assertFalse(d._rz_center_pending())
+        self.assertIn("つぎはフルクロ", d.b_next.text())
+
+    def test_two_controllers_next_unit_writes_again_and_starts_from_full(self):
+        """制御装置2つ（2026-12-19 ゆうさん）: 2台目は別の号機。書く・送るを飛ばさず、号機を選び直し、前の機械の状態は引き継がない。"""
+        d = self.dlg
+        self.machine.stage = "semi"
+        self.to_plan()
+        self.assertIsNotNone(d.findChild(type(d.lbl_title), "rz_ctrl_q"))
+        d._rz_ctrl_pick("two")
+        self.assertEqual(d.ctx["rz_ctrl"], "two")
+        d._next()
+        self.finish_wizard(semi_written=True)
+        self.run_stage_to_save()
+        d._next()
+        d._next()
+        self.finish_wizard(semi_written=False)
+        self.run_stage_to_save()
+        d._next()
+        self.assertEqual(self.sid(), "finish")
+        d.ctx["rz_seiban"] = "50014861"
+        d.ctx["unit"] = "23"
+        d._rz_next_unit()
+        self.assertEqual(self.sid(), "rz_plan")
+        self.assertEqual(d.ctx["rz_ctrl"], "two")                           # 2台目にも引き継ぐ
+        self.assertEqual(d.ctx["unit"], "")                                 # 号機は選び直し
+        self.assertEqual(d.ctx["other_preset"]["query"], "50014861")        # 伝票番号は初めから入れる
+        self.assertIsNone(d.rz_last_machine)
+        self.assertEqual(d.ctx["rz_first"], "full")                         # 別の制御装置は、前の状態を引き継がずフルから
+        self.assertIsNone(d.findChild(type(d.lbl_title), "rz_ctrl_q"))      # 台数の問いは最初の1台のときだけ
+        self.assertIn("別の号機", d.findChild(type(d.lbl_title), "rz_note").text())
+        d._next()
+        self.assertFalse(d.ctx["rz_skip_write"])                            # 書く・送るを飛ばさない
+        self.assertEqual(self.sid(), "machine_in")
+
     def test_not_returning_goes_to_finish_with_machine_state(self):
         d = self.dlg
         self.machine.stage = "semi"

@@ -1,0 +1,7 @@
+画面: 1280x720 使える範囲 1280x672 倍率 1.5
+[tilt] 出る頁 1: rn_done
+[tilt] 出ない頁: rn_intro rn_jig rn_xr20 rn_mount_t rn_layout_t rn_layout_r rn_tripod rn_laser rn_shutter_t rn_shutter_r rn_knobs rn_interf_t rn_interf_r rn_face_t rn_face_r rn_flip_t rn_flip_r rn_pc rn_signal rn_status rn_start_angle rn_rot_start rn_settings rn_prepare rn_prepare_r rn_hands_off rn_run
+tilt_01_rn_done.png: 窓 1260x632 画面内 切れの検出なし
+[rot] 出る頁 1: rn_done
+[rot] 出ない頁: rn_intro rn_jig rn_xr20 rn_mount_t rn_layout_t rn_layout_r rn_tripod rn_laser rn_shutter_t rn_shutter_r rn_knobs rn_interf_t rn_interf_r rn_face_t rn_face_r rn_flip_t rn_flip_r rn_pc rn_signal rn_status rn_start_angle rn_rot_start rn_settings rn_prepare rn_prepare_r rn_hands_off rn_run
+rot_01_rn_done.png: 窓 1260x632 画面内 切れの検出なし

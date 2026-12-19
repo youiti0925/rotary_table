@@ -123,3 +123,28 @@ class DialogConfirm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWorkStandardHeightSteps(unittest.TestCase):
+    """社内の作業標準 K30-099 手順15〜20（K32転記・高さ・センターハイト・通りの差）がセンタハイトの流れに入っている（2026-12-19 ゆうさん「そこも取り入れて」）。"""
+
+    def ids(self):
+        from nd287_app import easy_flow as F
+        return [s["id"] for s in F.STEPS if "center" in s.get("fl", {})]
+
+    def test_order_height_before_run_and_diff_after(self):
+        ids = self.ids()
+        for a, b in (("ch_zero", "ch_k32"), ("ch_k32", "ch_height"), ("ch_height", "ch_white"), ("ch_white", "ch_top90"),
+                     ("ch_top90", "ch_bottom90"), ("ch_bottom90", "ch_cm90"), ("ch_cm90", "ch_run"), ("ch_run", "ch_diff")):
+            self.assertLess(ids.index(a), ids.index(b), (a, b))
+
+    def test_photos_exist_and_every_step_has_number_and_why(self):
+        from pathlib import Path
+        from nd287_app import easy_flow as F, easy_step_numbers as N
+        img = Path(F.__file__).parent / "help_images"
+        for s in F.STEPS:
+            if s["id"] in ("ch_k32", "ch_height", "ch_white", "ch_top90", "ch_bottom90", "ch_cm90", "ch_diff"):
+                self.assertIn(s["id"], N.NUMBERS)
+                self.assertTrue(s.get("why"), s["id"])
+                if s.get("ws_photo"):
+                    self.assertTrue((img / (s["ws_photo"] + ".jpg")).is_file(), s["id"])

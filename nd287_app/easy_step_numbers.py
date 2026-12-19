@@ -33,7 +33,7 @@ NUMBERS = {
     "ch_state": 75, "ch_switch": 76, "ch_origin": 77, "ch_zero": 78, "ch_run": 79, "ch_stop": 80, "ch_restore": 81, "meter": 82,
     "rn_start_angle": 83, "rn_prepare": 84, "rn_hands_off": 85, "rn_rot_start": 86, "rn_settings": 87,
     "rn_layout_t": 88, "rn_layout_r": 89, "rn_shutter_t": 90, "rn_shutter_r": 91, "rn_knobs": 92,
-    "rn_interf_t": 93, "rn_interf_r": 94, "rn_face_t": 95, "rn_face_r": 96, "rn_flip_t": 97, "rn_signal": 98, "rn_flip_r": 99, "rn_mount_t": 100, "ch_height": 101,
+    "rn_interf_t": 93, "rn_interf_r": 94, "rn_face_t": 95, "rn_face_r": 96, "rn_flip_t": 97, "rn_signal": 98, "rn_flip_r": 99, "rn_mount_t": 100, "ch_height": 101, "ch_k32": 102, "ch_white": 103, "ch_top90": 104, "ch_bottom90": 105, "ch_cm90": 106, "ch_diff": 107,
 }
 
 # 「機械に入れる」の中の頁（easy_machine_in_ui.PAGES）。キーは "page:<名前>"

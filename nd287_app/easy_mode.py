@@ -1615,9 +1615,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 sel = [f for f in self.host._files if f.get("chk") is not None and f["chk"].isChecked()]
                 ks = [x["key"] for x in cautions.cautions_for(sel, "drive" if c.get("drive_unit") else "product")]
                 if "brake" in ks:
-                    lines = list(lines) + ["⛔ ブレーキ付きのモーターです。ブレーキを外す電源（24V）がつながっているか、確かめてから押してください。"]
+                    lines = list(lines) + ["⛔ ブレーキ付きのモーターです。解除用の線をつなぎ合わせてあるか、確かめてから押してください（つないでいないまま回すと壊れます。古い制御装置ではブレーキを外せません）。"]
                 if "bl" in ks:
-                    lines = list(lines) + ["⛔ バッテリーレスのモーターです。バッテリーレス対応の号機につないでいるか、確かめてから押してください。"]
+                    lines = list(lines) + ["⛔ バッテリーレスのモーターです。バッテリーレス対応の号機につないでいるか、確かめてから押してください（非対応の号機ではモーターが壊れます）。"]
             except Exception:                                # noqa: BLE001
                 pass
         if sid == "jog_origin":

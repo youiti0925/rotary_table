@@ -9000,7 +9000,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if not temp and any(cautions.brake_state(f["meta"].get("motor_no", ""), f["meta"].get("motor", ""))[0] == "yes" for f in sel):
             self._cand, _bn = seiban_flow.only_brake_release(self._cand, self._controllers)
             self._brake_note = ("ブレーキ付きのモーターなので、マスタで『ブレーキ解除 ○』の号機だけに絞りました。" if _bn else
-                                "ブレーキ付きのモーターです。ブレーキを外す24Vがある号機が、マスタにまだ登録されていません（絞れません）。選んだ号機で24Vがつながっているかを確かめてから回してください。")
+                                "ブレーキ付きのモーターです。ブレーキ解除に対応した号機が、マスタにまだ登録されていません（絞れません）。古い制御装置ではブレーキを外せないので、選んだ号機が対応か、解除用の線がつながっているかを確かめてから回してください。")
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]

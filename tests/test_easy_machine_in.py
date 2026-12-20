@@ -1382,7 +1382,18 @@ class TestDriveKindSkipsUnit(PanelBase):
         self.assertEqual(skipped, [])
         self.assertFalse(p.b_main.isEnabled())      # エリアを選ぶまで進めない
         p._dp_pick_area("中間分割1")
-        self.assertTrue(p.b_main.isEnabled())       # 表が空でも行き止まりにしない（番号はあとから登録）
+        self.assertFalse(p.b_main.isEnabled())      # 12-20: 写真の表の番号が初めから入る＝番号を選ぶまで進めない
+        self.assertGreater(p.cmb_dp_teeth.count(), 2)       # ホイール歯数で絞れる
+        p.cmb_dp_teeth.setCurrentIndex(p.cmb_dp_teeth.findData(36))
+        self.assertTrue(all("歯数36" in rb.text() for rb in p._dp_group.buttons()))
+        self.assertEqual(sorted(rb.text()[:6] for rb in p._dp_group.buttons()), ["O0101　", "O0105　"])   # 36歯: A表101・B表105
+        p._dp_pick_prog(101)
+        self.assertTrue(p.b_main.isEnabled())
+        p._dp_pick_area("中間分割縦")                                   # 縦: 歯数・条・方向ごとの番号（100〜）。表が空の行き止まりは無い
+        p.cmb_dp_teeth.setCurrentIndex(p.cmb_dp_teeth.findData(72))
+        self.assertEqual(sorted(rb.text()[:6] for rb in p._dp_group.buttons()), ["O0103　", "O0113　", "O0203　", "O0213　", "O0301　", "O0311　", "O0401　", "O0411　"])   # 1条の4つ＋2条の4つ
+        p._dp_pick_prog(103)
+        self.assertTrue(p.b_main.isEnabled())
         p._prev()
         self.assertEqual(p.page, "drive")
         p._main()

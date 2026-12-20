@@ -236,7 +236,7 @@ def machine_in_rows(panel):
         cond = ""
         try:
             from . import drive_programs as DP
-            cond = next((r["cond"] for r in DP.load(DP.path(g("settings") or {})) if r["area"] == area and r["number"] == no), "")
+            cond = next((r["cond"] for r in DP.load(DP.path(g("settings") or {}), builtin=True) if r["area"] == area and r["number"] == no), "")
         except Exception:
             pass
         add(S_PROG, "駆動装置のプログラムの測定条件(登録の中身)", cond)

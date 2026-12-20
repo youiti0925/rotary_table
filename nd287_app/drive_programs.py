@@ -23,8 +23,18 @@ def path(settings=None, app_dir=None):
     return Path(app_dir) / "マスタ" / FILE
 
 
-def load(csv_path):
-    """[{"area","number","cond"}]。ファイルが無い・読めないときは空。"""
+def load(csv_path, builtin=False):
+    """[{"area","number","cond"}]。ファイルが無い・読めないときは空。
+    builtin=True: 写真の表から読み起こした初めからの行（drive_program_tables）も足す。ファイルにある（エリア・番号）が先（直した分を消さない）。"""
+    rows = _load_file(csv_path)
+    if not builtin:
+        return rows
+    from . import drive_program_tables as T
+    have = {(r["area"], r["number"]) for r in rows}
+    return rows + [r for r in T.seed_rows() if (r["area"], r["number"]) not in have]
+
+
+def _load_file(csv_path):
     p = Path(csv_path)
     if not p.exists():
         return []

@@ -61,7 +61,7 @@ class DriveProgramsDialog(QtWidgets.QDialog):
         lay.addLayout(row)
         lay.addLayout(row2)
         self.resize(680, 460)
-        self.old = DP.load(self.file)
+        self.old = DP.load(self.file, builtin=True)
         self.fill(self.old)
         self._apply_enabled()
 

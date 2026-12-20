@@ -12,7 +12,7 @@ import html
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import drive_programs as DP, easy_art, manual_enter as ME
+from . import drive_program_tables as DPT, drive_programs as DP, easy_art, manual_enter as ME
 
 MONO = "font-family:Consolas,'MS Gothic',monospace;"
 CARD = "background:#F4F7FA; border:1px solid #C9D3DD; border-radius:8px;"
@@ -155,7 +155,7 @@ class ManualPagesMixin:
     # ---------------------------------------------------------------- プログラムを手で打つ頁
     # ---------------------------------------------------------------- 駆動装置: エリア → 入っているプログラムを選ぶ
     def _drive_rows(self):
-        return DP.load(DP.path(self.settings))
+        return DP.load(DP.path(self.settings), builtin=True)
 
     def _page_dprog(self):
         self._set_bands([])
@@ -189,6 +189,26 @@ class ManualPagesMixin:
                 self._lab(f"{area}のプログラム（1つ選びます）", f"font-size:{self._fs(15)}px; font-weight:800; margin-top:6px;")
                 self._dp_group = QtWidgets.QButtonGroup(self)
                 cur = getattr(self, "_dp_program", 0)
+                teeth_all = sorted({T for T in (DPT.teeth_of(r["cond"]) for r in progs) if T})
+                tsel = getattr(self, "_dp_teeth", 0)
+                if tsel not in teeth_all:
+                    tsel = 0
+                if len(teeth_all) > 1:                       # 歯数で絞る（写真の表のとおり。ホイールの歯数は銘板・TPCワークNo.表で分かる）
+                    trow = QtWidgets.QHBoxLayout()
+                    trow.addWidget(QtWidgets.QLabel("ホイール歯数で絞る"))
+                    cb = QtWidgets.QComboBox()
+                    cb.setObjectName("dp_teeth")
+                    cb.addItem("全部", 0)
+                    for t_ in teeth_all:
+                        cb.addItem(str(t_), t_)
+                    cb.setCurrentIndex(cb.findData(tsel))
+                    cb.currentIndexChanged.connect(lambda _i, c=cb: self._dp_pick_teeth(c.currentData()))
+                    trow.addWidget(cb)
+                    trow.addStretch(1)
+                    self.extra.addLayout(trow)
+                    self.cmb_dp_teeth = cb
+                if tsel:
+                    progs = [r for r in progs if DPT.teeth_of(r["cond"]) == tsel]
                 for r in progs:
                     rb = QtWidgets.QRadioButton(f"O{r['number']:04d}　{r['cond']}")
                     rb.setStyleSheet(f"font-size:{self._fs(15)}px;")
@@ -205,8 +225,13 @@ class ManualPagesMixin:
         self.b_main.setEnabled(ok and not self._busy)
 
     def _dp_pick_area(self, a):
-        self._dp_area, self._dp_program = a, 0
+        self._dp_area, self._dp_program, self._dp_teeth = a, 0, 0
         self._render()
+
+    def _dp_pick_teeth(self, t):
+        if getattr(self, "_dp_teeth", 0) != (t or 0):
+            self._dp_teeth = t or 0
+            self._render()
 
     def _dp_pick_prog(self, n):
         if getattr(self, "_dp_program", 0) != n:

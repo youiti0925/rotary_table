@@ -1487,6 +1487,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             alarms = easy_machine_in.split_alarms(alarm_watch.normalize(alarms), self._alarm_settings(), self._ignore_unit())[0]
         here = STEPS[self.i]["id"] == "alarm_look"
         self.b_alarm.setVisible(not here)
+        self.b_motor_help.setVisible(STEPS[self.i]["kind"] != "run")      # 測っている間は隠す（下の行が 1024 に収まらなくなる。モーターの話は測る前に読む）
         if alarms:
             self.b_alarm.setText(f"▲ アラーム {len(alarms)} 件")
             self.b_alarm.setStyleSheet("QPushButton{background:#FDE8E6;color:#B02A20;font-size:14px;font-weight:900;border:2px solid #D43A2F;border-radius:10px;padding:8px 14px;}")

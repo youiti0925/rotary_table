@@ -20763,11 +20763,18 @@ class MainWindow(QtWidgets.QMainWindow):
             for s, i, v in (self.work_rec.rows() or []):
                 if i == "控えを取った場所":
                     pre = v
+            judge = ""
+            try:                                          # 画面の判定行（OK/NG）を数える。判定の行が無ければ「判定なし」
+                vals = [str(v) for _k, v in self.current_result_rows() if str(v).startswith(("OK", "NG"))]
+                ng = sum(1 for v in vals if v.startswith("NG"))
+                judge = ("判定なし" if not vals else (f"NGあり（NG {ng}・OK {len(vals) - ng}）" if ng else f"合格（OK {len(vals)}項目）"))
+            except Exception:
+                judge = ""
             meta = {
                 "serial": file_no, "model": self.e_model.text().strip(), "seiban": getattr(now, "seiban", ""),
                 "unit": getattr(now, "unit", ""), "axis": "傾斜" if self.is_tilt() else "回転",
                 "kind": KR.label(kind) if kind else "", "file": Path(path).name, "operator": self.e_operator.text().strip(),
-                "judge": "", "pre_backup": pre,
+                "judge": judge, "pre_backup": pre,
             }
             settings = self.settings
             threading.Thread(target=lambda: param_history.snapshot_success(settings, meta), daemon=True).start()

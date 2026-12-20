@@ -44,6 +44,21 @@ class TestMotorRules(unittest.TestCase):
         self.assertEqual(len(mr.apply(c2, ["αiF4/5000-D"], rules, product_models=["RTT-215,AB"])[0]), 1)
         self.assertEqual(len(mr.apply(c2, ["αiF4/5000-D"], rules, product_models=["RTT-311"])[0]), 0)
 
+    def test_senyouki_and_400v_only_400v_units(self):
+        from nd287_app import seiban_flow as sf
+        c85 = [c for c in self.ctls if str(c.unit) == "85"][0]
+        self.assertTrue(sf.only_model_ok(c85, ["RTT-311,AA"]))
+        self.assertTrue(sf.only_model_ok(c85, ["RTT-312"]))
+        self.assertFalse(sf.only_model_ok(c85, ["RTT-112"]))
+        self.assertFalse(sf.only_model_ok(c85, []))
+        c31 = [c for c in self.ctls if str(c.unit) == "31"][0]
+        self.assertTrue(all(sf.only_model_ok(c31, [m]) for m in ("RTH-421", "RTT-213,AA", "RTT-215,AB")))
+        self.assertTrue(all(sf.only_model_ok(c31, [m]) for m in ("RTT-112,JB", "RTT-113", "RTT-210", "RTT-311", "RTT-312")))   # 表の駆動装置欄で31号機が載っている型式
+        self.assertFalse(sf.only_model_ok(c31, ["RTT-219"]))
+        self.assertTrue(sf.only_model_ok([c for c in self.ctls if str(c.unit) == "23"][0], ["RTT-112"]))   # 専用型式が空なら誰でも
+        got = sf.capable_controllers(self.ctls, ["40A"], "400V")        # 400V品は400V号機だけ（読み替えで200V号機に出さない）
+        self.assertEqual(sorted(str(c.unit) for c, _a in got), ["27", "28", "33", "34", "35"])
+
     def test_shipped_csv_equals_default(self):
         rules = mr.load_rules(str(ROOT / "マスタ" / "モーター規則.csv"))
         self.assertEqual([(r["末尾"], r["見る列"], r["条件"], r["根拠"]) for r in rules],

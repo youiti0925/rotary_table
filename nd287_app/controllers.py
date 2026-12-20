@@ -121,10 +121,10 @@ def _norm_cap(cap) -> str:
 
 class Controller:
     __slots__ = ("unit", "cnc", "ver", "voltage", "servo", "caps", "amps",
-                 "b_corr", "d_drive", "bl", "brake", "b_corr_diff")
+                 "b_corr", "d_drive", "bl", "brake", "b_corr_diff", "only")
 
     def __init__(self, unit, cnc="", ver="", voltage="", servo="",
-                 caps=None, amps=None, b_corr="", d_drive="", bl="", brake=""):
+                 caps=None, amps=None, b_corr="", d_drive="", bl="", brake="", only=""):
         self.unit = str(unit or "").strip()
         self.cnc = str(cnc or "").strip()
         self.ver = str(ver or "").strip()
@@ -145,6 +145,7 @@ class Controller:
             self.b_corr = hand
         self.d_drive = str(d_drive or "").strip()
         self.bl = str(bl or "").strip()                 # バッテリーレス（アブソリュートパルスコーダ）のモーターを回せる号機は ○
+        self.only = str(only or "").strip()             # 専用機の型式（例 "RTT-311,312"）。空＝どの型式でも載せてよい。入っていれば、その型式の製品だけ（2026-12-20 ゆうさん「専用機は外す」）
         self.brake = str(brake or "").strip()           # ブレーキ解除の 24V がある（ブレーキ付きモーターを回せる）号機は ○。空＝まだ分からない
 
     def axes(self):
@@ -177,6 +178,7 @@ _COLMAP = {
     "b_corr": ("-bなめらか補正", "なめらか補正", "-b"),
     "d_drive": ("-d駆動", "駆動可否", "-d"),
     "brake": ("ブレーキ解除", "ブレーキ", "brake"),
+    "only": ("専用型式", "専用機", "専用"),
     "bl": ("バッテリーレス", "バッテリレス", "ﾊﾞｯﾃﾘｰﾚｽ", "battery-less", "batteryless", "bl"),
 }
 
@@ -212,7 +214,7 @@ def parse_controllers(text):
         out.append(Controller(
             unit, cnc=cell("cnc"), ver=cell("ver"), voltage=cell("voltage"),
             servo=cell("servo"), caps=caps, amps=amps,
-            b_corr=cell("b_corr"), d_drive=cell("d_drive"), bl=cell("bl"), brake=cell("brake")))
+            b_corr=cell("b_corr"), d_drive=cell("d_drive"), bl=cell("bl"), brake=cell("brake"), only=cell("only")))
     return out
 
 
@@ -649,7 +651,7 @@ def basic_choice_for_unit(folder, unit) -> tuple:
 MASTER_HEADER = ["号機", "CNCユニット", "Ver", "制御電圧", "SERVO",
                  "X容量", "Y容量", "Z容量", "A容量", "B容量", "C容量",
                  "Xアンプ", "Yアンプ", "Zアンプ", "Aアンプ", "Bアンプ", "Cアンプ",
-                 "-Bなめらか補正", "-D駆動", "バッテリーレス", "ブレーキ解除"]
+                 "-Bなめらか補正", "-D駆動", "バッテリーレス", "ブレーキ解除", "専用型式"]
 
 
 def _master_row(ctl) -> list:
@@ -664,6 +666,7 @@ def _master_row(ctl) -> list:
     row["-D駆動"] = ctl.d_drive
     row["バッテリーレス"] = ctl.bl
     row["ブレーキ解除"] = ctl.brake
+    row["専用型式"] = ctl.only
     for a in AXES:
         if ctl.caps.get(a):
             row[f"{a}容量"] = ctl.caps[a]
@@ -714,8 +717,9 @@ def upsert_controller(path, controller) -> str:
     updated = False
     for i, r in enumerate(body):
         if r and str(r[0]).strip() == u:
-            for _k, _v in ((-2, controller.bl), (-1, controller.brake)):      # 画面の編集で、手で入れた ○ を消さない
-                if not _v and len(r) >= len(MASTER_HEADER) and r[_k].strip():
+            for _h, _v in (("バッテリーレス", controller.bl), ("ブレーキ解除", controller.brake), ("専用型式", controller.only)):      # 画面の編集で、手で入れた ○・専用型式を消さない
+                _k = MASTER_HEADER.index(_h)
+                if not _v and len(r) > _k and r[_k].strip():
                     new_row[_k] = r[_k].strip()
             body[i] = new_row
             updated = True
@@ -768,6 +772,8 @@ def sync_master_from_seed(path, seed_text=None):
             c.bl = sc.bl
         if "ブレーキ解除" in added_cols and not c.brake:
             c.brake = sc.brake
+        if "専用型式" in added_cols and not c.only:
+            c.only = sc.only
     body = [_master_row(c) for c in local] + [_master_row(c) for c in new_units]
     _write_master_rows(p, body)
     return {"added_units": [str(c.unit) for c in new_units], "added_cols": added_cols, "filled_voltage": [str(c.unit) for c in fill_v], "backup": str(bak)}

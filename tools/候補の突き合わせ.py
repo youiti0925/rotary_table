@@ -18,7 +18,7 @@ def candidates(ctls, rules, products, kind_rule_models=None):
     needs = [p.get("capacity") or "" for p in products]
     vs = {p.get("voltage") for p in products if p.get("voltage")}
     voltage = vs.pop() if len(vs) == 1 else ""
-    cand = seiban_flow.capable_controllers(ctls, needs, voltage, convert=True)
+    cand = seiban_flow.capable_controllers(ctls, needs, voltage)
     tcnc = {p.get("table_cnc") for p in products if p.get("dd") and p.get("table_cnc")}
     if len(tcnc) == 1 and not any(seiban_flow.is_dis_b(p.get("motor", "")) for p in products):
         tc = tcnc.pop()
@@ -34,6 +34,7 @@ def candidates(ctls, rules, products, kind_rule_models=None):
         cand, _ = seiban_flow.only_brake_release(cand, ctls)
     if any(seiban_flow.is_dis_b(p.get("motor", "")) for p in products):
         cand = seiban_flow.only_dis_b(cand, next((p.get("voltage", "") for p in products if p.get("voltage")), ""))
+    cand = [ca for ca in cand if seiban_flow.only_model_ok(ca[0], [p.get("model", "") for p in products])]
     return [(str(c.unit), "".join(a)) for c, a in cand], used
 
 

@@ -379,6 +379,15 @@ def only_dis_b(cands: list, voltage: str = "") -> list:
     return keep
 
 
+def only_model_ok(ctl, models=()) -> bool:
+    """専用機（マスタの「専用型式」に型式が入っている号機）は、その型式の製品だけ載せてよい。欄が空ならどの型式でも True。
+    型式は , や / で並べてよい（「RTT-311,312」→ RTT-311 と RTT-312）。製品の型式が分からない（空）ときは外す（専用機に別の製品を載せない）。"""
+    cell = str(getattr(ctl, "only", "") or "").strip()
+    if not cell:
+        return True
+    return battery_less_ok("○ " + cell + "専用", models, "")
+
+
 def only_d_drive(cands: list) -> list:
     """制御装置マスタの「-D駆動」が ○ の号機だけに絞る（cands は [(controller, 軸...)]）。"""
     return [ca for ca in cands if str(getattr(ca[0], "d_drive", "") or "").strip()[:1] in ("○", "〇", "◯", "O", "o")]

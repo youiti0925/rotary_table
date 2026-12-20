@@ -9051,7 +9051,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             else:
                 self._cand = seiban_flow.capable_controllers(self._controllers, [""] * len(sel), "")
         else:
-            self._cand = seiban_flow.capable_controllers(self._controllers, needs, voltage, convert=True)
+            self._cand = seiban_flow.capable_controllers(self._controllers, needs, voltage)       # 400V品は400V号機だけ（200V号機に倍の容量で付けない。2026-12-20 ゆうさん「動かせない」）
         if temp and self._decided_axis:
             # 機械から決めた軸（2165 など）が書く先。仮モーターの容量で軸を選び直さない
             un = str((self._machine_probe or {}).get("unit") or "")
@@ -9119,6 +9119,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 self._cand, next((f["meta"].get("voltage", "") for f in sel if f["meta"].get("voltage")), ""))
             self._disb_note = ("DiS-B のモーターなので、なめらか補正の入る号機（サーボソフト 90J7 系列）だけに絞りました。" if self._cand
                                else "DiS-B のモーターですが、なめらか補正の入る号機（サーボソフト 90J7 系列）が見つかりません（制御装置マスタの SERVO 欄を確かめてください）。")
+        # 専用機（マスタの「専用型式」あり）は、その型式の製品だけ
+        _pm = [f["meta"].get("model", "") for f in sel]
+        self._cand = [ca for ca in self._cand if seiban_flow.only_model_ok(ca[0], _pm)]
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]

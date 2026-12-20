@@ -201,6 +201,13 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         path = Path(m) if Path(m).is_absolute() else S.app_dir() / m
         try:
             sug = H.master_suggestions(self.all, controllers.load_controllers(str(path)))
+            try:                                         # モーター番号表との比べ（2020と2165の組）
+                from . import motor_capacity
+                mt = Path(str(self.settings.get("motor_table_csv") or "マスタ/モーター番号表.csv"))
+                mt = mt if mt.is_absolute() else S.app_dir() / mt
+                sug += H.motor_suggestions(self.all, motor_capacity.read(str(mt))[1])
+            except Exception:                            # noqa: BLE001
+                pass
         except Exception as e:                           # noqa: BLE001
             QtWidgets.QMessageBox.information(self, "マスタとの食い違い", f"調べられませんでした: {e}")
             return

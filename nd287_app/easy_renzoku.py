@@ -241,6 +241,8 @@ class RenzokuMixin:
             row.addWidget(b)
             self._rz_btns[st["stage"]] = b
         self.extra.addLayout(row)
+        self._rz_ctrl_row()           # 下の説明より上に置く（150% の画面で、下に隠れて見えなかった）
+        self._rz_center_row()
         first = next((s for s in stages if s["stage"] == self.ctx.get("rz_first")), None)
         m = self.ctx.get("rz_machine")
         unit = self.ctx.get("rz_unit") or 1
@@ -283,8 +285,6 @@ class RenzokuMixin:
             t.setWordWrap(True)
             t.setStyleSheet("color:#5A6876; font-size:12px;")
             self.extra.addWidget(t)
-        self._rz_ctrl_row()
-        self._rz_center_row()
         r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
         r.setObjectName("sub")
         r.setCursor(QtCore.Qt.PointingHandCursor)

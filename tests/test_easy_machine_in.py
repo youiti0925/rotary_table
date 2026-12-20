@@ -640,10 +640,9 @@ class TestPanelNewOrder(PanelBase):
         capable = [str(c.unit) for c, _a in seiban_flow.capable_controllers(CTL, [prod["cap"]], prod["voltage"], convert=True)]
         self.assertTrue(p.cand["units"])
         self.assertTrue(set(p.cand["units"]) <= set(capable))
-        self.assertLess(len(p.cand["units"]), len(capable))             # -B の規則（30/31/32/35i）で、18i・Oi は外れた
-        for u in p.cand["units"]:
-            self.assertRegex(M.controller_of(CTL, u).cnc, r"^\s*(30|31|32|35)i")
-        self.assertTrue(any("-B" in n and "31i" in n and "^" not in n for n in p.cand["notes"]), p.cand["notes"])
+        # -B の「30i〜35i の系統」は根拠が推測なので絞らない（17c0544）。容量・電圧で出た号機がそのまま候補
+        self.assertEqual(set(p.cand["units"]), set(capable))
+        self.assertFalse(any("-B" in n and "31i" in n and "^" not in n for n in p.cand["notes"]), p.cand["notes"])
 
     def test_the_list_shows_only_those_units_and_the_person_chooses(self):
         p = self.panel()

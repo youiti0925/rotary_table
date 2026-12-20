@@ -9,6 +9,7 @@ MachineInPanel に足す頁（mixin）。中身を決める所は manual_enter�
 from __future__ import annotations
 
 import html
+import re
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -18,6 +19,18 @@ MONO = "font-family:Consolas,'MS Gothic',monospace;"
 CARD = "background:#F4F7FA; border:1px solid #C9D3DD; border-radius:8px;"
 NOTE_OTHER = ("ファナックの書き方です。制御装置が違うときは、その制御装置の書き方に直してください。")
 
+
+def _wrap_radio(rb, width):
+    """丸ボタンの文字は自動で折り返さないので、幅を超える所（「・」「／」の後ろ）で改行を入れる。"""
+    rb.ensurePolished()
+    fm, lines, line = rb.fontMetrics(), [], ""
+    for part in re.split(r"(?<=[・／])", rb.text()):
+        if line and fm.horizontalAdvance(line + part) > width:
+            lines.append(line)
+            line = "　　　　" + part
+        else:
+            line += part
+    rb.setText("\n".join(lines + [line]))
 
 class ManualPagesMixin:
     # ---------------------------------------------------------------- 入口・設定
@@ -195,9 +208,12 @@ class ManualPagesMixin:
                     tsel = 0
                 if len(teeth_all) > 1:                       # 歯数で絞る（写真の表のとおり。ホイールの歯数は銘板・TPCワークNo.表で分かる）
                     trow = QtWidgets.QHBoxLayout()
-                    trow.addWidget(QtWidgets.QLabel("ホイール歯数で絞る"))
+                    tl = QtWidgets.QLabel("ホイール歯数で絞る")
+                    tl.setStyleSheet(f"font-size:{self._fs(15)}px;")
+                    trow.addWidget(tl)
                     cb = QtWidgets.QComboBox()
                     cb.setObjectName("dp_teeth")
+                    cb.setStyleSheet(f"font-size:{self._fs(15)}px;")
                     cb.addItem("全部", 0)
                     for t_ in teeth_all:
                         cb.addItem(str(t_), t_)
@@ -212,6 +228,7 @@ class ManualPagesMixin:
                 for r in progs:
                     rb = QtWidgets.QRadioButton(f"O{r['number']:04d}　{r['cond']}")
                     rb.setStyleSheet(f"font-size:{self._fs(15)}px;")
+                    _wrap_radio(rb, self.right_scroll.viewport().width() - 110)   # 型式の並びが長い行は折り返す（右端が切れていた）
                     rb.setChecked(r["number"] == cur)
                     rb.toggled.connect(lambda on, n=r["number"]: on and self._dp_pick_prog(n))
                     self._dp_group.addButton(rb)

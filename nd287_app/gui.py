@@ -8584,6 +8584,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
             pass
         return items, models
 
+    def _fit_found(self, simple=None):
+        """かんたん表示の一覧は高さ150まで。モーターの注意が出ているときは広げる（150だと注意が2行しか見えなかった）。"""
+        if simple is not None:
+            self._found_simple = simple
+        warn = self.found_box.findChild(QtWidgets.QLabel, "motor_cautions") is not None
+        low, high = (230, 280) if warn else (0, 150)
+        self.found_scroll.setMinimumHeight(low if getattr(self, "_found_simple", False) else 0)
+        self.found_scroll.setMaximumHeight(high if getattr(self, "_found_simple", False) else 16777215)
+
     def _show_items(self, items, note):
         self.lbl_found.setText(note)
         try:                                        # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
@@ -8603,6 +8612,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         for fdict in items:
             self.found_lay.addWidget(self._make_found_checkbox(fdict))
             self._files.append(fdict)
+        self._fit_found()
         if len(items) == 1 and items[0].get("meta", {}).get("system", "FANUC") == "FANUC":
             items[0]["chk"].setChecked(True)           # 1件だけなら、チェックも自動で入れる
         if self._normal and self._two_kinds_found():
@@ -9719,7 +9729,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if hasattr(self, "_f1"):
             self._f1.setStretchFactor(self.found_scroll, 1)          # 一覧は伸ばす（かんたん表示は高さ150まで。残りは下の空き）
             self._f1.setStretch(self._f1.count() - 1, 1 if simple else 0)
-        self.found_scroll.setMaximumHeight(150 if simple else 16777215)
+        self._fit_found(simple)
         for wd in (self.lbl_steps, self.lbl_decided, self.b_back, self.b_next):
             wd.setVisible(simple)
         for wd in (self.b_adv, self.b_view, self.b_make, self.b_machine):

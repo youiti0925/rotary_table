@@ -215,10 +215,15 @@ def search(entries, query, *, kinds=None, load=params_of):
     return out
 
 
+def _axis_order(no, lab):
+    """番号順、軸は A1, A2, … A10 の順（文字の順だと A1, A10, A2 になる）。"""
+    return (no, [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", lab)])
+
+
 def param_rows(entry, query=""):
     """1つの履歴のパラメータ [(番号, ラベル, 値)]（番号順）。query は 番号・値の一部。"""
     q = _norm(query).strip()
-    rows = sorted(((n, lab, v) for (n, lab), v in params_of(entry).items()), key=lambda r: (r[0], r[1]))
+    rows = sorted(((n, lab, v) for (n, lab), v in params_of(entry).items()), key=lambda r: _axis_order(r[0], r[1]))
     if q:
         rows = [r for r in rows if q in str(r[0]) or q in _norm(r[1]) or q in _norm(r[2]) or q.lstrip("n") == str(r[0])]
     return rows
@@ -228,7 +233,7 @@ def compare(a, b):
     """2つの履歴の違い [(番号, ラベル, aの値, bの値)]。どちらかに無い方は ''。"""
     va, vb = params_of(a), params_of(b)
     out = []
-    for k in sorted(set(va) | set(vb)):
+    for k in sorted(set(va) | set(vb), key=lambda k: _axis_order(*k)):
         x, y = va.get(k, ""), vb.get(k, "")
         if x != y:
             out.append((k[0], k[1], x, y))

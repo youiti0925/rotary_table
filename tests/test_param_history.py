@@ -74,6 +74,10 @@ class T(unittest.TestCase):
         self.assertEqual(len(H.search(es, f"{no}=__nothing__")), 0)
         self.assertEqual(len(H.search(es, "", kinds=[H.K_BEFORE])), 0)
 
+    def test_axis_order(self):
+        labs = ["A10", "A2", "", "L1", "A1"]
+        self.assertEqual(sorted(labs, key=lambda x: H._axis_order(1815, x)), ["", "A1", "A2", "A10", "L1"])
+
     def test_compare(self):
         self.snap()
         self.snap(serial="C")

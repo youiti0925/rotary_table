@@ -73,6 +73,10 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         self.ptbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.ptbl.horizontalHeader().setStretchLastSection(True)
         self.ptbl.verticalHeader().setDefaultSectionSize(22)
+        ph = self.ptbl.horizontalHeader()
+        ph.setMinimumSectionSize(100)
+        for i in range(3):                     # 違いを出すと見出しが日時になる。切れない幅にする
+            ph.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeToContents)
         lv.addWidget(self.ptbl, 1)
         split.addWidget(low)
         split.setSizes([300, 300])

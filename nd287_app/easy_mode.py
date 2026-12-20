@@ -47,10 +47,10 @@ QLabel#watch { font-size:16px; font-weight:bold; border-radius:10px; padding:10p
 QFrame#art { background:#F4F6F8; border-radius:14px; }
 QFrame#rightcard { background:#FFFFFF; border:1px solid #D5DBE1; border-radius:14px; }
 QFrame#card { background:#FFFFFF; border:1px solid #D5DBE1; border-radius:12px; }
-QPushButton#next { background:#1560D4; color:#FFFFFF; font-size:19px; font-weight:bold; border-radius:12px; padding:12px 30px; border:0; }
+QPushButton#next { background:#1560D4; color:#FFFFFF; font-size:19px; font-weight:bold; border-radius:12px; padding:12px 22px; border:0; }
 QPushButton#next:disabled { background:#A9BFE6; }
 QPushButton#next[go="true"] { background:#16864C; }
-QPushButton#back { background:#FFFFFF; color:#5A6876; font-size:15px; border:2px solid #D5DBE1; border-radius:12px; padding:10px 18px; }
+QPushButton#back { background:#FFFFFF; color:#5A6876; font-size:15px; border:2px solid #D5DBE1; border-radius:12px; padding:10px 14px; }
 QPushButton#back:disabled { color:#B5BEC8; }
 QPushButton#act { background:#F0A400; color:#2A1E00; font-size:19px; font-weight:bold; border-radius:12px; padding:14px 22px; border:0; }
 QPushButton#act:disabled { background:#EBD9A8; }
@@ -467,6 +467,9 @@ class _CountLabel(QtWidgets.QLabel):
 
     def set_full(self, text):
         self._full = text
+        # 数だけ（「2 ／ 4」）は必ず入る幅を、いまの字の大きさで決める（固定の40pxだと、字体によって切れた。画面を出さない設定で試験が揺れた）
+        short = text.rsplit("\u3000", 1)[-1] if "\u3000" in text else text
+        self.setMinimumWidth(max(40, self.fontMetrics().horizontalAdvance(short) + 2))
         self._fit()
 
     def resizeEvent(self, e):
@@ -713,25 +716,25 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_words.setObjectName("sub")
         self.b_words.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_words.clicked.connect(lambda: self._open_words(easy_words.cards_for(STEPS[self.i]["id"])))
-        self.b_words.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
+        self.b_words.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 11px;}QPushButton:hover{border-color:#1560D4;}")
         self.b_words.setVisible(False)
         foot.addWidget(self.b_words)
         self.b_alarm = QtWidgets.QPushButton("アラーム")
         self.b_alarm.setCursor(QtCore.Qt.PointingHandCursor)
-        self.b_alarm.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
+        self.b_alarm.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 11px;}QPushButton:hover{border-color:#1560D4;}")
         self.b_alarm.clicked.connect(self.open_alarm)
         self.b_alarm.setVisible(False)
         foot.addWidget(self.b_alarm)
         self.b_motor_help = QtWidgets.QPushButton("モーターのヘルプ")        # 壊れるモーター・DD・DiS-B などのまとめ（通常画面の詳細ヘルプと同じ頁）
         self.b_motor_help.setCursor(QtCore.Qt.PointingHandCursor)
-        self.b_motor_help.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
+        self.b_motor_help.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 11px;}QPushButton:hover{border-color:#1560D4;}")
         self.b_motor_help.clicked.connect(self._open_motor_help)
         foot.addWidget(self.b_motor_help)
         self.b_pause = QtWidgets.QPushButton("■ 一旦やめる")
         self.b_pause.setObjectName("sub")
         self.b_pause.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_pause.clicked.connect(self._open_pause)
-        self.b_pause.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
+        self.b_pause.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 11px;}QPushButton:hover{border-color:#1560D4;}")
         self.b_pause.setVisible(False)
         foot.addWidget(self.b_pause)
         self.b_rec = QtWidgets.QPushButton("画面を記録")          # 止まった・おかしいとき、写真と記録を1つにまとめて残す（案3）
@@ -1502,10 +1505,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_motor_help.setVisible(STEPS[self.i]["kind"] != "run")      # 測っている間は隠す（下の行が 1024 に収まらなくなる。モーターの話は測る前に読む）
         if alarms:
             self.b_alarm.setText(f"▲ アラーム {len(alarms)} 件")
-            self.b_alarm.setStyleSheet("QPushButton{background:#FDE8E6;color:#B02A20;font-size:14px;font-weight:900;border:2px solid #D43A2F;border-radius:10px;padding:8px 14px;}")
+            self.b_alarm.setStyleSheet("QPushButton{background:#FDE8E6;color:#B02A20;font-size:14px;font-weight:900;border:2px solid #D43A2F;border-radius:10px;padding:8px 11px;}")
         else:
             self.b_alarm.setText("アラーム")
-            self.b_alarm.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 14px;}QPushButton:hover{border-color:#1560D4;}")
+            self.b_alarm.setStyleSheet("QPushButton{background:#FFFFFF;color:#17212B;font-size:14px;font-weight:700;border:2px solid #C5CCD3;border-radius:10px;padding:8px 11px;}QPushButton:hover{border-color:#1560D4;}")
 
     def _open_words(self, ids):
         WordsDialog(self, ids).exec()

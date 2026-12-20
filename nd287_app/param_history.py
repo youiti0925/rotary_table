@@ -398,3 +398,32 @@ def last_good_columns(items, entries, model, unit=""):
     who = f"{entry['taken_at'][:10]} {entry.get('serial') or ''} {entry.get('unit') or ''}" + ("" if same else "（別の号機の実績）")
     red = f"　モーター番号・アンプ容量・原点の印が違います（{len(d['赤'])}件）" if d["赤"] else ""
     return out, f"前に合格した時（{who}）と: 同じ {d['同じ']} 件・違う {len(d['違う'])} 件{red}（止めません。見て進んでください）"
+
+
+def master_suggestions(entries, controllers):
+    """制御装置マスタの空欄・食い違いを、回した実績（機械から読んだ値）で知らせる（案4。見せるだけ。黙って直さない）。
+    戻り値 [{"号機", "項目", "実績", "マスタ", "種類"('空欄'|'食い違い'), "日時"}]。号機ごとに最新の、最後まで読めた実績だけ使う。
+    実績1回だけで書き換えない（ここは出すだけ。入れるのは人）。"""
+    latest = {}
+    for e in entries:
+        if e.get("kind") != K_SUCCESS or not e.get("has_params"):
+            continue
+        u = norm_unit(e.get("unit"))
+        if u and ((e["taken_at"], e["folder"]) > (latest.get(u, {}).get("taken_at", ""), latest.get(u, {}).get("folder", ""))):
+            latest[u] = e
+    out = []
+    by_unit = {norm_unit(c.unit): c for c in controllers or []}
+    for u, e in sorted(latest.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        c = by_unit.get(u)
+        cnc = (e.get("info") or {}).get("cnc") or {}
+        if c is None:
+            continue
+        for item, got, have in (("サーボ", str(cnc.get("servo") or "").strip(), c.servo),
+                                ("版(ver)", str(cnc.get("version") or "").strip(), c.ver)):
+            if not got:
+                continue
+            if not have:
+                out.append({"号機": u, "項目": item, "実績": got, "マスタ": "", "種類": "空欄", "日時": e["taken_at"]})
+            elif have.replace(" ", "") != got.replace(" ", "") and got.replace(" ", "") not in have.replace(" ", ""):
+                out.append({"号機": u, "項目": item, "実績": got, "マスタ": have, "種類": "食い違い", "日時": e["taken_at"]})
+    return out

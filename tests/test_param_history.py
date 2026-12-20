@@ -137,6 +137,21 @@ class T(unittest.TestCase):
         self.assertIn("実績: 無し", note2)
         self.assertEqual(H.last_good_columns(items, es, "", "23"), ([], ""))
 
+    def test_master_suggestions(self):
+        from nd287_app.controllers import Controller
+        f = self.snap(judge_mark="pass")
+        import json
+        info = json.loads((f / H.INFO).read_text(encoding="utf-8"))
+        info["cnc"] = {"servo": "90J7 15.0", "version": "18.0"}
+        (f / H.INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        es = self.entries()
+        ctl = [Controller("23", cnc="31i-MA", ver="", servo=""), Controller("35", cnc="0i-F", ver="18.0", servo="90J7 15.0")]
+        sug = H.master_suggestions(es, ctl)
+        self.assertEqual({(s["項目"], s["種類"]) for s in sug}, {("サーボ", "空欄"), ("版(ver)", "空欄")})
+        ctl2 = [Controller("23", cnc="31i-MA", ver="12.0", servo="90J0 28.0")]
+        self.assertEqual({s["種類"] for s in H.master_suggestions(es, ctl2)}, {"食い違い"})
+        self.assertEqual(H.master_suggestions(es, [Controller("23", ver="18.0", servo="90J7 15.0")]), [])
+
     def test_record_notes(self):
         self.snap(judge_mark="pass")                                   # 23号機で RTT-457
         es = self.entries()

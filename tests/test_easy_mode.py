@@ -726,6 +726,26 @@ class TestDialog(unittest.TestCase):
         self.assertNotIn("cycle_start", cl.calls)
         dlg.close()
 
+    def test_sent_program_is_kept_after_the_panel_closes(self):
+        """機械に入れる画面を閉じたあとも、送った中身を持っていて、無くなっていたら送り直せる（閉じると中身が消えて選ぶだけになっていた）。"""
+        dlg, host, poller = self.make(S(aut=1))
+        plan = {"problems": [], "programs": [{"numbers": [100]}]}
+
+        class MachineInPanel:                    # 画面の代わり（結果と、送った中身だけ）
+            prog_plan, unit, products = plan, "23", []
+
+            def result(self):
+                return {"program_handoff": {"steps": []}}
+
+            def setParent(self, _p): pass
+            def deleteLater(self): pass
+        host.easy_apply_handoff = lambda h: None
+        dlg._wiz = MachineInPanel()
+        dlg._wizard_finished(1)
+        self.assertIs(dlg.ctx["prog_keep"]["plan"], plan)
+        self.assertEqual(dlg.ctx["prog_keep"]["unit"], "23")
+        dlg.close()
+
     def test_choose_is_not_asked_before_the_product(self):
         """準備の仕方は、製品・種類・号機を決めたあとに聞く（11-25 の訂正「製品が先」・12-12 決まりA）。前には出さない。"""
         dlg, host, poller = self.make(S(aut=0, emergency=1))

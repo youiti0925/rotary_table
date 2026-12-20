@@ -53,7 +53,8 @@ class TestMotorRules(unittest.TestCase):
         self.assertFalse(sf.only_model_ok(c85, []))
         c31 = [c for c in self.ctls if str(c.unit) == "31"][0]
         self.assertTrue(all(sf.only_model_ok(c31, [m]) for m in ("RTH-421", "RTT-213,AA", "RTT-215,AB")))
-        self.assertFalse(sf.only_model_ok(c31, ["RTT-112"]))
+        self.assertTrue(all(sf.only_model_ok(c31, [m]) for m in ("RTT-112,JB", "RTT-113", "RTT-210", "RTT-311", "RTT-312")))   # 表の駆動装置欄で31号機が載っている型式
+        self.assertFalse(sf.only_model_ok(c31, ["RTT-219"]))
         self.assertTrue(sf.only_model_ok([c for c in self.ctls if str(c.unit) == "23"][0], ["RTT-112"]))   # 専用型式が空なら誰でも
         got = sf.capable_controllers(self.ctls, ["40A"], "400V")        # 400V品は400V号機だけ（読み替えで200V号機に出さない）
         self.assertEqual(sorted(str(c.unit) for c, _a in got), ["27", "28", "33", "34", "35"])

@@ -3229,7 +3229,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
     item_done = QtCore.Signal(int, object)
     write_finished = QtCore.Signal(bool)     # 書込が終わった。True=全部書けて読み戻しも合った（かんたん作成の段④への案内用）
-    COLS = ["番号", "軸", "区分", "今の機械の値（控え）", "書く値", "型", "確認済み", "結果", "何を決める値か"]
+    COLS = ["番号", "軸", "区分", "今の機械の値（控え）", "書く値", "型", "確認済み", "結果", "何を決める値か", "前に合格した時の値"]
 
     def __init__(self, parent, settings, plan_fn, *, subtitle="", seiban="", client_factory=None,
                  basic_text=None, product_axes=(), auto=False, keep_motor=False, motor_id="",
@@ -4194,6 +4194,41 @@ class FocasWriteDialog(QtWidgets.QDialog):
             out.setdefault(no, r[4])
         return out
 
+    def _fill_last_good(self, items):
+        """書く値を、前に合格した時の値と並べる列（見せるだけ。止めない。個体の値は比べない）。戻り値: 概要に足す文。"""
+        try:
+            from . import param_history as PH
+            model = str((self._rule_ctx or {}).get("model") or "").strip()
+            if not model:
+                return ""
+            unit = self.cmb_unit.currentData() or ""
+            entry, same_unit = PH.last_good(PH.list_entries(self.settings), model, unit=unit)
+            if entry is None:
+                return f"<br>前に合格した実績: 無し（{model} は、まだこのアプリで合格まで測った履歴がありません）"
+            planned = {(it["no"], it["label"] or ""): it["new"] for it in items}
+            d = PH.diff_with_last_good(planned, entry)
+            prev = PH.params_of(entry)
+            diffs = {(n, lab): old for n, lab, _new, old in d["違う"]}
+            for i, it in enumerate(items):
+                k = (it["no"], it["label"] or "")
+                if it["no"] in PH.INDIVIDUAL_NUMBERS:
+                    txt = "（1台ごとの値・比べません）"
+                elif k in diffs:
+                    txt = f"違う: 前回 {diffs[k]}"
+                elif k in prev:
+                    txt = "同じ"
+                else:
+                    txt = "（前回の記録に無し）"
+                cell = QtWidgets.QTableWidgetItem(txt)
+                if k in diffs:
+                    cell.setForeground(QtGui.QBrush(QtGui.QColor("#b91c1c" if it["no"] in PH.CRITICAL_NUMBERS else "#92400e")))
+                self.tbl.setItem(i, 9, cell)
+            who = f"{entry['taken_at'][:10]} {entry.get('serial') or ''} {entry.get('unit') or ''}" + ("" if same_unit else "（別の号機の実績）")
+            red = f"　<span style='color:#b91c1c'>モーター番号・アンプ容量・原点の印が違います（{len(d['赤'])}件）</span>" if d["赤"] else ""
+            return f"<br>前に合格した時（{who}）と: 同じ {d['同じ']} 件・違う {len(d['違う'])} 件{red}（止めません。見て進んでください）"
+        except Exception:                                  # noqa: BLE001 見せるだけの列。出せなくても書く流れは止めない
+            return ""
+
     def _fill_table(self):
         wp = self._wplan
         info = self._backup[1] if self._backup else {}
@@ -4221,6 +4256,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
                                     + "）が付いています。書けないという意味ではありません")
                 self.tbl.setItem(i, j, cell)
             self.tbl.setItem(i, 8, QtWidgets.QTableWidgetItem(param_words.word(words, it["no"])))
+            self.tbl.setItem(i, 9, QtWidgets.QTableWidgetItem(""))          # 「前に合格した時の値」（_fill_last_good が埋める）
+        prev_note = self._fill_last_good(items)
         self.tbl.resizeColumnsToContents()
         self.tbl.horizontalHeader().setStretchLastSection(True)
         n_missing = len(wp["missing"])
@@ -4228,7 +4265,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             f"<b>{self._machine_name()}</b><br>控え: {info.get('taken_at')}　{folder}<br>"
             f"機械と違う項目: <b>{len(items)} 件</b>を書きます。"
             f"機械にその番号が無いので一覧から外した件数: {n_missing} 件。"
-            "（元にするのは、いま取った機械の控えです）")
+            "（元にするのは、いま取った機械の控えです）" + prev_note)
         if n_missing:
             ex = "、".join(str(r[0]) for r in wp["missing"][:8])
             self.lbl_missing.setText(f"機械に無い番号（書けません。一覧から外しました）: {ex}"
@@ -9543,7 +9580,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
             used.append("TEMP_MOTOR")
         if g.get("semi"):
             used.append("SEMI")
-        return {"motor": model, "rules": used, "servo_req": list(getattr(self, "_used_servo_reqs", []))}
+        return {"motor": model, "rules": used, "servo_req": list(getattr(self, "_used_servo_reqs", [])),
+                "model": next((str((f.get("meta") or {}).get("model") or f.get("model") or "").strip() for f in sel
+                               if (f.get("meta") or {}).get("model") or f.get("model")), "")}
 
     def write_to_machine(self):
         """機械へ直接書く（FOCAS）。かんたん作成と同じ入力（受注番号・号機・BASIC）から作る中身を決め、

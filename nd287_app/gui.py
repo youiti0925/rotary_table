@@ -6881,7 +6881,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         f2.addRow("必要容量", self.cmb_cap)
         self.lbl_need = QtWidgets.QLabel("")
         self.lbl_need.setWordWrap(True)
-        self.lbl_need.setStyleSheet("color:#1d4ed8;")
+        self.lbl_need.setObjectName("need")                  # 名前で色を当てる: そのまま当てると吹き出し（外した理由）も青字になり、濃い地で読めない
+        self.lbl_need.setStyleSheet("QLabel#need{color:#1d4ed8;}")
         f2.addRow("選択 → 必要軸", self.lbl_need)
         self.row_pick = QtWidgets.QWidget()
         hpk = QtWidgets.QHBoxLayout(self.row_pick)

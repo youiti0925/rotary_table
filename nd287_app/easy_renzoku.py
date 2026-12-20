@@ -107,10 +107,6 @@ class RenzokuMixin:
                 return
             if self.host.easy_rz_plan() is not None:
                 return
-            from . import kind_runtime as KR
-            mdl = self.host.e_model.text().strip()
-            if not any(KR.kinds_for(self.host.kind_table, mdl, t) for t in (False, True)):
-                return              # 種類別の測り方がどこにも登録されていない型式では、続けて測る道は作れない（次の頁で行き止まりになる）
         except Exception:
             return
         model = self.host.e_model.text().strip()
@@ -140,6 +136,14 @@ class RenzokuMixin:
         self.ctx.update(rz_planned=False, rz_first=None, rz_first_user=False)
         self._rz_once_fill()
         self._refresh()
+
+    def _rz_register_semi(self, kind):
+        """登録の無い型式で続けてセミも測るとき: セミの種類で測り方を登録する流れへ。終わったらこの頁にもどり、予定を作り直す。"""
+        try:
+            self.host.easy_set_kind(kind)
+        except Exception:
+            pass
+        self._cond_from_check(once=False)
 
     def _rz_once_cancel(self):
         self.ctx["rz_once"] = {}
@@ -230,6 +234,13 @@ class RenzokuMixin:
                                " padding:8px 12px; font-size:14px; font-weight:700;")
             self.extra.addWidget(band)
         if plan["problems"] and plan.get("once"):               # 今回だけ続ける道が組めないとき: 行き止まりにせず、1回だけ測る道へ戻れる
+            semi = next((st for st in stages if st["stage"] == RZ.STAGE_SEMI), None)
+            if semi is not None:
+                rb = QtWidgets.QPushButton(f"{RZ.STAGE_JA[RZ.STAGE_SEMI]}の測り方をいま登録する（{semi['kind']}）")
+                rb.setObjectName("rz_once_register")
+                rb.setCursor(QtCore.Qt.PointingHandCursor)
+                rb.clicked.connect(lambda _c=False, k=semi["kind"]: self._rz_register_semi(k))
+                self.extra.addWidget(rb)
             ob = QtWidgets.QPushButton("続けずに、1回だけ測る（測り方の頁へもどる）")
             ob.setObjectName("rz_once_cancel")
             ob.setCursor(QtCore.Qt.PointingHandCursor)

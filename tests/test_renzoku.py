@@ -729,15 +729,20 @@ def _test_all_three_kinds_even_if_unregistered(self):
 TestDialogFlow.test_all_three_kinds_even_if_unregistered = _test_all_three_kinds_even_if_unregistered
 
 
-def _test_once_row_hidden_when_nothing_registered(self):
-    """種類別の測り方がどこにも無い型式では「続けてセミも測る」を出さない（次の頁で行き止まりになる）。"""
+def _test_once_unregistered_model_can_register_semi(self):
+    """登録の無い型式で「続けてセミも測る」を選んだら、行き止まりにせず、セミの測り方を登録する流れへ進める。"""
     d = self.dlg
     d._start_flow("measure")
     self.w.e_model.setText("NOPE")
     self.w.on_model_entered()
-    d._enter(F.INDEX["cond_check"])
-    d._choose_kind("フル・スケール付き")
-    self.assertIsNone(d.findChild(type(d.b_next), "rz_once_セミ・モーター"))
+    d.ctx["rz_once"] = {"model": "NOPE", "semi_kind": "セミ・モーター"}
+    d._enter(F.INDEX["rz_plan"])
+    plan = d._rz_plan() or {}
+    self.assertTrue(plan.get("problems"), plan)
+    b = d.findChild(type(d.b_next), "rz_once_register")
+    self.assertIsNotNone(b)
+    b.click()
+    self.assertEqual(d.flow, "cond")
 
 
 def _test_once_plan_with_problem_can_go_back(self):
@@ -756,5 +761,5 @@ def _test_once_plan_with_problem_can_go_back(self):
     self.assertNotEqual(self.sid(), "rz_plan")
 
 
-TestDialogFlow.test_once_row_hidden_when_nothing_registered = _test_once_row_hidden_when_nothing_registered
+TestDialogFlow.test_once_unregistered_model_can_register_semi = _test_once_unregistered_model_can_register_semi
 TestDialogFlow.test_once_plan_with_problem_can_go_back = _test_once_plan_with_problem_can_go_back

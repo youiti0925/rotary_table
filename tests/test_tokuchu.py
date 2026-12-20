@@ -314,3 +314,10 @@ class TestDisB0i:
         from nd287_app import tokuchu as T
         assert T._is_dis_b("Dis80/400HV-B") and not T._is_dis_b("Dis60/400")
         assert T._cnc_family("0i-D") == "0" and T._cnc_family("31iM") == "30"
+
+
+class TestTrailingComma:
+    def test_trailing_comma_ignored(self):
+        from nd287_app import tokuchu as T
+        assert T.norm_model("RTT-112,") == T.norm_model("RTT-112")
+        assert T.norm_model("RTT-112,JB") != T.norm_model("RTT-112")

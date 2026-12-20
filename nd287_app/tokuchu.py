@@ -40,7 +40,7 @@ def norm_model(s) -> str:
     t = t.translate(str.maketrans("０１２３４５６７８９ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ，－",
                                   "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ,-"))
     t = re.sub(r"[\s\-_/.]", "", t).upper()
-    return t
+    return t.rstrip(",")                     # 末尾だけのカンマは型式の一部ではない（表の名前が「RTT-112,」でも RTT-112 と同じ 12-20）
 
 
 def model_base(s) -> str:

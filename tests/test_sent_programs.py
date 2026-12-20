@@ -214,6 +214,38 @@ class TestHooks(Base):
             UI.open_cleanup = original
         self.assertEqual(calls, [False])
 
+    def test_other_machines_lists_programs_left_on_the_previous_controller(self):
+        """制御装置が2つ: 前の号機に送ったプログラムの記録が、次の号機の分と分けて分かる。"""
+        SP.record(self.settings, {"items": [{"number": 7900, "written": True, "match": True}]}, cnc_id="AAAA", folder=FOLDER, unit="23")
+        self.assertEqual(SP.other_machines(self.settings), [])
+        SP.record(self.settings, {"items": [{"number": 7900, "written": True, "match": True}]}, cnc_id="BBBB", folder=FOLDER, unit="24")
+        others = SP.other_machines(self.settings)
+        self.assertEqual([(g["cnc_id"], g["numbers"], g["unit"]) for g in others], [("AAAA", [7900], "23")])
+        self.assertEqual({r["cnc_id"] for r in SP.pending(self.settings)}, {"BBBB"})       # 消す一覧は、いまの号機の分だけ
+
+    def test_leaving_a_controller_asks_to_delete_first(self):
+        """制御装置が2つで次の号機へ移る前: 送ったプログラムが残っていれば聞く。消さずに移るも選べる。"""
+        from nd287_app.easy_renzoku import RenzokuMixin
+        SP.record(self.settings, {"items": [{"number": 7900, "written": True, "match": True}]}, cnc_id="AAAA", folder=FOLDER, unit="23")
+        asked, opened = [], []
+        x = type("X", (), {})()
+        x.host = type("H", (), {"settings": self.settings})()
+        x._notice = ""
+        x._render = lambda: None
+        x._open_sent_cleanup = lambda settings: opened.append(1)
+        x._yesno = lambda text, yes="はい", no="いいえ": asked.append(text) or False
+        self.assertTrue(RenzokuMixin._rz_leave_unit_ok(x))                 # 消さずに移る
+        self.assertIn("O7900", asked[0])
+        self.assertEqual(opened, [])
+        x._yesno = lambda text, yes="はい", no="いいえ": True
+        self.assertFalse(RenzokuMixin._rz_leave_unit_ok(x))                # 消す窓を開いたが、まだ残っている: 移らない
+        self.assertEqual(opened, [1])
+        self.assertIn("まだ残っています", x._notice)
+        x._open_sent_cleanup = lambda settings: SP.forget(self.settings, "AAAA", FOLDER, [7900])
+        self.assertTrue(RenzokuMixin._rz_leave_unit_ok(x))                 # 消し終えたら移れる
+        x._yesno = lambda *a, **k: self.fail("残りが無いときは聞かない")
+        self.assertTrue(RenzokuMixin._rz_leave_unit_ok(x))
+
     def test_easy_finish_page_offers_a_button(self):
         from nd287_app.easy_mode import EasyModeDialog as Easy
         made = []

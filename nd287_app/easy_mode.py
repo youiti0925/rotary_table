@@ -1336,6 +1336,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         """保存後: このアプリが送った測定プログラムが残っていれば、消すボタンを出す。"""
         try:
             settings = self.host.settings
+            others = sent_programs.other_machines(settings)
+            if others:                                       # 制御装置が2つ: 前の号機に送ったプログラムが残っている（その号機をつなぎ直すと消せる）
+                self._small_note("前の号機にも、送ったプログラム（" + "・".join(
+                    f"O{n:04d}" for g in others for n in sorted(g["numbers"])) + "）が残っています。その号機をつなぎ直して、消せます。")
             if not sent_programs.pending(settings):
                 return
         except Exception:

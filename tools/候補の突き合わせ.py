@@ -25,7 +25,8 @@ def candidates(ctls, rules, products, kind_rule_models=None):
         narrowed = [(c, a) for c, a in cand if tokuchu.cnc_matches(tc, getattr(c, "cnc", ""))]
         if narrowed:
             cand = narrowed
-    cand, used = motor_rules.apply(cand, [p.get("motor", "") for p in products], rules)
+    cand, used = motor_rules.apply(cand, [p.get("motor", "") for p in products], rules,
+                                   product_models=[p.get("model", "") for p in products], voltage=voltage)
     if any(cautions.battery_less_state(p.get("motor_no", ""), p.get("motor_det", ""))[0] for p in products):
         cand, _ = seiban_flow.only_battery_less(cand, ctls, [p.get("model", "") for p in products],
                                                 next((p.get("voltage", "") for p in products if p.get("voltage")), ""))

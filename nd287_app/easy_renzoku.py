@@ -137,6 +137,19 @@ class RenzokuMixin:
         self._rz_once_fill()
         self._refresh()
 
+    def _rz_register_semi(self, kind):
+        """登録の無い型式で続けてセミも測るとき: セミの種類で測り方を登録する流れへ。終わったらこの頁にもどり、予定を作り直す。"""
+        try:
+            self.host.easy_set_kind(kind)
+        except Exception:
+            pass
+        self._cond_from_check(once=False)
+
+    def _rz_once_cancel(self):
+        self.ctx["rz_once"] = {}
+        self.ctx.update(rz_planned=False, rz_first=None, rz_first_user=False)
+        self._back()
+
     def _rz_ctx(self, c):
         """_all_ctx から呼ぶ: 連続測定に関わる値を足す。"""
         plan = self._rz_plan()
@@ -220,6 +233,25 @@ class RenzokuMixin:
             band.setStyleSheet("background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px;"
                                " padding:8px 12px; font-size:14px; font-weight:700;")
             self.extra.addWidget(band)
+        if plan["problems"] and plan.get("once"):               # 今回だけ続ける道が組めないとき: 行き止まりにせず、1回だけ測る道へ戻れる
+            from . import kind_runtime as KR
+            mdl = self.host.e_model.text().strip()
+            have = set()
+            for t in (False, True):
+                have |= set(KR.kinds_for(self.host.kind_table, mdl, t))
+            for st in stages:                                   # 登録の無い工程ごとに、その種類で測り方を登録する入口
+                if st["kind"] in have:
+                    continue
+                rb = QtWidgets.QPushButton(f"{RZ.STAGE_JA[st['stage']]}の測り方をいま登録する（{st['kind']}）")
+                rb.setObjectName("rz_register_" + st["stage"])
+                rb.setCursor(QtCore.Qt.PointingHandCursor)
+                rb.clicked.connect(lambda _c=False, k=st["kind"]: self._rz_register_semi(k))
+                self.extra.addWidget(rb)
+            ob = QtWidgets.QPushButton("続けずに、1回だけ測る（測り方の頁へもどる）")
+            ob.setObjectName("rz_once_cancel")
+            ob.setCursor(QtCore.Qt.PointingHandCursor)
+            ob.clicked.connect(self._rz_once_cancel)
+            self.extra.addWidget(ob)
         if len(stages) < 2:
             return
         head = QtWidgets.QLabel(RZ.plan_line(stages))
@@ -227,6 +259,8 @@ class RenzokuMixin:
         head.setWordWrap(True)
         head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
         self.extra.addWidget(head)
+        self._rz_ctrl_row()           # 大きな選び札より上に置く（150% の画面で、下に隠れて見えなかった）
+        self._rz_center_row()
         q = QtWidgets.QLabel("どちらから測りますか？")
         q.setStyleSheet("color:#5A6876; font-size:13px;")
         self.extra.addWidget(q)
@@ -235,14 +269,12 @@ class RenzokuMixin:
         self._rz_btns = {}
         from .easy_mode import ChoiceButton
         for st in stages:
-            b = ChoiceButton(self._rz_stage_label(st) + "から", easy_art.choice_measure_kind(st["kind"]))
+            b = ChoiceButton(self._rz_stage_label(st) + "から", easy_art.choice_measure_kind(st["kind"]), compact=True)
             b.setChecked(self.ctx.get("rz_first") == st["stage"])
             b.clicked.connect(lambda _c=False, k=st["stage"]: self._rz_pick_first(k))
             row.addWidget(b)
             self._rz_btns[st["stage"]] = b
         self.extra.addLayout(row)
-        self._rz_ctrl_row()           # 下の説明より上に置く（150% の画面で、下に隠れて見えなかった）
-        self._rz_center_row()
         first = next((s for s in stages if s["stage"] == self.ctx.get("rz_first")), None)
         m = self.ctx.get("rz_machine")
         unit = self.ctx.get("rz_unit") or 1

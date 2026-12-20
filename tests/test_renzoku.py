@@ -727,3 +727,67 @@ def _test_all_three_kinds_even_if_unregistered(self):
 
 
 TestDialogFlow.test_all_three_kinds_even_if_unregistered = _test_all_three_kinds_even_if_unregistered
+
+
+def _test_once_unregistered_model_can_register_semi(self):
+    """登録の無い型式で「続けてセミも測る」を選んだら、行き止まりにせず、セミの測り方を登録する流れへ進める。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("NOPE")
+    self.w.on_model_entered()
+    d.ctx["rz_once"] = {"model": "NOPE", "semi_kind": "セミ・モーター"}
+    d._enter(F.INDEX["rz_plan"])
+    plan = d._rz_plan() or {}
+    self.assertTrue(plan.get("problems"), plan)
+    b = d.findChild(type(d.b_next), "rz_register_semi")
+    self.assertIsNotNone(b)
+    b.click()
+    self.assertEqual(d.flow, "cond")
+
+
+def _test_once_plan_with_problem_can_go_back(self):
+    """今回だけ続ける予定に問題があるとき、1回だけ測る道へ戻るボタンがあり、押すと予定が消える。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("NOPE")
+    d.ctx["rz_once"] = {"model": "NOPE", "semi_kind": "セミ・モーター"}
+    d._enter(F.INDEX["rz_plan"])
+    b = d.findChild(type(d.b_next), "rz_once_cancel")
+    if b is None:                                  # この型式の予定に問題が出ないなら、ボタンも要らない
+        self.assertFalse((d._rz_plan() or {}).get("problems"))
+        return
+    b.click()
+    self.assertEqual(d.ctx["rz_once"], {})
+    self.assertNotEqual(self.sid(), "rz_plan")
+
+
+TestDialogFlow.test_once_unregistered_model_can_register_semi = _test_once_unregistered_model_can_register_semi
+TestDialogFlow.test_once_plan_with_problem_can_go_back = _test_once_plan_with_problem_can_go_back
+
+
+def _test_once_unregistered_model_registers_both_and_continues(self):
+    """登録の無い型式: セミ・フルの順に測り方を登録すると、この頁にもどって問題が消え、次へ進める。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("NOPE")
+    self.w.on_model_entered()
+    d.ctx["rz_once"] = {"model": "NOPE", "semi_kind": "セミ・モーター"}
+    d._enter(F.INDEX["rz_plan"])
+    self.assertTrue(d._rz_plan()["problems"])
+    for st in ("semi", "full"):
+        b = d.findChild(type(d.b_next), "rz_register_" + st)
+        self.assertIsNotNone(b, st)
+        b.click()
+        for _ in range(12):
+            if self.sid() == "rz_plan":
+                break
+            if self.sid() == "cond_reg":
+                d._cond_register()
+            else:
+                d._next()
+        self.assertEqual(self.sid(), "rz_plan")
+    self.assertEqual(d._rz_plan()["problems"], [])
+    self.assertTrue(d.b_next.isEnabled())
+
+
+TestDialogFlow.test_once_unregistered_model_registers_both_and_continues = _test_once_unregistered_model_registers_both_and_continues

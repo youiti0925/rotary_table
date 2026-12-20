@@ -221,8 +221,8 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         d = QtWidgets.QDialog(self)
         d.setWindowTitle(f"マスタとの食い違い（{len(sug)} 件）")
         v = QtWidgets.QVBoxLayout(d)
-        lb = QtWidgets.QLabel("回した実績で機械から読めた値と、制御装置マスタの違いです（マスタは書き換えていません）。\n"
-                              "直すときは、制御装置マスタの画面で人が直してください。")
+        lb = QtWidgets.QLabel("回した実績で機械から読めた値と、制御装置マスタ・モーター番号表の違いです（どちらも書き換えていません）。\n"
+                              "直すときは、号機の行は制御装置マスタ、モーターの行はモーター番号表を、人が直してください。")
         lb.setWordWrap(True)
         v.addWidget(lb)
         heads = ("号機", "項目", "実績（機械）", "マスタ", "種類", "読んだ日")

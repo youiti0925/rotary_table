@@ -152,6 +152,20 @@ class T(unittest.TestCase):
         self.assertEqual({s["種類"] for s in H.master_suggestions(es, ctl2)}, {"食い違い"})
         self.assertEqual(H.master_suggestions(es, [Controller("23", ver="18.0", servo="90J7 15.0")]), [])
 
+    def test_motor_suggestions(self):
+        self.snap(judge_mark="pass")
+        es = self.entries()
+        vals = {(2020, "A1"): "315", (2165, "A1"): "165", (2020, "A2"): "999", (2165, "A2"): "45"}
+        ld = lambda e: vals
+        rows = [{"モーター番号": "315", "容量": "80A", "根拠": "特注表"}, {"モーター番号": "888", "容量": "20A", "根拠": "特注表"}]
+        got = H.motor_suggestions(es, rows, load=ld)
+        self.assertEqual({(g["項目"], g["種類"]) for g in got}, {("モーター 315", "表と食い違い"), ("モーター 999", "表に無い")})
+        rows[0]["容量"] = "160A"
+        got = H.motor_suggestions(es, rows, load=ld)
+        self.assertEqual([g["種類"] for g in got], ["表に無い"])
+        rows[0].update({"容量": "80A", "根拠": "利用者"})                    # 手で足した行は何も言わない
+        self.assertEqual([g["種類"] for g in H.motor_suggestions(es, rows, load=ld)], ["表に無い"])
+
     def test_record_notes(self):
         self.snap(judge_mark="pass")                                   # 23号機で RTT-457
         es = self.entries()

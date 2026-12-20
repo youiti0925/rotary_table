@@ -427,3 +427,35 @@ def master_suggestions(entries, controllers):
             elif have.replace(" ", "") != got.replace(" ", "") and got.replace(" ", "") not in have.replace(" ", ""):
                 out.append({"号機": u, "項目": item, "実績": got, "マスタ": have, "種類": "食い違い", "日時": e["taken_at"]})
     return out
+
+
+def motor_suggestions(entries, motor_rows, load=None):
+    """回した実績の 2020（モーター番号）と 2165（アンプ）の組を、モーター番号表と比べる（案4。見せるだけ）。
+    戻り値 master_suggestions と同じ形（種類 '表に無い'|'表と食い違い'）。表の手で足した行（根拠「利用者」）は何も言わない。
+    同じ番号で軸ごとに容量が違えば決めつけない。"""
+    from . import motor_auto, motor_capacity
+    load = load or params_of
+    by_no = {str(r.get("モーター番号", "")).lstrip("0"): r for r in motor_rows or [] if r.get("モーター番号")}
+    latest = {}
+    for e in entries:
+        if e.get("kind") != K_SUCCESS or not e.get("has_params"):
+            continue
+        u = norm_unit(e.get("unit"))
+        if u and ((e["taken_at"], e["folder"]) > (latest.get(u, {}).get("taken_at", ""), latest.get(u, {}).get("folder", ""))):
+            latest[u] = e
+    out = []
+    for u, e in sorted(latest.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        vals = load(e)
+        axes = {}
+        for (no, lab), v in vals.items():
+            if no in (2020, 2165):
+                axes.setdefault(lab, {})["motor_id" if no == 2020 else "amr"] = v
+        for p in motor_auto.propose_from_machine(axes, unit=u):
+            r = by_no.get(p["モーター番号"])
+            if r is None:
+                out.append({"号機": u, "項目": f"モーター {p['モーター番号']}", "実績": p["容量"], "マスタ": "", "種類": "表に無い", "日時": e["taken_at"]})
+            elif motor_capacity.is_user_row(r):
+                continue
+            elif r.get("容量") and motor_capacity.norm_cap(r["容量"]) != motor_capacity.norm_cap(p["容量"]):
+                out.append({"号機": u, "項目": f"モーター {p['モーター番号']}", "実績": p["容量"], "マスタ": r["容量"], "種類": "表と食い違い", "日時": e["taken_at"]})
+    return out

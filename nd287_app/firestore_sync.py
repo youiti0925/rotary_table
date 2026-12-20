@@ -255,7 +255,7 @@ class FirestoreSync:
 ADJACENT_LIMIT = 10.0   # 隣接誤差の統一規格[秒]（gui.ADJACENT_SPEC と同じ。単一誤差は参考なので見ない）
 
 
-def ng_items(results) -> list:
+def ng_items(results, adjacent_limit=None) -> list:
     """結果行のうち規格外の物の名前。
     「NG…」で始まる値（傾きの判定など）に加え、値の後ろに NG が付く行（総合バックラッシ）と、
     10秒を超えた隣接誤差も数える。2026-12-20: 画面はバックラッシNGなのに「判定 OK」で送っていた。"""
@@ -265,7 +265,7 @@ def ng_items(results) -> list:
         ng = value.startswith("NG") or (name.startswith("総合バックラッシ") and value.endswith("NG"))
         if not ng and name.endswith("隣接誤差"):
             try:
-                ng = float(value.rstrip('"')) > ADJACENT_LIMIT
+                ng = float(value.rstrip('"')) > (ADJACENT_LIMIT if adjacent_limit is None else adjacent_limit)
             except ValueError:
                 pass
         if ng:
@@ -273,9 +273,10 @@ def ng_items(results) -> list:
     return out
 
 
-def overall_judgement(results) -> str:
-    """結果行（[項目, 値]の列）から総合判定を出す。NGが1つでもあればNG"""
-    if ng_items(results):
+def overall_judgement(results, adjacent_limit=None) -> str:
+    """結果行（[項目, 値]の列）から総合判定を出す。NGが1つでもあればNG。
+    adjacent_limit: 型式の精度規格の隣接誤差（無ければ統一規格10秒）。型式の割出精度などは「精度規格 …」の行が NG を持つ。"""
+    if ng_items(results, adjacent_limit):
         return "NG"
     values = [str(v).strip() for _, v in results]
     if any(v.startswith("OK") or v.endswith("OK") for v in values):
@@ -285,14 +286,14 @@ def overall_judgement(results) -> str:
 
 def build_measurement_doc(*, model, machine, operator, date, temperature, mode,
                           results, comment="", plot_png: bytes = None,
-                          saved_files=None) -> dict:
+                          saved_files=None, adjacent_limit=None) -> dict:
     """セーブ時にFirestoreへ送るドキュメントを組み立てる（純関数）"""
     doc = dict(
         source="nd287_app",
         model=model, machine=machine, operator=operator,
         date=date, temperature=temperature, mode=mode,
         comment=comment,
-        judgement=overall_judgement(results),
+        judgement=overall_judgement(results, adjacent_limit),
         results=[{"item": k, "value": str(v)} for k, v in results],
         savedAt=time.strftime("%Y-%m-%dT%H:%M:%S"),
         savedAtEpoch=int(time.time() * 1000),

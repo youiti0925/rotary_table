@@ -74,6 +74,7 @@ from . import fanuc
 from . import easy_flow
 from .fanuc import FanucConfig, generate as generate_fanuc
 from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement, ng_items
+from . import accuracy_spec
 from .pb_sync import make_web_sync
 from .link_panel import LinkPanel
 from . import controller_import
@@ -16349,12 +16350,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.cmd_bus is None or not self.active_work_id:
             return
         rows = self.collect_result_rows()
-        judgement = overall_judgement(rows)
+        judgement = overall_judgement(rows, self.adjacent_limit())
         rnd = int(getattr(self, "_link_round", 0) or 0)   # 何回目の測り終わりか（0=1回目・測り直しは1,2…。自動でも手でも数える）
         # 値（画面の結果の表と同じ行）も送る。製品検査はその工程の検査記録に入れる（2026-12-20 「結果を検査アプリへ」）
         values = [[str(a), str(b)] for a, b in (rows or [])]
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows))
+                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows, self.adjacent_limit()))
         wid_done = self.active_work_id
         # グラフの画像は、描き直しが済んでから送る（製品検査の「工程詳細」に出す）
         QtCore.QTimer.singleShot(300, lambda w=wid_done, r=rnd: self._push_link_graph(w, r))
@@ -18123,6 +18124,10 @@ class MainWindow(QtWidgets.QMainWindow):
             results += self.slope_judgement_rows(summary, 2)
             if self.is_tilt():
                 results += self.tilt_accuracy_rows()
+            # 型式の精度規格（割出精度・傾斜角精度・再現精度）で見た行。「NG」の行は判定NGになる
+            results += accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary,
+                                               rsum=(repeatability_summary(self.rep_points, self.rep_data)
+                                                     if self.is_combined() and self.rep_data else None))
             if self.is_combined() and self.rep_data:
                 results.append(("― 再現性 ―", ""))
                 results += repeat_result_rows(
@@ -18349,7 +18354,7 @@ class MainWindow(QtWidgets.QMainWindow):
         summary, _ = summarize(self.data, self.applied_blcorr)
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             s = summary.get(key)
-            if s and s["adjacent"] > ADJACENT_SPEC:
+            if s and s["adjacent"] > self.adjacent_limit():
                 return False
         return True
 
@@ -20382,15 +20387,41 @@ class MainWindow(QtWidgets.QMainWindow):
             self.finish_indexing()
         self._frame_plots()   # ロード/測定完了時に表示範囲をきれいに合わせ直す
 
-    def _spec_limit(self, grp, kind):
-        """規格の上限[秒]。単一/隣接は統一規格、傾きは合否判定.csv。無ければ None。
+    def accuracy_spec(self):
+        """型式ごとの精度規格（マスタ/精度規格.csv）。今の型式・測り方の {項目: 行}。無ければ {}（統一規格のまま）。
+        ファイルが変わったら読み直す。2026-12-20 ゆうさん「途中データからでも精度規格を入れるところまで」。"""
+        path = str(self.settings.get("accuracy_spec_csv") or accuracy_spec.default_path())
+        try:
+            mtime = Path(path).stat().st_mtime
+        except OSError:
+            mtime = None
+        cache = getattr(self, "_acc_spec_cache", None)
+        if not cache or cache[0] != (path, mtime):
+            cache = ((path, mtime), accuracy_spec.load(path) if mtime else {})
+            self._acc_spec_cache = cache
+        try:
+            tilt = bool(self.is_tilt())
+        except Exception:
+            tilt = False
+        return accuracy_spec.lookup(cache[1], self.e_model.text(), tilt)
 
-        精度PPの規格は型式.csv（規格値）を取り込んだら入れる（今は未設定）。
+    def adjacent_limit(self):
+        """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。"""
+        return accuracy_spec.adjacent_limit(self.accuracy_spec(), ADJACENT_SPEC)
+
+    def _spec_limit(self, grp, kind):
+        """規格の上限[秒]。単一は統一規格（参考）、隣接は型式の精度規格か統一規格、傾きは合否判定.csv。
+        精度PPはホイールだけ、型式の精度規格（割出精度／傾斜角精度）があればその値。無ければ None。
         """
         if kind == "single":
             return SINGLE_SPEC
         if kind == "adjacent":
-            return ADJACENT_SPEC
+            return self.adjacent_limit()
+        if kind == "pp":
+            if grp != "wheel":
+                return None
+            r = self.accuracy_spec().get("傾斜角精度" if self.is_tilt() else "割出精度")
+            return r["limit"] if r and not r["check"] else None
         if kind == "slope":
             return (self.master_judge or {}).get(
                 "slope_h" if grp == "wheel" else "slope_w")
@@ -20432,6 +20463,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 table.setItem(i, 0, lab)
                 val = QtWidgets.QTableWidgetItem(cells[1])
                 val.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignVCenter)
+                if str(cells[1]).startswith("NG"):        # 型式の精度規格で外れた行は赤（外れた所の数・NG の一覧にも入る）
+                    val.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
+                elif str(cells[1]).startswith("参考"):    # 要確認の型式の値: 判定には使わない
+                    val.setForeground(QtGui.QBrush(QtGui.QColor("#b45309")))
+                    val.setToolTip("品質規格の値が要確認なので、判定には使っていません（参考）")
                 table.setItem(i, 1, val)
                 table.setSpan(i, 1, 1, ncol - 1)
                 continue
@@ -20488,7 +20524,7 @@ class MainWindow(QtWidgets.QMainWindow):
             groups.append((glabel, slope_limit, specs, series))
 
         # 指標の並び: 0=精度PP, 1=単一, 2=隣接, 3=傾き。規格の上限（傾きはグループ毎）
-        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: ADJACENT_SPEC, 3: None}   # 単一は参考（NG にしない）
+        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
 
         def build(idx_a, idx_b, extra=None):
             rows = []
@@ -20547,6 +20583,9 @@ class MainWindow(QtWidgets.QMainWindow):
             extra.append(("― 任意誤差（精度=H+W・保存と同じ）―", self.tilt_accuracy_rows()))
             # センタハイト（テコ式）用: 0°をCWで寄せた所からの、±90°の量（CWの行だけ）
             extra.append(("― センタハイト用 ±90° ―", tilt_center.result_rows(self.data)))
+        srows = accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary)
+        if srows:
+            extra.append(("― 型式の精度規格 ―", srows))
         self._render_accuracy_tables(devs, extra=extra)
 
         # バックラッシ表（主点精度・任意誤差は上の精度表へ）
@@ -21220,6 +21259,7 @@ class MainWindow(QtWidgets.QMainWindow):
             comment=self.e_comment.text().strip(),
             plot_png=plot_png,
             saved_files=saved_files,
+            adjacent_limit=self.adjacent_limit(),
         )
         document.update(self._link_extras())     # 受注伝票番号・号機・回転/傾斜・測定の種類・どの台か（あるものだけ）
         doc_id = (f"{sanitize_filename(machine_no)}_"

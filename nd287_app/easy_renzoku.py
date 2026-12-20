@@ -269,12 +269,13 @@ class RenzokuMixin:
         head.setObjectName("rz_line")
         head.setWordWrap(True)
         head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
+        sfx = plan.get("suffix") or {}
+        if sfx:                                                 # 保存名の末尾は、予定の一行に乗せると出る（画面を縦に使わない）
+            head.setToolTip("保存の名前の末尾（社内の表）: " + "　".join(
+                f"{RZ.STAGE_SHORT[s['stage']]}＝{sfx.get(s['stage']) or 'なし'}" for s in stages) + "（工程ごとに別の名前で保存します）")
         self.extra.addWidget(head)
         self._rz_ctrl_row()           # 大きな選び札より上に置く（150% の画面で、下に隠れて見えなかった）
         self._rz_center_row()
-        q = QtWidgets.QLabel("どちらから測りますか？")
-        q.setStyleSheet("color:#5A6876; font-size:13px;")
-        self.extra.addWidget(q)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(10)
         self._rz_btns = {}
@@ -321,13 +322,6 @@ class RenzokuMixin:
             n.setWordWrap(True)
             n.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
             self.extra.addWidget(n)
-        sfx = plan.get("suffix") or {}
-        if sfx:
-            t = QtWidgets.QLabel("保存の名前の末尾（社内の表）: " + "　".join(
-                f"{RZ.STAGE_SHORT[s['stage']]}＝{sfx.get(s['stage']) or 'なし'}" for s in stages) + "　（工程ごとに別の名前で保存します）")
-            t.setWordWrap(True)
-            t.setStyleSheet("color:#5A6876; font-size:12px;")
-            self.extra.addWidget(t)
         r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
         r.setObjectName("sub")
         r.setCursor(QtCore.Qt.PointingHandCursor)
@@ -344,13 +338,14 @@ class RenzokuMixin:
         if (self.ctx.get("rz_unit") or 1) >= 2:
             return
         two = self._rz_two_ctrl()
-        q = QtWidgets.QLabel("同じ製品がもう1台あるとき、制御装置は？")
-        q.setObjectName("rz_ctrl_q")
-        q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
-        self.extra.addWidget(q)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        for label, val in (("1つ（載せ替える）", "one"), ("2つ（台ごとに別の号機）", "two")):
+        q = QtWidgets.QLabel("制御装置は？")
+        q.setObjectName("rz_ctrl_q")
+        q.setToolTip("同じ製品がもう1台あるとき、制御装置は1つ（載せ替える）か、2つ（台ごとに別の号機）か")
+        q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+        row.addWidget(q)
+        for label, val in (("1つ（載せ替え）", "one"), ("2つ（別の号機）", "two")):
             on = (two and val == "two") or (not two and val == "one")
             b = QtWidgets.QPushButton(("✓ " if on else "") + label)
             b.setObjectName("rz_ctrl_" + val)
@@ -374,13 +369,14 @@ class RenzokuMixin:
         except Exception:
             return
         on = bool(self.ctx.get("rz_center"))
-        q = QtWidgets.QLabel("測り終えたあと、続けてセンタハイト（±90°）も測りますか？")
-        q.setObjectName("rz_center_q")
-        q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
-        self.extra.addWidget(q)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        for label, val in (("測らない", False), ("測る（載せ替える前に）", True)):
+        q = QtWidgets.QLabel("センタハイトも？")                      # 質問とボタンを1行に（150%の画面で縦に収めるため）
+        q.setObjectName("rz_center_q")
+        q.setToolTip("測り終えたあと、続けてセンタハイト（±90°）も測りますか？（セミクロのまま、セミの分割の結果で測ります）")
+        q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+        row.addWidget(q)
+        for label, val in (("測らない", False), ("測る", True)):
             b = QtWidgets.QPushButton(("✓ " if on == val else "") + label)
             b.setObjectName("rz_center_" + ("on" if val else "off"))
             b.setCursor(QtCore.Qt.PointingHandCursor)

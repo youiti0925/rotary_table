@@ -18951,7 +18951,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not model:
             return {"ok": False, "why": "型式が入っていないので登録できません"}
         if not kind:
-            return {"ok": False, "why": "測定の種類（モーター／駆動装置／フルクロ）を選ぶと登録できます"}
+            return {"ok": False, "why": "種類を選ぶと登録できます"}
         rec = self.kind_screen_values()
         cur, _p, _e = KR.resolve(self.kind_table, model, tilt, kind, self.measure_scale)
 

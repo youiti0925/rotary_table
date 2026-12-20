@@ -1530,8 +1530,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     row.addWidget(b)
                 row.addStretch(1)
                 self.extra.addLayout(row)
-                self._lab("モーター・駆動装置は「セミクロ」（スケールなし）の測り方で、帯や保存名では「セミ・モーター」「セミ・駆動装置」と書きます。"
-                          "フルクロは、スケール（位置を読む検出器）付きで測る種類です。",
+                self._lab("モーター・駆動装置＝セミクロ（スケールなし）、フルクロ＝スケール付き。",      # 150%で収まるよう1行（以前は2行の説明）
                           "color:#5A6876; font-size:13px;")
         if chosen == "フル・スケール付き" and not cs.get("detector") and self.semi_opts and not getattr(self, "_semi_busy", False):
             # 製品データ（伝票番号の .prm）がセミクロ: フルクロのパラメータ（スケール）は入っていない。測り方は型式から引けるが、機械に書く値は無い
@@ -1570,8 +1569,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                   + (("このまま［次へ］で進むと、測る範囲は次の頁で入れます。" if cs["tilt"] else "このまま［次へ］で進むと、会社の一覧（今まで）の値で測ります。") if chosen else "")
                   + (f"（{div.get('error')}）" if div.get("error") else ""), AMBER if chosen else RED)
         if self.env.get("cond_flow"):                    # 型式を先に入れたときと同じ頁（登録する／今回だけ手で入れる）へ（2026-12-12）
-            self._lab("登録するか、今回だけ手で入れるかを選びます。選んだら、この製品の画面にもどります。", GREY)
-            self._btn("測り方を決める（登録する／今回だけ手で入れる）", self._cond_flow_go)
+            btn = self._btn("測り方を決める（登録する／今回だけ手で入れる・選んだらこの頁にもどります）", self._cond_flow_go)   # 説明の行を足さず、ボタンに入れる（150%で縦が足りない）
             return
         self._lab("いま登録すると、このまま先へ進めます。あとで、プログラムを送る画面でも登録できます。", GREY)
         if self.env.get("register_kind"):

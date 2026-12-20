@@ -49,6 +49,28 @@ def _copy_missing(src, dst):
     return n
 
 
+def _refresh_newer(src, dst):
+    """本番のマスタが練習の写しより新しいとき、練習の写しを本番の中身に取り替える（古い写しのまま、号機の候補などが本番と違った: 12-20）。
+    練習の中で直した物（練習の写しのほうが新しい）・記録（ログ）・隠しフォルダ・札は触らない。取り替える前の練習の写しは「.練習の控え」に残す。"""
+    n = 0
+    if not Path(src).is_dir():
+        return 0
+    for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        rel = Path(root).relative_to(src)
+        for f in files:
+            if f.startswith(".") or "ログ" in f or f.endswith((".lock", ".bak")):
+                continue
+            a_, to = Path(root) / f, Path(dst) / rel / f
+            if to.exists() and a_.stat().st_mtime > to.stat().st_mtime + 1:
+                keep = Path(dst) / ".練習の控え" / rel / f
+                keep.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(to, keep)
+                shutil.copy2(a_, to)
+                n += 1
+    return n
+
+
 def prepare(real_dir):
     """練習の場所を用意して、その場所を返す。本番のものは読むだけ（写すだけ）で、書き換えない。"""
     real_dir = Path(real_dir)
@@ -56,6 +78,7 @@ def prepare(real_dir):
     pdir.mkdir(parents=True, exist_ok=True)
     for d in COPY_DIRS:
         _copy_missing(real_dir / d, pdir / d)
+    _refresh_newer(real_dir / "マスタ", pdir / "マスタ")          # 本番のマスタが新しければ追いつく（練習の号機の表が古いままにならない）
     sp = pdir / "settings.json"
     data = {}
     if sp.is_file():

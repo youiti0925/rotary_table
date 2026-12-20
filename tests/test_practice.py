@@ -56,6 +56,32 @@ class TestPractice(unittest.TestCase):
         self.assertEqual(st2["focas_host"], "")
         self.assertEqual(st2["last_operator"], "YU")
 
+    def test_newer_real_master_catches_up_but_practice_edits_and_logs_stay(self):
+        """12-20: 練習の号機の表が12/05の古い写しのままで、候補が本番と違った。本番のマスタが新しければ追いつく。練習で直した物・記録は残す。"""
+        m = self.real / "マスタ"
+        (m / "制御装置マスタ.csv").write_text("新しい\n", encoding="utf-8")
+        (m / "モーター規則.csv").write_text("本番の規則\n", encoding="utf-8")
+        (m / "FOCAS書込ログ.csv").write_text("本番のログ\n", encoding="utf-8")
+        pdir = practice.prepare(self.real)
+        old = pdir / "マスタ" / "制御装置マスタ.csv"
+        old.write_text("古い写し\n", encoding="utf-8")
+        edited = pdir / "マスタ" / "モーター規則.csv"
+        edited.write_text("練習で直した\n", encoding="utf-8")
+        (pdir / "マスタ" / "FOCAS書込ログ.csv").write_text("練習のログ\n", encoding="utf-8")
+        past, future = 1_000_000_000, 2_000_000_000
+        os.utime(old, (past, past))                                # 古い写し
+        os.utime(edited, (future, future))                         # 練習で直した（本番より新しい）
+        os.utime(m / "制御装置マスタ.csv", (past + 10 ** 7, past + 10 ** 7))
+        os.utime(m / "FOCAS書込ログ.csv", (future + 5, future + 5))
+        before = (self.real / "settings.json").read_bytes()
+        practice.prepare(self.real)
+        self.assertEqual(old.read_text(encoding="utf-8"), "新しい\n")
+        self.assertEqual((pdir / "マスタ" / ".練習の控え" / "制御装置マスタ.csv").read_text(encoding="utf-8"), "古い写し\n")
+        self.assertEqual(edited.read_text(encoding="utf-8"), "練習で直した\n")
+        self.assertEqual((pdir / "マスタ" / "FOCAS書込ログ.csv").read_text(encoding="utf-8"), "練習のログ\n")
+        self.assertEqual((m / "制御装置マスタ.csv").read_text(encoding="utf-8"), "新しい\n")          # 本番は書き換えない
+        self.assertEqual((self.real / "settings.json").read_bytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

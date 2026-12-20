@@ -791,3 +791,19 @@ def _test_once_unregistered_model_registers_both_and_continues(self):
 
 
 TestDialogFlow.test_once_unregistered_model_registers_both_and_continues = _test_once_unregistered_model_registers_both_and_continues
+
+
+def _test_register_follows_the_plan_what(self):
+    """「フルを登録」は、予定どおり「分割＋再現性」から始める（再現性の条件も登録する）。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("NOPE")
+    self.w.on_model_entered()
+    d.ctx["rz_once"] = {"model": "NOPE", "semi_kind": "セミ・モーター"}
+    d._enter(F.INDEX["rz_plan"])
+    d.findChild(type(d.b_next), "rz_register_full").click()
+    self.assertEqual(self.sid(), "cond_kind")
+    self.assertEqual(d.ctx["cond_kind"], "one")
+
+
+TestDialogFlow.test_register_follows_the_plan_what = _test_register_follows_the_plan_what

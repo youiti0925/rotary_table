@@ -137,13 +137,16 @@ class RenzokuMixin:
         self._rz_once_fill()
         self._refresh()
 
-    def _rz_register_semi(self, kind):
+    def _rz_register_semi(self, kind, ck=None):
         """登録の無い型式で続けてセミも測るとき: セミの種類で測り方を登録する流れへ。終わったらこの頁にもどり、予定を作り直す。"""
         try:
             self.host.easy_set_kind(kind)
         except Exception:
             pass
         self._cond_from_check(once=False)
+        if ck:                                                # 予定が「分割＋再現性」なら、再現性の条件も登録する（初めの選びを予定に合わせる）
+            self.ctx["cond_kind"] = ck
+            self._enter(self.i)
 
     def _rz_once_cancel(self):
         self.ctx["rz_once"] = {}
@@ -252,7 +255,7 @@ class RenzokuMixin:
                 rb.setToolTip(f"{st['kind']}の測り方を、この型式に登録します。終わるとこの頁にもどります。")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
                 rb.setStyleSheet(sty)
-                rb.clicked.connect(lambda _c=False, k=st["kind"]: self._rz_register_semi(k))
+                rb.clicked.connect(lambda _c=False, k=st["kind"], c=st.get("ck"): self._rz_register_semi(k, c))
                 hl.addWidget(rb)
             ob = QtWidgets.QPushButton("続けず1回だけ")
             ob.setObjectName("rz_once_cancel")

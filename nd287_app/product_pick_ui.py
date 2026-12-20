@@ -211,6 +211,9 @@ class ProductPickDialog(QtWidgets.QDialog):
                     it.setForeground(QtCore.Qt.darkMagenta)
                 self.tbl.setItem(r, c, it)
         self.tbl.resizeColumnsToContents()
+        last = len(COLS) - 1                       # 一番右の「もとのデータ」は長い。窓の残りの幅に収めて折り返す（横の動かし棒を出さない。150% 表示で切れていた 2026-12-20）
+        rest = self.tbl.viewport().width() - sum(self.tbl.columnWidth(c) for c in range(last))
+        self.tbl.setColumnWidth(last, max(260, min(self.tbl.columnWidth(last), rest - 4)))
         self.tbl.resizeRowsToContents()
         n_prod = sum(1 for g in groups if not g.get("source"))
         if not groups:

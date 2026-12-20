@@ -310,3 +310,43 @@ def to_csv_rows(entries):
     head = ["日時", "種類", "号機", "機番", "型式", "受注番号", "内容", "パラメータ有り", "メモ", "場所"]
     return [head] + [[e["taken_at"], e["kind"], e["unit"], e["serial"], e["model"], e["seiban"], e["what"],
                       "はい" if e["has_params"] else "いいえ", e["note"], e["folder"]] for e in entries]
+
+
+# ------------------------------------------------------------------ 製品の値と個体の値（設計 3-5）・前に合格した時との違い（案2）
+# 1台ごとに違うのが正しい番号。比べない・見本にしない（決まりの表。実績からの自動判定は件数が溜まってから）。
+# 1850〜1852=グリッドシフト・バックラッシ補正、1815=原点の印(#4)を含む位置検出の設定、1320/1321=ソフトリミット、
+# 2139・2377〜2381=特注で「書かない」と決めた1台ごとの値（tokuchu.py と同じ）。ピッチ誤差補正は別ファイルなので対象外。
+INDIVIDUAL_NUMBERS = frozenset({1850, 1851, 1852, 1815, 1320, 1321, 2139, 2377, 2378, 2379, 2380, 2381})
+# 食い違えば止めたい（赤）番号: 2020 モーター番号・2165 アンプ最大電流・1815 のフル/セミの印
+CRITICAL_NUMBERS = frozenset({2020, 2165, 1815})
+
+
+def last_good(entries, model, *, unit=None, state=None, tilt=None):
+    """同じ型式・同じ状態で、強い実績の最新1件（同じ号機を先に、無ければ別の号機）。戻り値 (entry, 同じ号機か) か (None, False)。"""
+    pool = [e for e in entries if e.get("kind") == K_SUCCESS and strength(e) == "強い"
+            and str(e.get("model", "")).strip() == str(model).strip()
+            and (state is None or (e.get("info") or {}).get("state", "") == state)
+            and (tilt is None or (e.get("info") or {}).get("axis", "") == ("傾斜" if tilt else "回転"))]
+    pool.sort(key=lambda e: (e["taken_at"], e["folder"]), reverse=True)
+    same = [e for e in pool if unit and norm_unit(e.get("unit")) == norm_unit(unit)]
+    if same:
+        return same[0], True
+    return (pool[0], False) if pool else (None, False)
+
+
+def diff_with_last_good(planned, entry):
+    """これから書く値 planned {(番号, 軸の札): 値} を、前に合格した時の値と比べる（個体の値は比べない）。
+    戻り値 {"違う": [(番号, 札, 今回, 前回)], "同じ": 件数, "赤": [違うもののうち 2020・2165・1815]}。
+    前回だけにあった番号の知らせ（「前回はこれも変えていました」）は、書込ジョブ.json を読む形で次に足す（未実装）。"""
+    prev = params_of(entry)
+    diff, same = [], 0
+    for k, v in sorted(planned.items()):
+        if k[0] in INDIVIDUAL_NUMBERS:
+            continue
+        if k in prev:
+            if str(prev[k]) == str(v):
+                same += 1
+            else:
+                diff.append((k[0], k[1], v, prev[k]))
+    red = [d for d in diff if d[0] in CRITICAL_NUMBERS]
+    return {"違う": diff, "同じ": same, "赤": red}

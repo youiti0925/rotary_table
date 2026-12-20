@@ -98,6 +98,26 @@ class T(unittest.TestCase):
         self.assertEqual(H.unit_record_text(es, ["RTT-457"], "35"), "")
         self.assertEqual(H.unit_record_text(es, ["RTT-999"], "23号機"), "")
 
+    def test_last_good_and_diff(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）", state="s1")
+        self.snap(serial="N", judge_mark="ng", judge="NGあり（NG 1・OK 0）", state="s1")
+        es = self.entries()
+        e, same = H.last_good(es, "RTT-457", unit="23号機", state="s1")
+        self.assertTrue(same)
+        self.assertEqual(e["serial"], "A123")
+        self.assertEqual(H.last_good(es, "RTT-457", unit="35号機", state="s1")[1], False)
+        self.assertIsNone(H.last_good(es, "RTT-457", state="zzz")[0])
+        prev = H.params_of(e)
+        k = next(k for k in prev if k[0] not in H.INDIVIDUAL_NUMBERS)
+        ind = next((k2 for k2 in prev if k2[0] in H.INDIVIDUAL_NUMBERS), None)
+        planned = {k: "999999"}
+        if ind:
+            planned[ind] = "12345"
+        d = H.diff_with_last_good(planned, e)
+        self.assertEqual([x[:2] for x in d["違う"]], [k])
+        self.assertEqual(d["同じ"], 0)                                   # 個体の値は比べない
+        self.assertEqual(H.diff_with_last_good({k: prev[k]}, e)["同じ"], 1)
+
     def test_search_words_and_param_number(self):
         self.snap()
         self.snap(serial="Z999", seiban="50000001")

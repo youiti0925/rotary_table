@@ -261,6 +261,16 @@ class LinkPanel(QtWidgets.QFrame):
             self.stale_lay.addLayout(row)
         self.stale_box.setVisible(bool(self._stale))
 
+    def drop_stale(self, command):
+        self._stale = [c for c in self._stale if c is not command]
+        self._build_stale()
+        self.refresh()
+
+    def show_msg(self, text):
+        self.lbl_msg.setText(str(text or ""))
+        self.refresh()
+        self._show()
+
     def _stale_pick(self, command, run):
         self._stale = [c for c in self._stale if c is not command]
         self._build_stale()

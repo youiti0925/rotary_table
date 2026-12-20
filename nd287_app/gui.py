@@ -16094,6 +16094,13 @@ class MainWindow(QtWidgets.QMainWindow):
         """古い指令を「動かす」なら今動かす。「動かさない」なら済にする（skipped）。"""
         cmd = {k: v for k, v in dict(command).items() if k != "_stale"}
         if run:
+            if cmd.get("type") == "start_capture" and self.link_panel is not None:
+                # 同じ台の古い「準備」がまだ残っていれば先に入れる（型式・機番が無いまま測定を始めない。2026-12-20 家PCの試し）
+                prep = next((c for c in self.link_panel._stale if c.get("type") == "prepare"
+                             and (c.get("workId") or c.get("work_id")) == (cmd.get("workId") or cmd.get("work_id"))), None)
+                if prep is not None:
+                    self.link_panel.drop_stale(prep)
+                    self.on_command({k: v for k, v in dict(prep).items() if k != "_stale"})
             self.on_command(cmd)
             return
         bus = self.cmd_bus
@@ -16121,6 +16128,18 @@ class MainWindow(QtWidgets.QMainWindow):
     def _link_wid(self):
         p = self.link_panel
         return self.active_work_id or (p.state.work_id if p is not None else None) or ""
+
+    def _link_local_stage_for(self, wid, stage):
+        """測り終わった台(wid)の段を知らせる（active_work_id は測り終わりで外れているので台を渡す）。"""
+        if self.cmd_bus is None or self.link_panel is None or not wid or not stage:
+            return
+        import time as _t
+        if stage == self._link_stage and wid == self._link_stage_wid:
+            return
+        self._link_stage, self._link_stage_wid, self._link_stage_at = stage, wid, _t.time()
+        self.push_event(wid, "stage", stage=stage)
+        self._write_link_state(wid, stage)
+        self.link_panel.on_local_stage(stage)
 
     def _link_local_stage(self, stage):
         """この PC が段に入った: 製品検査へ知らせる（製品検査はその段の工程を始める）。同じ段は2回送らない。"""
@@ -16240,6 +16259,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if missing:
             self.push_event(work_id, "error",
                             message="入っていない必須項目: " + "、".join(missing))
+            if self.link_panel is not None:
+                self.link_panel.show_msg("測定を始められませんでした（" + "、".join(missing) + " が入っていません）。準備の指令を入れるか、欄に入れてから取込開始を押してください")
             self.statusBar().showMessage(
                 "Webアプリ連動: 測定を開始できません（" + "、".join(missing) + "）")
             return
@@ -16309,7 +16330,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.last_work_id = self.active_work_id     # このあとのセーブで、結果にどの台かを付ける（_link_extras）
         self.active_work_id = None
         if wid_done and wid_done == self._link_stage_wid and not getattr(self, "_easy_dlg", None):
-            self._link_local_stage("result")         # 通常画面: 測り終わったら「測定結果を確認」の段（はじめてモードは結果の頁に入った時に知らせる）
+            # 通常画面: 測り終わったら「測定結果を確認」の段（はじめてモードは結果の頁に入った時に知らせる）。
+            #   ⚠自動の測り直しが続く時は知らせない（このすぐ後の auto_after_complete が測り直しを始める）。
+            #   2026-12-20 家PCの試し: 自動の測り直し中に製品検査の「測定結果を確認」の時間も数えていた。
+            r0 = self._link_round
+            QtCore.QTimer.singleShot(0, lambda: (self._link_round == r0 and not self.active_work_id) and self._link_local_stage_for(wid_done, "result"))
 
     # ----- 型式マスタ -----
 

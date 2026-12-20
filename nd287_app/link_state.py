@@ -72,6 +72,7 @@ class LinkState:
             self.reset()
         self.work_id = wid
         self._take(cmd)
+        self.product_stage = self.product_title = ""     # 製品検査は🔗の工程へ進んだ（前の段の「作業中」を残さない）
         self.phase = "準備"
 
     def _take(self, cmd):
@@ -86,6 +87,7 @@ class LinkState:
             self.reset()
             self.work_id = work_id
         self._take(cmd)                 # 測定開始の指令の工程名で見出しを替える（2026-12-20 家PCの試し: 「準備」のままだった）
+        self.product_stage = self.product_title = ""
         self.phase = "測定中"
         self.started = self._now()
         self.round = 0
@@ -150,6 +152,8 @@ class LinkState:
             return                                  # 別のロットの状態は出さない
         self.insp = {k: str(doc.get(k) or "") for k in ("current", "currentStatus", "next", "lastMsg", "mode", "stage", "workId")}
         self.insp_raw = doc
+        if self.product_stage and self.insp.get("stage") and self.insp["stage"] != self.product_stage:
+            self.product_stage = self.product_title = ""   # 製品検査が先の工程へ進んだ（2026-12-20 家PCの試し: 一番上が前の工程のままだった）
         try:
             self.insp_at = float(doc.get("updatedAtEpoch") or 0) / 1000.0
         except (TypeError, ValueError):

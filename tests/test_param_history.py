@@ -118,6 +118,25 @@ class T(unittest.TestCase):
         self.assertEqual(d["同じ"], 0)                                   # 個体の値は比べない
         self.assertEqual(H.diff_with_last_good({k: prev[k]}, e)["同じ"], 1)
 
+    def test_last_good_columns(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）")
+        es = self.entries()
+        prev = H.params_of(es[0])
+        k = next(k for k in prev if k[0] not in H.INDIVIDUAL_NUMBERS)
+        ik = next((k2 for k2 in prev if k2[0] in H.INDIVIDUAL_NUMBERS), None)
+        items = [{"no": k[0], "label": k[1], "new": prev[k]}, {"no": 99999, "label": "", "new": "1"}]
+        if ik:
+            items.append({"no": ik[0], "label": ik[1], "new": "1"})
+        cols, note = H.last_good_columns(items, es, "RTT-457", "23")
+        self.assertEqual(cols[0][0], "同じ")
+        self.assertEqual(cols[1][0], "（前回の記録に無し）")
+        if ik:
+            self.assertIn("比べません", cols[2][0])
+        self.assertIn("前に合格した時", note)
+        cols2, note2 = H.last_good_columns(items, es, "RTT-000", "23")
+        self.assertIn("実績: 無し", note2)
+        self.assertEqual(H.last_good_columns(items, es, "", "23"), ([], ""))
+
     def test_record_notes(self):
         self.snap(judge_mark="pass")                                   # 23号機で RTT-457
         es = self.entries()

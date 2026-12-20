@@ -368,3 +368,33 @@ def diff_with_last_good(planned, entry):
                 diff.append((k[0], k[1], v, prev[k]))
     red = [d for d in diff if d[0] in CRITICAL_NUMBERS]
     return {"違う": diff, "同じ": same, "赤": red}
+
+
+def last_good_columns(items, entries, model, unit=""):
+    """書く一覧 items（{"no","label","new"}）の各行に出す「前に合格した時の値」の文と、概要の1文。
+    戻り値 (行ごとの [(文, 色 '' / 'amber' / 'red')], 概要の文)。実績が無ければ (空の文のリスト, 無しの旨)。モデルが空なら ([], '')。
+    見せるだけ（止めない）。個体の値は比べない。通常画面（gui.FocasWriteDialog）と はじめてモードの両方がこの形を使えるようにした。"""
+    model = str(model or "").strip()
+    if not model:
+        return [], ""
+    entry, same = last_good(entries, model, unit=unit)
+    if entry is None:
+        return [("", "") for _ in items], f"前に合格した実績: 無し（{model} は、まだこのアプリで合格まで測った履歴がありません）"
+    planned = {(it["no"], it.get("label") or ""): it["new"] for it in items}
+    d = diff_with_last_good(planned, entry)
+    diffs = {(n, lab): old for n, lab, _new, old in d["違う"]}
+    prev = params_of(entry)
+    out = []
+    for it in items:
+        k = (it["no"], it.get("label") or "")
+        if it["no"] in INDIVIDUAL_NUMBERS:
+            out.append(("（1台ごとの値・比べません）", ""))
+        elif k in diffs:
+            out.append((f"違う: 前回 {diffs[k]}", "red" if it["no"] in CRITICAL_NUMBERS else "amber"))
+        elif k in prev:
+            out.append(("同じ", ""))
+        else:
+            out.append(("（前回の記録に無し）", ""))
+    who = f"{entry['taken_at'][:10]} {entry.get('serial') or ''} {entry.get('unit') or ''}" + ("" if same else "（別の号機の実績）")
+    red = f"　モーター番号・アンプ容量・原点の印が違います（{len(d['赤'])}件）" if d["赤"] else ""
+    return out, f"前に合格した時（{who}）と: 同じ {d['同じ']} 件・違う {len(d['違う'])} 件{red}（止めません。見て進んでください）"

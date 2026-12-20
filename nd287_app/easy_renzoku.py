@@ -294,6 +294,7 @@ class RenzokuMixin:
             row.addWidget(b)
             self._rz_btns[st["stage"]] = b
         row.addStretch(1)
+        self.extra.addLayout(row)             # 選ぶものは全部、説明の文より上（150%の最初の画面に入れる）
         first = next((s for s in stages if s["stage"] == self.ctx.get("rz_first")), None)
         m = self.ctx.get("rz_machine")
         unit = self.ctx.get("rz_unit") or 1
@@ -338,7 +339,6 @@ class RenzokuMixin:
             n.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
             self.extra.addWidget(n)
         self.extra.addLayout(rrow)
-        self.extra.addLayout(row)             # 大きな選び札は、読んでほしい文の下（切れても、文は読める）
 
     def _rz_two_ctrl(self):
         return self.ctx.get("rz_ctrl") == "two"

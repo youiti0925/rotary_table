@@ -15412,6 +15412,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
             ("保存した作業の記録を見る…", self.show_work_record,
              "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
+            ("パラメータの履歴（書く前の控え・測定成功時）…", self.show_param_history,
+             "FOCASで書く前に吸い出したパラメータと、測定に成功して保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
              "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
             ("型式ごとに一括作成…", self.show_batch_dialog,
@@ -20571,6 +20573,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     save_repeat_csv(rep_path, self.rep_points, self.rep_data, rsum, meta, record=record)
             self.statusBar().showMessage(f"保存しました: {path}")
             self._flow_saved, self._flow_saved_path = True, str(path)
+            self._param_history_after_save(kind, path, file_no)
             if getattr(self, "_shared_panel", None) is not None:      # 共有サーバーへも写す（つながっていなければ、つながったとき）
                 self._shared_panel.soon()
         except Exception as e:
@@ -20742,6 +20745,34 @@ class MainWindow(QtWidgets.QMainWindow):
         """ロードした型式のマスタ1/N（分割数1）を主点評価に入れる（回転系のみ）。"""
         if not self.is_tilt() and self.master_cond:
             self.e_evald.setValue(int(self.master_cond.get("div1") or 0))
+
+    def show_param_history(self):
+        """書く前の控えと測定成功時のパラメータの一覧（param_history.py）。読むだけ。"""
+        from .param_history_ui import ParamHistoryDialog
+        ParamHistoryDialog(self, self.settings).exec()
+
+    def _param_history_after_save(self, kind, path, file_no):
+        """測定を保存したら、機械のパラメータ全部を読んで履歴に残す（読むだけ・別の流れで。保存は止めない）。練習モードは残さない。"""
+        try:
+            import os
+            from . import param_history, practice
+            if practice.active() or os.environ.get("QT_QPA_PLATFORM") == "offscreen" or not self.settings.get("param_history_on_save", True):
+                return                                   # 練習モード・試験（画面なし）・設定で切った時は残さない
+            now = self.now
+            pre = ""
+            for s, i, v in (self.work_rec.rows() or []):
+                if i == "控えを取った場所":
+                    pre = v
+            meta = {
+                "serial": file_no, "model": self.e_model.text().strip(), "seiban": getattr(now, "seiban", ""),
+                "unit": getattr(now, "unit", ""), "axis": "傾斜" if self.is_tilt() else "回転",
+                "kind": KR.label(kind) if kind else "", "file": Path(path).name, "operator": self.e_operator.text().strip(),
+                "judge": "", "pre_backup": pre,
+            }
+            settings = self.settings
+            threading.Thread(target=lambda: param_history.snapshot_success(settings, meta), daemon=True).start()
+        except Exception:
+            pass
 
     def show_work_record(self, path=None):
         """保存したCSVの「作業の記録」を見る。path が無ければ、いま保存した／ロードしたCSV。無ければ選ぶ。"""

@@ -40,6 +40,7 @@ DATA_DIR = "測定データ"
 BASIC_DIR = "BASIC"                 # 号機ごとの基本パラメータ（F10BASIC.dat など）
 MACHINE_BASIC_DIR = "機械から取ったBASIC"
 PHOTO_DIR = "はじめて写真"             # はじめてモードの手順の写真（足すだけ。同じ名前で上書きしない）
+HISTORY_DIR = "パラメータ履歴"          # 測定成功時のパラメータ（足すだけ）
 MACHINE_BACKUP_DIR = "機械バックアップ"   # 機械から取った控え（初めての制御装置の登録・書き込む前）
 BACKUP_DIR = "控え"
 VERSION_FILE = "版.txt"
@@ -732,6 +733,7 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         sync_data(app_dir / PHOTO_DIR, root / PHOTO_DIR, state, rep, key="photos", kind=PHOTO_DIR, count="photo")   # はじめての写真
         for d in (BASIC_DIR, MACHINE_BASIC_DIR):            # BASIC も（どちらの向きも。消さない）
             sync_data(app_dir / d, root / d, state, rep, key=f"basic:{d}", kind=d, count="basic")
+        sync_data(app_dir / HISTORY_DIR, root / HISTORY_DIR, state, rep, key="history", kind=HISTORY_DIR, count="backup")   # 測定成功のパラメータ
         if data:
             local_bk = backup_folder(settings, app_dir)       # 機械の控え（足すだけ。どのPCで取ったものも見られる）
             if local_bk is not None:

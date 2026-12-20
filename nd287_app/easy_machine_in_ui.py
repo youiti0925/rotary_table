@@ -2594,8 +2594,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
-            try:
-                mark += _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
+            try:                                          # 実績は次の行に（1行だと右が切れた。会社PC 150%・2026-12-20）
+                rec = _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
+                if rec:
+                    mark += "\n　　" + rec.strip()
             except Exception:
                 pass
             it = QtWidgets.QListWidgetItem(f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}")

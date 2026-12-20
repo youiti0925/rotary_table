@@ -1832,7 +1832,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._act_button("つづけてセンタハイトを測る（セミクロのまま）", self._rz_go_center)
             elif self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
                 if self._rz_two_ctrl():
-                    self._small_note("測定機と LAN を、次の号機へ移します。次の1台も、その号機に書く・送るところから始めます。")
+                    self._small_note("測定機とLANを次の号機へ移し、書く・送るところから始めます。")
                     self._act_button("つぎの1台へ（次の号機へ移る）", self._rz_next_unit)
                 else:
                     self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)

@@ -277,16 +277,23 @@ class RenzokuMixin:
         self._rz_ctrl_row()           # 大きな選び札より上に置く（150% の画面で、下に隠れて見えなかった）
         self._rz_center_row()
         row = QtWidgets.QHBoxLayout()
-        row.setSpacing(10)
+        row.setSpacing(8)
+        ql = QtWidgets.QLabel("先に測る方は？")                  # 絵は左に出ている。ここは字のボタンにして縦を詰める（150%の画面で収めるため）
+        ql.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
+        row.addWidget(ql)
         self._rz_btns = {}
-        from .easy_mode import ChoiceButton
         for st in stages:
-            b = ChoiceButton(self._rz_stage_label(st) + "から", easy_art.choice_measure_kind(st["kind"]), compact=True)
-            b.setChecked(self.ctx.get("rz_first") == st["stage"])
+            b = QtWidgets.QPushButton(self._rz_stage_label(st) + "から")
+            b.setObjectName("rz_first_" + st["stage"])
+            b.setCheckable(True)
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            on = self.ctx.get("rz_first") == st["stage"]
+            b.setChecked(on)
+            b.setStyleSheet("padding:4px 10px; font-size:13px;" + (" background:#E3F4EA; border:2px solid #16864C; font-weight:700;" if on else ""))
             b.clicked.connect(lambda _c=False, k=st["stage"]: self._rz_pick_first(k))
             row.addWidget(b)
             self._rz_btns[st["stage"]] = b
-        self.extra.addLayout(row)
+        row.addStretch(1)
         first = next((s for s in stages if s["stage"] == self.ctx.get("rz_first")), None)
         m = self.ctx.get("rz_machine")
         unit = self.ctx.get("rz_unit") or 1
@@ -295,13 +302,21 @@ class RenzokuMixin:
             line = f"機械はいま「{RZ.STAGE_JA[m]}」の状態です。"
             col = "#17212B"
         else:
-            line = (self.ctx.get("rz_machine_note") or "機械の状態は、まだ読んでいません。") + "　はじめは、フルクロから測るほうを選んであります。"
+            line = (self.ctx.get("rz_machine_note") or "機械の状態は、まだ読んでいません。") + "　はじめはフルクロ。"
             col = "#8A6A00"
         lb = QtWidgets.QLabel(line)
         lb.setObjectName("rz_machine")
         lb.setWordWrap(True)
         lb.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
         self.extra.addWidget(lb)
+        r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
+        r.setObjectName("sub")
+        r.setCursor(QtCore.Qt.PointingHandCursor)
+        r.setStyleSheet("padding:4px 10px; font-size:13px; font-weight:700;")
+        r.clicked.connect(self._rz_reread)
+        rrow = QtWidgets.QHBoxLayout()
+        rrow.addWidget(r)
+        rrow.addStretch(1)
         if first is not None:
             rel = RZ.relation(m, first["stage"])
             same_model = bool(unit >= 2 and model and model == self.ctx.get("rz_prev_model"))
@@ -322,11 +337,8 @@ class RenzokuMixin:
             n.setWordWrap(True)
             n.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
             self.extra.addWidget(n)
-        r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
-        r.setObjectName("sub")
-        r.setCursor(QtCore.Qt.PointingHandCursor)
-        r.clicked.connect(self._rz_reread)
-        self.extra.addWidget(r)
+        self.extra.addLayout(rrow)
+        self.extra.addLayout(row)             # 大きな選び札は、読んでほしい文の下（切れても、文は読める）
 
     def _rz_two_ctrl(self):
         return self.ctx.get("rz_ctrl") == "two"
@@ -342,10 +354,10 @@ class RenzokuMixin:
         row.setSpacing(8)
         q = QtWidgets.QLabel("制御装置は？")
         q.setObjectName("rz_ctrl_q")
-        q.setToolTip("同じ製品がもう1台あるとき、制御装置は1つ（載せ替える）か、2つ（台ごとに別の号機）か")
+        q.setToolTip("同じ製品がもう1台あるとき、制御装置は1つ（製品を載せ替える）か、2つ（台ごとに別の号機）か")
         q.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
         row.addWidget(q)
-        for label, val in (("1つ（載せ替え）", "one"), ("2つ（別の号機）", "two")):
+        for label, val in (("1つ", "one"), ("2つ（別号機）", "two")):
             on = (two and val == "two") or (not two and val == "one")
             b = QtWidgets.QPushButton(("✓ " if on else "") + label)
             b.setObjectName("rz_ctrl_" + val)

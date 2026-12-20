@@ -9012,6 +9012,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             narrowed = [(c, a) for c, a in self._cand if tokuchu.cnc_matches(tc, getattr(c, "cnc", ""))]
             if narrowed:
                 self._cand = narrowed
+        if not temp and any(f["meta"].get("dd") for f in sel):          # DDモーターに使えない号機（82号機）は外す
+            self._cand = [(c, a) for c, a in self._cand if str(c.unit) not in tokuchu.NO_DD_UNITS]
         # 末尾 -D のモーター（仮モーターならその型式、製品のままなら製品のモーター）は -D駆動 ○ の号機だけ
         if temp:
             d_models = [seiban_flow.motor_info(self._motor_table, self.e_motor_id.text()).get("model", "")]

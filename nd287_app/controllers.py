@@ -751,7 +751,8 @@ def sync_master_from_seed(path, seed_text=None):
     # 電圧が空欄の号機は、同梱の値で埋める（手で入れた値は消さない）
     fill_v = [c for c in local if not str(c.voltage or "").strip() and seed_by.get(str(c.unit).strip()) is not None
               and str(seed_by[str(c.unit).strip()].voltage or "").strip()]
-    if not added_cols and not new_units and not fill_v:
+    fix_d = [c for c in local if str(c.unit).strip() == "82" and str(c.d_drive or "").strip() in ("○", "〇", "◯")]   # 82号機は -D 不可（2026-12-20 ゆうさん）
+    if not added_cols and not new_units and not fill_v and not fix_d:
         return None
     bak = p.with_name(p.name + ".bak_" + time.strftime("%Y%m%d%H%M%S"))
     shutil.copy2(p, bak)
@@ -761,6 +762,8 @@ def sync_master_from_seed(path, seed_text=None):
             continue
         if c in fill_v:
             c.voltage = sc.voltage
+        if c in fix_d:
+            c.d_drive = sc.d_drive
         if "バッテリーレス" in added_cols and not c.bl:
             c.bl = sc.bl
         if "ブレーキ解除" in added_cols and not c.brake:

@@ -23,7 +23,7 @@ class TestMotorRules(unittest.TestCase):
     def test_default_d_and_b(self):
         rules = mr.load_rules(None)
         out, used = mr.apply(self.cands, ["αiF12/4000-D"], rules)
-        self.assertEqual(_units(out), ["31", "32", "35", "82", "84"])
+        self.assertEqual(_units(out), ["31", "32", "35", "84"])
         out, used = mr.apply(self.cands, ["αiS8/4000-B"], rules)
         self.assertEqual(len(out), len(self.cands))      # 根拠が「推測」の -B 規則では絞らない（DiS-B が0台になった不具合 12-19）
         self.assertEqual(used, [])

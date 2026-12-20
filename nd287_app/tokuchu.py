@@ -493,6 +493,10 @@ def _is_dis_b(motor) -> bool:
     return bool(re.search(r"DIS[^\n]*?-\s*B\b", str(motor or ""), re.I))
 
 
+# DDモーター（DiS）・-Dモーターに使えない号機（ゆうさん 2026-12-20「82はDモーター無理」）
+NO_DD_UNITS = ("82",)
+
+
 def _cnc_family(x) -> str:
     """CNCの系統: 30i・31i・32i・35i（-B・Plus 含む）は同じ系統 "30"。0i は "0"（英字の O で書かれても同じ）。分からなければ ""。"""
     t = re.sub(r"[\s\-_]", "", str(x or "")).upper()

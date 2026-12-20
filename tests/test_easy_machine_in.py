@@ -648,8 +648,10 @@ class TestPanelNewOrder(PanelBase):
         capable = [str(c.unit) for c, _a in seiban_flow.capable_controllers(CTL, [prod["cap"]], prod["voltage"], convert=True)]
         self.assertTrue(p.cand["units"])
         self.assertTrue(set(p.cand["units"]) <= set(capable))
-        # -B の「30i〜35i の系統」は根拠が推測なので絞らない（17c0544）。容量・電圧で出た号機がそのまま候補
-        self.assertEqual(set(p.cand["units"]), set(capable))
+        # -B の「30i〜35i の系統」は根拠が推測なので、-B では絞らない（17c0544）。外れるのは専用機だけ:
+        # 制御装置マスタの「専用型式」欄がある号機（31・85・86）は、その型式以外の製品から外す（12-20 ゆうさん確定）。この製品は専用型式ではない
+        out = set(capable) - set(p.cand["units"])
+        self.assertEqual(out, {"31", "85", "86"})
         self.assertFalse(any("-B" in n and "31i" in n and "^" not in n for n in p.cand["notes"]), p.cand["notes"])
 
     def test_the_list_shows_only_those_units_and_the_person_chooses(self):
@@ -903,7 +905,8 @@ class TestPanelNewOrder(PanelBase):
         self.up[0] = True
         p._read()
         p._prev()
-        TestPanel.pick(self, p, "31")
+        other = next(u for u in p.cand["units"] if u != "23")             # 別の号機（候補は電圧・専用機の決まりで変わるので、候補から選ぶ）
+        TestPanel.pick(self, p, other)
         self.assertIsNone(p.rd)                                           # 別の号機: つなぎ直して確かめる
         p._main()
         self.assertIsNone(p.rd)

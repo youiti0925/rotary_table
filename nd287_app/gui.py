@@ -8601,6 +8601,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 box = QtWidgets.QLabel(cautions.text_of(cs))
                 box.setWordWrap(True)
                 box.setObjectName("motor_cautions")
+                box.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)   # 枠が高いときも、文は上から
                 box.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.MinimumExpanding)   # 折り返しの高さを確保（字が上下で欠けた 12-19）
                 box.setMinimumHeight(box.fontMetrics().lineSpacing() * (cautions.text_of(cs).count("\n") + 3) + 24)
                 red = any(c["level"] == "stop" for c in cs)
@@ -9007,6 +9008,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         lab.setStyleSheet(chk.styleSheet())
         lab.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Minimum)
         lab.setMinimumWidth(1)
+        lab.setMinimumHeight(lab.fontMetrics().lineSpacing())   # 無いと、幅1で折り返した高さ（1行が1200）が一覧の最小の高さになり、注意の枠が画面の外まで伸びた
         lab.mousePressEvent = lambda _e, c=chk: c.toggle()      # 文を押してもチェックが入る
         chk.setText("")
         rl.addWidget(chk, 0, QtCore.Qt.AlignTop)

@@ -107,6 +107,10 @@ class RenzokuMixin:
                 return
             if self.host.easy_rz_plan() is not None:
                 return
+            from . import kind_runtime as KR
+            mdl = self.host.e_model.text().strip()
+            if not any(KR.kinds_for(self.host.kind_table, mdl, t) for t in (False, True)):
+                return              # 種類別の測り方がどこにも登録されていない型式では、続けて測る道は作れない（次の頁で行き止まりになる）
         except Exception:
             return
         model = self.host.e_model.text().strip()
@@ -136,6 +140,11 @@ class RenzokuMixin:
         self.ctx.update(rz_planned=False, rz_first=None, rz_first_user=False)
         self._rz_once_fill()
         self._refresh()
+
+    def _rz_once_cancel(self):
+        self.ctx["rz_once"] = {}
+        self.ctx.update(rz_planned=False, rz_first=None, rz_first_user=False)
+        self._back()
 
     def _rz_ctx(self, c):
         """_all_ctx から呼ぶ: 連続測定に関わる値を足す。"""
@@ -220,6 +229,12 @@ class RenzokuMixin:
             band.setStyleSheet("background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px;"
                                " padding:8px 12px; font-size:14px; font-weight:700;")
             self.extra.addWidget(band)
+        if plan["problems"] and plan.get("once"):               # 今回だけ続ける道が組めないとき: 行き止まりにせず、1回だけ測る道へ戻れる
+            ob = QtWidgets.QPushButton("続けずに、1回だけ測る（測り方の頁へもどる）")
+            ob.setObjectName("rz_once_cancel")
+            ob.setCursor(QtCore.Qt.PointingHandCursor)
+            ob.clicked.connect(self._rz_once_cancel)
+            self.extra.addWidget(ob)
         if len(stages) < 2:
             return
         head = QtWidgets.QLabel(RZ.plan_line(stages))

@@ -727,3 +727,34 @@ def _test_all_three_kinds_even_if_unregistered(self):
 
 
 TestDialogFlow.test_all_three_kinds_even_if_unregistered = _test_all_three_kinds_even_if_unregistered
+
+
+def _test_once_row_hidden_when_nothing_registered(self):
+    """種類別の測り方がどこにも無い型式では「続けてセミも測る」を出さない（次の頁で行き止まりになる）。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("NOPE")
+    self.w.on_model_entered()
+    d._enter(F.INDEX["cond_check"])
+    d._choose_kind("フル・スケール付き")
+    self.assertIsNone(d.findChild(type(d.b_next), "rz_once_セミ・モーター"))
+
+
+def _test_once_plan_with_problem_can_go_back(self):
+    """今回だけ続ける予定に問題があるとき、1回だけ測る道へ戻るボタンがあり、押すと予定が消える。"""
+    d = self.dlg
+    d._start_flow("measure")
+    self.w.e_model.setText("NOPE")
+    d.ctx["rz_once"] = {"model": "NOPE", "semi_kind": "セミ・モーター"}
+    d._enter(F.INDEX["rz_plan"])
+    b = d.findChild(type(d.b_next), "rz_once_cancel")
+    if b is None:                                  # この型式の予定に問題が出ないなら、ボタンも要らない
+        self.assertFalse((d._rz_plan() or {}).get("problems"))
+        return
+    b.click()
+    self.assertEqual(d.ctx["rz_once"], {})
+    self.assertNotEqual(self.sid(), "rz_plan")
+
+
+TestDialogFlow.test_once_row_hidden_when_nothing_registered = _test_once_row_hidden_when_nothing_registered
+TestDialogFlow.test_once_plan_with_problem_can_go_back = _test_once_plan_with_problem_can_go_back

@@ -4229,6 +4229,33 @@ class FocasWriteDialog(QtWidgets.QDialog):
         except Exception:                                  # noqa: BLE001 見せるだけの列。出せなくても書く流れは止めない
             return ""
 
+    def _fit_write_columns(self):
+        """右端の「前に合格した時の値」が画面の外へ出て、見出しも切れていた（会社PC 150%・2026-12-20）。
+        入りきらないときは「何を決める値か」を狭めて折り返す。右端は見出しの幅より狭くしない。"""
+        hh = self.tbl.horizontalHeader()
+        hh.setStretchLastSection(False)
+        self.tbl.resizeColumnsToContents()
+        over = sum(self.tbl.columnWidth(j) for j in range(self.tbl.columnCount())) - self.tbl.viewport().width()
+        if over > 0:
+            need = hh.sectionSizeHint(8)                      # 見出しは切らない
+            self.tbl.setColumnWidth(8, max(need, self.tbl.columnWidth(8) - over))
+        else:
+            hh.setStretchLastSection(True)
+        self.tbl.resizeRowsToContents()
+
+    def _fit_write_columns_later(self):
+        """縦のスクロールバーが出ると表の幅が狭くなるので、並び終わってからもう一度合わせる。"""
+        if getattr(self, "_fit_timer", None) is None:
+            self._fit_timer = QtCore.QTimer(self)            # 窓と一緒に消える
+            self._fit_timer.setSingleShot(True)
+            self._fit_timer.timeout.connect(self._fit_write_columns)
+        self._fit_timer.start(0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "tbl", None) is not None and self.tbl.rowCount():
+            self._fit_write_columns_later()
+
     def _fill_table(self):
         wp = self._wplan
         info = self._backup[1] if self._backup else {}
@@ -4258,8 +4285,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self.tbl.setItem(i, 8, QtWidgets.QTableWidgetItem(param_words.word(words, it["no"])))
             self.tbl.setItem(i, 9, QtWidgets.QTableWidgetItem(""))          # 「前に合格した時の値」（_fill_last_good が埋める）
         prev_note = self._fill_last_good(items)
-        self.tbl.resizeColumnsToContents()
-        self.tbl.horizontalHeader().setStretchLastSection(True)
+        self._fit_write_columns()
+        self._fit_write_columns_later()
         n_missing = len(wp["missing"])
         self.lbl_summary.setText(
             f"<b>{self._machine_name()}</b><br>控え: {info.get('taken_at')}　{folder}<br>"
@@ -9085,7 +9112,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._need_d_drive = any(r.get("見る列") == "-D駆動" for r in used_rules)
         self._need_ib = any(r.get("見る列") == "CNCユニット" for r in used_rules)
         self._used_servo_reqs = [r.get("必要サーボ", "") for r in used_rules if r.get("必要サーボ")]
-        self._used_rule_notes = [f"末尾 -{r.get('末尾')} → {r.get('見る列')} {r.get('条件')}" for r in used_rules]
+        self._used_rule_notes = [re.sub(r"\^\\s\*\(([\d|]+)\)i",        # 正規表現のまま画面に出さない（かんたん作成の通常画面）
+                                        lambda m: "・".join(x + "i" for x in m.group(1).split("|")) + " のみ",
+                                        f"末尾 -{r.get('末尾')} → {r.get('見る列')} {r.get('条件')}") for r in used_rules]
         conn_unit = self._connected_unit()
         conn_units = self._connected_units()
         if temp and conn_units and len(sel) == 1 and not by_unit and not self._decided_axis:
@@ -9160,10 +9189,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
             try:                                      # 表との食い違い・初めての組み合わせ（見せるだけ）
                 rn = _PH.record_notes(_hist, _models, [c.unit for c, _a in self._cand]) if _PH is not None else {}
                 if rn.get("外れたのに実績"):
-                    self.lbl_need.setText(self.lbl_need.text() + "\n黄: 表では使えない事になっているが、同じ型式を回した実績がある号機: "
+                    self.lbl_need.setText(self.lbl_need.text() + "\n表では使えない事になっているが、同じ型式を回した実績がある号機: "
                                           + "・".join(f"{u}号機" for u in rn["外れたのに実績"]) + "（表が間違っているかもしれません。選べるのは、いまの一覧の号機だけです）")
                 if rn.get("初めて"):
-                    self.lbl_need.setText(self.lbl_need.text() + "\nこの型式は、どの号機でも、まだ回した実績がありません（初めての組み合わせです）。")
+                    who = "この一覧の号機では" if rn.get("外れたのに実績") else "どの号機でも"   # 一覧の外に実績があるのに「どの号機でも無い」と出ていた
+                    self.lbl_need.setText(self.lbl_need.text() + f"\nこの型式は、{who}、まだ回した実績がありません（初めての組み合わせです）。")
             except Exception:                          # noqa: BLE001
                 pass
             # 号機（制御装置）はアプリが選ばない。つながっている機械は★を付けて先頭に出すだけで、選ぶのは人

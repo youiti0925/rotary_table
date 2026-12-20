@@ -991,12 +991,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if getattr(self, "_prep_busy", False):
             return
         self._prep_busy = True
-        w = self._wiz if (self._wiz is not None and type(self._wiz).__name__ == "MachineInPanel") else None
-        plan = getattr(w, "prog_plan", None) if w is not None else None
-        unit = getattr(w, "unit", "") if w is not None else ""
+        keep = self.ctx.get("prog_keep") or {}
+        if keep.get("model") != self._model_text():          # 型式が変わったら、前の製品の中身は使わない
+            keep = {}
+        plan, unit = keep.get("plan"), keep.get("unit", "")
         settings = dict(getattr(self.host, "settings", None) or self.poller.settings)
         self._notice = self._notice_ok = None
-        self._notice = f"O{number:04d} を機械で選んでいます…（運転は始めません）"
+        self._notice = self._notice_ok = f"O{number:04d} を機械で選んでいます…（運転は始めません）"   # 途中の知らせは赤にしない
 
         def work():
             from . import easy_machine_in as M
@@ -4442,6 +4443,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if sw:
                 env = dict(env, switch=sw)
             self.ctx["no_machine"] = False                 # 「そのほか」を選んで機械を使わない道は、頁をやり直したら選び直し
+            self.ctx.pop("prog_keep", None)                 # 画面を開き直す＝前に送った中身は古い
             panel = MachineInPanel(env, self.embed)
             self.strip.setVisible(False)
             self.embed.layout().addWidget(panel, 1)
@@ -4539,6 +4541,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.host.easy_apply_handoff(res["program_handoff"])
             except Exception as e:
                 self._notice = f"型式と測り方を入れられませんでした: {e}"
+        # 送ったプログラムの中身は、画面を閉じたあとも持っておく（測る直前の用意で、中身の確かめと送り直しに使う。
+        # 「プログラムを呼び出す」の頁では画面は閉じていて、中身が無いと「選ぶだけ」しかできない）
+        if res.get("program_handoff") and getattr(w, "prog_plan", None):
+            self.ctx["prog_keep"] = {"plan": w.prog_plan, "unit": getattr(w, "unit", ""), "model": self._model_text()}
         if res.get("cycled") and (res.get("program_manual") or res.get("panel")):
             self.ctx["cycled"] = True                      # 電源の入れ直しは、画面の中で済んだ（そのあとの原点復帰は次の手順）
         if res.get("handoff"):

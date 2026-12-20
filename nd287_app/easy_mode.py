@@ -887,6 +887,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             out["model"] = ""
         out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
         out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
+        try:
+            out["detector"] = "フル" if str(self.host.chosen_kind() or "").startswith("フル") else "セミ"     # 出し先の「検出器」の札
+        except Exception:
+            out["detector"] = "セミ"
         rz = getattr(self, "rz", None)
         out["ws_last"] = not c.get("next_mode") and (rz is None or bool(getattr(rz, "is_last", True)))
         return out

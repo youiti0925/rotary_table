@@ -354,35 +354,41 @@ class EditDialog(QtWidgets.QDialog):
             self.cmb_flow.addItem(n, k)
         self.cmb_flow.currentIndexChanged.connect(self._flow_changed)
         top.addWidget(self.cmb_flow)
-        top.addWidget(QtWidgets.QLabel("道"))
+        top.addStretch(1)
+        top_r = QtWidgets.QHBoxLayout()                     # 字が大きいときも 1366/1024 幅に入るよう、道・型式・さがす・管理者は別の段に置く
+        top_r.addWidget(QtWidgets.QLabel("道"))
         self.chk_routes = {}
         for k, n in ROUTE_NAMES.items():
             c = QtWidgets.QCheckBox(n)
             c.setChecked(k in self.routes)
             c.toggled.connect(self._routes_changed)
             self.chk_routes[k] = c
-            top.addWidget(c)
+            top_r.addWidget(c)
         self.cmb_kind = QtWidgets.QComboBox()
         self.cmb_kind.addItem("回転（横置き）", "")
         self.cmb_kind.addItem("傾斜", "tilt")
         self.cmb_kind.addItem("回転（縦置き）", "vertical")
         self.cmb_kind.currentIndexChanged.connect(self._routes_changed)
-        top.addWidget(self.cmb_kind)
+        top_r.addWidget(self.cmb_kind)
+        self.chk_full = QtWidgets.QCheckBox("フルクロで見る")        # 出し先の「検出器」の札: 流れ図を、フルクロ（スケール付き）のときの形で見る
+        self.chk_full.toggled.connect(lambda *_: self._refresh_flow())
+        top2 = QtWidgets.QHBoxLayout()
         self.ed_view_model = QtWidgets.QLineEdit()           # 流れ図を、この型式のときの形で見る（出し先に型式を使ったとき）
         self.ed_view_model.setPlaceholderText("型式で見る")
         self.ed_view_model.setFixedWidth(110)
         self.ed_view_model.textChanged.connect(lambda *_: self._refresh_flow())
-        top.addWidget(self.ed_view_model)
-        top.addStretch(1)
+        top_r.addWidget(self.ed_view_model)
+        top_r.addStretch(1)
+        top2.addStretch(1)
         self.ed_find = QtWidgets.QLineEdit()
         self.ed_find.setPlaceholderText("番号か言葉でさがす")
         self.ed_find.setFixedWidth(170)
         self.ed_find.returnPressed.connect(self._find)
-        top.addWidget(self.ed_find)
+        top2.addWidget(self.ed_find)
         self.b_admin = QtWidgets.QPushButton("直す（管理者）")
         self.b_admin.setObjectName("plain")
         self.b_admin.clicked.connect(self._admin)
-        top.addWidget(self.b_admin)
+        top2.addWidget(self.b_admin)
         self.b_drive = QtWidgets.QPushButton("駆動装置の表…")
         self.b_drive.setObjectName("plain")
         self.b_drive.clicked.connect(self._drive_table)
@@ -394,11 +400,17 @@ class EditDialog(QtWidgets.QDialog):
         self.b_req_done.setObjectName("plain")
         self.b_req_done.clicked.connect(self._request_done)
         root.addLayout(top)
+        root.addLayout(top_r)
+        root.addLayout(top2)
+        tools = QtWidgets.QHBoxLayout()                  # 手順ごとの道具。章のボタンと同じ段に置くと大きい字で窓から出る
+        tools.addWidget(self.chk_full)
+        for b in (self.b_drive, self.b_req, self.b_req_done):
+            tools.addWidget(b)
+        tools.addStretch(1)
+        root.addLayout(tools)
         self.chap_row = QtWidgets.QHBoxLayout()
         chapw = QtWidgets.QHBoxLayout()                     # 章のボタン（左）と、手順ごとの道具（右）。上の段が長くならないよう2段目に置く
         chapw.addLayout(self.chap_row, 1)
-        for b in (self.b_drive, self.b_req, self.b_req_done):
-            chapw.addWidget(b)
         root.addLayout(chapw)
 
         mid = QtWidgets.QHBoxLayout()
@@ -633,7 +645,10 @@ class EditDialog(QtWidgets.QDialog):
 
     def _view_extra(self):
         m = self.ed_view_model.text().strip() if hasattr(self, "ed_view_model") else ""
-        return {"model": m} if m else None
+        out = {"model": m} if m else {}
+        if hasattr(self, "chk_full") and self.chk_full.isChecked():
+            out["detector"] = "フル"
+        return out or None
 
     def _refresh_cards(self):
         while self.chap_row.count():

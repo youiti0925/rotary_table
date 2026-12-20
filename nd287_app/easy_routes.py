@@ -25,6 +25,7 @@ OPTIONS = {
     "division": ("分割だけ", {"cond_kind": "division"}),
     "repeat": ("再現性だけ", {"cond_kind": "repeat"}),
     "both": ("分割と再現性", {"cond_kind": "one"}),
+    "full": ("フルクロ（検出器）", {"detector": "フル"}),
     "renzoku": ("フルのあとセミ", {"rz_active": True, "rz_can_return": True}),
 }
 

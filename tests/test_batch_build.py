@@ -462,6 +462,15 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         self.assertEqual(self._check(lambda s: MCU.MotorCapacityDialog(None, path="no_such_motor_table.csv")), [])
         self.assertEqual(self._check(lambda s: G.ControllerMasterDialog(None, "no_such_master.csv")), [])
 
+    def test_easy_edit_and_drive_programs_dialogs(self):
+        """はじめてモードの編集画面と駆動装置のプログラム表が 1366x768・1024x768 に収まる（12-15に作って未追加だった）。"""
+        import tempfile
+        from pathlib import Path
+        from nd287_app import easy_edit_ui, drive_programs_ui
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self._check(lambda s: easy_edit_ui.EditDialog(s, Path(d))), [])
+            self.assertEqual(self._check(lambda s: drive_programs_ui.DriveProgramsDialog(s, Path(d), "", None)), [])
+
     def test_focas_program_send_dialog(self):
         import nd287_app.gui as G
         from nd287_app import fanuc

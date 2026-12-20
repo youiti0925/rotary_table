@@ -49,12 +49,17 @@ class DriveProgramsDialog(QtWidgets.QDialog):
         self.b_save.clicked.connect(self.save)
         self.b_close = QtWidgets.QPushButton("閉じる")
         self.b_close.clicked.connect(self.reject)
-        for b in (self.b_admin, self.b_paste, self.b_import, self.b_export):
+        row2 = QtWidgets.QHBoxLayout()                  # 大きい字でも 1024 幅に入るよう2段に分ける
+        for b in (self.b_admin, self.b_paste):
             row.addWidget(b)
         row.addStretch(1)
-        row.addWidget(self.b_save)
-        row.addWidget(self.b_close)
+        for b in (self.b_import, self.b_export):
+            row2.addWidget(b)
+        row2.addStretch(1)
+        row2.addWidget(self.b_save)
+        row2.addWidget(self.b_close)
         lay.addLayout(row)
+        lay.addLayout(row2)
         self.resize(680, 460)
         self.old = DP.load(self.file)
         self.fill(self.old)

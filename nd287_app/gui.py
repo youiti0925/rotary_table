@@ -18891,10 +18891,17 @@ class MainWindow(QtWidgets.QMainWindow):
         poller.start()
         dlg = easy_mode.EasyModeDialog(self, poller)
         self._easy_dlg = dlg                      # 検査アプリからの準備・開始を、はじめてモードへ回す（handle_prepare / handle_start_capture）
+        panel = getattr(self, "link_panel", None)
+        if panel is not None:
+            # はじめてモードは他の窓を押せなくする(exec)。小さな窓を本体の子のままにすると、測定完了・次へ・不良内容が押せない。
+            #   開いている間だけはじめてモードの子にする（閉じたら本体へ戻す）。2026-12-20
+            panel.reparent(dlg)
         try:
             dlg.exec()
         finally:
             self._easy_dlg = None
+            if panel is not None:
+                panel.reparent(self)
         self._refresh_flow()
 
     def easy_ctx(self):

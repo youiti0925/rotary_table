@@ -93,6 +93,18 @@ class LinkPanel(QtWidgets.QFrame):
         self._tick.timeout.connect(self.refresh)
         self._tick.start(1000)
 
+    FLAGS = QtCore.Qt.Tool | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.FramelessWindowHint
+
+    def reparent(self, parent):
+        """親を替える（はじめてモードを開いている間はその子にして、押せるようにする）。場所と見え方はそのまま。"""
+        vis = self.isVisible()
+        pos = self.pos()
+        self.setParent(parent, self.FLAGS)        # setParent は窓の種類を消すので、同じ種類を渡し直す
+        self.move(pos)
+        if vis:
+            self.show()
+            self.raise_()
+
     # --- 置き場所とドラッグ ---
     def _show(self):
         if not self.isVisible():

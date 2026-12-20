@@ -493,8 +493,14 @@ def _is_dis_b(motor) -> bool:
     return bool(re.search(r"DIS[^\n]*?-\s*B\b", str(motor or ""), re.I))
 
 
-# DDモーター（DiS）・-Dモーターに使えない号機（ゆうさん 2026-12-20「82はDモーター無理」）
-NO_DD_UNITS = ("82",)
+# 型式ごとに、DD駆動の号機が表で決まっている物（ゆうさんの表 生産課FANUC制御装置 2025.12.1 の「D.D.モーター仕様」）。
+# 表に載る号機だけに合わせる（82号機は RTT-112 の欄に無い）。ここに無い型式は絞らない。
+DD_UNITS_BY_MODEL = {"RTT112": ("18", "22", "23", "31"), "RTT113": ("18", "22", "23", "31")}
+
+
+def dd_units_for(model):
+    """型式（RTT-112,JB など）の表のDD駆動の号機。表に無い型式は None（絞らない）。"""
+    return DD_UNITS_BY_MODEL.get(model_base(model))
 
 
 def _cnc_family(x) -> str:

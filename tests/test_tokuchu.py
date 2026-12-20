@@ -321,3 +321,10 @@ class TestTrailingComma:
         from nd287_app import tokuchu as T
         assert T.norm_model("RTT-112,") == T.norm_model("RTT-112")
         assert T.norm_model("RTT-112,JB") != T.norm_model("RTT-112")
+
+
+class TestDdUnitsByModel:
+    def test_rtt112_units(self):
+        from nd287_app import tokuchu as T
+        assert T.dd_units_for("RTT-112,JB") == ("18", "22", "23", "31")
+        assert T.dd_units_for("RTT-219") is None

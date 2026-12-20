@@ -207,8 +207,39 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         if not sug:
             QtWidgets.QMessageBox.information(self, "マスタとの食い違い", "実績で読めた値と、制御装置マスタの食い違い・空欄は見つかりませんでした。")
             return
-        lines = [f"{s['号機']}号機 {s['項目']}: 実績 {s['実績']}／マスタ {s['マスタ'] or '（空欄）'}　〔{s['種類']}・{s['日時'][:10]}〕" for s in sug]
-        QtWidgets.QMessageBox.information(
-            self, "マスタとの食い違い",
-            "回した実績で機械から読めた値と、制御装置マスタの違いです（マスタは書き換えていません。直すときは、制御装置マスタの画面で人が直してください）。\n\n"
-            + "\n".join(lines[:30]) + ("\n…" if len(lines) > 30 else ""))
+        self._notes_dialog(sug).exec()
+
+    def _notes_dialog(self, sug):
+        """食い違いの一覧の窓。件数が多くても画面に収まり、全部スクロールで見られる（メッセージ画面は150%ではみ出した）。"""
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle(f"マスタとの食い違い（{len(sug)} 件）")
+        v = QtWidgets.QVBoxLayout(d)
+        lb = QtWidgets.QLabel("回した実績で機械から読めた値と、制御装置マスタの違いです（マスタは書き換えていません）。\n"
+                              "直すときは、制御装置マスタの画面で人が直してください。")
+        lb.setWordWrap(True)
+        v.addWidget(lb)
+        heads = ("号機", "項目", "実績（機械）", "マスタ", "種類", "読んだ日")
+        t = QtWidgets.QTableWidget(len(sug), len(heads))
+        t.setHorizontalHeaderLabels(list(heads))
+        t.verticalHeader().setVisible(False)
+        t.verticalHeader().setDefaultSectionSize(26)
+        t.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        for r, x in enumerate(sug):
+            for c, val in enumerate((x["号機"], x["項目"], x["実績"], x["マスタ"] or "（空欄）", x["種類"], x["日時"][:10])):
+                t.setItem(r, c, QtWidgets.QTableWidgetItem(str(val)))
+        h = t.horizontalHeader()
+        h.setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+        h.setSectionResizeMode(3, QtWidgets.QHeaderView.Stretch)
+        v.addWidget(t, 1)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch(1)
+        b = QtWidgets.QPushButton("閉じる")
+        b.clicked.connect(d.accept)
+        row.addWidget(b)
+        v.addLayout(row)
+        try:
+            from .gui import fit_to_screen
+            fit_to_screen(d, 900, min(600, 190 + 26 * len(sug)))
+        except Exception:
+            d.resize(900, 560)
+        return d

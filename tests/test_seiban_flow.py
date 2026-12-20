@@ -252,6 +252,14 @@ class TestCapableControllers(unittest.TestCase):
         for c, asg in got:
             self.assertEqual(c.caps[asg[0]], "160A")
 
+    def test_excluded_controllers_gives_reason_and_partitions(self):
+        for volt, conv in (("", False), ("200V", False), ("400V", True), ("200V", True)):
+            kept = {id(c) for c, _ in S.capable_controllers(self.ctls, ["160A"], volt, conv)}
+            ex = S.excluded_controllers(self.ctls, ["160A"], volt, conv)
+            self.assertEqual(kept | {id(c) for c, _ in ex}, {id(c) for c in self.ctls})
+            self.assertFalse(kept & {id(c) for c, _ in ex})        # 残った号機と外した号機は重ならない
+            self.assertTrue(all(why for _c, why in ex))            # 理由は必ず出る
+
     def test_two_axes_need_distinct(self):
         got = S.capable_controllers(self.ctls, ["160A", "160A"])
         for c, asg in got:

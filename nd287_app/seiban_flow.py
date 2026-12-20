@@ -636,6 +636,33 @@ def capable_controllers(controllers, needs: list, voltage: str = "", convert: bo
 
 
 
+def excluded_controllers(controllers, needs: list, voltage: str = "", convert: bool = False) -> list:
+    """`capable_controllers` が外した号機と、外した理由。戻り値 [(controller, 理由の1行), ...]。
+
+    判定は `capable_controllers` と同じ決め方（理由を足すだけ。絞り込みの結果は変えない）。
+    """
+    kept = {id(c) for c, _a in capable_controllers(controllers, needs, voltage, convert)}
+    out = []
+    for c in controllers:
+        if id(c) in kept:
+            continue
+        cv = controller_voltage(c)
+        if voltage and not convert and cv not in ("", voltage):
+            out.append((c, f"電圧が違います（製品 {voltage}・号機 {cv}）"))
+        elif voltage == "200V" and cv == "400V":
+            out.append((c, "200Vのモーターは400Vの号機に付けると壊れます"))
+        elif convert and voltage and cv and cv != voltage and any(
+                (not equivalent_cap(n, voltage, cv)) and n for n in needs):
+            out.append((c, f"容量を{cv}に読み替えられません（{voltage}→{cv}）"))
+        else:
+            use = needs
+            if convert and voltage and cv and cv != voltage:
+                use = [equivalent_cap(n, voltage, cv) if n else "" for n in needs]
+            have = "・".join(f"{a}:{c.caps.get(a, '')}" for a in c.axes()) or "軸の容量が空欄"
+            out.append((c, f"必要な容量 {'・'.join(u for u in use if u) or '—'} の軸がありません（この号機は {have}）"))
+    return out
+
+
 def equivalent_cap(cap: str, from_v: str, to_v: str) -> str:
     """電力が同じ400V⇔200Vのアンプ容量の読み替え（400Vの電流は約半分: 40A(400V)＝80A(200V)）。変えられなければ ''。"""
     import re

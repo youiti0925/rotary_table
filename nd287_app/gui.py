@@ -9186,6 +9186,17 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 except Exception:
                     rec = ""
                 self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}{rec}", i)
+            try:                                      # 外した号機の理由（見せるだけ。絞り込みは変えない）
+                if not temp:
+                    ex = seiban_flow.excluded_controllers(self._controllers, needs, voltage, convert=True)
+                    if ex:
+                        self.lbl_need.setToolTip("一覧から外した号機と理由:\n" + "\n".join(
+                            f"{c.unit}号機: {why}" for c, why in ex))
+                        self.lbl_need.setText(self.lbl_need.text() + f"\n一覧から外した号機 {len(ex)} 台（文字にマウスを乗せると理由が出ます）。")
+                    else:
+                        self.lbl_need.setToolTip("")
+            except Exception:                          # noqa: BLE001
+                pass
             try:                                      # 表との食い違い・初めての組み合わせ（見せるだけ）
                 rn = _PH.record_notes(_hist, _models, [c.unit for c, _a in self._cand]) if _PH is not None else {}
                 if rn.get("外れたのに実績"):

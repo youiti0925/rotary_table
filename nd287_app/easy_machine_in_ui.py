@@ -2610,7 +2610,16 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     mark += "\n　　" + rec.strip()
             except Exception:
                 pass
+            why = ""
+            try:                                          # 一覧から外した号機の理由（かんたん作成と同じ。見せるだけ）
+                why = str((getattr(getattr(self.planner, "w", None), "_excluded_why", None) or {}).get(str(u)) or "")
+            except Exception:
+                why = ""
+            if why:
+                mark += "\n　　外した理由: " + why
             it = QtWidgets.QListWidgetItem(f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}")
+            if why:
+                it.setToolTip("一覧から外した理由: " + why)
             it.setData(QtCore.Qt.UserRole, u)
             lst.addItem(it)
             if u == self.unit:

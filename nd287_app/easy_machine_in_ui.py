@@ -2601,7 +2601,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         lst.setObjectName("units")
         lst.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         lst.setStyleSheet(f"QListWidget{{font-size:{self._fs(17)}px; border:1px solid #D5DBE1; border-radius:8px;}}"
-                          f"QListWidget::item{{padding:6px 10px;}} QListWidget::item:selected{{background:#DCEBFF; color:#16324F;}}")
+                          f"QListWidget::item{{padding:3px 10px;}} QListWidget::item:selected{{background:#DCEBFF; color:#16324F;}}")
 
         try:                                              # 号機ごとの「同じ型式を回した実績」（見せるだけ。アプリは薦めない・並べ替えない）
             from . import param_history as _PH
@@ -2610,15 +2610,22 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         except Exception:
             _hist, _models, _PH = [], [], None
 
+        font = QtGui.QFont(lst.font())
+        font.setPixelSize(int(self._fs(17)))
+        fm = QtGui.QFontMetrics(font)
+        room = self.right_scroll.viewport().width() - 100      # 札の左右の余白・一覧の内側の余白・縦の送りの幅を引いた、1行に使える幅
+
         def add_row(u, use):
             ctl = M.controller_of(self.planner.controllers(), u)
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
-            try:                                          # 実績は次の行に（1行だと右が切れた。会社PC 150%・2026-12-20）
+            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}"
+            try:                                          # 実績は、横に収まるときは同じ行・収まらないときだけ次の行
                 rec = _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
-                if rec:
-                    mark += "\n　　" + rec.strip()
+                if rec:                                   # 全部を2行にすると5台目が画面の下に隠れた（会社PC 150%・2026-12-20）
+                    one = head.rstrip() + "　" + rec.strip()
+                    mark += "　" + rec.strip() if fm.horizontalAdvance(one) <= room else "\n　　" + rec.strip()
             except Exception:
                 pass
             why = ""
@@ -2628,7 +2635,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 why = ""
             if why:
                 mark += "\n　　外した理由: " + why
-            it = QtWidgets.QListWidgetItem(f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}")
+            it = QtWidgets.QListWidgetItem(head.rstrip() + mark)
             if why:
                 it.setToolTip("一覧から外した理由: " + why)
             it.setData(QtCore.Qt.UserRole, u)

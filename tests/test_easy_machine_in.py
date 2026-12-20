@@ -33,6 +33,14 @@ def setUpModule():
 
 def tearDownModule():
     O.set_estop_mode("estop_only")
+    # 窓を残したまま終わると、会社PCでは終了時に落ちることがある（access violation。2026-12-20 確認）。ここで閉じて消しきる
+    from PySide6 import QtCore, QtWidgets
+    app = QtWidgets.QApplication.instance()
+    if app is not None:
+        for w in app.topLevelWidgets():
+            w.close()
+            w.deleteLater()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
 # ------------------------------------------------------------------ focas_ops の追加の選択肢

@@ -16,6 +16,7 @@
     nd287_bunkatsu.exe --self-shots <フォルダ> --normal        # 通常画面の知らせ・種類・かんたん作成（駆動装置）を写す
     nd287_bunkatsu.exe --self-shots <フォルダ> --work-standard # 作業標準（傾斜）の手順だけ写す
     nd287_bunkatsu.exe --self-shots <フォルダ> --tilt-center   # センタハイト用（±90°へ送る・起動のしかた・控え）の窓だけ写す
+    nd287_bunkatsu.exe --self-shots <フォルダ> --two-units     # 同じ製品2台を続けて測る流れ（台数・制御装置・センタハイト）だけ写す
     nd287_bunkatsu.exe --cli-write plan|write|check|status ...   # 機械へ書く（画面なし。cli_write.py）
 """
 
@@ -49,7 +50,7 @@ def main():
                            normal="--normal" in sys.argv[1:],
                            fix="--fix" in sys.argv[1:], scenes="--scenes" in sys.argv[1:], flows="--flows" in sys.argv[1:],
                            work_standard="--work-standard" in sys.argv[1:],
-                           tilt_center="--tilt-center" in sys.argv[1:]))
+                           tilt_center="--tilt-center" in sys.argv[1:], two_units="--two-units" in sys.argv[1:]))
     practice = "--practice" in sys.argv[1:]
     if practice:                    # 練習モード: 本番の設定・マスタ・測定データ・機械を汚さない（practice.py）
         sys.argv = [a for a in sys.argv if a != "--practice"]

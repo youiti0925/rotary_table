@@ -78,6 +78,23 @@ def pending(settings):
     return [r for r in rows if r["cnc_id"] == last["cnc_id"] and r["folder"] == last["folder"]]
 
 
+def other_machines(settings):
+    """いちばん新しく送った機械のほかに、送ったプログラムが残っている機械の記録（制御装置が2つのとき、前の号機の分）。
+    戻り値は [{"cnc_id","folder","unit","numbers"}]。無ければ []。"""
+    rows = load(settings)
+    if not rows:
+        return []
+    last = rows[-1]
+    groups = {}
+    for r in rows:
+        if r["cnc_id"] == last["cnc_id"] and r["folder"] == last["folder"]:
+            continue
+        g = groups.setdefault((r["cnc_id"], r["folder"]), {"cnc_id": r["cnc_id"], "folder": r["folder"],
+                                                            "unit": r.get("unit") or "", "numbers": []})
+        g["numbers"].append(int(r["number"]))
+    return list(groups.values())
+
+
 def _connect(settings, factory, host, port):
     client = (factory or focas_client.make_client)(settings)
     start = getattr(client, "start", None)

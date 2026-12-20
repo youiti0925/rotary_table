@@ -9,7 +9,7 @@
 """
 from PySide6 import QtCore, QtWidgets
 
-from . import easy_art, easy_flow, easy_switch as ES
+from . import easy_art, easy_flow, easy_switch as ES, sent_programs
 from . import renzoku as RZ
 from .easy_flow import STEPS, INDEX
 
@@ -241,6 +241,8 @@ class RenzokuMixin:
             row.addWidget(b)
             self._rz_btns[st["stage"]] = b
         self.extra.addLayout(row)
+        self._rz_ctrl_row()           # 下の説明より上に置く（150% の画面で、下に隠れて見えなかった）
+        self._rz_center_row()
         first = next((s for s in stages if s["stage"] == self.ctx.get("rz_first")), None)
         m = self.ctx.get("rz_machine")
         unit = self.ctx.get("rz_unit") or 1
@@ -283,8 +285,6 @@ class RenzokuMixin:
             t.setWordWrap(True)
             t.setStyleSheet("color:#5A6876; font-size:12px;")
             self.extra.addWidget(t)
-        self._rz_ctrl_row()
-        self._rz_center_row()
         r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
         r.setObjectName("sub")
         r.setCursor(QtCore.Qt.PointingHandCursor)
@@ -505,11 +505,42 @@ class RenzokuMixin:
         self.history.append(self.i)
         self._enter(self._rz_first_needed())
 
+    def _rz_leave_unit_ok(self):
+        """制御装置が2つのとき、次の号機へ移る前に、この号機に送ったプログラムを消すか聞く（移るとつなぎ直すまで消せない）。
+        消す前は、別のプログラムを選んでから消す（focas_ops.free_main_before_delete）。移ってよいなら True。"""
+        try:
+            settings = self.host.settings
+            rows = sent_programs.pending(settings)
+        except Exception:
+            return True
+        if not rows:
+            return True
+        nums = "・".join(f"O{int(r['number']):04d}" for r in rows)
+        if not self._yesno(f"この号機に、アプリが送ったプログラム（{nums}）が残っています。\n"
+                           "次の号機へ移る前に消しますか？（消す前に、別のプログラムを選んでから消します）",
+                           "消してから移る", "消さずに移る"):
+            return True
+        try:
+            self._open_sent_cleanup(settings)
+        except Exception as e:
+            self._notice = f"プログラムを消す窓を開けませんでした: {e}"
+            return False
+        try:
+            if sent_programs.pending(settings):
+                self._notice = "まだ残っています。消し終えてから、もう一度「つぎの1台へ」を押してください（消さずに移ることもできます）。"
+                self._render()
+                return False
+        except Exception:
+            pass
+        return True
+
     def _rz_next_unit(self):
         """載せ替えて、同じ型式の次の1台。機械はいまの状態のまま（同じ状態なら、書く・送るを飛ばせる）。"""
         if self.rz is None:
             return
         two = self._rz_two_ctrl()
+        if two and not self._rz_leave_unit_ok():
+            return
         self.rz_last_machine = None if two else self.rz.machine         # 別の制御装置の状態は、前の1台からは分からない
         seiban = str(self.ctx.get("rz_seiban") or "")
         model = self.host.e_model.text().strip()

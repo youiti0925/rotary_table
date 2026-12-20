@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False, flows=False, work_standard=False,
-        tilt_center=False):
+        tilt_center=False, two_units=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -188,6 +188,8 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
         return fix_shots(settings, out, say, pump, inside, Poller)
     if work_standard:
         return work_standard_shots(settings, out, say, pump, inside, Poller)
+    if two_units:
+        return two_units_shots(settings, out, say, pump, inside, Poller)
     if flows:
         from . import flow_shots
         return flow_shots.run(settings, out, say, pump, inside, Poller)
@@ -1345,6 +1347,93 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
                     say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
             except Exception as e:
                 say(f"　（切れの点検はできませんでした: {e}）")
+        try:
+            d._timer.stop()
+        except Exception:
+            pass
+        d.hide()
+        w.saved = True
+        w.hide()
+        d.deleteLater()
+        w.deleteLater()
+        pump()
+        say("おわり（最後まで写せました）")
+    except Exception:
+        say("★ 途中で止まりました:\n" + traceback.format_exc())
+        code = 1
+    return code
+
+
+def two_units_shots(settings, out, say, pump, inside, Poller):
+    """同じ製品を2台続けて測る流れ（2026-12-19。台数・制御装置1つか2つ・センタハイト）を、入れたアプリの本物のはじめてモードで写す。
+    起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --two-units`。練習の場所で動く（本番を書かない・機械につながない）。"""
+    from . import easy_flow, easy_mode, nd287
+    from . import renzoku as RZ
+    from . import gui as G
+    code = 0
+    try:
+        w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, dict(settings))
+        try:
+            w.fit_before_show()
+        except Exception:
+            pass
+        w.showMaximized()
+        pump(12)
+        w.e_model.setText("RTT-457,WB")
+        w.on_model_entered()
+        w.mode_combo.setCurrentText("傾斜分割")
+        w.on_model_entered()
+        pump()
+        say(f"測り方: {w.current_mode()}　傾斜か: {w.is_tilt()}")
+        poller = Poller()
+        d = easy_mode.EasyModeDialog(w, poller)
+        d.show()
+        pump()
+        n = [0]
+
+        def shot(sid, tag=""):
+            d._enter(easy_flow.INDEX[sid])
+            pump()
+            d.st = poller.state()
+            d._refresh()
+            pump()
+            n[0] += 1
+            f = out / f"{n[0]:02d}_{sid}{tag}.png"
+            d.grab().save(str(f))
+            say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}　次へ「{d.b_next.text()}」"
+                f"{'押せる' if d.b_next.isEnabled() else '押せない'}")
+            try:
+                sb = d.right_scroll.verticalScrollBar()
+                if d.right_scroll.isVisible() and sb.maximum() > 0:
+                    say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")
+            except Exception as e:
+                say(f"　（切れの点検はできませんでした: {e}）")
+
+        model = w.e_model.text().strip()
+        d._start_flow("measure")
+        d.ctx["rz_once"] = {"model": model, "semi_kind": "セミ・モーター"}       # 登録が無くても、今回だけ続けて測る
+        d.ctx["unit"] = "23"
+        shot("rz_plan", "_1台目")
+        d.ctx.update(rz_center=True, rz_ctrl="two")
+        shot("rz_plan", "_センタハイトあり_制御装置2つ")
+        plan = d._rz_plan()
+        say(f"連続測定の予定: {'あり' if plan else 'なし'}")
+        if plan:
+            d.rz = RZ.Run(plan, RZ.STAGE_FULL, RZ.STAGE_FULL, 1)
+            d.rz.advance()                                                        # セミの工程（最後）
+            d.rz.mark_machine(RZ.STAGE_SEMI)
+            d.ctx.update(rz_planned=True, rz_pos=1, saved=True, saved_path="測定データ\\RTT\\266493TY.csv")
+            shot("finish", "_セミの工程のあと_センタハイトへ")
+            d.ctx["rz_center_done"] = True
+            shot("finish", "_センタハイトのあと_次の号機へ")
+            d.ctx.update(rz_center_done=False, rz_center_back=True, ch_state="keep")
+            d.flow = "center"
+            for sid in ("ch_state", "ch_k32", "ch_height", "ch_white", "ch_top90", "ch_bottom90", "ch_cm90", "ch_run", "ch_diff", "ch_restore"):
+                shot(sid)
+            d.flow = "measure"
+            d.ctx.update(rz_unit=2, rz_planned=False, rz_center_back=False, rz_center_done=False)
+            d.rz = None
+            shot("rz_plan", "_2台目_制御装置2つ")
         try:
             d._timer.stop()
         except Exception:

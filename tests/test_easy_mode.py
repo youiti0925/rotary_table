@@ -292,6 +292,21 @@ class FakeWizard:
         return W(parent)
 
 
+def _isolate_motor_table():
+    """機械から読んだモーターを、本物の マスタ/モーター番号表.csv ではなく一時の写しへ足す（試験が本物の表を書き換えていた）。"""
+    import shutil, tempfile
+    from pathlib import Path
+    from nd287_app import gui
+    src = Path(__file__).resolve().parent.parent / "マスタ" / "モーター番号表.csv"
+    tmp = Path(tempfile.mkdtemp()) / "モーター番号表.csv"
+    if src.exists():
+        shutil.copyfile(src, tmp)
+    gui._motor_table_path = lambda settings=None: str(tmp)
+
+
+_isolate_motor_table()
+
+
 class FakeHost:
     """測定の画面の代わり。機械は偽物。"""
 

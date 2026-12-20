@@ -283,6 +283,8 @@ def wizard_rows(dlg):
     add(S_HOW, "社内の号機", _call(lambda: dlg.cmb_unit.currentData()))
     add(S_HOW, "モーター", _call(lambda: dlg.cmb_motor.currentText()))
     add(S_HOW, "セミクロ", _call(lambda: dlg.cmb_semi.currentText()))
+    for kind, letter in list(_call(lambda: dlg._p_axes()) or []):          # アプリが決めた製品の軸（パラメータ履歴が軸ごとに引くため）
+        add(S_MACHINE, f"割り当てた軸: {kind or '製品'}", f"軸 {letter}")
     add(S_WRITE, "書いたあと電源を入れ直した", getattr(dlg, "power_cycled", None))
     w = getattr(dlg, "_writer", None)
     if w is not None:

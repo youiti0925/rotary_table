@@ -210,6 +210,26 @@ def track_record(entries, model, *, unit=None, state=None):
             "最後": max((e["taken_at"] for e in es), default=""), "号機": sorted({e["unit"] for e in es if e["unit"]})}
 
 
+def norm_unit(u):
+    """'23号機' も '23' も同じに見る。"""
+    return re.sub(r"号機$", "", str(u or "").strip())
+
+
+def unit_record_text(entries, models, unit):
+    """号機の一覧の1行に足す、同じ型式を回した実績の短い文（無ければ ''）。アプリは薦めない・並べ替えない（見せるだけ）。
+    例: '［実績 同じ型式 3台（合格2）・最後 12/18］'。「回った」と「合格」を分けて書く。仮モーター・駆動装置は混ぜない（状態が違えば別の実績）は
+    案0の状態で後から絞る。models は型式の一覧（先頭だけ使う）。"""
+    ms = [str(m).strip() for m in (models or []) if str(m or "").strip()]
+    if not ms:
+        return ""
+    u = norm_unit(unit)
+    r = track_record([e for e in entries if norm_unit(e.get("unit")) == u], ms[0])
+    if not r["台数"]:
+        return ""
+    last = r["最後"][5:10].replace("-", "/") if r["最後"] else ""
+    return f"　［実績 同じ型式 {r['台数']}台（合格{r['強い']}）・最後 {last}］"
+
+
 _FIELDS = ("kind", "taken_at", "unit", "serial", "model", "seiban", "cnc_id", "what", "note", "machine_dir")
 
 

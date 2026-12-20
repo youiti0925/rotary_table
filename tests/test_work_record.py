@@ -266,6 +266,14 @@ class TestMainWindowSave(unittest.TestCase):
         finally:
             w.close()
 
+    def test_wizard_rows_have_assigned_axes(self):
+        class D:
+            def _p_axes(self):
+                return [("回転", "Z"), ("傾斜", "X")]
+        rows = WR.wizard_rows(D())
+        self.assertIn((WR.S_MACHINE, "割り当てた軸: 回転", "軸 Z"), rows)
+        self.assertIn((WR.S_MACHINE, "割り当てた軸: 傾斜", "軸 X"), rows)
+
 
 if __name__ == "__main__":
     unittest.main()

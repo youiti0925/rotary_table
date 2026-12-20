@@ -9090,6 +9090,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 self.lbl_need.setText(self.lbl_need.text() + "\n" + cautions.text_of(_cs, short=True))
         except Exception:                           # noqa: BLE001
             pass
+        try:                                          # 号機ごとの「同じ型式を回した実績」（見せるだけ。薦めない・並べ替えない）
+            from . import param_history as _PH
+            _hist = _PH.list_entries(self.settings)
+            _models = [f.get("model") or (f.get("meta") or {}).get("model") for f in sel]
+        except Exception:
+            _hist, _models, _PH = [], [], None
         if not self._cand:
             self.cmb_ctrl.addItem(f"（容量 {capstr}{vtxt} を満たす制御装置がありません）", -1)
         else:
@@ -9104,7 +9110,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 if temp and by_unit:
                     amap = "（軸は機械から自動）"
                 star = "★つながっている機械  " if conn_unit and str(c.unit) == conn_unit else ""
-                self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}", i)
+                rec = ""
+                try:
+                    rec = _PH.unit_record_text(_hist, _models, c.unit) if _PH is not None else ""
+                except Exception:
+                    rec = ""
+                self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}{rec}", i)
             # 号機（制御装置）はアプリが選ばない。つながっている機械は★を付けて先頭に出すだけで、選ぶのは人
             # （docs/はじめてモード_決めたやり方.md「機械に入れる」の順番の訂正・2026-11-25 利用者）。
             # 候補が1つだけのときも同じ（聞かずに選ばない）。人が前に選んだものは、候補にあれば引き継ぐ。

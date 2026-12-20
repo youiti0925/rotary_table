@@ -90,6 +90,14 @@ class T(unittest.TestCase):
         self.assertEqual((r["台数"], r["強い"]), (3, 2))
         self.assertEqual(H.track_record(es, "RTT-999")["台数"], 0)
 
+    def test_unit_record_text(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）")
+        es = self.entries()
+        t = H.unit_record_text(es, ["RTT-457"], "23")
+        self.assertIn("実績 同じ型式 1台（合格1）", t)
+        self.assertEqual(H.unit_record_text(es, ["RTT-457"], "35"), "")
+        self.assertEqual(H.unit_record_text(es, ["RTT-999"], "23号機"), "")
+
     def test_search_words_and_param_number(self):
         self.snap()
         self.snap(serial="Z999", seiban="50000001")

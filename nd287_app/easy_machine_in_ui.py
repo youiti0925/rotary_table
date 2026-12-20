@@ -2593,11 +2593,22 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         lst.setStyleSheet(f"QListWidget{{font-size:{self._fs(17)}px; border:1px solid #D5DBE1; border-radius:8px;}}"
                           f"QListWidget::item{{padding:6px 10px;}} QListWidget::item:selected{{background:#DCEBFF; color:#16324F;}}")
 
+        try:                                              # 号機ごとの「同じ型式を回した実績」（見せるだけ。アプリは薦めない・並べ替えない）
+            from . import param_history as _PH
+            _hist = _PH.list_entries(self.settings)
+            _models = [p.get("model") or (p.get("meta") or {}).get("model") for p in self.products]
+        except Exception:
+            _hist, _models, _PH = [], [], None
+
         def add_row(u, use):
             ctl = M.controller_of(self.planner.controllers(), u)
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
+            try:
+                mark += _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
+            except Exception:
+                pass
             it = QtWidgets.QListWidgetItem(f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}")
             it.setData(QtCore.Qt.UserRole, u)
             lst.addItem(it)

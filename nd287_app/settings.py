@@ -201,6 +201,7 @@ DEFAULTS = dict(
     focas_host="192.168.1.1",
     focas_port=8193,
     focas_timeout=10,            # 接続の時間切れ[秒]
+    param_history_on_save=True,  # 測定を保存したとき、機械のパラメータ全部を読んで「パラメータ履歴」に残す（読むだけ）
     focas_backup_dir="機械バックアップ",  # 控えの置き場所（BASIC・製品データのフォルダの中は不可）
     carto_measure_feed=600.0,              # CARTOで通し測定: 傾斜の測定中の送り[°/分]（216〜1200）
     carto_settle=0.5,                      # 同: CARTO の安定時間[秒]（0.3〜2.0）。測定点の停止はこれ+3秒

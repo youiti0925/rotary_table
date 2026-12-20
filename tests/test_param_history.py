@@ -1,0 +1,150 @@
+# -*- coding: utf-8 -*-
+"""param_history（書く前の控え＋測定保存のパラメータの一覧・検索）。偽物の機械。実機にはつながない。"""
+import copy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from nd287_app import focas_backup as B       # noqa: E402
+from nd287_app import param_history as H      # noqa: E402
+from nd287_app.settings import DEFAULTS       # noqa: E402
+from fake_client import DirectClient          # noqa: E402
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.bk, self.hist = self.tmp / "機械バックアップ", self.tmp / "パラメータ履歴"
+        self.settings = copy.deepcopy(DEFAULTS)
+        self.settings["focas_backup_dir"] = str(self.bk)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def snap(self, **meta):
+        meta = {"serial": "A123", "model": "RTT-457", "seiban": "50014861", "unit": "23号機", "axis": "傾斜",
+                "kind": "セミクロ", "judge": "合格", **meta}
+        return H.snapshot_success(self.settings, meta, factory=lambda st: DirectClient(),
+                                  hosts=["127.0.0.1"], port_open=lambda *a, **k: True, root=self.hist,
+                                  expect_cnc_id=meta.pop("_expect", "3C7B5D01-49C1F435-5E28C389-6592C486"))
+
+    def entries(self):
+        return H.list_entries(self.settings, hist_root=self.hist, bk_root=self.bk)
+
+    def test_success_snapshot_and_list(self):
+        f = self.snap()
+        self.assertTrue((f / H.PARAM_FILE).is_file())
+        es = self.entries()
+        self.assertEqual(len(es), 1)
+        e = es[0]
+        self.assertEqual((e["kind"], e["serial"], e["seiban"], e["has_params"]), (H.K_SUCCESS, "A123", "50014861", True))
+        self.assertEqual(e["info"]["params"], "full")
+
+    def test_backup_listed_with_success(self):
+        c = DirectClient().connect()
+        B.take_backup(c, self.bk, self.settings, purpose="書込前", unit="23号機", host="127.0.0.1", port=8193)
+        self.snap()
+        kinds = sorted(e["kind"] for e in self.entries())
+        self.assertEqual(kinds, sorted([H.K_BEFORE, H.K_SUCCESS]))
+        self.assertEqual(len(H.search(self.entries(), "書く前")), 1)
+
+    def test_no_machine_still_recorded(self):
+        f = H.snapshot_success(self.settings, {"serial": "B9"}, expect_cnc_id="X", hosts=["10.0.0.9"],
+                               port_open=lambda *a, **k: False, root=self.hist)
+        e = self.entries()[0]
+        self.assertFalse(e["has_params"])
+        self.assertIn("つながっていなかった", e["note"])
+        self.assertTrue((f / H.INFO).is_file())
+
+    def test_other_machine_not_recorded(self):
+        f = H.snapshot_success(self.settings, {"serial": "D1", "unit": "23号機"}, expect_cnc_id="ZZZZ-OTHER",
+                               factory=lambda st: DirectClient(), hosts=["127.0.0.1"],
+                               port_open=lambda *a, **k: True, root=self.hist)
+        e = self.entries()[0]
+        self.assertFalse(e["has_params"])
+        self.assertIn("測った機械ではなかった", e["note"])
+        self.assertFalse((f / H.PARAM_FILE).exists())
+
+    def test_no_expected_machine_not_read(self):
+        calls = []
+        f = H.snapshot_success(self.settings, {"serial": "D2"}, expect_cnc_id="",
+                               factory=lambda st: calls.append(1) or DirectClient(), hosts=["127.0.0.1"],
+                               port_open=lambda *a, **k: True, root=self.hist)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.entries()[0]["has_params"])
+        self.assertIn("読みに行きませんでした", self.entries()[0]["note"])
+
+    def test_strength_and_track_record(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）")
+        self.snap(serial="N1", judge_mark="ng", judge="NGあり（NG 1・OK 1）")
+        self.snap(serial="N1", judge_mark="pass", judge="合格（OK 2項目）")        # 同じ機番の測り直し
+        H.snapshot_success(self.settings, {"serial": "Q", "model": "RTT-457", "unit": "23号機"}, expect_cnc_id="",
+                           root=self.hist)
+        es = self.entries()
+        self.assertEqual(sorted(H.strength(e) for e in es), ["弱い", "強い", "強い", "数えるだけ"])
+        r = H.track_record(es, "RTT-457", unit="23号機")
+        self.assertEqual((r["台数"], r["強い"]), (3, 2))
+        self.assertEqual(H.track_record(es, "RTT-999")["台数"], 0)
+
+    def test_unit_record_text(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）")
+        es = self.entries()
+        t = H.unit_record_text(es, ["RTT-457"], "23")
+        self.assertIn("実績 同じ型式 1台（合格1）", t)
+        self.assertEqual(H.unit_record_text(es, ["RTT-457"], "35"), "")
+        self.assertEqual(H.unit_record_text(es, ["RTT-999"], "23号機"), "")
+
+    def test_last_good_and_diff(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）", state="s1")
+        self.snap(serial="N", judge_mark="ng", judge="NGあり（NG 1・OK 0）", state="s1")
+        es = self.entries()
+        e, same = H.last_good(es, "RTT-457", unit="23号機", state="s1")
+        self.assertTrue(same)
+        self.assertEqual(e["serial"], "A123")
+        self.assertEqual(H.last_good(es, "RTT-457", unit="35号機", state="s1")[1], False)
+        self.assertIsNone(H.last_good(es, "RTT-457", state="zzz")[0])
+        prev = H.params_of(e)
+        k = next(k for k in prev if k[0] not in H.INDIVIDUAL_NUMBERS)
+        ind = next((k2 for k2 in prev if k2[0] in H.INDIVIDUAL_NUMBERS), None)
+        planned = {k: "999999"}
+        if ind:
+            planned[ind] = "12345"
+        d = H.diff_with_last_good(planned, e)
+        self.assertEqual([x[:2] for x in d["違う"]], [k])
+        self.assertEqual(d["同じ"], 0)                                   # 個体の値は比べない
+        self.assertEqual(H.diff_with_last_good({k: prev[k]}, e)["同じ"], 1)
+
+    def test_search_words_and_param_number(self):
+        self.snap()
+        self.snap(serial="Z999", seiban="50000001")
+        es = self.entries()
+        self.assertEqual(len(H.search(es, "a123")), 1)
+        self.assertEqual(len(H.search(es, "RTT-457 傾斜")), 2)
+        self.assertEqual(len(H.search(es, "50000001")), 1)
+        self.assertEqual(len(H.search(es, "zzz")), 0)
+        rows = H.param_rows(es[0])
+        self.assertTrue(rows)
+        no = rows[0][0]
+        self.assertEqual(len(H.search(es, f"N{no}")), 2)         # 番号で探す
+        self.assertEqual(len(H.search(es, f"{no}=__nothing__")), 0)
+        self.assertEqual(len(H.search(es, "", kinds=[H.K_BEFORE])), 0)
+
+    def test_axis_order(self):
+        labs = ["A10", "A2", "", "L1", "A1"]
+        self.assertEqual(sorted(labs, key=lambda x: H._axis_order(1815, x)), ["", "A1", "A2", "A10", "L1"])
+
+    def test_compare(self):
+        self.snap()
+        self.snap(serial="C")
+        a, b = self.entries()
+        self.assertEqual(H.compare(a, b), [])
+        b2 = dict(b, folder=str(self.tmp / "none"))
+        self.assertTrue(len(H.compare(a, b2)) > 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,7 @@
 """
 
 from pathlib import Path
+import json
 import re
 import threading
 import time
@@ -9091,6 +9092,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 self.lbl_need.setText(self.lbl_need.text() + "\n" + cautions.text_of(_cs, short=True))
         except Exception:                           # noqa: BLE001
             pass
+        try:                                          # 号機ごとの「同じ型式を回した実績」（見せるだけ。薦めない・並べ替えない）
+            from . import param_history as _PH
+            _hist = _PH.list_entries(self.settings)
+            _models = [f.get("model") or (f.get("meta") or {}).get("model") for f in sel]
+        except Exception:
+            _hist, _models, _PH = [], [], None
         if not self._cand:
             self.cmb_ctrl.addItem(f"（容量 {capstr}{vtxt} を満たす制御装置がありません）", -1)
         else:
@@ -9105,7 +9112,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 if temp and by_unit:
                     amap = "（軸は機械から自動）"
                 star = "★つながっている機械  " if conn_unit and str(c.unit) == conn_unit else ""
-                self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}", i)
+                rec = ""
+                try:
+                    rec = _PH.unit_record_text(_hist, _models, c.unit) if _PH is not None else ""
+                except Exception:
+                    rec = ""
+                self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}{rec}", i)
             # 号機（制御装置）はアプリが選ばない。つながっている機械は★を付けて先頭に出すだけで、選ぶのは人
             # （docs/はじめてモード_決めたやり方.md「機械に入れる」の順番の訂正・2026-11-25 利用者）。
             # 候補が1つだけのときも同じ（聞かずに選ばない）。人が前に選んだものは、候補にあれば引き継ぐ。
@@ -15414,6 +15426,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
             ("保存した作業の記録を見る…", self.show_work_record,
              "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
+            ("パラメータの履歴（書く前の控え・測定保存時）…", self.show_param_history,
+             "FOCASで書く前に吸い出したパラメータと、測定を保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
              "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
             ("型式ごとに一括作成…", self.show_batch_dialog,
@@ -20573,6 +20587,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     save_repeat_csv(rep_path, self.rep_points, self.rep_data, rsum, meta, record=record)
             self.statusBar().showMessage(f"保存しました: {path}")
             self._flow_saved, self._flow_saved_path = True, str(path)
+            self._param_history_after_save(kind, path, file_no)
             if getattr(self, "_shared_panel", None) is not None:      # 共有サーバーへも写す（つながっていなければ、つながったとき）
                 self._shared_panel.soon()
         except Exception as e:
@@ -20744,6 +20759,63 @@ class MainWindow(QtWidgets.QMainWindow):
         """ロードした型式のマスタ1/N（分割数1）を主点評価に入れる（回転系のみ）。"""
         if not self.is_tilt() and self.master_cond:
             self.e_evald.setValue(int(self.master_cond.get("div1") or 0))
+
+    def show_param_history(self):
+        """書く前の控えと測定保存時のパラメータの一覧（param_history.py）。読むだけ。"""
+        from .param_history_ui import ParamHistoryDialog
+        ParamHistoryDialog(self, self.settings).exec()
+
+    def _param_history_after_save(self, kind, path, file_no):
+        """測定を保存したら、機械のパラメータ全部を読んで履歴に残す（読むだけ・別の流れで。保存は止めない）。練習モードは残さない。"""
+        try:
+            import os
+            from . import param_history, practice
+            if practice.active() or os.environ.get("QT_QPA_PLATFORM") == "offscreen" or not self.settings.get("param_history_on_save", True):
+                return                                   # 練習モード・試験（画面なし）・設定で切った時は残さない
+            now = self.now
+            rows = list(self.work_rec.rows() or [])
+            pre = ""
+            for s_, i_, v_ in rows:
+                if i_ in ("控えを取った場所", "書く前の控えの場所") and v_:
+                    pre = str(v_).split("／")[-1].strip()          # 最後に取った控え
+            bk = {}
+            try:                                                   # 控えが覚えている「測った機械の CNC ID」と号機
+                bk = json.loads((Path(pre) / "控え_情報.json").read_text(encoding="utf-8")) if pre else {}
+            except (OSError, ValueError):
+                bk = {}
+            unit = str(bk.get("unit") or "")
+            if not unit:
+                for s_, i_, v_ in rows:
+                    if i_ in ("書いた号機", "号機（台帳で当たったもの）") and v_:
+                        unit = str(v_)
+            judge = ""
+            mark = ""
+            try:                                          # 画面の判定行（OK/NG）を数える。判定の行が無ければ「判定なし」
+                vals = [str(v) for _k, v in self.current_result_rows() if str(v).startswith(("OK", "NG"))]
+                ng = sum(1 for v in vals if v.startswith("NG"))
+                judge = ("判定なし" if not vals else (f"NGあり（NG {ng}・OK {len(vals) - ng}）" if ng else f"合格（OK {len(vals)}項目）"))
+                mark = "none" if not vals else ("ng" if ng else "pass")
+            except Exception:
+                judge = ""
+            sel = getattr(self, "suffix_sel", None)
+            state = ""
+            try:
+                state = f"モーター={sel.motor}／クランプ={sel.clamp}／種類={list(sel.kinds)}／軸数={sel.multi_axis}" if sel is not None else ""
+            except Exception:
+                pass
+            axes = "／".join(f"{i_.split(': ', 1)[-1]}: {v_}" for s_, i_, v_ in rows if str(i_).startswith("割り当てた軸"))
+            meta = {
+                "serial": file_no, "model": self.e_model.text().strip(), "seiban": getattr(now, "seiban", ""),
+                "unit": unit, "axis": "傾斜" if self.is_tilt() else "回転",
+                "kind": KR.label(kind) if kind else "", "file": Path(path).name, "operator": self.e_operator.text().strip(),
+                "judge": judge, "judge_mark": mark, "state": state, "axes": axes, "pre_backup": pre,
+                "write_job": str(Path(pre) / "書込ジョブ.json") if pre and (Path(pre) / "書込ジョブ.json").exists() else "",
+            }
+            expect = str(bk.get("cnc_id") or "")
+            settings = self.settings
+            threading.Thread(target=lambda: param_history.snapshot_success(settings, meta, expect_cnc_id=expect), daemon=True).start()
+        except Exception:
+            pass
 
     def show_work_record(self, path=None):
         """保存したCSVの「作業の記録」を見る。path が無ければ、いま保存した／ロードしたCSV。無ければ選ぶ。"""

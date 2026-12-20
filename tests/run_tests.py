@@ -37,6 +37,11 @@ def main():
     jobs = int(os.environ.get("NJOBS", "4"))
     t0 = time.time()
     bad = []
+    guard = ROOT / "マスタ" / "モーター番号表.csv"      # 試験（easy_mode など）が機械から読んだモーターを本物の表へ足してしまう。終わりに戻す
+    try:
+        guard_before = guard.read_bytes()
+    except OSError:
+        guard_before = None
     with ThreadPoolExecutor(jobs) as ex:
         for name, code, sec, out in ex.map(run_one, files):
             mark = "OK  " if code == 0 else "NG  "
@@ -45,6 +50,14 @@ def main():
                 bad.append((name, out))
     for name, out in bad:
         print(f"\n===== {name} =====\n{out[-3000:]}")
+    try:
+        if guard_before is not None and guard.read_bytes() != guard_before:
+            guard.write_bytes(guard_before)
+            print("※試験が マスタ/モーター番号表.csv を書き換えたので、元に戻しました（途中は他の試験が見る＝test_motor_capacity が揺れる原因）")
+        for f in guard.parent.glob(guard.name + ".bak"):
+            f.unlink()
+    except OSError:
+        pass
     for f in ("settings.json", "settings.json.bak"):
         try:
             (ROOT / f).unlink()

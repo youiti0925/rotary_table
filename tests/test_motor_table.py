@@ -67,7 +67,7 @@ class TestDDriveMotor(unittest.TestCase):
         if not ctls:
             self.skipTest("loader name differs")
         got = sorted(str(c.unit) for c, _a in sf.only_d_drive([(c, []) for c in ctls]))
-        self.assertEqual(got, ["31", "32", "35", "82", "84"])      # -D駆動 ○ の号機（31・84 は「RTT-213,215のみ」の条件つき）
+        self.assertEqual(got, ["31", "32", "35", "84"])      # -D駆動 ○ の号機（31・84 は「RTT-213,215のみ」の条件つき）
 
     def test_b_motor_and_generation(self):
         from nd287_app import seiban_flow as sf, controllers

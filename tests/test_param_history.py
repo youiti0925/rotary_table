@@ -118,6 +118,14 @@ class T(unittest.TestCase):
         self.assertEqual(d["同じ"], 0)                                   # 個体の値は比べない
         self.assertEqual(H.diff_with_last_good({k: prev[k]}, e)["同じ"], 1)
 
+    def test_record_notes(self):
+        self.snap(judge_mark="pass")                                   # 23号機で RTT-457
+        es = self.entries()
+        self.assertEqual(H.record_notes(es, ["RTT-457"], ["31", "35"]), {"外れたのに実績": ["23"], "初めて": True})
+        self.assertEqual(H.record_notes(es, ["RTT-457"], ["23号機"]), {"外れたのに実績": [], "初めて": False})
+        self.assertEqual(H.record_notes(es, ["RTT-999"], ["31"]), {"外れたのに実績": [], "初めて": True})
+        self.assertEqual(H.record_notes(es, ["RTT-457"], []), {"外れたのに実績": ["23"], "初めて": False})
+
     def test_search_words_and_param_number(self):
         self.snap()
         self.snap(serial="Z999", seiban="50000001")

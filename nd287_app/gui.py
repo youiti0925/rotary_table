@@ -9153,6 +9153,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 except Exception:
                     rec = ""
                 self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}{rec}", i)
+            try:                                      # 表との食い違い・初めての組み合わせ（見せるだけ）
+                rn = _PH.record_notes(_hist, _models, [c.unit for c, _a in self._cand]) if _PH is not None else {}
+                if rn.get("外れたのに実績"):
+                    self.lbl_need.setText(self.lbl_need.text() + "\n黄: 表では使えない事になっているが、同じ型式を回した実績がある号機: "
+                                          + "・".join(f"{u}号機" for u in rn["外れたのに実績"]) + "（表が間違っているかもしれません。選べるのは、いまの一覧の号機だけです）")
+                if rn.get("初めて"):
+                    self.lbl_need.setText(self.lbl_need.text() + "\nこの型式は、どの号機でも、まだ回した実績がありません（初めての組み合わせです）。")
+            except Exception:                          # noqa: BLE001
+                pass
             # 号機（制御装置）はアプリが選ばない。つながっている機械は★を付けて先頭に出すだけで、選ぶのは人
             # （docs/はじめてモード_決めたやり方.md「機械に入れる」の順番の訂正・2026-11-25 利用者）。
             # 候補が1つだけのときも同じ（聞かずに選ばない）。人が前に選んだものは、候補にあれば引き継ぐ。

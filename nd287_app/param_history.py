@@ -230,6 +230,24 @@ def unit_record_text(entries, models, unit):
     return f"　［実績 同じ型式 {r['台数']}台（合格{r['強い']}）・最後 {last}］"
 
 
+def record_notes(entries, models, shown_units):
+    """号機の一覧の下に出す2つの知らせ（設計 案1）。見せるだけ（アプリは選ばない）。
+    戻り値 {"外れたのに実績": [号機...], "初めて": bool}。
+    外れたのに実績: 一覧（絞り込みの結果）に無いが、同じ型式を回した実績がある号機＝表のほうが間違っている疑い。
+    初めて: 一覧の号機が全部、同じ型式の実績なし（一覧が空のときは言わない）。"""
+    ms = [str(m).strip() for m in (models or []) if str(m or "").strip()]
+    if not ms:
+        return {"外れたのに実績": [], "初めて": False}
+    shown = {norm_unit(u) for u in shown_units}
+    done = {}
+    for e in entries:
+        if e.get("kind") == K_SUCCESS and str(e.get("model", "")).strip() == ms[0] and norm_unit(e.get("unit")):
+            done.setdefault(norm_unit(e["unit"]), 0)
+            done[norm_unit(e["unit"])] += 1
+    out = sorted((u for u in done if u not in shown), key=lambda x: (len(x), x))
+    return {"外れたのに実績": out, "初めて": bool(shown) and not any(u in done for u in shown)}
+
+
 _FIELDS = ("kind", "taken_at", "unit", "serial", "model", "seiban", "cnc_id", "what", "note", "machine_dir")
 
 

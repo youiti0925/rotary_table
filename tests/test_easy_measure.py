@@ -138,6 +138,23 @@ class TestRealScreens(unittest.TestCase):
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)   # 窓を今こわす（終わるときにまとめてこわすと落ちる）
         self.app.processEvents()
 
+    def test_link_band_is_seen_on_every_page(self):
+        d = self.dlg
+        d.link_note("準備が来ました")
+        for step in ("machine_in", "start1"):
+            d._enter(F.INDEX[step])
+            self.app.processEvents()
+            self.assertTrue(d.lbl_link.isVisibleTo(d), step)
+
+    def test_link_start_does_not_say_press_when_capture_failed(self):
+        d = self.dlg
+        d._enter(F.INDEX["start1"])
+        d._start_capture = lambda: None                     # 取込を始められなかった
+        d._hctx = lambda f=d._hctx: dict(f(), capturing=False)
+        self.assertEqual(d.link_start_requested(), "waiting")
+        self.assertIn("まだ押さない", d.lbl_link.text())
+        self.assertNotIn("押してください", d.lbl_link.text())
+
     def test_plan_before_measuring_counts_like_the_real_sequence(self):
         plan = self.w.easy_plan()
         self.assertEqual(plan["total"], sum(n for _l, n in plan["rows"]))

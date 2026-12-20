@@ -288,6 +288,15 @@ def graph_y_ranges(devs, tilt):
             common_y_range(devs, ("worm_cw", "worm_ccw")))
 
 
+def _adjacent_spec_of(win):
+    """隣接誤差の規格[秒]（型式の精度規格があればその値。無ければ統一規格）。窓が無い・読めない時は None＝統一規格。
+    2026-12-21 家PCの試し: 型式の隣接規格8秒でも、隣接最大の印が統一規格(10秒)で色を決めていた。"""
+    try:
+        return win.adjacent_limit()
+    except Exception:
+        return None
+
+
 def mark_adjacent_peak(plot, t, d, spec=None, with_label=True):
     """系列(t,d)の「隣接誤差が最大の点」にひし形マーク＋値ラベルを付ける。
 
@@ -13675,7 +13684,7 @@ class AnalysisDialog(QtWidgets.QDialog):
                     target = (self.single_plot_wheel if key.startswith("wheel")
                               else self.single_plot_worm)
                     target.plot(ser[0], ser[1], **style)
-                    mark_adjacent_peak(target, ser[0], ser[1])  # 隣接最大の位置を表示
+                    mark_adjacent_peak(target, ser[0], ser[1], spec=_adjacent_spec_of(win))  # 隣接最大の位置を表示（型式の隣接規格があればその値で赤）
                     pair = (SERIES_LABELS.get(key, key), colors.get(key, "#333"))
                     (wheel_leg if key.startswith("wheel") else worm_leg).append(pair)
             self.single_legend_wheel.setText(_legend_html(wheel_leg))
@@ -14495,7 +14504,7 @@ class GraphZoomDialog(QtWidgets.QDialog):
             if ser and ser[0]:
                 c.setData(ser[0], ser[1])
                 self._marks += mark_adjacent_peak(self.wheel if key.startswith("wheel") else self.worm,
-                                                  ser[0], ser[1])          # 隣接最大の位置を表示
+                                                  ser[0], ser[1], spec=_adjacent_spec_of(win))  # 隣接最大の位置を表示
             else:
                 c.setData([], [])
         self.worm_box.setVisible(not win.is_tilt() or any(devs.get(k) and devs[k][0]
@@ -20305,7 +20314,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if not ser or len(ser[0]) < 3:
                 continue
             plot = self.plot_wheel if key.startswith("wheel") else self.plot_worm
-            for it in mark_adjacent_peak(plot, ser[0], ser[1], with_label=False):
+            for it in mark_adjacent_peak(plot, ser[0], ser[1], spec=_adjacent_spec_of(self), with_label=False):
                 self._adj_items.append((plot, it))
 
     def _update_main_markers(self, devs):
@@ -20521,18 +20530,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 d = np.asarray(devs[key][1], dtype=float)
                 series.append((_tn(SERIES_LABELS[key]), f'{pp(d):.1f}"', f'{single(d):.1f}"',
                                f'{adjacent(d):.1f}"', f'{slope(d):+.1f}"'))
-            groups.append((glabel, slope_limit, specs, series))
+            groups.append((glabel, slope_limit, specs, series, self._spec_limit(grp, "pp")))
 
         # 指標の並び: 0=精度PP, 1=単一, 2=隣接, 3=傾き。規格の上限（傾きはグループ毎）
         fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
 
         def build(idx_a, idx_b, extra=None):
             rows = []
-            for glabel, slope_limit, specs, series in groups:
+            for glabel, slope_limit, specs, series, pp_limit in groups:
                 rows.append(([f"規格（{glabel}）", specs[idx_a], specs[idx_b]],
                              True, None, [None, None, None]))
-                lim_a = slope_limit if idx_a == 3 else fixed_limit[idx_a]
-                lim_b = slope_limit if idx_b == 3 else fixed_limit[idx_b]
+                # 精度PPは型式の精度規格（ホイールの割出精度／傾斜角精度）があればその値で赤（2026-12-21 家PCの試し）
+                lims = {**fixed_limit, 0: pp_limit, 3: slope_limit}
+                lim_a, lim_b = lims[idx_a], lims[idx_b]
                 for s in series:
                     rows.append(([s[0], s[1 + idx_a], s[1 + idx_b]],
                                  False, None, [None, lim_a, lim_b]))
@@ -20583,7 +20593,10 @@ class MainWindow(QtWidgets.QMainWindow):
             extra.append(("― 任意誤差（精度=H+W・保存と同じ）―", self.tilt_accuracy_rows()))
             # センタハイト（テコ式）用: 0°をCWで寄せた所からの、±90°の量（CWの行だけ）
             extra.append(("― センタハイト用 ±90° ―", tilt_center.result_rows(self.data)))
-        srows = accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary)
+        # 分割+再現は再現の結果も渡す（検査アプリへ送る行と同じにする。2026-12-21 家PCの試し: 画面にだけ再現精度が出なかった）
+        rsum = (repeatability_summary(self.rep_points, self.rep_data)
+                if self.is_combined() and self.rep_data else None)
+        srows = accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary, rsum=rsum)
         if srows:
             extra.append(("― 型式の精度規格 ―", srows))
         self._render_accuracy_tables(devs, extra=extra)

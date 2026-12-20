@@ -39,7 +39,12 @@ def tearDownModule():
 
 
 class SlowClient(DirectClient):
+    hold = None          # threading.Event。入っていて未セットの間は、どの命令もここで待つ（書き戻しの作業糸の動き出しを、試験が決める。
+                         # 以前は 0.25 秒の寝だけで、全試験を並べて流して機械が忙しいとき、閉じる前に糸が1件書いてしまい落ちた）
+
     def call(self, cmd, args=None, timeout=None, on_event=None):
+        if self.hold is not None:
+            self.hold.wait(10)
         if cmd == "param_write":
             time.sleep(0.25)
         return super().call(cmd, args, timeout, on_event)
@@ -391,8 +396,11 @@ class TestCloseWhileUndoing(WriteDialogBase):
 
     def test_closing_before_anything_was_restored_does_not_close_silently(self):
         d = self.start()
+        import threading
+        self.client.hold = threading.Event()                       # 閉じる操作が済むまで、書き戻しの糸を止めておく（動き出しの早い遅いで結果が変わらないように）
         d.b_undo.click()
         d.reject()                                                 # まだ1件も戻していない
+        self.client.hold.set()
         self.wait(d)
         for _ in range(5):
             self.app.processEvents()

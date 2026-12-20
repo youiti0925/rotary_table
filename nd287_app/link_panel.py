@@ -8,12 +8,15 @@ YouTube の小さい画面のように、画面の右下に浮かぶ小さな窓
 """
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .link_state import LinkState
+from .link_state import LinkState, STAGE_LABEL
 
 
 class LinkPanel(QtWidgets.QFrame):
     picked = QtCore.Signal(int, str)       # (何回目の測り直し, 選んだ不良内容)
     ui_command = QtCore.Signal(str)        # "complete"（測定完了）/ "next"（次へ）: 製品検査で同じボタンを押したのと同じ
+    align = QtCore.Signal(str)             # "product"（製品検査をこちらに合わせる）/ "here"（こちらを製品検査に合わせる）
+    stale_answer = QtCore.Signal(object, bool)   # (アプリを開く前に来た指令, 動かすか)
+    abort_req = QtCore.Signal()            # 「測定中止」（通常画面の中止と同じ）
 
     def __init__(self, parent=None, now=None):
         super().__init__(parent, QtCore.Qt.Tool | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.FramelessWindowHint)
@@ -63,8 +66,16 @@ class LinkPanel(QtWidgets.QFrame):
             b.setMinimumHeight(32)
         self.b_complete.clicked.connect(lambda: self._ui("complete"))
         self.b_next.clicked.connect(lambda: self._ui("next"))
+        # 測っている間だけ出す「測定中止」（2026-12-20 清水さん「測定失敗して最初からだったらどうする？」→「修正作業で残す」）
+        self.b_abort = QtWidgets.QPushButton("⏹ 測定中止")
+        self.b_abort.setToolTip("取込を中止します（通常画面の中止と同じ。測った値は消えます）。製品検査では、やり直しを修正作業として残します")
+        f3 = self.b_abort.font(); f3.setBold(True); self.b_abort.setFont(f3)
+        self.b_abort.setMinimumHeight(32)
+        self.b_abort.setStyleSheet("QPushButton{background:#fee2e2;border:1px solid #f87171;color:#991b1b;}")
+        self.b_abort.clicked.connect(self._abort_clicked)
         row.addWidget(self.b_complete, 1)
         row.addWidget(self.b_next, 1)
+        row.addWidget(self.b_abort, 1)
         self.ui_row = QtWidgets.QWidget()
         self.ui_row.setLayout(row)
         lay.addWidget(self.ui_row)
@@ -72,6 +83,34 @@ class LinkPanel(QtWidgets.QFrame):
         self.lbl_msg.setWordWrap(True)
         self.lbl_msg.setStyleSheet("color:#92400e;")
         lay.addWidget(self.lbl_msg)
+        # 製品検査とこの PC の段が食い違った時だけ出す行（2026-12-20 片方だけ進んだ時に揃え直す）
+        self.mis_box = QtWidgets.QWidget()
+        ml = QtWidgets.QVBoxLayout(self.mis_box)
+        ml.setContentsMargins(0, 2, 0, 0)
+        ml.setSpacing(3)
+        self.lbl_mis = QtWidgets.QLabel("")
+        self.lbl_mis.setWordWrap(True)
+        self.lbl_mis.setStyleSheet("color:#9a3412;font-weight:bold;")
+        ml.addWidget(self.lbl_mis)
+        mrow = QtWidgets.QHBoxLayout()
+        mrow.setSpacing(6)
+        self.b_align_product = QtWidgets.QPushButton("製品検査をこちらに合わせる")
+        self.b_align_product.clicked.connect(lambda: self.align.emit("product"))
+        self.b_align_here = QtWidgets.QPushButton("こちらを製品検査に合わせる")
+        self.b_align_here.clicked.connect(lambda: self.align.emit("here"))
+        mrow.addWidget(self.b_align_product, 1)
+        mrow.addWidget(self.b_align_here, 1)
+        ml.addLayout(mrow)
+        lay.addWidget(self.mis_box)
+        self.mis_box.hide()
+        # アプリを開く前に来た指令（準備・測定開始）。古いまま機械を動かさないよう、人に聞く
+        self.stale_box = QtWidgets.QWidget()
+        self.stale_lay = QtWidgets.QVBoxLayout(self.stale_box)
+        self.stale_lay.setContentsMargins(0, 2, 0, 0)
+        self.stale_lay.setSpacing(3)
+        lay.addWidget(self.stale_box)
+        self.stale_box.hide()
+        self._stale = []
         self.body = QtWidgets.QWidget()
         bl = QtWidgets.QVBoxLayout(self.body)
         bl.setContentsMargins(0, 0, 0, 0)
@@ -109,10 +148,12 @@ class LinkPanel(QtWidgets.QFrame):
     def _show(self):
         if not self.isVisible():
             self.show()
-        self.adjustSize()
         if not self._placed:
+            self.adjustSize()
             self._place_corner()
             self._placed = True
+        else:
+            self._fit()
         self.raise_()
 
     def _place_corner(self):
@@ -135,6 +176,8 @@ class LinkPanel(QtWidgets.QFrame):
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
+        if self._drag is not None:
+            self.move(*self._clamped(self.x(), self.y()))   # ドラッグで画面の外へ出しきらない
         self._drag = None
         super().mouseReleaseEvent(e)
 
@@ -144,10 +187,85 @@ class LinkPanel(QtWidgets.QFrame):
         self.refresh()
         self._show()
 
-    def on_capturing(self, work_id):
-        self.state.capturing(work_id)
+    def on_capturing(self, work_id, cmd=None):
+        self.state.capturing(work_id, cmd)
         self.refresh()
         self._show()
+
+    def on_product_stage(self, cmd):
+        """製品検査で段の工程が始まった（制御装置用意・治具設置・結果確認など）。"""
+        self.state.set_product_stage(cmd)
+        self.refresh()
+        self._show()
+
+    def on_local_stage(self, stage):
+        self.state.set_own_stage(stage)
+        self.refresh()
+
+    def on_product_remeasure(self, work_id, rnd):
+        self.state.product_remeasure(work_id, rnd)
+        self.refresh()
+        self._show()
+
+    def _abort_clicked(self):
+        if QtWidgets.QMessageBox.question(self, "測定中止", "取込を中止しますか？\n測った値は消えます。製品検査では、やり直しを修正作業として残します。",
+                                          QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No) == QtWidgets.QMessageBox.Yes:
+            self.abort_req.emit()
+
+    def on_abort(self, rnd, options):
+        if not self.state.work_id:
+            return
+        self.state.abort(rnd, options)
+        self._build_reasons()
+        if self._folded:
+            self.toggle_fold()
+        self.refresh()
+        self._show()
+
+    def set_options(self, options):
+        self._options = list(options or [])
+
+    def on_stale(self, command):
+        """アプリを開く前に来た指令を並べる。押すまで何もしない。"""
+        self._stale.append(command)
+        self._build_stale()
+        self.refresh()
+        self._show()
+
+    def _build_stale(self):
+        while self.stale_lay.count():
+            it = self.stale_lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+            elif it.layout() is not None:
+                lw = it.layout()
+                while lw.count():
+                    x = lw.takeAt(0).widget()
+                    if x is not None:
+                        x.deleteLater()
+        for c in self._stale:
+            what = "準備" if c.get("type") == "prepare" else ("測り直し" if c.get("remeasure") else "測定開始")
+            who = "・".join(x for x in (str(c.get("lotLabel") or ""), str(c.get("machine") or ""), str(c.get("stepTitle") or "")) if x)
+            lbl = QtWidgets.QLabel(f"アプリを開く前に来た指令: {what}（{who or c.get('workId') or ''}）")
+            lbl.setWordWrap(True)
+            lbl.setStyleSheet("color:#7c2d12;")
+            self.stale_lay.addWidget(lbl)
+            row = QtWidgets.QHBoxLayout()
+            b_run = QtWidgets.QPushButton("今うごかす" if c.get("type") == "start_capture" else "今入れる")
+            b_run.clicked.connect(lambda _=False, cc=c: self._stale_pick(cc, True))
+            b_skip = QtWidgets.QPushButton("うごかさない")
+            b_skip.clicked.connect(lambda _=False, cc=c: self._stale_pick(cc, False))
+            row.addWidget(b_run, 1)
+            row.addWidget(b_skip, 1)
+            self.stale_lay.addLayout(row)
+        self.stale_box.setVisible(bool(self._stale))
+
+    def _stale_pick(self, command, run):
+        self._stale = [c for c in self._stale if c is not command]
+        self._build_stale()
+        self.refresh()
+        self.stale_answer.emit(command, run)
 
     def on_done(self, judgement, rnd=0):
         if not self.state.work_id:
@@ -161,6 +279,13 @@ class LinkPanel(QtWidgets.QFrame):
             return
         before = self.state.insp
         self.state.set_inspection(doc)
+        if self.state.reason_wait(getattr(self, "_options", [])):
+            self._build_reasons()          # 製品検査で理由が空の回: ここでも選べるように出す
+            if self._folded:
+                self.toggle_fold()
+            self.refresh()
+            self._show()
+            return
         if self.state.insp != before:
             self.refresh()
 
@@ -192,20 +317,65 @@ class LinkPanel(QtWidgets.QFrame):
         self.lbl_insp.setText("\n".join(lines))
         self.lbl_insp.setVisible(bool(lines) and not self._folded)
         has = st.insp is not None
-        self.ui_row.setVisible(has and not self._folded)
-        self.b_complete.setEnabled(has and bool((st.insp or {}).get("current")))
-        self.b_next.setEnabled(has and bool((st.insp or {}).get("current")))
+        measuring = st.phase == "測定中"
+        self.ui_row.setVisible((has or measuring) and not self._folded)
+        self.b_abort.setVisible(measuring)
+        self.b_complete.setVisible(has)
+        self.b_next.setVisible(has)
+        ok = st.ui_allowed()
+        self.b_complete.setEnabled(ok)
+        self.b_next.setEnabled(ok)
+        tip = "" if ok or not has else "測っている間は押せません。測り終わってから押してください"
+        self.b_complete.setToolTip(tip or "製品検査の今の作業を完了にします（製品検査の画面で完了を押したのと同じ）")
+        self.b_next.setToolTip(tip or "今の作業を完了にして、次の作業を始めます（製品検査の音声の「次」と同じ決まり）")
         msg = (st.insp or {}).get("lastMsg") or ""
         if msg:
             self.lbl_msg.setText(msg)
         self.lbl_msg.setVisible(bool(self.lbl_msg.text()) and not self._folded)
+        mis = st.mismatch()
+        if mis:
+            self.lbl_mis.setText(f"段がずれています: 製品検査は「{STAGE_LABEL.get(mis[0], mis[0])}」、こちらは「{STAGE_LABEL.get(mis[1], mis[1])}」")
+            self.b_align_here.setVisible(bool(self._has_easy()))
+        self.mis_box.setVisible(bool(mis) and not self._folded)
+        self.stale_box.setVisible(bool(self._stale) and not self._folded)
         asking = bool(st.ask)
-        was = self.body.isVisible()
         self.body.setVisible(asking and not self._folded)
-        if self.isVisible() and was != self.body.isVisible():
-            br = self.frameGeometry().bottomRight()       # 右下の角を動かさずに大きさを変える
-            self.adjustSize()
-            self.move(br.x() - self.width() + 1, br.y() - self.height() + 1)
+        if self.isVisible():
+            self._fit()
+
+    def _has_easy(self):
+        par = self.parentWidget()
+        return par is not None and par.__class__.__name__ == "EasyModeDialog"
+
+    def _screen_rect(self):
+        scr = self.screen() or QtGui.QGuiApplication.primaryScreen()
+        return scr.availableGeometry() if scr is not None else None
+
+    def _fit(self):
+        """中身に合わせて大きさを直し（たたむと小さく）、右下の角を保ったまま画面の中に収める。
+        2026-12-20 家PCの試し: 測り直しのボタンが増えると窓が画面の下にはみ出し、不良内容を選べなかった。"""
+        br = self.frameGeometry().bottomRight()
+        self.setMinimumSize(0, 0)
+        self.resize(self.sizeHint())
+        self.adjustSize()
+        x, y = br.x() - self.width() + 1, br.y() - self.height() + 1
+        self.move(*self._clamped(x, y))
+
+    def resizeEvent(self, e):
+        """中身があとから伸び縮みした時も、画面の外へ出さない（下の辺を画面の中に戻す）。"""
+        super().resizeEvent(e)
+        if self.isVisible() and self._drag is None:
+            nx, ny = self._clamped(self.x(), self.y())
+            if (nx, ny) != (self.x(), self.y()):
+                self.move(nx, ny)
+
+    def _clamped(self, x, y):
+        g = self._screen_rect()
+        if g is None:
+            return x, y
+        x = max(g.left(), min(x, g.right() - self.width() + 1))
+        y = max(g.top(), min(y, g.bottom() - self.height() + 1))
+        return x, y
 
     def _clear_reasons(self):
         while self.reason_grid.count():
@@ -223,7 +393,8 @@ class LinkPanel(QtWidgets.QFrame):
             self.lbl_ask.setText("")
         else:
             self.lbl_ask.setText("製品検査の不良内容の一覧を読めませんでした。製品検査の画面でえらんでください。")
-        cols = 3
+        g = self._screen_rect()
+        cols = 3 if (g is None or g.width() >= 900) else 2
         for i, o in enumerate(opts):
             b = QtWidgets.QPushButton(o + ("（おすすめ）" if o == ask.get("suggested") else ""))
             b.setProperty("reason", "1")

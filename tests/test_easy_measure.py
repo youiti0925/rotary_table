@@ -125,6 +125,37 @@ class TestRealScreens(unittest.TestCase):
         self.app.processEvents()
         self.dlg._start_flow("measure")
 
+    def test_link_stages_both_ways(self):
+        """2026-12-20 検査アプリと段で両方向: 頁に入ると段を本体へ知らせる。製品検査の段が来たら「その頁へ」を出し、押すとその段の頁へ。"""
+        from nd287_app import easy_flow, easy_mode
+        seen = []
+        self.w.easy_link_stage = lambda st: seen.append(st)
+        d = self.dlg
+        start = d.i
+        # 測る流れを先へ: 段のある頁に入るたびに知らせる
+        for _ in range(40):
+            j = easy_flow.next_index(d.i, d.st, d._all_ctx(), d.flow)
+            if j is None or easy_flow.link_stage_of(easy_mode.STEPS[j]["id"]) == "jig":
+                break
+            d.history.append(d.i)
+            d._enter(j)
+        self.app.processEvents()
+        self.assertTrue(seen, "段のある頁に入っても知らせていない")
+        cur = d.link_current_stage()
+        self.assertNotEqual(cur, "jig")
+        d.link_product_stage("jig", "2. 回転治具設置")
+        self.assertTrue(d.b_link_go.isVisibleTo(d), "製品検査の段の頁が先にあるのに「その頁へ」が出ない")
+        self.assertIn("回転治具設置", d.lbl_link.text())
+        d.b_link_go.click()
+        self.app.processEvents()
+        self.assertEqual(d.link_current_stage(), "jig")
+        self.assertFalse(d.b_link_go.isVisibleTo(d))
+        self.assertEqual(seen[-1], "jig")
+        # 今の頁と同じ段なら何もしない
+        d.link_note("")
+        d.link_product_stage("jig")
+        self.assertFalse(d.b_link_go.isVisibleTo(d))
+
     def tearDown(self):
         self.dlg._timer.stop()
         self.dlg.host_saved = True

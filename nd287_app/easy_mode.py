@@ -540,7 +540,19 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.lbl_link.setStyleSheet("background:#E6F4FF; color:#0B3D66; border:2px solid #1560D4; border-radius:10px;"
                                     " padding:6px 12px; font-size:14px; font-weight:700;")
         self.lbl_link.setVisible(False)
-        root.addWidget(self.lbl_link)
+        # 製品検査で別の段の工程が始まった時だけ出す「その頁へ」（押すかどうかは人が決める。勝手に頁を飛ばさない）
+        self.b_link_go = QtWidgets.QPushButton("")
+        self.b_link_go.setObjectName("link_go")
+        self.b_link_go.setStyleSheet("QPushButton{background:#1560D4;color:#FFFFFF;font-size:14px;font-weight:700;border:none;"
+                                     "border-radius:10px;padding:8px 14px;}QPushButton:hover{background:#0F4DB0;}")
+        self.b_link_go.setVisible(False)
+        self.b_link_go.clicked.connect(self._link_go)
+        self._link_go_to = None
+        link_row = QtWidgets.QHBoxLayout()
+        link_row.setSpacing(8)
+        link_row.addWidget(self.lbl_link, 1)
+        link_row.addWidget(self.b_link_go, 0)
+        root.addLayout(link_row)
         mid = QtWidgets.QHBoxLayout()
         mid.setSpacing(22)
         self.art = QtWidgets.QFrame()
@@ -983,6 +995,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self._start_capture()
         self._shown_key = None
         op_log.log("頁", f"{s['id']}（{s['title']}）　{op_log.machine_line(self.st)}")
+        self._link_page_entered(s["id"])
         self._render()
 
     def _auto_prepare_program(self):
@@ -1208,6 +1221,78 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         """検査アプリからの知らせを帯に出す（空なら消す）。頁は作り直さない（入れかけの欄を消さない）。"""
         self.lbl_link.setText(f"検査アプリ: {text}" if text else "")
         self.lbl_link.setVisible(bool(text))
+
+    def _link_page_entered(self, sid):
+        """頁に入った: その頁が製品検査のどの段かを本体へ知らせる（本体が検査アプリへ送る）。「その頁へ」はその段に着いたら消す。"""
+        stage = easy_flow.link_stage_of(sid)
+        if self._link_go_to and self._link_go_to[0] == stage:
+            self._link_go_to = None
+            self.b_link_go.setVisible(False)
+        if not stage:
+            return
+        try:
+            self.host.easy_link_stage(stage)
+        except Exception:
+            pass
+
+    def link_current_stage(self):
+        """今の頁の段（無ければ ""）。"""
+        return easy_flow.link_stage_of(STEPS[self.i]["id"]) if getattr(self, "i", None) is not None else ""
+
+    def _link_find_page(self, stage, allow_back=False):
+        """今の流れの先に、その段の頁があればその位置と流れ。センターハイトは別の流れ（center）なので、その最初の頁。"""
+        c = self._all_ctx()
+        if stage == "center" and self.flow != "center":
+            j = easy_flow.first_index(self.st, c, "center")
+            return (j, "center") if j is not None else (None, None)
+        j = self.i
+        for _ in range(len(STEPS)):
+            j = easy_flow.next_index(j, self.st, c, self.flow) if self.flow not in ("home",) else None
+            if j is None:
+                return None, None
+            if easy_flow.link_stage_of(STEPS[j]["id"]) == stage:
+                return j, self.flow
+        if allow_back and self.flow not in ("home",):          # 戻ってやり直す（中止して準備から）: 流れの最初から探す
+            j = easy_flow.first_index(self.st, c, self.flow)
+            while j is not None:
+                if easy_flow.link_stage_of(STEPS[j]["id"]) == stage:
+                    return j, self.flow
+                j = easy_flow.next_index(j, self.st, c, self.flow)
+        return None, None
+
+    def link_product_stage(self, stage, title="", allow_back=False):
+        """検査アプリで、ある段の工程が始まった。今の頁がその段なら何もしない。先にその段の頁があれば「その頁へ」を出す。"""
+        name = easy_flow.LINK_STAGE_LABEL.get(stage, stage)
+        if not stage or self.link_current_stage() == stage:
+            return
+        j, flow = self._link_find_page(stage, allow_back)
+        what = f"「{title}」" if title else f"「{name}」"
+        if j is None:
+            self.link_note(f"製品検査で{what}が始まりました。")
+            self._link_go_to = None
+            self.b_link_go.setVisible(False)
+            return
+        if allow_back:
+            self.link_note("置き方・プログラムの間違いで中止しました。準備からやり直すときは、右のボタンでその頁へ戻れます。")
+        else:
+            self.link_note(f"製品検査で{what}が始まりました。この画面で続けるときは、右のボタンでその頁へ進めます。")
+        self._link_go_to = (stage, j, flow)
+        self.b_link_go.setText(f"「{STEPS[j]['title']}」へ ▶")
+        self.b_link_go.setVisible(True)
+
+    def _link_go(self):
+        """「その頁へ」を押した: 人が決めて進む（途中の頁は飛ばす）。"""
+        go = self._link_go_to
+        self._link_go_to = None
+        self.b_link_go.setVisible(False)
+        if not go:
+            return
+        _stage, j, flow = go
+        if flow != self.flow:
+            self._start_flow(flow)
+            return
+        self.history.append(self.i)
+        self._enter(j)
 
     def link_start_requested(self):
         """検査アプリで測定の工程が始まった。今どこにいるかで、知らせの言い方を変える。戻り値 'capturing' / 'waiting'。"""

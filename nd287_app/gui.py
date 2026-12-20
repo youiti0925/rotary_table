@@ -16002,6 +16002,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.link_panel = None         # 検査アプリ連動の小さな窓（指令を受ける時だけ作る）
         self._handled_commands = set()
         self._cmd_poll_busy = False    # 指令ポーリングの多重起動防止（二重実行対策）
+        self._cmd_first_poll = True    # 起動して最初に読めた指令＝アプリを閉じていた間に来た物（古い指令は人に聞いてから動かす）
+        self._link_stage = ""          # この PC が今いる段（製品検査へ知らせた物）。controller/jig/program/measure/result/center
+        self._link_stage_wid = ""
+        self._link_stage_at = 0.0
         if (self.settings.get("webapp_commands_enabled")
                 and str(self.settings.get("webapp_station") or "").strip()):
             self.cmd_bus = make_web_sync(           # 社内サーバー or Firebase（webapp_backend）
@@ -16018,6 +16022,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.link_panel = LinkPanel(self)
             self.link_panel.picked.connect(self._on_link_reason_picked)
             self.link_panel.ui_command.connect(self._on_link_ui_command)
+            self.link_panel.align.connect(self._on_link_align)
+            self.link_panel.abort_req.connect(self.cancel)
+            self.link_panel.stale_answer.connect(self._on_link_stale_answer)
             self._link_insp = None             # 製品検査の rotaryStatus（後ろで読んだ物）
             self._link_insp_busy = False
             self.link_timer = QtCore.QTimer(self)
@@ -16047,13 +16054,16 @@ class MainWindow(QtWidgets.QMainWindow):
                     docs = self.cmd_bus.list_documents(where={"station": station, "status": "pending"})
                 except Exception:
                     return
+                stale = self._cmd_first_poll
+                self._cmd_first_poll = False
                 for doc_id, fields in docs:
                     if (str(fields.get("station") or "") == station
                             and str(fields.get("status") or "") == "pending"
                             and doc_id not in self._handled_commands):
                         # 判定と同時に処理済みへ（判定→後で追加、の隙間を無くす）
                         self._handled_commands.add(doc_id)
-                        self._command_signal.emit({"id": doc_id, **fields})
+                        # アプリを閉じていた間に来た指令は印を付ける（すぐ動かさず、窓で「動かす／動かさない」を聞く。2026-12-20）
+                        self._command_signal.emit({"id": doc_id, **fields, **({"_stale": True} if stale else {})})
                 # 肥大化防止（statusはdoneに更新されるので古いIDは再実行されない）
                 if len(self._handled_commands) > 2000:
                     self._handled_commands.clear()
@@ -16066,16 +16076,115 @@ class MainWindow(QtWidgets.QMainWindow):
         """指令をGUIスレッドで実行する"""
         ctype = command.get("type")
         work_id = command.get("workId") or command.get("work_id")
+        if command.get("_stale") and ctype in ("prepare", "start_capture") and self.link_panel is not None:
+            # アプリを閉じていた間に来た準備・測定開始: 古いまま機械を動かさない。窓で人に聞く（_on_link_stale_answer）
+            self.link_panel.on_stale(command)
+            self.statusBar().showMessage("Webアプリ連動: アプリを開く前に来た指令があります。右下の窓で、動かすか決めてください")
+            return
         if ctype == "prepare":
             self.handle_prepare(command, work_id)
         elif ctype == "start_capture":
             self.handle_start_capture(command, work_id)
+        elif ctype == "stage":
+            self.handle_stage(command, work_id)
         # 処理済みにする＋必要なイベントを返す
         self._finish_command(command, work_id, ctype)
+
+    def _on_link_stale_answer(self, command, run):
+        """古い指令を「動かす」なら今動かす。「動かさない」なら済にする（skipped）。"""
+        cmd = {k: v for k, v in dict(command).items() if k != "_stale"}
+        if run:
+            self.on_command(cmd)
+            return
+        bus = self.cmd_bus
+        if bus is not None and cmd.get("id"):
+            threading.Thread(target=lambda: bus.update_fields(cmd["id"], {"status": "skipped"}), daemon=True).start()
+
+    def handle_stage(self, command, work_id):
+        """製品検査で、制御装置用意・治具設置・結果確認などの工程が始まった（2026-12-20）。窓と、はじめてモードの帯に出す。
+        はじめてモードは頁を勝手に飛ばさない（先にその段の頁があれば「その頁へ」を出し、人が押す）。"""
+        stage = str(command.get("stage") or "")
+        title = str(command.get("stepTitle") or "")
+        if self.link_panel is not None:
+            self.link_panel.on_product_stage(command)
+            if not self._link_options:
+                self._load_link_options()
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None:
+            try:
+                dlg.link_product_stage(stage, title)
+            except Exception:
+                pass
+        self.statusBar().showMessage(f"Webアプリ連動: 製品検査で「{title or easy_flow.LINK_STAGE_LABEL.get(stage, stage)}」が始まりました")
+
+    # ----- この PC の段を製品検査へ知らせる（はじめてモードの頁・通常画面の操作。2026-12-20） -----
+    def _link_wid(self):
+        p = self.link_panel
+        return self.active_work_id or (p.state.work_id if p is not None else None) or ""
+
+    def _link_local_stage(self, stage):
+        """この PC が段に入った: 製品検査へ知らせる（製品検査はその段の工程を始める）。同じ段は2回送らない。"""
+        if self.cmd_bus is None or self.link_panel is None or not stage:
+            return
+        wid = self._link_wid()
+        if not wid:
+            return                                  # 検査アプリから指令が来ていない（連動していない測定）
+        if stage == self._link_stage and wid == self._link_stage_wid:
+            return
+        import time as _t
+        self._link_stage, self._link_stage_wid, self._link_stage_at = stage, wid, _t.time()
+        self.push_event(wid, "stage", stage=stage)
+        self._write_link_state(wid, stage)
+        self.link_panel.on_local_stage(stage)
+        if not self._link_options:
+            self._load_link_options()
+
+    def _write_link_state(self, wid, stage):
+        """この PC の今の段（rotaryState/<ステーション>）。製品検査を開き直した時に、こちらが先なら合わせるのに使う。"""
+        bus = self.cmd_bus
+        station = str(self.settings.get("webapp_station") or "").strip()
+        if bus is None or not station:
+            return
+        import time as _t
+        doc = dict(station=station, workId=wid, stage=stage, updatedAtEpoch=int(_t.time() * 1000))
+
+        def work():
+            try:
+                bus.push_document(station, doc, collection="rotaryState")
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def easy_link_stage(self, stage):
+        """はじめてモードの頁に入った（easy_mode が呼ぶ）。"""
+        self._link_local_stage(stage)
+
+    def _on_link_align(self, which):
+        """窓の「合わせる」: 'product' = 製品検査をこちらの段に合わせる（もう一度知らせる）。'here' = こちらを製品検査の段へ（はじめてモードの「その頁へ」）。"""
+        p = self.link_panel
+        if p is None:
+            return
+        if which == "product":
+            wid = self._link_wid()
+            if wid and self._link_stage:
+                self.push_event(wid, "stage", stage=self._link_stage)
+                self._write_link_state(wid, self._link_stage)
+            return
+        dlg = getattr(self, "_easy_dlg", None)
+        st = (p.state.insp or {}).get("stage") or ""
+        if dlg is not None and st:
+            try:
+                dlg.link_product_stage(st, (p.state.insp or {}).get("current") or "")
+                dlg.raise_()
+            except Exception:
+                pass
 
     def handle_prepare(self, command, work_id):
         """準備: 前面化＋型式・機番・モードをセットしてマスタ自動適用、取込待ち"""
         self.active_work_id = work_id
+        self._link_round = 0
+        self._link_last_judgement = ""
         mode = command.get("mode")
         if mode in MODES:
             self.mode_combo.setCurrentText(mode)
@@ -16104,8 +16213,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self._load_link_options()
 
     def handle_start_capture(self, command, work_id):
-        """測定開始: 自動測定を起動（SwitchBot ON ならNCスタートも）"""
+        """測定開始: 自動測定を起動（SwitchBot ON ならNCスタートも）
+        remeasure=True は製品検査で修正作業（測り直し）を始めた時（2026-12-20）。何回目かは製品検査の数を続けて使う。"""
         self.active_work_id = work_id
+        self._link_round = int(command.get("round") or 0) if command.get("remeasure") else 0
+        self._link_last_judgement = ""
+        if command.get("remeasure") and self.link_panel is not None:
+            self.link_panel.on_product_remeasure(work_id, self._link_round)
         dlg = getattr(self, "_easy_dlg", None)
         if dlg is not None:
             # はじめてモード: 取込は「緑の起動ボタンを押す」の頁で始まる。手前の頁なら待つ。機械の起動は人が押す
@@ -16118,7 +16232,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if state == "capturing":
                 self.push_event(work_id, "capturing")
                 if self.link_panel is not None:
-                    self.link_panel.on_capturing(work_id)
+                    self.link_panel.on_capturing(work_id, command)
             self.statusBar().showMessage("Webアプリ連動: 測定開始（はじめてモード: "
                                          + ("取込中" if state == "capturing" else "測る頁まで進めると始まります") + "）")
             return
@@ -16132,7 +16246,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.auto_start()
         self.push_event(work_id, "capturing")
         if self.link_panel is not None:
-            self.link_panel.on_capturing(work_id)
+            self.link_panel.on_capturing(work_id, command)
         self.statusBar().showMessage("Webアプリ連動: 測定開始（自動測定）")
 
     def _finish_command(self, command, work_id, ctype):
@@ -16180,15 +16294,22 @@ class MainWindow(QtWidgets.QMainWindow):
         """測定完了をWebへ通知（時間取り終了のトリガ）。active_work_idがある時だけ"""
         if self.cmd_bus is None or not self.active_work_id:
             return
-        judgement = overall_judgement(self.collect_result_rows())
+        rows = self.collect_result_rows()
+        judgement = overall_judgement(rows)
+        rnd = int(getattr(self, "_link_round", 0) or 0)   # 何回目の測り終わりか（0=1回目・測り直しは1,2…。自動でも手でも数える）
+        # 値（画面の結果の表と同じ行）も送る。製品検査はその工程の検査記録に入れる（2026-12-20 「結果を検査アプリへ」）
+        values = [[str(a), str(b)] for a, b in (rows or [])]
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip(),
-                        round=(int(getattr(self, "auto_retries", 0) or 0)
-                               if getattr(self, "auto_mode", False) else 0))   # 何回目の測り終わりか（0=1回目・自動の測り直しは1,2…）
+                        machine=self.e_machine.text().strip(), round=rnd, values=values)
+        wid_done = self.active_work_id
+        self._link_last_judgement = judgement           # 次に手で取込を始めた時、測り直しかどうかを決める（_link_manual_remeasure_reason）
+        self._link_last_machine = self.e_machine.text().strip()
         if self.link_panel is not None:
-            self.link_panel.on_done(judgement, int(getattr(self, "auto_retries", 0) or 0) if getattr(self, "auto_mode", False) else 0)
+            self.link_panel.on_done(judgement, rnd)
         self.last_work_id = self.active_work_id     # このあとのセーブで、結果にどの台かを付ける（_link_extras）
         self.active_work_id = None
+        if wid_done and wid_done == self._link_stage_wid and not getattr(self, "_easy_dlg", None):
+            self._link_local_stage("result")         # 通常画面: 測り終わったら「測定結果を確認」の段（はじめてモードは結果の頁に入った時に知らせる）
 
     # ----- 型式マスタ -----
 
@@ -17911,6 +18032,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.auto_mode = False
         taken = self.seq.idx
+        self._link_abort()                  # 検査アプリと連動中なら「中止」を知らせる（製品検査はやり直しを修正作業にする）
         self.discard_measurement()
         self.statusBar().showMessage(f"取込を中止しました（{taken}点を捨てました）")
 
@@ -18215,10 +18337,57 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.active_work_id = wid                 # 測り終わりの notify_measurement_done で done をもう一度送る
         kind = "tilt" if str(reason or "").startswith("傾き") else ("precision" if str(reason or "").startswith("精度") else "")
-        rnd = int(getattr(self, "auto_retries", 0) or 0)
+        self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
+        rnd = self._link_round
         self.push_event(wid, "remeasure", reason=str(reason or ""), kind=kind, round=rnd)
         if self.link_panel is not None:
             self.link_panel.on_remeasure(rnd, kind, list(self._link_options or []))
+
+    def _link_abort(self):
+        """取込を中止した（通常画面の中止・はじめてモードで止めた・窓の測定中止は、どれもここを通る。2026-12-20）。
+        製品検査はその回を修正作業にし、なぜ中止したかを一覧から選ぶ（窓でも選べる）。測り終わりはまた同じ台へ返す。"""
+        wid = self.active_work_id
+        if self.cmd_bus is None or not wid:
+            return
+        self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
+        rnd = self._link_round
+        self.push_event(wid, "abort", round=rnd)
+        if self.link_panel is not None:
+            self.link_panel.on_abort(rnd, list(self._link_options or []))
+        self.statusBar().showMessage(f"検査アプリへ「測定中止」を送りました（{rnd}回目。やり直しは修正作業になります）")
+
+    def _link_own_measure_start(self):
+        """取込を始めた: 連動中の台（窓に出ている台・同じ機番）なら、測り終わりを返す相手にして「自動測定」の段を知らせる。"""
+        p = self.link_panel
+        if self.cmd_bus is None or p is None or not p.state.work_id:
+            return
+        if not self.active_work_id:
+            mach = self.e_machine.text().strip()
+            if p.state.machine and mach and mach != p.state.machine:
+                return                              # 別の台を測っている（連動していない測定）
+            self.active_work_id = p.state.work_id
+        if p.state.phase != "測定中":
+            p.on_capturing(self.active_work_id)     # 窓を「測定中」にする（測定中止が出る。測り直し・中止の後の取込開始も）
+        self._link_local_stage("measure")
+
+    def _link_manual_remeasure_reason(self):
+        """手で取込を始める時、それが検査アプリ連動の「測り直し」かを決める（2026-12-20）。
+        自動測定の測り直しは auto_after_complete が知らせるので、ここでは扱わない。
+        測り直しとするのは: 検査アプリ連動中・前の測り終わりがNG・同じ機番・まだ次の台の指令が来ていない時だけ。"""
+        if self.cmd_bus is None or getattr(self, "auto_mode", False) or getattr(self, "active_work_id", None):
+            return ""
+        if not getattr(self, "last_work_id", None) or getattr(self, "_link_last_judgement", "") != "NG":
+            return ""
+        if self.e_machine.text().strip() != getattr(self, "_link_last_machine", ""):
+            return ""                                   # 別の台を測る（測り直しではない）
+        try:
+            if not self.auto_tilt_ok():
+                return "傾きNG → 測り直し"
+            if not self.auto_precision_ok():
+                return "精度NG → 測り直し"
+        except Exception:
+            pass
+        return "NG → 測り直し"
 
     def _load_link_options(self):
         """製品検査の不良内容の一覧（settings/config の complaintOptions）を後ろで読む。読めなければ空のまま（作らない）。"""
@@ -18244,6 +18413,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if p is None:
             return
         if self._link_insp is not None:
+            p.set_options(self._link_options)
             p.on_inspection(self._link_insp)
         if not p.isVisible() or self._link_insp_busy or self.cmd_bus is None:
             return
@@ -18277,6 +18447,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if wid:
             self.push_event(wid, "remeasure_reason", reason=str(reason), round=int(rnd))
             self.statusBar().showMessage(f"検査アプリへ不良内容を送りました: {reason}（測り直し{rnd}回目）")
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None and "置き方" in str(reason or ""):
+            # 置き方・プログラムの間違いで中止: はじめてモードでは準備（測定アプリ用意）の頁へ戻れるようにする（押すかは人が決める）
+            try:
+                dlg.link_product_stage("program", "準備からやり直す", allow_back=True)
+            except Exception:
+                pass
 
     def update_legends(self):
         """凡例ラベルの内容をモードに合わせて更新（色はカーブと一致）。"""
@@ -18792,12 +18969,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_flow_skip.setVisible(bool(g["skip"]))
 
     def _flow_skip(self):
+        self._link_local_stage("program")
         self._flow_machine_done = True
         self._refresh_flow()
 
     def _flow_do(self):
         """帯のボタン。今ある機能を呼ぶだけ（新しい処理は作らない）。"""
         act = self._flow_action
+        if act in ("open_wizard", "focus"):
+            self._link_local_stage("program")       # 通常画面の①②（機械の準備・測定の準備）＝測定プログラムと測定アプリ用意
         if act == "open_wizard":
             self.show_param_dialog()
         elif act == "reconnect":
@@ -19780,8 +19960,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度やり直してください"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
+        link_re = self._link_manual_remeasure_reason()   # 前の測定がNGのまま、同じ台を手で測り直すか（はじめてモード・通常の取込開始）
         self._data_kind = None                  # これから測るデータは、いま選んでいる種類
         self.seq = self.build_sequence()
+        if link_re:
+            self._link_remeasure(link_re)       # 検査アプリへ「測り直し」を知らせる（修正作業に入る・不良内容を選ぶ窓が出る）
+        self._link_own_measure_start()          # 検査アプリの指令なしに、この PC で測り始めた時も「自動測定」の段を知らせる
         if self.is_repeat():
             self.rep_points = self.seq.points
             self.rep_data = self.seq.data
@@ -21553,6 +21737,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_tilt_center(self, data=None):
         """data: 使う傾斜分割の結果を渡すとき（はじめてモードの連続測定で、直前に測ったセミの結果）。無ければ画面の今の結果。"""
         from .tilt_center_ui import TiltCenterDialog
+        self._link_local_stage("center")            # 傾斜の中心の画面＝平均高さ・通りの差・軸心平行・センターハイト
         if data is None:
             data = self.data if (self.is_tilt() and self.data.get("wheel_cw")) else None
         # 傾斜の軸: 機械につないで決まっているときだけ初期値にする（決まっていなければ空）

@@ -58,3 +58,65 @@ class TInspection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLinkStages(unittest.TestCase):
+    """2026-12-20 製品検査と段で両方向に合わせる（窓の中身の決め方）。"""
+
+    def test_page_stage_map(self):
+        from nd287_app import easy_flow as f
+        self.assertEqual(f.link_stage_of("power"), "controller")
+        self.assertEqual(f.link_stage_of("ws_parallel"), "jig")
+        self.assertEqual(f.link_stage_of("machine_in"), "program")
+        self.assertEqual(f.link_stage_of("start1"), "measure")
+        self.assertEqual(f.link_stage_of("summary"), "result")
+        self.assertEqual(f.link_stage_of("ch_t1"), "center")
+        self.assertEqual(f.link_stage_of("home"), "")
+        self.assertEqual(f.link_stage_of("finish"), "")
+
+    def test_mismatch_only_after_product_read(self):
+        t = [100.0]
+        st = LinkState(now=lambda: t[0])
+        st.prepare({"workId": "L1_u0"})
+        st.set_own_stage("jig")
+        st.set_inspection({"lotId": "L1", "current": "1. 制御装置用意 #1", "stage": "controller", "workId": "L1_u0", "updatedAtEpoch": 99000})
+        self.assertIsNone(st.mismatch())            # 製品検査はまだこちらの知らせを読む前
+        st.set_inspection({"lotId": "L1", "current": "1. 制御装置用意 #1", "stage": "controller", "workId": "L1_u0", "updatedAtEpoch": 101000})
+        self.assertEqual(st.mismatch(), ("controller", "jig"))
+        st.set_inspection({"lotId": "L1", "stage": "jig", "workId": "L1_u0", "updatedAtEpoch": 102000})
+        self.assertIsNone(st.mismatch())
+        st.set_inspection({"lotId": "L1", "stage": "controller", "workId": "L1_u1", "updatedAtEpoch": 103000})
+        self.assertIsNone(st.mismatch())            # 製品検査は別の台を見ている
+
+    def test_product_stage_and_remeasure(self):
+        st = LinkState(now=lambda: 0.0)
+        st.set_product_stage({"workId": "L1_u0", "stage": "controller", "stepTitle": "1. 制御装置用意", "lotLabel": "TEST"})
+        self.assertIn("制御装置用意", st.status())
+        self.assertIn("1. 制御装置用意", st.headline())
+        st.product_remeasure("L1_u0", 2)
+        self.assertIn("測り直し 2回目", st.status())
+        self.assertIn("製品検査", st.status())
+        self.assertIsNone(st.ask)
+
+
+class TestLinkAbort(unittest.TestCase):
+    def test_abort_and_reason_wait(self):
+        st = LinkState(now=lambda: 0.0)
+        st.prepare({"workId": "L1_u0"})
+        opts = ["端面キズ", "測定失敗（置き方・プログラムの間違い）", "傾きNG再測定", "測定失敗（途中で止まった）"]
+        st.abort(1, opts)
+        self.assertEqual(st.ask["options"][:2], ["測定失敗（途中で止まった）", "測定失敗（置き方・プログラムの間違い）"])
+        self.assertIn("中止", st.status())
+        self.assertEqual(st.pick("測定失敗（途中で止まった）"), (1, "測定失敗（途中で止まった）"))
+        self.assertIn("理由: 測定失敗（途中で止まった）", st.status())
+        # 製品検査で理由が空の回(2回目)がある → 窓でも聞く。別の台・測定中は聞かない
+        st.set_inspection({"lotId": "L1", "reasonWait": {"workId": "L1_u0", "round": 2, "abort": False}})
+        self.assertTrue(st.reason_wait(opts))
+        self.assertEqual(st.ask["round"], 2)
+        self.assertIn("理由が空", st.status())
+        st.ask = None
+        st.phase = "測定中"
+        self.assertFalse(st.reason_wait(opts))
+        st.phase = "終わった"
+        st.set_inspection({"lotId": "L1", "reasonWait": {"workId": "L1_u1", "round": 2}})
+        self.assertFalse(st.reason_wait(opts))

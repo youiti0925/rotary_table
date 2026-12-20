@@ -321,6 +321,14 @@ class PbSync:
         except Exception as exc:  # 網の切れ・証明書など
             return False, f"送信失敗: {exc}"
 
+    def get_document(self, doc_id, collection=None):
+        """1件読む（中身の dict。無ければ None）。検査アプリの設定（settings/config の不良内容の一覧）を読むのに使う。"""
+        rec = self._find(collection or self.collection, doc_id)
+        if not rec:
+            return None
+        data = rec.get("data")
+        return data if isinstance(data, dict) else None
+
     def list_documents(self, collection=None, timeout=20.0, where=None):
         """[(doc_id, data)]。where={欄: 値} はサーバーで絞る（data の中の欄）。"""
         if not self.configured():

@@ -75,6 +75,7 @@ from . import easy_flow
 from .fanuc import FanucConfig, generate as generate_fanuc
 from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement
 from .pb_sync import make_web_sync
+from .link_panel import LinkPanel
 from . import controller_import
 from . import motor_rules
 from . import servo_req
@@ -15998,6 +15999,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # Webアプリ連動（時間取り→測定→時間取り終了）の指令監視
         self.active_work_id = None     # 現在処理中の作業ID（相関ID）
         self.cmd_bus = None
+        self.link_panel = None         # 検査アプリ連動の小さな窓（指令を受ける時だけ作る）
         self._handled_commands = set()
         self._cmd_poll_busy = False    # 指令ポーリングの多重起動防止（二重実行対策）
         if (self.settings.get("webapp_commands_enabled")
@@ -16011,6 +16013,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cmd_timer.start(max(interval, 1000))
             self.statusBar().showMessage(
                 f"Webアプリ連動 監視中（ステーション {self.settings.get('webapp_station')}）")
+            # 検査アプリ連動の小さな窓（YouTube の小さい画面のように右下に浮かぶ。指令が来た時だけ出る。2026-12-20）
+            self._link_options = []
+            self.link_panel = LinkPanel(self)
+            self.link_panel.picked.connect(self._on_link_reason_picked)
         from . import better_app
         better_app.attach(self)         # 結果を読む など（読むだけ。測定・保存・機械には触らない）
 
@@ -16087,6 +16093,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.raise_()
             self.activateWindow()
         self.statusBar().showMessage(f"Webアプリ連動: 準備（{label}）")
+        if self.link_panel is not None:
+            self.link_panel.on_prepare(command)
+            self._load_link_options()
 
     def handle_start_capture(self, command, work_id):
         """測定開始: 自動測定を起動（SwitchBot ON ならNCスタートも）"""
@@ -16102,6 +16111,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.statusBar().showMessage(f"Webアプリ連動: はじめてモードに伝えられませんでした: {e}")
             if state == "capturing":
                 self.push_event(work_id, "capturing")
+                if self.link_panel is not None:
+                    self.link_panel.on_capturing(work_id)
             self.statusBar().showMessage("Webアプリ連動: 測定開始（はじめてモード: "
                                          + ("取込中" if state == "capturing" else "測る頁まで進めると始まります") + "）")
             return
@@ -16114,6 +16125,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.auto_start()
         self.push_event(work_id, "capturing")
+        if self.link_panel is not None:
+            self.link_panel.on_capturing(work_id)
         self.statusBar().showMessage("Webアプリ連動: 測定開始（自動測定）")
 
     def _finish_command(self, command, work_id, ctype):
@@ -16166,6 +16179,8 @@ class MainWindow(QtWidgets.QMainWindow):
                         machine=self.e_machine.text().strip(),
                         round=(int(getattr(self, "auto_retries", 0) or 0)
                                if getattr(self, "auto_mode", False) else 0))   # 何回目の測り終わりか（0=1回目・自動の測り直しは1,2…）
+        if self.link_panel is not None:
+            self.link_panel.on_done(judgement, int(getattr(self, "auto_retries", 0) or 0) if getattr(self, "auto_mode", False) else 0)
         self.last_work_id = self.active_work_id     # このあとのセーブで、結果にどの台かを付ける（_link_extras）
         self.active_work_id = None
 
@@ -18194,8 +18209,35 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.active_work_id = wid                 # 測り終わりの notify_measurement_done で done をもう一度送る
         kind = "tilt" if str(reason or "").startswith("傾き") else ("precision" if str(reason or "").startswith("精度") else "")
-        self.push_event(wid, "remeasure", reason=str(reason or ""), kind=kind,
-                        round=int(getattr(self, "auto_retries", 0) or 0))
+        rnd = int(getattr(self, "auto_retries", 0) or 0)
+        self.push_event(wid, "remeasure", reason=str(reason or ""), kind=kind, round=rnd)
+        if self.link_panel is not None:
+            self.link_panel.on_remeasure(rnd, kind, list(self._link_options or []))
+
+    def _load_link_options(self):
+        """製品検査の不良内容の一覧（settings/config の complaintOptions）を後ろで読む。読めなければ空のまま（作らない）。"""
+        bus = self.cmd_bus
+        getter = getattr(bus, "get_document", None)
+        if getter is None:
+            return
+
+        def work():
+            try:
+                cfg = getter("config", collection="settings") or {}
+                opts = [str(o) for o in (cfg.get("complaintOptions") or []) if str(o or "").strip()]
+                if opts:
+                    self._link_options = opts
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_link_reason_picked(self, rnd, reason):
+        """小さな窓で不良内容を選んだ: 検査アプリへ返す（検査アプリはその回の修正に入れる）。"""
+        wid = (self.link_panel.state.work_id if self.link_panel is not None else None) or self.active_work_id or getattr(self, "last_work_id", None)
+        if wid:
+            self.push_event(wid, "remeasure_reason", reason=str(reason), round=int(rnd))
+            self.statusBar().showMessage(f"検査アプリへ不良内容を送りました: {reason}（測り直し{rnd}回目）")
 
     def update_legends(self):
         """凡例ラベルの内容をモードに合わせて更新（色はカーブと一致）。"""

@@ -84,7 +84,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         split.setSizes([300, 300])
         v.addWidget(split, 1)
         row = QtWidgets.QHBoxLayout()
-        for text, slot in (("場所を開く", self._open_folder), ("一覧をCSVに書き出す…", self._export),
+        for text, slot in (("場所を開く", self._open_folder), ("マスタとの食い違い…", self._master_notes), ("一覧をCSVに書き出す…", self._export),
                            ("パラメータをコピー", self._copy)):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(slot)
@@ -192,3 +192,23 @@ class ParamHistoryDialog(QtWidgets.QDialog):
     def _copy(self):
         QtWidgets.QApplication.clipboard().setText(
             "\n".join("\t".join(map(str, r)) for r in [self._pheads] + list(getattr(self, "_prows", []))))
+
+    def _master_notes(self):
+        """回した実績で読めた値と、制御装置マスタの食い違い・空欄（見せるだけ。マスタは書き換えない）。"""
+        from pathlib import Path
+        from . import controllers, settings as S
+        m = str(self.settings.get("controller_master_csv") or "")
+        path = Path(m) if Path(m).is_absolute() else S.app_dir() / m
+        try:
+            sug = H.master_suggestions(self.all, controllers.load_controllers(str(path)))
+        except Exception as e:                           # noqa: BLE001
+            QtWidgets.QMessageBox.information(self, "マスタとの食い違い", f"調べられませんでした: {e}")
+            return
+        if not sug:
+            QtWidgets.QMessageBox.information(self, "マスタとの食い違い", "実績で読めた値と、制御装置マスタの食い違い・空欄は見つかりませんでした。")
+            return
+        lines = [f"{s['号機']}号機 {s['項目']}: 実績 {s['実績']}／マスタ {s['マスタ'] or '（空欄）'}　〔{s['種類']}・{s['日時'][:10]}〕" for s in sug]
+        QtWidgets.QMessageBox.information(
+            self, "マスタとの食い違い",
+            "回した実績で機械から読めた値と、制御装置マスタの違いです（マスタは書き換えていません。直すときは、制御装置マスタの画面で人が直してください）。\n\n"
+            + "\n".join(lines[:30]) + ("\n…" if len(lines) > 30 else ""))

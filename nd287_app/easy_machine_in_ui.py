@@ -2606,8 +2606,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
-            try:
-                mark += _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
+            try:                                          # 実績は次の行に（1行だと右が切れた。会社PC 150%・2026-12-20）
+                rec = _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
+                if rec:
+                    mark += "\n　　" + rec.strip()
             except Exception:
                 pass
             it = QtWidgets.QListWidgetItem(f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}")
@@ -3205,12 +3207,25 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _list_box(self):
         rows = M.item_rows(self.job["items"])
+        cols, note = [], ""
+        try:                                              # 前に合格した時の値と並べる（見せるだけ。止めない。個体の値は比べない）
+            from . import param_history as _PH
+            model = next((str(p.get("model") or (p.get("meta") or {}).get("model") or "").strip() for p in self.products
+                          if p.get("model") or (p.get("meta") or {}).get("model")), "")
+            cols, note = _PH.last_good_columns(self.job["items"], _PH.list_entries(self.settings), model, self.unit)
+        except Exception:
+            cols, note = [], ""
+        color = {"red": "#b91c1c", "amber": "#92400e", "": "#5A6876"}
+        cols = cols if len(cols) == len(rows) else [("", "")] * len(rows)
         html = "<table cellspacing='4'>" + "".join(
-            f"<tr><td>{n}</td><td>{lb}</td><td align='right'>{o}</td><td>→</td><td><b>{v}</b></td></tr>" for n, lb, o, v in rows) + "</table>"
+            f"<tr><td>{n}</td><td>{lb}</td><td align='right'>{o}</td><td>→</td><td><b>{v}</b></td>"
+            f"<td style='color:{color.get(c[1], '#5A6876')}'>{c[0]}</td></tr>"
+            for (n, lb, o, v), c in zip(rows, cols)) + "</table>"
         sc = QtWidgets.QScrollArea()
         sc.setWidgetResizable(True)
         sc.setMaximumHeight(170)
-        lb = QtWidgets.QLabel(f"書く内容 {len(rows)} 件（番号・今→新）<br>" + html)
+        lb = QtWidgets.QLabel(f"書く内容 {len(rows)} 件（番号・今→新）" + (f"<br>{note}" if note else "") + "<br>" + html)
+        lb.setWordWrap(True)
         lb.setStyleSheet("font-size:13px; padding:6px;")
         sc.setWidget(lb)
         self.extra.addWidget(sc)

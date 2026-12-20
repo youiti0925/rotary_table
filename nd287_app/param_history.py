@@ -230,6 +230,24 @@ def unit_record_text(entries, models, unit):
     return f"　［実績 同じ型式 {r['台数']}台（合格{r['強い']}）・最後 {last}］"
 
 
+def record_notes(entries, models, shown_units):
+    """号機の一覧の下に出す2つの知らせ（設計 案1）。見せるだけ（アプリは選ばない）。
+    戻り値 {"外れたのに実績": [号機...], "初めて": bool}。
+    外れたのに実績: 一覧（絞り込みの結果）に無いが、同じ型式を回した実績がある号機＝表のほうが間違っている疑い。
+    初めて: 一覧の号機が全部、同じ型式の実績なし（一覧が空のときは言わない）。"""
+    ms = [str(m).strip() for m in (models or []) if str(m or "").strip()]
+    if not ms:
+        return {"外れたのに実績": [], "初めて": False}
+    shown = {norm_unit(u) for u in shown_units}
+    done = {}
+    for e in entries:
+        if e.get("kind") == K_SUCCESS and str(e.get("model", "")).strip() == ms[0] and norm_unit(e.get("unit")):
+            done.setdefault(norm_unit(e["unit"]), 0)
+            done[norm_unit(e["unit"])] += 1
+    out = sorted((u for u in done if u not in shown), key=lambda x: (len(x), x))
+    return {"外れたのに実績": out, "初めて": bool(shown) and not any(u in done for u in shown)}
+
+
 _FIELDS = ("kind", "taken_at", "unit", "serial", "model", "seiban", "cnc_id", "what", "note", "machine_dir")
 
 
@@ -350,3 +368,62 @@ def diff_with_last_good(planned, entry):
                 diff.append((k[0], k[1], v, prev[k]))
     red = [d for d in diff if d[0] in CRITICAL_NUMBERS]
     return {"違う": diff, "同じ": same, "赤": red}
+
+
+def last_good_columns(items, entries, model, unit=""):
+    """書く一覧 items（{"no","label","new"}）の各行に出す「前に合格した時の値」の文と、概要の1文。
+    戻り値 (行ごとの [(文, 色 '' / 'amber' / 'red')], 概要の文)。実績が無ければ (空の文のリスト, 無しの旨)。モデルが空なら ([], '')。
+    見せるだけ（止めない）。個体の値は比べない。通常画面（gui.FocasWriteDialog）と はじめてモードの両方がこの形を使えるようにした。"""
+    model = str(model or "").strip()
+    if not model:
+        return [], ""
+    entry, same = last_good(entries, model, unit=unit)
+    if entry is None:
+        return [("", "") for _ in items], f"前に合格した実績: 無し（{model} は、まだこのアプリで合格まで測った履歴がありません）"
+    planned = {(it["no"], it.get("label") or ""): it["new"] for it in items}
+    d = diff_with_last_good(planned, entry)
+    diffs = {(n, lab): old for n, lab, _new, old in d["違う"]}
+    prev = params_of(entry)
+    out = []
+    for it in items:
+        k = (it["no"], it.get("label") or "")
+        if it["no"] in INDIVIDUAL_NUMBERS:
+            out.append(("（1台ごとの値・比べません）", ""))
+        elif k in diffs:
+            out.append((f"違う: 前回 {diffs[k]}", "red" if it["no"] in CRITICAL_NUMBERS else "amber"))
+        elif k in prev:
+            out.append(("同じ", ""))
+        else:
+            out.append(("（前回の記録に無し）", ""))
+    who = f"{entry['taken_at'][:10]} {entry.get('serial') or ''} {entry.get('unit') or ''}" + ("" if same else "（別の号機の実績）")
+    red = f"　モーター番号・アンプ容量・原点の印が違います（{len(d['赤'])}件）" if d["赤"] else ""
+    return out, f"前に合格した時（{who}）と: 同じ {d['同じ']} 件・違う {len(d['違う'])} 件{red}（止めません。見て進んでください）"
+
+
+def master_suggestions(entries, controllers):
+    """制御装置マスタの空欄・食い違いを、回した実績（機械から読んだ値）で知らせる（案4。見せるだけ。黙って直さない）。
+    戻り値 [{"号機", "項目", "実績", "マスタ", "種類"('空欄'|'食い違い'), "日時"}]。号機ごとに最新の、最後まで読めた実績だけ使う。
+    実績1回だけで書き換えない（ここは出すだけ。入れるのは人）。"""
+    latest = {}
+    for e in entries:
+        if e.get("kind") != K_SUCCESS or not e.get("has_params"):
+            continue
+        u = norm_unit(e.get("unit"))
+        if u and ((e["taken_at"], e["folder"]) > (latest.get(u, {}).get("taken_at", ""), latest.get(u, {}).get("folder", ""))):
+            latest[u] = e
+    out = []
+    by_unit = {norm_unit(c.unit): c for c in controllers or []}
+    for u, e in sorted(latest.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        c = by_unit.get(u)
+        cnc = (e.get("info") or {}).get("cnc") or {}
+        if c is None:
+            continue
+        for item, got, have in (("サーボ", str(cnc.get("servo") or "").strip(), c.servo),
+                                ("版(ver)", str(cnc.get("version") or "").strip(), c.ver)):
+            if not got:
+                continue
+            if not have:
+                out.append({"号機": u, "項目": item, "実績": got, "マスタ": "", "種類": "空欄", "日時": e["taken_at"]})
+            elif have.replace(" ", "") != got.replace(" ", "") and got.replace(" ", "") not in have.replace(" ", ""):
+                out.append({"号機": u, "項目": item, "実績": got, "マスタ": have, "種類": "食い違い", "日時": e["taken_at"]})
+    return out

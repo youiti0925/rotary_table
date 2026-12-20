@@ -118,6 +118,48 @@ class T(unittest.TestCase):
         self.assertEqual(d["同じ"], 0)                                   # 個体の値は比べない
         self.assertEqual(H.diff_with_last_good({k: prev[k]}, e)["同じ"], 1)
 
+    def test_last_good_columns(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）")
+        es = self.entries()
+        prev = H.params_of(es[0])
+        k = next(k for k in prev if k[0] not in H.INDIVIDUAL_NUMBERS)
+        ik = next((k2 for k2 in prev if k2[0] in H.INDIVIDUAL_NUMBERS), None)
+        items = [{"no": k[0], "label": k[1], "new": prev[k]}, {"no": 99999, "label": "", "new": "1"}]
+        if ik:
+            items.append({"no": ik[0], "label": ik[1], "new": "1"})
+        cols, note = H.last_good_columns(items, es, "RTT-457", "23")
+        self.assertEqual(cols[0][0], "同じ")
+        self.assertEqual(cols[1][0], "（前回の記録に無し）")
+        if ik:
+            self.assertIn("比べません", cols[2][0])
+        self.assertIn("前に合格した時", note)
+        cols2, note2 = H.last_good_columns(items, es, "RTT-000", "23")
+        self.assertIn("実績: 無し", note2)
+        self.assertEqual(H.last_good_columns(items, es, "", "23"), ([], ""))
+
+    def test_master_suggestions(self):
+        from nd287_app.controllers import Controller
+        f = self.snap(judge_mark="pass")
+        import json
+        info = json.loads((f / H.INFO).read_text(encoding="utf-8"))
+        info["cnc"] = {"servo": "90J7 15.0", "version": "18.0"}
+        (f / H.INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        es = self.entries()
+        ctl = [Controller("23", cnc="31i-MA", ver="", servo=""), Controller("35", cnc="0i-F", ver="18.0", servo="90J7 15.0")]
+        sug = H.master_suggestions(es, ctl)
+        self.assertEqual({(s["項目"], s["種類"]) for s in sug}, {("サーボ", "空欄"), ("版(ver)", "空欄")})
+        ctl2 = [Controller("23", cnc="31i-MA", ver="12.0", servo="90J0 28.0")]
+        self.assertEqual({s["種類"] for s in H.master_suggestions(es, ctl2)}, {"食い違い"})
+        self.assertEqual(H.master_suggestions(es, [Controller("23", ver="18.0", servo="90J7 15.0")]), [])
+
+    def test_record_notes(self):
+        self.snap(judge_mark="pass")                                   # 23号機で RTT-457
+        es = self.entries()
+        self.assertEqual(H.record_notes(es, ["RTT-457"], ["31", "35"]), {"外れたのに実績": ["23"], "初めて": True})
+        self.assertEqual(H.record_notes(es, ["RTT-457"], ["23号機"]), {"外れたのに実績": [], "初めて": False})
+        self.assertEqual(H.record_notes(es, ["RTT-999"], ["31"]), {"外れたのに実績": [], "初めて": True})
+        self.assertEqual(H.record_notes(es, ["RTT-457"], []), {"外れたのに実績": ["23"], "初めて": False})
+
     def test_search_words_and_param_number(self):
         self.snap()
         self.snap(serial="Z999", seiban="50000001")

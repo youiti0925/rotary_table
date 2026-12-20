@@ -63,5 +63,79 @@ class TestAccuracySpec(unittest.TestCase):
         self.assertEqual(rows[0][1], 'NG 4.6"')
 
 
+# 品質規格の読み取りの表（精度規格_845・855.csv）と同じ形の行（2026-12-20 の表から抜き出し。出典は短くした）
+REAL = """型式,測り方,項目,許容値,出典,要確認
+'RTT-437,,傾斜角精度（傾斜）,±25,845-KQ-126-02 p1 845-KQ\\101～200\\845-KQ-126-02'RTT-437).pdf,
+RTT-143,,傾斜角精度（傾斜）,25,845-KQ-341-01 p1 845-KQ\\301～400\\845-KQ-341-01(RTT-143).pdf,
+RTT-143,,再現精度（傾斜）,4,845-KQ-341-01 p1 x.pdf,
+RTT-143,,再現精度（回転）,4,845-KQ-341-01 p1 x.pdf,
+RTT-143,,割出精度（回転）,20,845-KQ-341-01 p1 x.pdf,
+RTH-536,セミ,割出精度（回転）,35,845-KQ-027-03 p1 x.pdf,
+RTH-536,フル・スケール付き,割出精度（回転）,15,845-KQ-027-03 p1 x.pdf,
+RTH-536,セミ,再現精度（回転）,8,845-KQ-027-03 p1 x.pdf,
+"RTH-106,**",,割出精度（回転）,20,"845-KQ-244-01 p1 845-KQ\\201～300\\845-KQ-244-01 (RTH-106,＊＊).pdf",
+"RTH-106,AA",,割出精度（回転）,12,845-KQ-999-01 p1 x.pdf,
+RT-269,,割出精度（回転）,±7,845-KQ-099-02 p1 x.pdf,
+RTT-139,,傾斜角精度（傾斜）,30,845-KQ-307-02 p1 x.pdf,同じ型式に値が複数（条件・列: 0°~+90°）
+RTT-139,,傾斜角精度（傾斜）,40,845-KQ-307-02 p1 x.pdf,同じ型式に値が複数（条件・列: -30°~+90°）
+RCV-1000,,割出精度（回転）,10,845-KQ-224-01 p1 x.pdf,読み取りの自信が低い
+RCV-1000,,割出精度（回転）,10,845-KQ-224-02 p1 x.pdf,
+RTH-810,,割出精度（回転）,15,845-KQ-304-02 p1 x.pdf,
+RTH-810,,割出精度（回転）,25,845-KQ-003-04 p1 x.pdf,
+MDP-0001,,割出精度（回転）,,855-KQ-718-01 p1 x.pdf,許容値のマスが読めない
+"""
+
+
+class TestRealTableFormat(unittest.TestCase):
+    def setUp(self):
+        fd, self.path = tempfile.mkstemp(suffix=".csv")
+        with os.fdopen(fd, "w", encoding="utf-8-sig") as f:
+            f.write(REAL)
+        self.t = A.load(self.path)
+
+    def tearDown(self):
+        os.remove(self.path)
+
+    def test_axis_in_item(self):
+        rot = A.lookup(self.t, "RTT-143", tilt=False)
+        tilt = A.lookup(self.t, "RTT-143", tilt=True)
+        self.assertEqual(rot["割出精度"]["limit"], 20)
+        self.assertEqual(rot["再現精度"]["limit"], 4)
+        self.assertNotIn("傾斜角精度", rot)
+        self.assertEqual(tilt["傾斜角精度"]["limit"], 25)
+        self.assertNotIn("割出精度", tilt)
+        self.assertFalse(rot["割出精度"]["check"])
+        self.assertEqual(rot["割出精度"]["source"], "845-KQ-341-01 p1")
+
+    def test_plus_minus_is_reference(self):
+        r = A.lookup(self.t, "RT-269", tilt=False)["割出精度"]
+        self.assertTrue(r["check"])
+        rows = A.spec_rows({"割出精度": r}, tilt=False, summary={"wheel_cw": {"pp": 30.0}})
+        self.assertEqual(rows[0], ('精度規格 割出精度（型式の値 ±7"・±の当て方は未決）', '参考 30.0"'))
+        self.assertEqual(overall_judgement(rows + [["傾き", "OK"]]), "OK")
+        self.assertTrue(A.lookup(self.t, "RTT-437", tilt=True)["傾斜角精度"]["check"])   # 先頭の ' は無視
+
+    def test_semi_full_differ_is_reference(self):
+        spec = A.lookup(self.t, "RTH-536", tilt=False)
+        self.assertTrue(spec["割出精度"]["check"])
+        self.assertIn("値が複数", spec["割出精度"]["note"])
+        self.assertFalse(spec["再現精度"]["check"])          # セミの1行だけなら使う
+        self.assertEqual(A.adjacent_limit(spec, 10.0), 10.0)
+
+    def test_wildcard_model(self):
+        self.assertEqual(A.lookup(self.t, "RTH-106", tilt=False)["割出精度"]["limit"], 20)
+        self.assertEqual(A.lookup(self.t, "RTH-106,BB", tilt=False)["割出精度"]["limit"], 20)
+        self.assertEqual(A.lookup(self.t, "RTH-106,AA", tilt=False)["割出精度"]["limit"], 12)  # 型式そのものの行が先
+        self.assertEqual(A.lookup(self.t, "RTH-1060", tilt=False), {})
+
+    def test_duplicates(self):
+        self.assertTrue(A.lookup(self.t, "RTT-139", tilt=True)["傾斜角精度"]["check"])   # 全部要確認
+        r = A.lookup(self.t, "RCV-1000", tilt=False)["割出精度"]                       # 確かな方が1つで同じ値
+        self.assertFalse(r["check"])
+        self.assertEqual(r["limit"], 10)
+        self.assertTrue(A.lookup(self.t, "RTH-810", tilt=False)["割出精度"]["check"])  # 確かな値が2つで違う
+        self.assertEqual(A.lookup(self.t, "MDP-0001", tilt=False), {})                 # 値の無い行は読まない
+
+
 if __name__ == "__main__":
     unittest.main()

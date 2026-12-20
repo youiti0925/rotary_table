@@ -65,5 +65,32 @@ class TestLeftovers(unittest.TestCase):
         self.assertIn(FOLDER + "O160", self.c.machine.programs)
 
 
+    def test_selected_program_is_switched_before_delete(self):
+        """消すプログラムが選ばれていたら、先に別のプログラムを選んでから消す（2026-12-20 ゆうさん）。"""
+        items = O.app_leftovers(self.backup, folder=FOLDER, keep=[7900])
+        self.c.lib.sc["main_prog"] = 160
+        res = O.run_leftover_delete(self.c, items[:1], approved=True, folder=FOLDER, cnc_id=self.cid, prefer_select=7900)
+        self.assertTrue(res[0]["ok"], res)
+        self.assertEqual(self.c.lib.sc["main_prog"], 7900)
+        self.assertNotIn(FOLDER + "O160", self.c.machine.programs)
+
+    def test_not_deleted_when_cannot_switch(self):
+        items = O.app_leftovers(self.backup, folder=FOLDER, keep=[7900])
+        self.c.lib.sc["main_prog"] = 160
+        self.c.lib.sc["search_ignored"] = True
+        res = O.run_leftover_delete(self.c, items[:1], approved=True, folder=FOLDER, cnc_id=self.cid, prefer_select=7900)
+        self.assertFalse(res[0]["ok"], res)
+        self.assertIn(FOLDER + "O160", self.c.machine.programs)
+
+    def test_send_selects_main_program(self):
+        res = B.take_backup(self.c, self.tmp.name, {}, purpose="測定プログラム書込前")
+        r = O.run_programs_send(self.c, titled(7950, "ND287 X"), EOB, approved=True, folder=FOLDER, cnc_id=self.cid,
+                                backup_info=res.info)
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(r["select"]["ok"], r)
+        self.assertEqual(self.c.lib.sc["main_prog"], 7950)
+        self.assertTrue(any("選びました" in t for t in O.describe_program_send(r)))
+
+
 if __name__ == "__main__":
     unittest.main()

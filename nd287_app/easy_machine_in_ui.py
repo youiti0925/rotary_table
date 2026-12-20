@@ -454,6 +454,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._skip_for_full = False           # 書かないがフルクロ: 「決まったこと」のあと FSSB の頁へ
         self.prog_plan, self.prog_rd = None, None
         self.prog_results, self.prog_sent = {}, False
+        self.prog_select = None
         self._prog_tilt, self._prog_choice = None, None
         self.measure_tilt = None              # 2軸の製品で、今回測るのは傾斜か（True）回転か（False）。初めはどちらでもない（2026-12-12）
         self._prog_error = ""
@@ -3911,7 +3912,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
         def run(chosen, done):
             self._spawn(self._prog_client_work(
-                lambda c: M.prog_cleanup(c, self.settings, rd, chosen, host=host, port=port)), done)
+                lambda c: M.prog_cleanup(c, self.settings, rd, chosen, host=host, port=port,
+                                          prefer=(M.prog_numbers(self.prog_plan) or [None])[0])), done)
         dlg = LeftoverDialog(self, items, run)
         self._cleanup_dlg = dlg
         dlg.exec()
@@ -4044,6 +4046,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self._render()
                 return
             self.prog_results = {it["number"]: it for it in res["items"]}
+            self.prog_select = res.get("select")
             self._prog_log(res)
             sent_programs.record(self.settings, res, cnc_id=rd["cnc_id"], folder=rd["folder"], unit=self.unit,
                                  machine=(self.env.get("serial_fn") or (lambda: ""))(), host=host, port=port)
@@ -4203,6 +4206,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 else:
                     self._lab("入っていない、または読み戻しが違うものがあります。", RED)
                 self._btn("もう一度確かめる", self._prog_reread, "back")
+            sel = self.prog_select
+            if self.prog_results and sel:        # 送ったあと機械で選んだか（選べなかったことも黙らせない。2026-12-20）
+                self._lab(("" if sel["ok"] else "※選んでいません: ") + sel["text"],
+                          f"font-size:{self._fs(16)}px; font-weight:bold; color:" + ("#16864C;" if sel["ok"] else "#B02A20;"))
         if not self._prog_is_all_in():
             self._btn("プログラムは機械で用意する（送らない）", self._prog_skip, "fallback")
 

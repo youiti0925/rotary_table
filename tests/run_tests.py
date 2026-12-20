@@ -25,7 +25,7 @@ def run_one(path):
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(HERE), str(ROOT), env.get("PYTHONPATH", "")]))
     t0 = time.time()
-    p = subprocess.run([sys.executable, "-m", "unittest", f"tests.{path.stem}"],
+    p = subprocess.run([sys.executable, str(HERE / "_run_one.py"), f"tests.{path.stem}"],
                        cwd=ROOT, env=env, capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     return path.stem, p.returncode, time.time() - t0, p.stdout + p.stderr

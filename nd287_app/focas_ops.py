@@ -1399,6 +1399,67 @@ def compare_readback(sent, got):
     return "differs", f"違います（長さが違います: 送った {len(sent)}・読み戻し {len(got)}）"
 
 
+# ---- メインプログラムの選択（2026-12-20 ゆうさん「プログラム送ったら、自動で選択」「削除するときは、別のプログラム選択して消す」）
+# 選ぶだけ（cnc_search）。運転開始はしない。運転中・非常停止などのときはヘルパーが断る（断られても送りは成功のまま、理由を出す）。
+def main_program_number(client):
+    """いま選ばれている（メインの）プログラム番号。読めなければ None。"""
+    try:
+        return int((client.call("prog_number") or {}).get("main"))
+    except Exception:
+        return None
+
+
+def select_main(client, number):
+    """O番号を選ぶ。戻り (選べたか, 一言)。例外にしない。"""
+    try:
+        r = client.call("prog_select", {"number": int(number), "approved": True})
+    except Exception as e:
+        return False, f"O{int(number):04d} は選べませんでした: {getattr(e, 'message', e)}"
+    if r.get("selected"):
+        return True, f"O{int(number):04d} を選びました（前 O{(r.get('before') or {}).get('main')}）"
+    return False, f"O{int(number):04d} を選べていません（いま O{(r.get('after') or {}).get('main')}）。メモリ運転・プログラムの有無を見てください"
+
+
+def select_after_send(client, res, number):
+    """送りが済んだあと（書けた・読み戻しが合った・同じ中身で送らなかった）だけ、送ったメインを選ぶ。res に "select" を足す。"""
+    if number is None:
+        return res
+    bad = [it for it in res.get("items", [])
+           if not (it.get("skipped") and it.get("skip_reason") == "same") and not (it.get("written") and it.get("match") is not False)]
+    if bad or not res.get("items"):
+        res["select"] = {"ok": False, "number": int(number), "text": "送りが全部は済んでいないので、プログラムは選んでいません"}
+        return res
+    ok, text = select_main(client, number)
+    res["select"] = {"ok": ok, "number": int(number), "text": text}
+    return res
+
+
+def free_main_before_delete(client, folder, doomed, prefer=None):
+    """消すプログラム doomed（番号の集まり）の中に、いま選ばれているものがあれば、先に別のプログラムを選んで外す。
+    戻り (外せたか, 一言)。選ばれていなければ (True, "")。別に選べるものが無い・選べない・外れないときは (False, 理由)。
+    選ぶ先: prefer（送った新しいメイン）が機械にあればそれ、無ければ機械の一覧の中の、消さない番号の小さい方（O1〜8999）。"""
+    doomed = {int(n) for n in doomed}
+    cur = main_program_number(client)
+    if cur is None or cur not in doomed:
+        return True, ""
+    tree = client.call("prog_list", {"path": folder})
+    have = []
+    for p in tree.get("programs", []):
+        m = re.fullmatch(r"[Oo]0*(\d+)", p["name"])
+        if m:
+            have.append(int(m.group(1)))
+    cand = ([int(prefer)] if prefer is not None and int(prefer) in have and int(prefer) not in doomed else [])
+    cand += sorted(n for n in have if n not in doomed and 1 <= n < 9000 and n not in cand)
+    if not cand:
+        return False, f"O{cur:04d} は選ばれていますが、代わりに選べるプログラムが機械にありません"
+    ok, text = select_main(client, cand[0])
+    if not ok:
+        return False, f"O{cur:04d} は選ばれていて、別のプログラムに切り替えられませんでした（{text}）"
+    if main_program_number(client) in doomed:
+        return False, f"O{cur:04d} から別のプログラムへ切り替わりませんでした"
+    return True, f"消す前に O{cand[0]:04d} へ選び直しました（前 O{cur:04d}）"
+
+
 def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAULT_PROG_FOLDER,
                      cnc_id=None, backup_info=None, allowed=DEFAULT_ALLOWED_ALARMS, progress=None):
     """人が承認したあとに書く。approved が True でなければ何も書かない（WriteRefused）。
@@ -1423,6 +1484,13 @@ def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAU
         it = {"number": p["number"], "name": row["name"], "existed": row["exists"], "written": False,
               "deleted": False, "match": None, "match_text": "", "note": ""}
         items.append(it)
+        if row["exists"]:                              # 入れ替え＝同じ番号を消す。選ばれているなら先に別のプログラムを選ぶ
+            freed, why = free_main_before_delete(client, folder, [p["number"]])
+            if why:
+                it["note"] = why
+            if not freed:
+                it["note"] = "書きませんでした: " + why
+                return {"items": items, "ok": False, "folder": folder}
         try:
             res = client.call("prog_write", {
                 "folder": folder, "number": p["number"], "overwrite": bool(row["exists"]),
@@ -1494,7 +1562,7 @@ def app_leftovers(backup_folder, *, folder=DEFAULT_PROG_FOLDER, keep=()):
     return sorted(out, key=lambda x: x["number"])
 
 
-def run_leftover_delete(client, items, *, approved, folder=DEFAULT_PROG_FOLDER, cnc_id=None, progress=None):
+def run_leftover_delete(client, items, *, approved, folder=DEFAULT_PROG_FOLDER, cnc_id=None, progress=None, prefer_select=None):
     """選んだ古い測定プログラムを1本ずつ消す（人が承認したときだけ）。消す前にヘルパーが頭を読み直して、
     アプリが作ったものと確かめる。消したあと一覧を読み直して、無くなったことを確かめる。
     戻り値 [{"number","ok","text"}]。"""
@@ -1507,6 +1575,10 @@ def run_leftover_delete(client, items, *, approved, folder=DEFAULT_PROG_FOLDER, 
     for i, it in enumerate(items):
         if progress:
             progress(i, len(items), f"O{it['number']:04d} を消しています")
+        freed, why = free_main_before_delete(client, folder, [it["number"]], prefer=prefer_select)
+        if not freed:
+            out.append({"number": it["number"], "ok": False, "text": "消していません: " + why})
+            continue
         try:
             r = client.call("prog_delete_app", {"folder": folder, "number": int(it["number"]),
                                                 "comment": it.get("comment") or ""})
@@ -1518,7 +1590,7 @@ def run_leftover_delete(client, items, *, approved, folder=DEFAULT_PROG_FOLDER, 
             out.append({"number": it["number"], "ok": True, "text": "もう無くなっていました"})
         else:
             out.append({"number": it["number"], "ok": gone,
-                        "text": "消しました" if gone else "消したはずですが、まだ一覧にあります"})
+                        "text": ("消しました" if gone else "消したはずですが、まだ一覧にあります") + (("（" + why + "）") if why else "")})
     return out
 
 
@@ -1588,7 +1660,7 @@ SKIP_TEXT = {
 
 def run_programs_send(client, nc, eob, *, approved, overwrite_numbers=(), groups=(),
                       folder=DEFAULT_PROG_FOLDER, cnc_id=None, backup_info=None,
-                      allowed=DEFAULT_ALLOWED_ALARMS, progress=None):
+                      allowed=DEFAULT_ALLOWED_ALARMS, progress=None, select_number=None):
     """かんたん作成の段④用。複数本を順に送る。機械の中を確かめて（inspect_programs）から、
     同じ番号があれば、中身が同じなら送らず、違えば既定で飛ばす。入れ替えるのは overwrite_numbers の番号だけ
     （入れ替える前の古い方は、つないだときに取った控え＝機械のプログラム一覧ごとの控えに入っている）。
@@ -1626,7 +1698,10 @@ def run_programs_send(client, nc, eob, *, approved, overwrite_numbers=(), groups
                           "skip_reason": reason, "note": SKIP_TEXT.get(reason, "")})
         elif n in done:
             items.append(done[n])
-    return {"items": items, "ok": ok, "folder": folder, "skipped": skipped}
+    out = {"items": items, "ok": ok, "folder": folder, "skipped": skipped}
+    if ok:
+        select_after_send(client, out, select_number if select_number is not None else (progs[0]["number"] if progs else None))
+    return out
 
 
 def describe_program_send(res):
@@ -1639,6 +1714,9 @@ def describe_program_send(res):
             out.append(head + "・読み戻し: " + (it["match_text"] or "（未確認）"))
         else:
             out.append(f"{it['name']}: {it['note']}")
+    sel = res.get("select")
+    if sel:
+        out.append(("" if sel["ok"] else "※選んでいません: ") + sel["text"])
     return out
 
 

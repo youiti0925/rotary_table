@@ -585,6 +585,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                                   " padding:6px 12px; font-size:14px; font-weight:700;")
         self.lbl_rz.setVisible(False)
         right.addWidget(self.lbl_rz)
+        self.lbl_link = QtWidgets.QLabel("")              # 検査アプリ（親）から指示が来ているときだけ出す帯（2026-12-20）
+        self.lbl_link.setObjectName("link_band")
+        self.lbl_link.setWordWrap(True)
+        self.lbl_link.setStyleSheet("background:#E6F4FF; color:#0B3D66; border:2px solid #1560D4; border-radius:10px;"
+                                    " padding:6px 12px; font-size:14px; font-weight:700;")
+        self.lbl_link.setVisible(False)
+        right.addWidget(self.lbl_link)
         self.lbl_who = QtWidgets.QLabel("")
         self.lbl_who.setObjectName("who")
         self.lbl_who.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Fixed)
@@ -1190,6 +1197,30 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 return False
         h._axis_gate_pass_once = True                  # 取込開始で、もう一度機械へつながない（同じ機械へ2本つながない）
         return True
+
+    # ----- 検査アプリ（親）との連動（2026-12-20 ゆうさん「検査アプリが上・指示を出す方」） -----
+    # 準備: 型式・機番・測り方は本体の欄に入る（はじめてモードはそこを読む）。ここは帯で知らせるだけ。
+    # 開始: はじめてモードでは「緑の起動ボタンを押す」の頁に入ったときに取込が始まる（今までどおり）。
+    #       それより手前の頁なら待つ（帯で知らせる）。機械の起動ボタンは人が押す（スイッチボットは使わない）。
+    #   ⚠赤い知らせ（_notice）は使わない。_notice があると起動の自動の次へが止まる。
+
+    def link_note(self, text):
+        """検査アプリからの知らせを帯に出す（空なら消す）。頁は作り直さない（入れかけの欄を消さない）。"""
+        self.lbl_link.setText(f"検査アプリ: {text}" if text else "")
+        self.lbl_link.setVisible(bool(text))
+
+    def link_start_requested(self):
+        """検査アプリで測定の工程が始まった。今どこにいるかで、知らせの言い方を変える。戻り値 'capturing' / 'waiting'。"""
+        sid = STEPS[self.i]["id"]
+        if self._hctx().get("capturing"):
+            self.link_note("測定の工程が始まりました。いま測っています。")
+            return "capturing"
+        if sid == "start1":                              # 取込はこの頁に入ったときに始まる。始まっていなければもう一度
+            self._start_capture()
+            self.link_note("測定の工程が始まりました。緑の起動ボタンを押してください。")
+            return "capturing" if self._hctx().get("capturing") else "waiting"
+        self.link_note("測定の工程が始まりました。「緑の起動ボタンを押す」の頁まで進めてください。そこで取込が始まります。")
+        return "waiting"
 
     def _start_capture(self):
         """機械を動かす前に、PC の「取込」を始めておく（値を取りこぼさない。取込開始が先、起動があと）。"""

@@ -74,6 +74,7 @@ from . import fanuc
 from . import easy_flow
 from .fanuc import FanucConfig, generate as generate_fanuc
 from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement
+from .pb_sync import make_web_sync
 from . import controller_import
 from . import motor_rules
 from . import servo_req
@@ -6247,11 +6248,7 @@ class WebControllerImportDialog(QtWidgets.QDialog):
         fit_to_screen(self, 760, 620)
         v = QtWidgets.QVBoxLayout(self)
 
-        self.sync = FirestoreSync(
-            api_key=str(self.settings.get("webapp_api_key") or ""),
-            project_id=str(self.settings.get("webapp_project_id") or ""),
-            app_data_id=str(self.settings.get("webapp_data_id") or ""),
-        )
+        self.sync = make_web_sync(self.settings)     # 社内サーバー or Firebase（webapp_backend）
         if not self.sync.configured():
             v.addWidget(QtWidgets.QLabel(
                 "Web連携が未設定です。設定（webapp_api_key / webapp_project_id /\n"
@@ -16005,13 +16002,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._cmd_poll_busy = False    # 指令ポーリングの多重起動防止（二重実行対策）
         if (self.settings.get("webapp_commands_enabled")
                 and str(self.settings.get("webapp_station") or "").strip()):
-            self.cmd_bus = FirestoreSync(
-                api_key=str(self.settings.get("webapp_api_key") or ""),
-                project_id=str(self.settings.get("webapp_project_id") or ""),
-                app_data_id=str(self.settings.get("webapp_data_id") or ""),
-                collection=str(self.settings.get("webapp_command_collection")
-                               or "rotaryCommands"),
-            )
+            self.cmd_bus = make_web_sync(           # 社内サーバー or Firebase（webapp_backend）
+                self.settings,
+                str(self.settings.get("webapp_command_collection") or "rotaryCommands"))
             self.cmd_timer = QtCore.QTimer(self)
             self.cmd_timer.timeout.connect(self.poll_commands)
             interval = int(float(self.settings.get("webapp_command_poll_sec") or 3.0) * 1000)
@@ -16038,7 +16031,8 @@ class MainWindow(QtWidgets.QMainWindow):
         def work():
             try:
                 try:
-                    docs = self.cmd_bus.list_documents()
+                    # 自分のPC宛て・まだの指令だけを読む（社内サーバーはサーバーで絞る。Firebase は全部読んで下で絞る）
+                    docs = self.cmd_bus.list_documents(where={"station": station, "status": "pending"})
                 except Exception:
                     return
                 for doc_id, fields in docs:
@@ -16078,14 +16072,39 @@ class MainWindow(QtWidgets.QMainWindow):
         if command.get("machine"):
             self.e_machine.setText(str(command["machine"]))
         self.on_model_entered()  # マスタ自動適用
-        self.raise_()
-        self.activateWindow()
-        self.statusBar().showMessage(
-            f"Webアプリ連動: 準備（{command.get('machine', '')} / {command.get('model', '')}）")
+        label = f"{command.get('machine', '')} / {command.get('model', '')}"
+        if command.get("mode"):
+            label += f" / {command.get('mode')}"
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None:                      # はじめてモードを開いている: 本体の欄に入れたので、帯で知らせるだけ（本体を前に出さない）
+            try:
+                dlg.link_note(f"準備が来ました（{label}）。型式・機番・測り方は入っています。")
+                dlg.raise_()
+                dlg.activateWindow()
+            except Exception:
+                pass
+        else:
+            self.raise_()
+            self.activateWindow()
+        self.statusBar().showMessage(f"Webアプリ連動: 準備（{label}）")
 
     def handle_start_capture(self, command, work_id):
         """測定開始: 自動測定を起動（SwitchBot ON ならNCスタートも）"""
         self.active_work_id = work_id
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None:
+            # はじめてモード: 取込は「緑の起動ボタンを押す」の頁で始まる。手前の頁なら待つ。機械の起動は人が押す
+            #   （書く段・つなぐ段の途中で測定を始めない。2026-12-20）
+            try:
+                state = dlg.link_start_requested()
+            except Exception as e:
+                state = "waiting"
+                self.statusBar().showMessage(f"Webアプリ連動: はじめてモードに伝えられませんでした: {e}")
+            if state == "capturing":
+                self.push_event(work_id, "capturing")
+            self.statusBar().showMessage("Webアプリ連動: 測定開始（はじめてモード: "
+                                         + ("取込中" if state == "capturing" else "測る頁まで進めると始まります") + "）")
+            return
         missing = self.missing_required_fields()
         if missing:
             self.push_event(work_id, "error",
@@ -16145,6 +16164,7 @@ class MainWindow(QtWidgets.QMainWindow):
         judgement = overall_judgement(self.collect_result_rows())
         self.push_event(self.active_work_id, "done", judgement=judgement,
                         machine=self.e_machine.text().strip())
+        self.last_work_id = self.active_work_id     # このあとのセーブで、結果にどの台かを付ける（_link_extras）
         self.active_work_id = None
 
     # ----- 型式マスタ -----
@@ -18455,6 +18475,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tools_menu.addAction("はじめての手順を見る…",
                              lambda: HelpDialog(self, start_title="はじめての手順").exec())
         tools_menu.addAction("はじめてモード（初心者用）…", self.show_easy_mode)
+        tools_menu.addAction("検査アプリ（社内サーバー）にログイン…", self.login_inspection_server)
         self.act_flow = tools_menu.addAction("作業の案内を出す（上の帯）")
         self.act_flow.setCheckable(True)
         self.act_flow.setChecked(bool(self.settings.get("show_flow_guide", True)))
@@ -18739,11 +18760,44 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----- はじめてモード（初心者用。今の機能を呼ぶだけ。easy_mode.py） -----
 
+    def login_inspection_server(self):
+        """検査アプリ（社内サーバー CR0230）にこのPCでログインする。
+        社内サーバーの管理の道具が作る device-login.json を選ぶだけ。合言葉は覚えず、札だけ残す（pb_sync.py）。"""
+        from .pb_sync import PbSync, NotLoggedIn, PbError
+        sync = make_web_sync(self.settings)
+        if not isinstance(sync, PbSync):
+            QtWidgets.QMessageBox.information(self, "検査アプリにログイン",
+                                              "今の送り先は Firebase です（設定 webapp_backend）。ログインは要りません。")
+            return
+        state = "ログインしています" if sync.logged_in() else "まだログインしていません"
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, f"端末のログインのファイル（device-login.json）を選ぶ — 今は{state}",
+            "", "端末のログイン (*.json)")
+        if not path:
+            return
+        try:
+            sync.login_with_file(path)
+        except (PbError, NotLoggedIn, ValueError, OSError) as e:
+            QtWidgets.QMessageBox.warning(self, "検査アプリにログイン", f"ログインできませんでした。\n{e}")
+            return
+        except Exception as e:                       # 網の切れ・証明書
+            QtWidgets.QMessageBox.warning(self, "検査アプリにログイン",
+                                          f"社内サーバーにつながりませんでした（{sync.url}）。\n{e}")
+            return
+        QtWidgets.QMessageBox.information(self, "検査アプリにログイン",
+                                          "ログインしました。合言葉はこのPCに残していません。\n"
+                                          "選んだファイルは、もう要らなければ消してかまいません。")
+
     def show_easy_mode(self):
         from . import easy_mode, easy_machine
         poller = easy_machine.MachinePoller(self.settings)
         poller.start()
-        easy_mode.EasyModeDialog(self, poller).exec()
+        dlg = easy_mode.EasyModeDialog(self, poller)
+        self._easy_dlg = dlg                      # 検査アプリからの準備・開始を、はじめてモードへ回す（handle_prepare / handle_start_capture）
+        try:
+            dlg.exec()
+        finally:
+            self._easy_dlg = None
         self._refresh_flow()
 
     def easy_ctx(self):
@@ -18885,6 +18939,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.seq is None:
             raise RuntimeError(getattr(self, "_start_refused", "") or
                                "理由が分かりません。主画面の下の帯に出ている文を見てください")
+        if getattr(self, "active_work_id", None):          # 検査アプリから開始が来ていた: 取込が始まったと返す
+            self.push_event(self.active_work_id, "capturing")
 
     def easy_recent_state(self):
         """最近の作業に残す、いまの設定（型式・測り方・種類・軸）。"""
@@ -20758,16 +20814,41 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+    def _link_extras(self):
+        """検査アプリへ送る結果に足す欄（2026-12-20）。アプリが持っている値だけ。無い欄は入れない（作らない）。"""
+        out = {}
+        try:
+            seiban = str(getattr(getattr(self, "now", None), "seiban", "") or "").strip()
+            if seiban:
+                out["seiban"] = seiban                     # 受注伝票番号
+        except Exception:
+            pass
+        try:
+            for _s, item, value in list(self.work_rec.rows() or []):
+                if item in ("書いた号機", "号機（台帳で当たったもの）") and value:
+                    out["unit"] = str(value)                # 号機（つないだ制御装置）
+        except Exception:
+            pass
+        try:
+            out["axisKind"] = "傾斜" if self.is_tilt() else "回転"
+        except Exception:
+            pass
+        try:
+            kind = self.chosen_kind()
+            if kind:
+                out["kind"] = KR.label(kind)                # セミクロ・モーター／駆動装置／フルクロ
+        except Exception:
+            pass
+        wid = getattr(self, "active_work_id", None) or getattr(self, "last_work_id", None)
+        if wid:
+            out["workId"] = str(wid)                        # 検査アプリの「どのロットのどの台か」（準備の指令で受け取った印）
+        return out
+
     def sync_to_webapp(self, machine_no, saved_files=None):
         """product-inspection（Firestore）へ測定結果を送信する（セーブ時）"""
         if not self.settings.get("webapp_sync_enabled"):
             return
-        sync = FirestoreSync(
-            api_key=str(self.settings.get("webapp_api_key") or ""),
-            project_id=str(self.settings.get("webapp_project_id") or ""),
-            app_data_id=str(self.settings.get("webapp_data_id") or ""),
-            collection=str(self.settings.get("webapp_collection") or "rotaryMeasurements"),
-        )
+        sync = make_web_sync(self.settings)          # 社内サーバー or Firebase（webapp_backend）
         if not sync.configured():
             self.statusBar().showMessage("Web連携が未設定です（settings.jsonのwebapp_*）")
             return
@@ -20790,6 +20871,7 @@ class MainWindow(QtWidgets.QMainWindow):
             plot_png=plot_png,
             saved_files=saved_files,
         )
+        document.update(self._link_extras())     # 受注伝票番号・号機・回転/傾斜・測定の種類・どの台か（あるものだけ）
         doc_id = (f"{sanitize_filename(machine_no)}_"
                   f"{QtCore.QDateTime.currentDateTime().toString('yyyyMMdd-HHmmss')}")
 

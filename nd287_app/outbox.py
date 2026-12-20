@@ -240,11 +240,8 @@ def _send_file(d, m, shared_backup, app_dir, notes):
 
 
 def _send_web(m, settings):
-    from .firestore_sync import FirestoreSync
-    s = settings or {}
-    sync = FirestoreSync(api_key=str(s.get("webapp_api_key") or ""), project_id=str(s.get("webapp_project_id") or ""),
-                         app_data_id=str(s.get("webapp_data_id") or ""),
-                         collection=str(s.get("webapp_collection") or "rotaryMeasurements"))
+    from .pb_sync import make_web_sync               # 社内サーバー or Firebase（webapp_backend）
+    sync = make_web_sync(settings or {})
     if not sync.configured():
         return False
     ok, _msg = sync.push_document(m["doc_id"], m["document"], collection=m.get("collection") or None)

@@ -201,8 +201,9 @@ class FirestoreSync:
             payload = json.loads(response.read().decode("utf-8") or "{}")
         return payload.get("collectionIds", [])
 
-    def list_documents(self, collection: str = None, timeout: float = 20.0):
-        """コレクション内の全ドキュメントを [(doc_id, fields_dict), …] で返す。"""
+    def list_documents(self, collection: str = None, timeout: float = 20.0, where=None):
+        """コレクション内の全ドキュメントを [(doc_id, fields_dict), …] で返す。
+        where は社内サーバー（pb_sync）と同じ口にするための引数で、ここでは使わない（呼ぶ側で絞る）。"""
         if not self.configured():
             return []
         self._ensure_token()

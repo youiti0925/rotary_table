@@ -223,6 +223,11 @@ DEFAULTS = dict(
     webapp_data_id="product-inspection-v1",
     webapp_collection="rotaryMeasurements",
     webapp_send_png=True,  # グラフ画像も送る（1通あたり約20〜30KB）
+    # 送り先（2026-12-20 ゆうさん: 製品検査は 12/21 から社内サーバー CR0230 で動く）。
+    # "pocketbase"=社内サーバー（pb_sync.py）/ "firestore"=今までの Firebase（戻し用・読むだけで残す方針）
+    webapp_backend="pocketbase",
+    webapp_pb_url="https://192.168.66.1:8441",   # 製品検査の入口（/api/ が社内サーバー）
+    webapp_pb_ca="",                             # 社内の証明書 ca.crt の場所（空なら Windows の証明書の置き場で確かめる）
     # Webアプリ連動（時間取り→測定→時間取り終了）。Firestoreを指令バスにする
     webapp_commands_enabled=False,   # 指令の監視を有効化
     webapp_station="",               # このPCのステーションID（例 "PC-3" や機械名）

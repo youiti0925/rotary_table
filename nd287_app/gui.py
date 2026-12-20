@@ -9187,9 +9187,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
                     rec = ""
                 self.cmb_ctrl.addItem(f"{star}{c.label()}  →  {amap}{rec}", i)
             try:                                      # 外した号機の理由（見せるだけ。絞り込みは変えない）
+                self._excluded_why = {}
                 if not temp:
                     ex = seiban_flow.excluded_controllers(self._controllers, needs, voltage, convert=True)
                     if ex:
+                        self._excluded_why = {str(c.unit): why for c, why in ex}     # はじめてモードの一覧も同じ理由を出す
                         self.lbl_need.setToolTip("一覧から外した号機と理由:\n" + "\n".join(
                             f"{c.unit}号機: {why}" for c, why in ex))
                         self.lbl_need.setText(self.lbl_need.text() + f"\n一覧から外した号機 {len(ex)} 台（文字にマウスを乗せると理由が出ます）。")

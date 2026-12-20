@@ -2736,6 +2736,25 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _show_others(self):
         self._show_other_units = True
         self._render()
+        for ms in (0, 60, 250):      # 足した行は一覧の下の方で、押しても画面が変わらないように見えた（会社PC 150%・2026-12-20）
+            QtCore.QTimer.singleShot(ms, self, self._show_other_head)
+
+    def _show_other_head(self):
+        """一覧を画面に入れて、足した「ほかの号機」の見出しを一覧のいちばん上にする。"""
+        try:
+            lst = self.lst_unit
+            it = next((lst.item(i) for i in range(lst.count()) if lst.item(i).text().startswith("── ")), None)
+            if it is None:
+                return
+            par = lst.parentWidget()
+            while par is not None and not isinstance(par, QtWidgets.QScrollArea):
+                par = par.parentWidget()
+            if par is not None:
+                self.right_w.layout().activate()
+                par.ensureWidgetVisible(lst, 0, 0)
+            lst.scrollToItem(it, QtWidgets.QAbstractItemView.PositionAtTop)
+        except (RuntimeError, AttributeError):
+            pass
 
     def _use_unlisted(self):
         """号機を決めないまま「つなぐ」へ。読んで台帳で当たればその号機、登録が無ければ登録の箱（今ある BASIC 取得 → 登録）。"""

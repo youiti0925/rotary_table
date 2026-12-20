@@ -1716,7 +1716,7 @@ def describe_program_send(res):
             out.append(f"{it['name']}: {it['note']}")
     sel = res.get("select")
     if sel:
-        out.append(("選びました: " if sel["ok"] else "※選んでいません: ") + sel["text"])
+        out.append(("" if sel["ok"] else "※選んでいません: ") + sel["text"])
     return out
 
 

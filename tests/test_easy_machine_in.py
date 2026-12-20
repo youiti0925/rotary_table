@@ -1169,6 +1169,7 @@ class TestPanelPrograms(PanelBase):
         for n in nums:
             self.assertTrue(any(t.startswith("✓") and f"O{n:04d}" in t for t in texts), texts)   # 番号ごとに ✓（読み戻し一致）
         self.assertTrue(all(it["match"] for it in p.prog_results.values()))
+        self.assertIn("O0100 を選びました", " ".join(texts))                        # 送ったあと選んだことが画面に出る
         self.assertEqual(p.b_main.text(), "次へ ▶")
         done = []
         p.finished.connect(done.append)

@@ -25,6 +25,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         except Exception:
             self.resize(1180, 640)
         self.all, self.shown = [], []
+        self._carried = ""                    # 上の欄から下の欄へ自動で入れた番号
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(8, 8, 8, 8)
         v.setSpacing(4)
@@ -120,13 +121,22 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         self._on_select()
 
     def _carry_number(self, text):
-        """上の欄に 1815 や N1815=… があれば、下の表の探す欄にも番号を入れる（もう一度入れ直さなくてよい）。"""
+        """上の欄に 1815 や N1815=… があれば、下の表の探す欄にも番号を入れる（もう一度入れ直さなくてよい）。
+        号機（23）は番号とみなさない（3桁以上か N・= 付き）。番号でなくなったら（機番 246739 を打ち進めた等）、自動で入れた分は消す。"""
         import re
+        no = ""
         for w in str(text).split():
-            m = re.match(r"^[nN]?(\d{1,5})(?:[=:＝]\S*)?$", w)
-            if m:
-                self.e_pfind.setText(str(int(m.group(1))))
-                return
+            m = re.match(r"^([nN]?)(\d{1,5})([=:＝]\S*)?$", w)
+            if m and (m.group(1) or m.group(3) or len(m.group(2)) >= 3):
+                no = str(int(m.group(2)))
+                break
+        if self.e_pfind.text() not in ("", self._carried):
+            return                             # 下の欄に手で打った値があれば、そのまま
+        if no:
+            self.e_pfind.setText(no)
+        elif self._carried:
+            self.e_pfind.setText("")          # 手で打ち直した分は消さない
+        self._carried = no
 
     def _selected(self):
         return [self.shown[i.row()] for i in self.tbl.selectionModel().selectedRows() if i.row() < len(self.shown)] \

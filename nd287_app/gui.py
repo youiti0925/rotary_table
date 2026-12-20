@@ -15412,8 +15412,8 @@ class MainWindow(QtWidgets.QMainWindow):
              "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
             ("保存した作業の記録を見る…", self.show_work_record,
              "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
-            ("パラメータの履歴（書く前の控え・測定成功時）…", self.show_param_history,
-             "FOCASで書く前に吸い出したパラメータと、測定に成功して保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
+            ("パラメータの履歴（書く前の控え・測定保存時）…", self.show_param_history,
+             "FOCASで書く前に吸い出したパラメータと、測定を保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
             ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
              "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
             ("型式ごとに一括作成…", self.show_batch_dialog,
@@ -20747,7 +20747,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.e_evald.setValue(int(self.master_cond.get("div1") or 0))
 
     def show_param_history(self):
-        """書く前の控えと測定成功時のパラメータの一覧（param_history.py）。読むだけ。"""
+        """書く前の控えと測定保存時のパラメータの一覧（param_history.py）。読むだけ。"""
         from .param_history_ui import ParamHistoryDialog
         ParamHistoryDialog(self, self.settings).exec()
 

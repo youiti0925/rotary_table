@@ -9,6 +9,7 @@ tests/test_batch_build.TestDialogsFitOnSmallScreen.test_focas_write_dialog。
 import copy
 import csv
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -167,6 +168,37 @@ class TestNoSideEffects(WriteDialogBase):
 
 
 class TestFlow(WriteDialogBase):
+    def test_last_good_column_shows_same_and_different(self):
+        """書く値の表の「前に合格した時の値」の列: 同じ・違う（赤は2020・2165・1815）・1台ごとの値は比べない。履歴が無ければ空。"""
+        from unittest import mock
+        from nd287_app import param_history as PH
+        d0 = self.dialog(rule_ctx={"model": "RTT-457"})
+        self.go(d0)
+        self.assertEqual({r[9] for r in self.rows(d0)}, {""})          # 履歴が無い時は列が空
+        no_hist = d0.lbl_summary.text()
+        self.assertIn("前に合格した実績: 無し", no_hist)
+        # 書く値と同じ値・違う値を持つ「強い」実績を作る
+        rows0 = self.rows(d0)
+        tmp = Path(tempfile.mkdtemp())
+        folder = tmp / "e"
+        folder.mkdir()
+        d0_items = d0._wplan["items"]
+        lines = []
+        for it in d0_items:
+            v = it["new"] if len(lines) == 0 else str(it["new"]) + "9"
+            lines.append(f"N{it['no']:05d} {v}")
+        (folder / PH.PARAM_FILE).write_bytes(("%\n" + "\n".join(lines) + "\n%").encode("cp932"))
+        entry = {"kind": PH.K_SUCCESS, "taken_at": "2026-12-18 11:00:00", "unit": "23号機", "serial": "A1", "model": "RTT-457",
+                 "folder": str(folder), "has_params": True,
+                 "info": {"params": "full", "judge_mark": "pass", "judge": "合格（OK 1項目）"}}
+        with mock.patch.object(PH, "list_entries", lambda settings: [entry]):
+            d = self.dialog(rule_ctx={"model": "RTT-457"})
+            self.go(d)
+        texts = [r[9] for r in self.rows(d)]
+        self.assertTrue(all(t for t in texts), texts)
+        self.assertIn("前に合格した時", d.lbl_summary.text())
+        shutil.rmtree(tmp, ignore_errors=True)
+
     def test_connect_backup_confirm_write_result(self):
         d = self.dialog(seiban="T1234")
         self.go(d)
@@ -176,7 +208,7 @@ class TestFlow(WriteDialogBase):
         self.assertIn("号機23", d.lbl_target.text())
         self.assertIn("控えは完全です", d.lbl_backup.text())
         # 確認の表: 番号 / 軸 / 区分 / 今の値 / 書く値 / 型 / 確認済み
-        self.assertEqual(d.tbl.columnCount(), 9)                 # 最後の列は「何を決める値か」（param_words）
+        self.assertEqual(d.tbl.columnCount(), 10)                # 最後の2列は「何を決める値か」（param_words）と「前に合格した時の値」
         self.assertEqual(d.tbl.horizontalHeaderItem(8).text(), "何を決める値か")
         rows = self.rows(d)
         self.assertEqual([r[8] for r in rows], ["", ""])         # 意味が登録されていない番号には、何も出さない

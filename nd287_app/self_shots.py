@@ -1367,6 +1367,7 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
 def two_units_shots(settings, out, say, pump, inside, Poller):
     """同じ製品を2台続けて測る流れ（2026-12-19。台数・制御装置1つか2つ・センタハイト）を、入れたアプリの本物のはじめてモードで写す。
     起動: `nd287_bunkatsu.exe --self-shots <出すフォルダ> --two-units`。練習の場所で動く（本番を書かない・機械につながない）。"""
+    from PySide6 import QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import renzoku as RZ
     from . import gui as G
@@ -1434,6 +1435,36 @@ def two_units_shots(settings, out, say, pump, inside, Poller):
             d.ctx.update(rz_unit=2, rz_planned=False, rz_center_back=False, rz_center_done=False)
             d.rz = None
             shot("rz_plan", "_2台目_制御装置2つ")
+            # 登録の無い型式で「フルを登録」「セミを登録」を押して、この頁にもどり、次へ進めるところまで通す（練習の場所の表だけに書く）
+            try:
+                d.rz = None
+                d.ctx.update(rz_unit=1, rz_planned=False, rz_center=False, rz_ctrl="one", rz_once={"model": model, "semi_kind": "セミ・モーター"})
+                shot("rz_plan", "_登録前")
+                for stg in ("semi", "full"):
+                    bt = d.findChild(QtWidgets.QPushButton, "rz_register_" + stg)
+                    if bt is None:
+                        say(f"★ 「{stg} を登録」のボタンがありません")
+                        continue
+                    bt.click()
+                    pump()
+                    for _i in range(12):
+                        sid = easy_flow.STEPS[d.i]["id"]
+                        if sid == "rz_plan":
+                            break
+                        n[0] += 1
+                        f = out / f"{n[0]:02d}_登録の流れ_{stg}_{sid}.png"
+                        d.grab().save(str(f))
+                        say(f"{f.name}（{sid}）")
+                        if sid == "cond_reg":
+                            d._cond_register()
+                        else:
+                            d._next()
+                        pump()
+                    say(f"{stg}を登録したあと: いま「{easy_flow.STEPS[d.i]['id']}」")
+                shot("rz_plan", "_登録のあと")
+                say(f"登録のあと、予定の問題: {(d._rz_plan() or {}).get('problems')}　次へ: {'押せる' if d.b_next.isEnabled() else '押せない'}")
+            except Exception:
+                say("★ 登録の流れで止まりました:\n" + traceback.format_exc())
         try:
             d._timer.stop()
         except Exception:

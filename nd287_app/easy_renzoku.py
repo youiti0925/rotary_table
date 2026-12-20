@@ -137,13 +137,16 @@ class RenzokuMixin:
         self._rz_once_fill()
         self._refresh()
 
-    def _rz_register_semi(self, kind):
+    def _rz_register_semi(self, kind, ck=None):
         """登録の無い型式で続けてセミも測るとき: セミの種類で測り方を登録する流れへ。終わったらこの頁にもどり、予定を作り直す。"""
         try:
             self.host.easy_set_kind(kind)
         except Exception:
             pass
         self._cond_from_check(once=False)
+        if ck:                                                # 予定が「分割＋再現性」なら、再現性の条件も登録する（初めの選びを予定に合わせる）
+            self.ctx["cond_kind"] = ck
+            self._enter(self.i)
 
     def _rz_once_cancel(self):
         self.ctx["rz_once"] = {}
@@ -202,7 +205,7 @@ class RenzokuMixin:
             return
         machine, note = None, ""
         if (self.ctx.get("rz_unit") or 1) >= 2 and self._rz_two_ctrl():      # つながっているのは前の号機。次の号機の状態は、つないでから読む
-            note = "次の号機は、まだつないでいないので、検出器の状態は読んでいません。"
+            note = "次の号機は未接続（検出器は読んでいません）。"
         elif self.st.get("online"):
             if self.poller is not None:
                 self.poller.pause()
@@ -216,7 +219,7 @@ class RenzokuMixin:
             machine = r.get("stage")
             note = "" if machine else ("機械の検出器の状態を読めませんでした" + (f"（{r.get('error')}）。" if r.get("error") else "。"))
         else:
-            note = "機械とつながっていないので、検出器の状態は読んでいません。"
+            note = "機械に未接続（検出器は読んでいません）。"
         self.ctx["rz_machine"], self.ctx["rz_machine_note"] = machine, note
         if not self.ctx.get("rz_first_user"):
             self.ctx["rz_first"] = RZ.default_first(plan["stages"], machine or self.rz_last_machine)
@@ -252,7 +255,7 @@ class RenzokuMixin:
                 rb.setToolTip(f"{st['kind']}の測り方を、この型式に登録します。終わるとこの頁にもどります。")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
                 rb.setStyleSheet(sty)
-                rb.clicked.connect(lambda _c=False, k=st["kind"]: self._rz_register_semi(k))
+                rb.clicked.connect(lambda _c=False, k=st["kind"], c=st.get("ck"): self._rz_register_semi(k, c))
                 hl.addWidget(rb)
             ob = QtWidgets.QPushButton("続けず1回だけ")
             ob.setObjectName("rz_once_cancel")
@@ -268,7 +271,7 @@ class RenzokuMixin:
         head = QtWidgets.QLabel(RZ.plan_line(stages))
         head.setObjectName("rz_line")
         head.setWordWrap(True)
-        head.setStyleSheet("color:#17212B; font-size:15px; font-weight:700;")
+        head.setStyleSheet("color:#17212B; font-size:14px; font-weight:700;")
         sfx = plan.get("suffix") or {}
         if sfx:                                                 # 保存名の末尾は、予定の一行に乗せると出る（画面を縦に使わない）
             head.setToolTip("保存の名前の末尾（社内の表）: " + "　".join(
@@ -303,14 +306,14 @@ class RenzokuMixin:
             line = f"機械はいま「{RZ.STAGE_JA[m]}」の状態です。"
             col = "#17212B"
         else:
-            line = (self.ctx.get("rz_machine_note") or "機械の状態は、まだ読んでいません。") + "　はじめはフルクロ。"
+            line = (self.ctx.get("rz_machine_note") or "機械の状態は、まだ読んでいません。") + " はじめはフルクロ。"
             col = "#8A6A00"
         lb = QtWidgets.QLabel(line)
         lb.setObjectName("rz_machine")
         lb.setWordWrap(True)
         lb.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")
         self.extra.addWidget(lb)
-        r = QtWidgets.QPushButton("機械の状態を読み直す（読むだけ）")
+        r = QtWidgets.QPushButton("状態を読み直す（読むだけ）")
         r.setObjectName("sub")
         r.setCursor(QtCore.Qt.PointingHandCursor)
         r.setStyleSheet("padding:4px 10px; font-size:13px; font-weight:700;")
@@ -334,6 +337,9 @@ class RenzokuMixin:
             else:
                 msg, col = "最初の1台は、機械に入れる手順から進みます。", "#5A6876"
             n = QtWidgets.QLabel(msg)
+            if unit < 2:                                   # いつも同じ文なので、画面には出さず吹き出しに（縦を詰める。150% の画面で収めるため）
+                n.setVisible(False)
+                lb.setToolTip(msg)
             n.setObjectName("rz_note")
             n.setWordWrap(True)
             n.setStyleSheet(f"font-size:14px; font-weight:700; color:{col};")

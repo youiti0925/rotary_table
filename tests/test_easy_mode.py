@@ -703,6 +703,29 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(dlg.b_next.isHidden())
         dlg.close()
 
+    def test_prog_select_prepares_the_program_before_measuring(self):
+        """測る直前: 「プログラムを呼び出す」の頁に入ると、アプリが機械で選ぶ（2026-12-20 ゆうさん「プログラムはやる時までに準備して」）。運転は始めない。"""
+        import time
+        from fake_client import DirectClient
+        dlg, host, poller = self.make(S(aut=1))
+        cl = DirectClient({"main_prog": 1})
+        cl.machine.programs["//CNC_MEM/USER/PATH1/O0100"] = (b"%\nO0100(ND287 X)\nM30\n%\n", "ND287 X")
+        poller.settings = {}
+        poller.run_exclusive = lambda fn: fn(cl, "127.0.0.1", 8193)
+        self.assertEqual(dlg._all_ctx()["programs"][0], 100)      # 測る手順の頁が出す番号（FakeHost は O0100）
+        dlg.ctx["prog"] = "auto"
+        dlg._enter(F.INDEX["prog_select"])
+        for _ in range(60):
+            self.app.processEvents()
+            if not getattr(dlg, "_prep_busy", False):
+                break
+            time.sleep(0.05)
+        self.app.processEvents()
+        self.assertEqual(cl.lib.sc["main_prog"], 100)
+        self.assertIn("O0100", dlg._notice)
+        self.assertNotIn("cycle_start", cl.calls)
+        dlg.close()
+
     def test_choose_is_not_asked_before_the_product(self):
         """準備の仕方は、製品・種類・号機を決めたあとに聞く（11-25 の訂正「製品が先」・12-12 決まりA）。前には出さない。"""
         dlg, host, poller = self.make(S(aut=0, emergency=1))

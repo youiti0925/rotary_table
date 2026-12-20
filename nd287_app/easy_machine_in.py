@@ -932,6 +932,45 @@ def prog_send(client, settings, plan, rd, *, host, port, unit="", overwrite_numb
         progress=progress)
 
 
+def ensure_program_ready(client, settings, number, *, plan=None, host, port, unit="", progress=None, allowed=None):
+    """測る直前に、メインにするプログラム number を用意する（2026-12-20 ゆうさん「プログラムはやる時までに準備して」「アプリとしてできるように」）。
+    順: すでに選ばれている → 何もしない／機械に同じ番号がある → 選ぶだけ（書かない）／無い → plan があれば、
+    控えを取ってから送って選ぶ（送り方は prog_read→prog_send と同じ。同じ番号に違う中身があれば入れ替えず、理由を返す）。
+    運転開始はしない。戻り {"state": already|selected|sent|blocked, "text": 一言}。例外にしない（失敗は blocked＋理由）。"""
+    try:
+        number = int(number)
+        client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
+                                "families": dict(settings.get("focas_families") or {})})
+        cur = focas_ops.main_program_number(client)
+        if cur == number:
+            return {"state": "already", "text": f"O{number:04d} はもう選ばれています"}
+        folder = prog_folder(settings)
+        ex = focas_ops._find_existing(client, folder, number)
+        if ex is not None:
+            nums = set(prog_numbers(plan)) if plan and not plan.get("problems") else set()
+            if number in nums:                                    # アプリが送る番号なら、中身も同じかを見てから選ぶ
+                st = focas_ops.inspect_programs(client, prog_nc(plan), fanuc.DEFAULT_EOB, folder=folder)
+                if st.get(number) not in ("same", None):
+                    return {"state": "blocked", "text": f"機械の O{number:04d} は、アプリが作る中身と違います。入れ替えは、機械に入れる画面で選んでください（選んでいません）"}
+            ok, text = focas_ops.select_main(client, number)
+            return {"state": "selected" if ok else "blocked", "text": text}
+        if not plan or plan.get("problems") or number not in set(prog_numbers(plan)):
+            return {"state": "blocked", "text": f"機械に O{number:04d} が無く、アプリが送るプログラムの用意もありません。機械に入れる画面で送ってください"}
+        rd = prog_read(client, settings, plan, host=host, port=port, unit=unit, progress=progress, allowed=allowed)
+        if rd["chk"]["reasons"]:
+            return {"state": "blocked", "text": "送れませんでした: " + "／".join(rd["chk"]["reasons"])}
+        res = prog_send(client, settings, plan, rd, host=host, port=port, unit=unit, progress=progress, allowed=allowed)
+        if not res.get("ok"):
+            return {"state": "blocked", "text": "送りが全部は済んでいません: " + "／".join(focas_ops.describe_program_send(res))}
+        if focas_ops.main_program_number(client) != number:       # 送ったあとの選びは先頭の番号。別の番号が要るならここで選ぶ
+            ok, text = focas_ops.select_main(client, number)
+            if not ok:
+                return {"state": "blocked", "text": "送りました。ただし " + text}
+        return {"state": "sent", "text": f"O{number:04d} が機械に無かったので、控えを取ってから送って、選びました"}
+    except Exception as e:                                       # noqa: BLE001
+        return {"state": "blocked", "text": "用意できませんでした: " + str(getattr(e, "message", "") or "／".join(getattr(e, "reasons", []) or []) or e)}
+
+
 def prog_all_in(plan, states, results):
     """全部の番号が、もう入っている（送った・読み戻しが合った・中身が同じで送らなかった）か。"""
     nums = prog_numbers(plan)

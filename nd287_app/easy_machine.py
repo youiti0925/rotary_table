@@ -79,6 +79,22 @@ class MachinePoller:
         """「プログラムを呼び出す」「早送りを合わせる」の手順にいる間だけ、機械から読む（読むだけ。書かない）。kinds={"prog","rapid"} の一部。None で読まない。"""
         self._want_read = frozenset(kinds or ())
 
+    def run_exclusive(self, fn):
+        """窓の見張りを止めて、同じ機械へ2本つながないようにして fn(client, host, port) を流す（裏の糸から呼ぶ）。
+        つなげなければ None。終わったら見張りを戻す。"""
+        self.pause()
+        try:
+            if not self._connect():
+                return None
+            try:
+                port = int(self.settings.get("focas_port", focas_find.DEFAULT_PORT))
+            except (TypeError, ValueError):
+                port = focas_find.DEFAULT_PORT
+            return fn(self._client, self._host, port)
+        finally:
+            self._drop()
+            self.resume()
+
     def axis_names(self):
         """つないだときに読んだ軸の名前（読めていなければ None）。"""
         return list(self._axis_names) if self._axis_names else None

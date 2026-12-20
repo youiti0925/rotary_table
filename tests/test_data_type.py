@@ -39,3 +39,15 @@ def test_name_from_file():
 def test_banner():
     s = D.banner("傾斜", "", "266492CTY", "CARTO フルクロ", True, False, True)
     assert s == "【傾斜】　フルクロ　／　正規モーター　／　ホイールあり ・ ウォームなし ・ 再現あり"
+
+
+# run_tests.py は unittest で流す（pytest 書式の関数は見つからず「0件で失敗」になっていた）ので、同じ関数を unittest からも呼ぶ
+import unittest
+
+
+class TestDataType(unittest.TestCase):
+    def test_all_functions(self):
+        for name, fn in sorted(globals().items()):
+            if name.startswith("test_") and callable(fn):
+                with self.subTest(name):
+                    fn()

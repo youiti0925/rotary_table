@@ -23,7 +23,7 @@ class TestMotorRules(unittest.TestCase):
     def test_default_d_and_b(self):
         rules = mr.load_rules(None)
         out, used = mr.apply(self.cands, ["αiF12/4000-D"], rules)
-        self.assertEqual(_units(out), ["31", "82", "84"])
+        self.assertEqual(_units(out), ["31", "32", "35", "82", "84"])      # 12-19: 32・35 もD対応
         out, used = mr.apply(self.cands, ["αiS8/4000-B"], rules)
         self.assertEqual(_units(out), ["20", "21", "22", "23", "31", "82", "84"])
         out, used = mr.apply(self.cands, ["αiS8/4000", "DiS 100"], rules)
@@ -44,7 +44,7 @@ class TestMotorRules(unittest.TestCase):
             p = Path(d) / "r.csv"
             mr.save_rules(p, [{"末尾": "B", "見る列": "-Bなめらか補正", "条件": "○", "根拠": "マスタ", "説明": ""}])
             out, used = mr.apply(cands, ["x-B"], mr.load_rules(p))
-        self.assertEqual(_units(out), ["31", "82", "84"])
+        self.assertEqual(_units(out), ["32", "33", "34", "35"])      # 12-19 ゆうさんの表: なめらか補正○は32〜35号機(90J7)
         self.assertEqual(used[0]["根拠"], "マスタ")
 
     def test_controller_edit_keeps_amps_and_flags(self):

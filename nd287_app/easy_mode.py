@@ -1249,7 +1249,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         for _ in range(len(STEPS)):
             j = easy_flow.next_index(j, self.st, c, self.flow) if self.flow not in ("home",) else None
             if j is None:
-                return None, None
+                break                                               # 先に無ければ、下で最初から探す
             if easy_flow.link_stage_of(STEPS[j]["id"]) == stage:
                 return j, self.flow
         if allow_back and self.flow not in ("home",):          # 戻ってやり直す（中止して準備から）: 流れの最初から探す

@@ -252,12 +252,33 @@ class FirestoreSync:
             return False, f"削除失敗: {exc}"
 
 
+ADJACENT_LIMIT = 10.0   # 隣接誤差の統一規格[秒]（gui.ADJACENT_SPEC と同じ。単一誤差は参考なので見ない）
+
+
+def ng_items(results) -> list:
+    """結果行のうち規格外の物の名前。
+    「NG…」で始まる値（傾きの判定など）に加え、値の後ろに NG が付く行（総合バックラッシ）と、
+    10秒を超えた隣接誤差も数える。2026-12-20: 画面はバックラッシNGなのに「判定 OK」で送っていた。"""
+    out = []
+    for k, v in results:
+        name, value = str(k), str(v).strip()
+        ng = value.startswith("NG") or (name.startswith("総合バックラッシ") and value.endswith("NG"))
+        if not ng and name.endswith("隣接誤差"):
+            try:
+                ng = float(value.rstrip('"')) > ADJACENT_LIMIT
+            except ValueError:
+                pass
+        if ng:
+            out.append(name)
+    return out
+
+
 def overall_judgement(results) -> str:
     """結果行（[項目, 値]の列）から総合判定を出す。NGが1つでもあればNG"""
-    values = [str(v) for _, v in results]
-    if any(v.startswith("NG") for v in values):
+    if ng_items(results):
         return "NG"
-    if any(v.startswith("OK") for v in values):
+    values = [str(v).strip() for _, v in results]
+    if any(v.startswith("OK") or v.endswith("OK") for v in values):
         return "OK"
     return "判定なし"
 

@@ -73,7 +73,7 @@ from .masters import (
 from . import fanuc
 from . import easy_flow
 from .fanuc import FanucConfig, generate as generate_fanuc
-from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement
+from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement, ng_items
 from .pb_sync import make_web_sync
 from .link_panel import LinkPanel
 from . import controller_import
@@ -16311,6 +16311,39 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+    def _push_link_graph(self, work_id, rnd):
+        """測ったグラフ（ホイール・ウォーム）を画像にして rotaryGraphs/<workId> へ。失敗しても測定には影響させない。"""
+        if self.cmd_bus is None or not work_id:
+            return
+        import base64
+        import time as _t
+
+        def shot(plot, width):
+            image = plot.grab().toImage()
+            if image.width() > width:
+                image = image.scaledToWidth(width, QtCore.Qt.SmoothTransformation)
+            buf = QtCore.QBuffer()
+            buf.open(QtCore.QIODevice.WriteOnly)
+            image.save(buf, "PNG")
+            return "data:image/png;base64," + base64.b64encode(bytes(buf.data())).decode("ascii")
+
+        try:
+            doc = dict(workId=work_id, round=int(rnd), createdAtEpoch=int(_t.time() * 1000),
+                       wheel=shot(self.plot_wheel, 1100))
+            if self.plot_worm.isVisible():
+                doc["worm"] = shot(self.plot_worm, 600)
+        except Exception:
+            return
+        bus = self.cmd_bus
+
+        def send():
+            try:
+                bus.push_document(work_id, doc, collection="rotaryGraphs")
+            except Exception:
+                pass
+
+        threading.Thread(target=send, daemon=True).start()
+
     def notify_measurement_done(self):
         """測定完了をWebへ通知（時間取り終了のトリガ）。active_work_idがある時だけ"""
         if self.cmd_bus is None or not self.active_work_id:
@@ -16321,8 +16354,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # 値（画面の結果の表と同じ行）も送る。製品検査はその工程の検査記録に入れる（2026-12-20 「結果を検査アプリへ」）
         values = [[str(a), str(b)] for a, b in (rows or [])]
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip(), round=rnd, values=values)
+                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows))
         wid_done = self.active_work_id
+        # グラフの画像は、描き直しが済んでから送る（製品検査の「工程詳細」に出す）
+        QtCore.QTimer.singleShot(300, lambda w=wid_done, r=rnd: self._push_link_graph(w, r))
         self._link_last_judgement = judgement           # 次に手で取込を始めた時、測り直しかどうかを決める（_link_manual_remeasure_reason）
         self._link_last_machine = self.e_machine.text().strip()
         if self.link_panel is not None:
@@ -18464,7 +18499,9 @@ class MainWindow(QtWidgets.QMainWindow):
         """小さな窓の「測定完了」「次へ」: 製品検査へ送る（製品検査が画面と同じ決まりで動かし、結果を窓へ返す）。"""
         wid = (self.link_panel.state.work_id if self.link_panel is not None else None) or self.active_work_id or getattr(self, "last_work_id", None)
         if wid:
-            self.push_event(wid, "ui_command", action=str(action))
+            insp = (self.link_panel.state.insp if self.link_panel is not None else None) or {}
+            # 窓に出ている「今の作業」も送る。表示が遅れている間に押されても、別の工程を終わらせないため
+            self.push_event(wid, "ui_command", action=str(action), expect=str(insp.get("current") or ""))
 
     def _on_link_reason_picked(self, rnd, reason):
         """小さな窓で不良内容を選んだ: 検査アプリへ返す（検査アプリはその回の修正に入れる）。"""

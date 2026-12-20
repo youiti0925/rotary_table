@@ -16163,7 +16163,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         judgement = overall_judgement(self.collect_result_rows())
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip())
+                        machine=self.e_machine.text().strip(),
+                        round=(int(getattr(self, "auto_retries", 0) or 0)
+                               if getattr(self, "auto_mode", False) else 0))   # 何回目の測り終わりか（0=1回目・自動の測り直しは1,2…）
         self.last_work_id = self.active_work_id     # このあとのセーブで、結果にどの台かを付ける（_link_extras）
         self.active_work_id = None
 
@@ -18179,7 +18181,21 @@ class MainWindow(QtWidgets.QMainWindow):
             self.auto_mode = False
             return
         self.auto_mode = True  # start()はauto_modeに触らないが明示
+        self._link_remeasure(reason)
         self.trigger_bot()
+
+    def _link_remeasure(self, reason):
+        """検査アプリ連動中の自動再測定を知らせる（2026-12-20）。
+        1回目の「終わった」で検査アプリの時間取りは止まっている。測り直しの時間も検査アプリの
+        「追加測定」に入るよう、同じ台の印（workId）で remeasure を送り、測り終わりにもう一度 done を送る。
+        取込を始められた後だけ送る（始められずに送ると、検査アプリの時間取りが止まらなくなる）。"""
+        wid = getattr(self, "active_work_id", None) or getattr(self, "last_work_id", None)
+        if self.cmd_bus is None or not wid:
+            return
+        self.active_work_id = wid                 # 測り終わりの notify_measurement_done で done をもう一度送る
+        kind = "tilt" if str(reason or "").startswith("傾き") else ("precision" if str(reason or "").startswith("精度") else "")
+        self.push_event(wid, "remeasure", reason=str(reason or ""), kind=kind,
+                        round=int(getattr(self, "auto_retries", 0) or 0))
 
     def update_legends(self):
         """凡例ラベルの内容をモードに合わせて更新（色はカーブと一致）。"""

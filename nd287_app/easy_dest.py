@@ -45,6 +45,9 @@ FACETS = [
     ("エリア", [("中間分割1", lambda c: c.get("drive_area") == "中間分割1"),
                 ("中間分割2", lambda c: c.get("drive_area") == "中間分割2"),
                 ("中間分割縦", lambda c: c.get("drive_area") == "中間分割縦")]),
+    # 検出器: ctx["detector"]（easy_mode が host.chosen_kind() から入れる。「フル…」ならフル・それ以外（未選択も）はセミ）
+    ("検出器", [("セミ", lambda c: c.get("detector") != "フル"),
+                ("フル", lambda c: c.get("detector") == "フル")]),
     ("回", [("最初の1回", lambda c: (c.get("rz_unit") or 1) < 2 and not c.get("rz_pos")),
             ("2回目以降", lambda c: not ((c.get("rz_unit") or 1) < 2 and not c.get("rz_pos")))]),
 ]

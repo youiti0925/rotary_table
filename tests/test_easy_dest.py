@@ -11,7 +11,7 @@ from nd287_app import easy_step_numbers as N
 
 
 def all_ctx():
-    keys = dict(tilt=(False, True), vertical=(False, True), axis_other=([], ["Y"]), skip_machine=(False, True),
+    keys = dict(detector=("", "セミ", "フル"), tilt=(False, True), vertical=(False, True), axis_other=([], ["Y"]), skip_machine=(False, True),
                 drive_unit=(False, True), cond_kind=("", "division", "repeat", "one"), rz_unit=(1, 2), rz_pos=(0, 1))
     names = list(keys)
     for vals in itertools.product(*[keys[k] for k in names]):
@@ -21,7 +21,7 @@ def all_ctx():
 class TestFacets(unittest.TestCase):
     def test_exactly_one_label_per_closed_facet(self):
         for ctx in all_ctx():
-            for f in ("測るもの", "軸の数", "道", "回"):
+            for f in ("測るもの", "軸の数", "道", "検出器", "回"):
                 hit = [l for l, fn in dict(D.FACETS)[f] if fn(ctx)]
                 self.assertEqual(len(hit), 1, (f, ctx, hit))
 
@@ -186,6 +186,33 @@ class TestAreaFacet(unittest.TestCase):
         self.assertTrue(D.evaluate(g, {"drive_area": "中間分割縦"}))
         self.assertFalse(D.evaluate(g, {"drive_area": "中間分割1"}))
         self.assertFalse(D.evaluate(g, {}))
+
+    def test_detector_facet(self):
+        """検出器の札: ctx["detector"] が「フル」ならフル・それ以外（未設定も）はセミ。書き方も読み書きできる。"""
+        g = D.parse("検出器=フル")
+        self.assertEqual(D.format(g), "検出器=フル")
+        self.assertTrue(D.evaluate(g, {"detector": "フル"}))
+        self.assertFalse(D.evaluate(g, {"detector": "セミ"}))
+        self.assertFalse(D.evaluate(g, {}))
+        self.assertTrue(D.evaluate(D.parse("検出器=セミ"), {}))
+        self.assertTrue(D.evaluate(D.parse("検出器=フル;測るもの=傾斜"), {"detector": "フル", "tilt": True}))
+
+    def test_unknown_facet_from_a_newer_or_older_version_falls_back(self):
+        """古い版と新しい版が混ざる間: 知らない仲間・札の行は読めない(None)＝今までどおりの動き。検出器の札を知らない版でも、
+        他の行は壊れない。検出器の無い古い行は、新しい版でもそのまま読める。"""
+        self.assertIsNone(D.parse("未来の仲間=あ"))
+        self.assertIsNone(D.parse("検出器=半分"))
+        self.assertIsNone(S._new_dest("未来の仲間=あ"))
+        self.assertEqual(D.format(D.parse("測るもの=傾斜;道=つなぐ")), "測るもの=傾斜;道=つなぐ")
+        self.assertTrue(D.evaluate(D.parse("測るもの=傾斜"), {"tilt": True}))
+        # 「全部にチェック」は仲間を書かないのと同じ（検出器の両方を選んでも、条件にならない）
+        self.assertEqual(D.parse("検出器=セミ+フル"), [dict()])
+
+    def test_detector_option_in_the_flow_diagram(self):
+        """流れ図の「フルクロで見る」: 今ある手順はどれも検出器で出入りしない＝図は変わらない（変わる手順を足すと変わる）。"""
+        a = R.diagram(("connect",), ())
+        b = R.diagram(("connect",), ("full",))
+        self.assertEqual([r["id"] for r in a["rows"]], [r["id"] for r in b["rows"]])
 
     def test_area_before_machine_in_is_reported(self):
         base = dict(kind="やりました", 題="a", なぜ="b", 出す条件="エリア=中間分割縦")

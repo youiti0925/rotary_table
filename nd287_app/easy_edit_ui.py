@@ -370,6 +370,8 @@ class EditDialog(QtWidgets.QDialog):
         self.cmb_kind.addItem("回転（縦置き）", "vertical")
         self.cmb_kind.currentIndexChanged.connect(self._routes_changed)
         top_r.addWidget(self.cmb_kind)
+        self.chk_full = QtWidgets.QCheckBox("フルクロで見る")        # 出し先の「検出器」の札: 流れ図を、フルクロ（スケール付き）のときの形で見る
+        self.chk_full.toggled.connect(lambda *_: self._refresh_flow())
         top2 = QtWidgets.QHBoxLayout()
         self.ed_view_model = QtWidgets.QLineEdit()           # 流れ図を、この型式のときの形で見る（出し先に型式を使ったとき）
         self.ed_view_model.setPlaceholderText("型式で見る")
@@ -401,6 +403,7 @@ class EditDialog(QtWidgets.QDialog):
         root.addLayout(top_r)
         root.addLayout(top2)
         tools = QtWidgets.QHBoxLayout()                  # 手順ごとの道具。章のボタンと同じ段に置くと大きい字で窓から出る
+        tools.addWidget(self.chk_full)
         for b in (self.b_drive, self.b_req, self.b_req_done):
             tools.addWidget(b)
         tools.addStretch(1)
@@ -642,7 +645,10 @@ class EditDialog(QtWidgets.QDialog):
 
     def _view_extra(self):
         m = self.ed_view_model.text().strip() if hasattr(self, "ed_view_model") else ""
-        return {"model": m} if m else None
+        out = {"model": m} if m else {}
+        if hasattr(self, "chk_full") and self.chk_full.isChecked():
+            out["detector"] = "フル"
+        return out or None
 
     def _refresh_cards(self):
         while self.chap_row.count():

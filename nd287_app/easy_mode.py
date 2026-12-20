@@ -968,6 +968,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.poller.want_backlash(self._all_ctx().get("ws_axes") or [] if s["id"] == "ws_backlash" else None)
         if self.poller is not None and hasattr(self.poller, "want_read"):
             self.poller.want_read({"prog_select": {"prog"}, "override": {"rapid"}}.get(s["id"], ()))
+        if s["id"] == "prog_select":
+            self._auto_prepare_program()
         if s["id"] == "rz_plan":
             self._rz_enter_plan()
         if s["id"] == "start1" or (s["id"] == "start2" and False):
@@ -975,6 +977,36 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._shown_key = None
         op_log.log("頁", f"{s['id']}（{s['title']}）　{op_log.machine_line(self.st)}")
         self._render()
+
+    def _auto_prepare_program(self):
+        """測る直前: 次に測るメインのプログラムが機械で選ばれているか見て、無ければ（機械に入っていれば選ぶ・入っていなければ控えを取って送って選ぶ）。
+        運転開始はしない。機械が止まっていて（運転中・動作中・非常停止・アラームのときはヘルパーが断る）、つながっているときだけ。"""
+        c = self._all_ctx()
+        progs = c.get("programs") or ()
+        if not progs or c.get("prog") == "manual" or self.poller is None or not hasattr(self.poller, "run_exclusive"):
+            return
+        if not self.st.get("online"):
+            return
+        number = int(progs[0])
+        if getattr(self, "_prep_busy", False):
+            return
+        self._prep_busy = True
+        w = self._wiz if (self._wiz is not None and type(self._wiz).__name__ == "MachineInPanel") else None
+        plan = getattr(w, "prog_plan", None) if w is not None else None
+        unit = getattr(w, "unit", "") if w is not None else ""
+        settings = dict(getattr(self.host, "settings", None) or self.poller.settings)
+        self._notice = self._notice_ok = None
+        self._notice = f"O{number:04d} を機械で選んでいます…（運転は始めません）"
+
+        def work():
+            from . import easy_machine_in as M
+            try:
+                res = self.poller.run_exclusive(lambda cl, host, port: M.ensure_program_ready(
+                    cl, settings, number, plan=plan, host=host, port=port, unit=unit))
+            except Exception as e:                           # noqa: BLE001
+                res = {"state": "blocked", "text": f"用意できませんでした: {e}"}
+            self._lan_sig.done.emit({"prep": res or {"state": "blocked", "text": "機械につながらなかったので、選んでいません"}, "prep_no": number})
+        threading.Thread(target=work, daemon=True).start()
 
     def _fill_recent(self):
         rows = recent_work.load() if hasattr(self.host, "easy_apply_recent") else []
@@ -1547,6 +1579,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.b_lan.setToolTip(fix["why"] + "\nPC の設定を変えます（機械には何もしません）。")
 
     def _lan_done(self, res):
+        if "prep" in res:
+            self._prep_busy = False
+            r = res["prep"]
+            self._notice = r["text"]
+            self._notice_ok = r["text"] if r["state"] != "blocked" else None
+            op_log.log("自動", "プログラム用意: " + r["text"])
+            self._render()
+            return
         lan = self._lan
         lan["busy"] = False
         if "applied" in res:

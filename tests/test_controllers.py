@@ -665,6 +665,15 @@ class TestMasterSeed:
         p = os.path.join(os.path.dirname(__file__), "..", "マスタ", "制御装置マスタ.csv")
         assert open(p, "rb").read().decode("cp932") == master_seed.SEED_CSV, "マスタを直したら master_seed.py も作り直す"
 
+    def test_sync_fills_blank_voltage_only(self, tmp_path):
+        from nd287_app import controllers as C
+        m = tmp_path / "m.csv"
+        m.write_bytes("号機,CNCユニット,Ver,制御電圧,SERVO,X容量,バッテリーレス,ブレーキ解除\n32,0i-F Plus,,,90J7/13.0,80A,○,\n33,0i-F Plus,,AC200V,90J7/15.0,20A,,\n".encode("cp932"))
+        r = C.sync_master_from_seed(m)
+        assert r["filled_voltage"] == ["32"]
+        by = {str(c.unit): c for c in C.load_controllers(m)}
+        assert by["32"].voltage == "AC200V" and by["33"].voltage == "AC200V"   # 33は手で入れた値のまま
+
     def test_sync_adds_columns_and_units(self, tmp_path):
         from nd287_app import controllers as C, master_seed
         old = tmp_path / "m.csv"

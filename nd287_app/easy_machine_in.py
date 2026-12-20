@@ -902,11 +902,12 @@ def prog_leftovers(plan, rd):
     return focas_ops.app_leftovers(rd.get("full_folder") or rd["backup_folder"], folder=rd["folder"], keep=prog_numbers(plan))
 
 
-def prog_cleanup(client, settings, rd, items, *, host, port):
+def prog_cleanup(client, settings, rd, items, *, host, port, prefer=None):
     """選んだ古い測定プログラムを消す（人が［消す］を押して確かめたときだけ呼ぶ）。"""
     client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
                             "families": dict(settings.get("focas_families") or {})})
-    return focas_ops.run_leftover_delete(client, items, approved=True, folder=rd["folder"], cnc_id=rd["cnc_id"])
+    return focas_ops.run_leftover_delete(client, items, approved=True, folder=rd["folder"], cnc_id=rd["cnc_id"],
+                                         prefer_select=prefer)
 
 
 def prog_recheck(client, settings, plan, rd, *, host, port, unit="", allowed=None):

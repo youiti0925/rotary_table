@@ -239,19 +239,30 @@ class RenzokuMixin:
             have = set()
             for t in (False, True):
                 have |= set(KR.kinds_for(self.host.kind_table, mdl, t))
+            hold = QtWidgets.QWidget()
+            hl = QtWidgets.QHBoxLayout(hold)                     # 1行にまとめる（縦に3つ並べると、下の質問が見えなくなった）
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.setSpacing(8)
+            sty = "padding:4px 10px; font-size:13px; font-weight:700;"
             for st in stages:                                   # 登録の無い工程ごとに、その種類で測り方を登録する入口
                 if st["kind"] in have:
                     continue
-                rb = QtWidgets.QPushButton(f"{RZ.STAGE_JA[st['stage']]}の測り方をいま登録する（{st['kind']}）")
+                rb = QtWidgets.QPushButton(f"{RZ.STAGE_SHORT[st['stage']]}を登録")
                 rb.setObjectName("rz_register_" + st["stage"])
+                rb.setToolTip(f"{st['kind']}の測り方を、この型式に登録します。終わるとこの頁にもどります。")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
+                rb.setStyleSheet(sty)
                 rb.clicked.connect(lambda _c=False, k=st["kind"]: self._rz_register_semi(k))
-                self.extra.addWidget(rb)
-            ob = QtWidgets.QPushButton("続けずに、1回だけ測る（測り方の頁へもどる）")
+                hl.addWidget(rb)
+            ob = QtWidgets.QPushButton("続けず1回だけ")
             ob.setObjectName("rz_once_cancel")
+            ob.setToolTip("測り方の頁へもどります")
             ob.setCursor(QtCore.Qt.PointingHandCursor)
+            ob.setStyleSheet(sty)
             ob.clicked.connect(self._rz_once_cancel)
-            self.extra.addWidget(ob)
+            hl.addWidget(ob)
+            hl.addStretch(1)
+            self.extra.addWidget(hold)
         if len(stages) < 2:
             return
         head = QtWidgets.QLabel(RZ.plan_line(stages))

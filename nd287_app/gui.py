@@ -8733,7 +8733,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
     def _clear_found(self):
         for f in self._files:
-            if f.get("chk"):
+            if f.get("row") is not None:
+                f["row"].setParent(None)
+            elif f.get("chk"):
                 f["chk"].setParent(None)
         self._files = []
 
@@ -8980,7 +8982,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             parts.append("⚠ 今は FANUC の製品だけ作れます")
         if fdict.get("blocked"):
             parts.append("⚠ 表の値に食い違いあり→書く前にどれを使うか選びます")
-        chk = QtWidgets.QCheckBox(" / ".join(parts) + f"　（{fdict['name']}）")
+        chk = QtWidgets.QCheckBox()          # 文は右の折り返すラベルへ（QCheckBox の文は折り返せず、150% で右が切れた。2026-12-20）
+        text = " / ".join(parts) + f"　（{fdict['name']}）"
         # 同じ種別（傾斜/回転）が既にチェック済みなら2件目以降は外して出す。
         # 製品ファイル＋同型式のDB登録などの重複を「2軸ぶん必要」と誤解釈しないため
         # （必要ならユーザーがチェックを付け替える）。
@@ -8995,7 +8998,22 @@ class ParamWizardDialog(QtWidgets.QDialog):
             chk.setStyleSheet("color:#0f766e;")    # 登録(DB)は緑で区別
         chk.stateChanged.connect(self._update_candidates)
         fdict["chk"] = chk
-        return chk
+        row = QtWidgets.QWidget()
+        rl = QtWidgets.QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(4)
+        lab = QtWidgets.QLabel(text)
+        lab.setWordWrap(True)
+        lab.setStyleSheet(chk.styleSheet())
+        lab.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Minimum)
+        lab.setMinimumWidth(1)
+        lab.mousePressEvent = lambda _e, c=chk: c.toggle()      # 文を押してもチェックが入る
+        chk.setText("")
+        rl.addWidget(chk, 0, QtCore.Qt.AlignTop)
+        rl.addWidget(lab, 1)
+        fdict["row"] = row
+        fdict["label"] = lab
+        return row
 
     def _selected_files(self):
         return [f for f in self._files if f.get("chk") and f["chk"].isChecked()]

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""param_history（書く前の控え＋測定成功のパラメータの一覧・検索）。偽物の機械。実機にはつながない。"""
+"""param_history（書く前の控え＋測定保存のパラメータの一覧・検索）。偽物の機械。実機にはつながない。"""
 import copy
 import sys
 import tempfile

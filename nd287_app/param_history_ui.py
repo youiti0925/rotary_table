@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""パラメータの履歴の窓（2026-12-20 ゆうさん）。書く前の控えと測定成功時のパラメータを1つの一覧にして、探す・見る・比べる。
+"""パラメータの履歴の窓（2026-12-20 ゆうさん）。書く前の控えと測定を保存したときのパラメータを1つの一覧にして、探す・見る・比べる。
 読むだけ（機械にもファイルにも書かない）。会社PC 150%表示（使える所 1280×672）に収まる大きさ。"""
 import csv
 import os
@@ -18,7 +18,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
     def __init__(self, parent, settings, *, hist_root=None, bk_root=None):
         super().__init__(parent)
         self.settings, self._hr, self._br = settings, hist_root, bk_root
-        self.setWindowTitle("パラメータの履歴（書く前の控え・測定成功時）")
+        self.setWindowTitle("パラメータの履歴（書く前の控え・測定保存時）")
         try:
             from .gui import fit_to_screen
             fit_to_screen(self, 1180, 640)
@@ -35,6 +35,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         self.e_find = QtWidgets.QLineEdit()
         self.e_find.setPlaceholderText("探す（機番・型式・受注番号・号機・日付、パラメータ番号 例: 1815 / N1815=00100000）")
         self.e_find.textChanged.connect(self._fill)
+        self.e_find.textChanged.connect(self._carry_number)
         top.addWidget(self.e_find, 1)
         self.cmb = QtWidgets.QComboBox()
         self.cmb.addItems(["全部", H.K_SUCCESS, H.K_BEFORE])
@@ -103,8 +104,8 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         kind = self.cmb.currentText()
         self.shown = H.search(self.all, self.e_find.text(), kinds=None if kind == "全部" else [kind])
         n_ok = sum(1 for e in self.all if e["kind"] == H.K_SUCCESS)
-        self.lbl.setText(f"全部で {len(self.all)} 件（測定成功 {n_ok} 件・書く前の控えなど {len(self.all) - n_ok} 件）　"
-                         f"いま出ているのは {len(self.shown)} 件。緑=測定成功時、黄=書く前の控え。")
+        self.lbl.setText(f"全部で {len(self.all)} 件（測定保存 {n_ok} 件・書く前の控えなど {len(self.all) - n_ok} 件）　"
+                         f"いま出ているのは {len(self.shown)} 件。緑=測定を保存したとき（合否は内容欄）、黄=書く前の控え。")
         self.tbl.setRowCount(len(self.shown))
         for r, e in enumerate(self.shown):
             for c, k in enumerate(KEYS):
@@ -117,6 +118,15 @@ class ParamHistoryDialog(QtWidgets.QDialog):
                     it.setBackground(QtGui.QBrush(QtGui.QColor(col)))
                 self.tbl.setItem(r, c, it)
         self._on_select()
+
+    def _carry_number(self, text):
+        """上の欄に 1815 や N1815=… があれば、下の表の探す欄にも番号を入れる（もう一度入れ直さなくてよい）。"""
+        import re
+        for w in str(text).split():
+            m = re.match(r"^[nN]?(\d{1,5})(?:[=:＝]\S*)?$", w)
+            if m:
+                self.e_pfind.setText(str(int(m.group(1))))
+                return
 
     def _selected(self):
         return [self.shown[i.row()] for i in self.tbl.selectionModel().selectedRows() if i.row() < len(self.shown)] \

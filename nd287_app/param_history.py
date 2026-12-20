@@ -24,7 +24,7 @@ from . import fanuc_param, focas_backup
 HISTORY_DIR = "パラメータ履歴"
 INFO = "履歴.json"
 PARAM_FILE = "パラメータ.DAT"
-K_SUCCESS = "測定成功"
+K_SUCCESS = "測定保存"      # 測定を保存したとき。合否は「内容」欄（合格／NGあり）。NGも残す
 K_BEFORE = "書く前の控え"
 
 _LABEL = {"書込前": K_BEFORE, "手動": "手動の控え", "書込後": "書いた後の姿"}

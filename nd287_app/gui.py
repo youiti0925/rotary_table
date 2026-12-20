@@ -18907,6 +18907,7 @@ class MainWindow(QtWidgets.QMainWindow):
             pass
         self._easy_range_set = set()               # 初めの値を入れ直しただけで、人の入力ではない
         self._easy_rep_set = False
+        self._easy_blocks_set = False
         self._tilt_rep_guess = False
         self._tilt_range_ok = False
 
@@ -18926,6 +18927,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._tilt_repeat_from_division()
         if key in ("rstart", "rend"):                # 人が再現性の位置を入れた: 分割の範囲で置き換えない
             self._easy_rep_set = True
+        if key == "blocks":                          # 人が箇所数を入れた: 傾斜の初めの5か所で置き換えない
+            self._easy_blocks_set = True
 
     def _tilt_repeat_from_division(self):
         """傾斜の再現性の位置は、分割で測った範囲の中（2026-12-05 利用者「傾斜軸は分割で測った範囲」）。
@@ -18937,6 +18940,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         self.e_rstart.setValue(lo)
         self.e_rend.setValue(hi)
+        if not getattr(self, "_easy_blocks_set", False):
+            # 過去の傾斜の再現性ファイル(.RSK 500件・会社PC 12-20)の箇所数は 5か所 195件・6か所 164件・4か所 89件・3か所 37件（回数はほぼ7）。
+            # ファイルに角度は入っていない（箇所数と回数だけ）ので、範囲を等分する。初めの箇所数は一番多い5。登録・人の入力があればそちら。
+            self.e_blocks.setValue(5)
         self._tilt_rep_guess = True                  # 箇所数・回数は登録でも人の入力でもない（画面の初めの値）。画面にそう出す
         return True
 

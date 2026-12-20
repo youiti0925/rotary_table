@@ -1837,8 +1837,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._act_button("つづけてセンタハイトを測る（セミクロのまま）", self._rz_go_center)
             elif self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):
                 if self._rz_two_ctrl():
-                    self._small_note("測定機とLANを次の号機へ移します。")
-                    self._act_button("つぎの1台へ（次の号機へ移る）", self._rz_next_unit)
+                    nb = self._act_button("つぎの1台へ（次の号機へ移る）", self._rz_next_unit)
+                    try:                                              # 説明の1行は吹き出しに（縦を詰める。150% の画面で収めるため）
+                        nb.setToolTip("測定機とLANを次の号機へ移します。次の1台も、その号機に書く・送るところから始めます。")
+                    except Exception:
+                        pass
                 else:
                     self._act_button("つぎの1台へ（載せ替え）", self._rz_next_unit)
         elif sid == "fields":

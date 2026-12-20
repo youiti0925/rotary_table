@@ -16770,7 +16770,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return plan
         axes = [t for t in (False, True) if KR.kinds_for(self.kind_table, model, t)]
         if plan["continuous"] and not axes:
-            plan["problems"].append("この型式は、種類別の測り方（モーター・駆動装置・フルクロ）が未登録です")
+            plan["problems"].append("この型式は、種類別の測り方が未登録です")
         for t in axes:
             for st in plan["stages"]:
                 label = "傾斜" if t else "回転"

@@ -16017,6 +16017,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._link_options = []
             self.link_panel = LinkPanel(self)
             self.link_panel.picked.connect(self._on_link_reason_picked)
+            self.link_panel.ui_command.connect(self._on_link_ui_command)
+            self._link_insp = None             # 製品検査の rotaryStatus（後ろで読んだ物）
+            self._link_insp_busy = False
+            self.link_timer = QtCore.QTimer(self)
+            self.link_timer.timeout.connect(self._poll_link_status)
+            self.link_timer.start(2000)
         from . import better_app
         better_app.attach(self)         # 結果を読む など（読むだけ。測定・保存・機械には触らない）
 
@@ -18231,6 +18237,39 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _poll_link_status(self):
+        """窓が出ている時だけ、製品検査の今の作業・次の作業（rotaryStatus/<ステーション>）を後ろで読む。"""
+        p = self.link_panel
+        if p is None:
+            return
+        if self._link_insp is not None:
+            p.on_inspection(self._link_insp)
+        if not p.isVisible() or self._link_insp_busy or self.cmd_bus is None:
+            return
+        getter = getattr(self.cmd_bus, "get_document", None)
+        station = str(self.settings.get("webapp_station") or "").strip()
+        if getter is None or not station:
+            return
+        self._link_insp_busy = True
+
+        def work():
+            try:
+                doc = getter(station, collection="rotaryStatus")
+                if doc:
+                    self._link_insp = doc
+            except Exception:
+                pass
+            finally:
+                self._link_insp_busy = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_link_ui_command(self, action):
+        """小さな窓の「測定完了」「次へ」: 製品検査へ送る（製品検査が画面と同じ決まりで動かし、結果を窓へ返す）。"""
+        wid = (self.link_panel.state.work_id if self.link_panel is not None else None) or self.active_work_id or getattr(self, "last_work_id", None)
+        if wid:
+            self.push_event(wid, "ui_command", action=str(action))
 
     def _on_link_reason_picked(self, rnd, reason):
         """小さな窓で不良内容を選んだ: 検査アプリへ返す（検査アプリはその回の修正に入れる）。"""

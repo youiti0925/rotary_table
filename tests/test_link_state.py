@@ -43,5 +43,18 @@ class T(unittest.TestCase):
         self.assertEqual(s.machine, "")
 
 
+class TInspection(unittest.TestCase):
+    def test_lines_and_other_lot(self):
+        s = LinkState()
+        s.prepare({"workId": "LOT1_u0", "machine": "M1"})
+        self.assertEqual(s.inspection_lines(), [])
+        s.set_inspection({"lotId": "LOT1", "current": "3. 分割測定 #1", "currentStatus": "作業中", "next": "4. 外観 #1"})
+        self.assertEqual(s.inspection_lines(), ["今: 3. 分割測定 #1（作業中）", "次: 4. 外観 #1"])
+        s.set_inspection({"lotId": "LOT2", "current": "別のロット"})
+        self.assertIn("今: 3. 分割測定 #1（作業中）", s.inspection_lines(), "別のロットの状態は出さない")
+        s.set_inspection({"lotId": "LOT1", "current": ""})
+        self.assertEqual(s.inspection_lines(), ["今: 製品検査で作業中の工程はありません"])
+
+
 if __name__ == "__main__":
     unittest.main()

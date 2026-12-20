@@ -13,6 +13,7 @@ from .link_state import LinkState
 
 class LinkPanel(QtWidgets.QFrame):
     picked = QtCore.Signal(int, str)       # (何回目の測り直し, 選んだ不良内容)
+    ui_command = QtCore.Signal(str)        # "complete"（測定完了）/ "next"（次へ）: 製品検査で同じボタンを押したのと同じ
 
     def __init__(self, parent=None, now=None):
         super().__init__(parent, QtCore.Qt.Tool | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.FramelessWindowHint)
@@ -47,6 +48,30 @@ class LinkPanel(QtWidgets.QFrame):
         top.addWidget(self.b_close, 0)
         lay.addLayout(top)
         lay.addWidget(self.lbl_status)          # 2行目: 今の段と経過（横に長くしない＝小さい窓のまま）
+        # 製品検査の今の作業・次の作業と、測定完了・次へ（2026-12-20 清水さん「測定完了ボタンとか次ボタンとかの次作業とか出しておかないとだめだろ」）
+        self.lbl_insp = QtWidgets.QLabel("")
+        self.lbl_insp.setWordWrap(True)
+        lay.addWidget(self.lbl_insp)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(6)
+        self.b_complete = QtWidgets.QPushButton("測定完了")
+        self.b_complete.setToolTip("製品検査の今の作業を完了にします（製品検査の画面で完了を押したのと同じ）")
+        self.b_next = QtWidgets.QPushButton("次へ ▶")
+        self.b_next.setToolTip("今の作業を完了にして、次の作業を始めます（製品検査の音声の「次」と同じ決まり）")
+        for b in (self.b_complete, self.b_next):
+            f2 = b.font(); f2.setBold(True); b.setFont(f2)
+            b.setMinimumHeight(32)
+        self.b_complete.clicked.connect(lambda: self._ui("complete"))
+        self.b_next.clicked.connect(lambda: self._ui("next"))
+        row.addWidget(self.b_complete, 1)
+        row.addWidget(self.b_next, 1)
+        self.ui_row = QtWidgets.QWidget()
+        self.ui_row.setLayout(row)
+        lay.addWidget(self.ui_row)
+        self.lbl_msg = QtWidgets.QLabel("")
+        self.lbl_msg.setWordWrap(True)
+        self.lbl_msg.setStyleSheet("color:#92400e;")
+        lay.addWidget(self.lbl_msg)
         self.body = QtWidgets.QWidget()
         bl = QtWidgets.QVBoxLayout(self.body)
         bl.setContentsMargins(0, 0, 0, 0)
@@ -118,6 +143,19 @@ class LinkPanel(QtWidgets.QFrame):
         self.state.done(judgement, rnd)
         self.refresh()
 
+    def on_inspection(self, doc):
+        """製品検査の今の作業・次の作業（gui.py が rotaryStatus を読んで渡す）。"""
+        if not self.state.work_id:
+            return
+        before = self.state.insp
+        self.state.set_inspection(doc)
+        if self.state.insp != before:
+            self.refresh()
+
+    def _ui(self, action):
+        self.lbl_msg.setText("製品検査へ送りました…")
+        self.ui_command.emit(action)
+
     def on_remeasure(self, rnd, kind, options):
         if not self.state.work_id:
             return
@@ -138,6 +176,17 @@ class LinkPanel(QtWidgets.QFrame):
         st = self.state
         self.lbl_head.setText(st.headline())
         self.lbl_status.setText(st.status())
+        lines = st.inspection_lines()
+        self.lbl_insp.setText("\n".join(lines))
+        self.lbl_insp.setVisible(bool(lines) and not self._folded)
+        has = st.insp is not None
+        self.ui_row.setVisible(has and not self._folded)
+        self.b_complete.setEnabled(has and bool((st.insp or {}).get("current")))
+        self.b_next.setEnabled(has and bool((st.insp or {}).get("current")))
+        msg = (st.insp or {}).get("lastMsg") or ""
+        if msg:
+            self.lbl_msg.setText(msg)
+        self.lbl_msg.setVisible(bool(self.lbl_msg.text()) and not self._folded)
         asking = bool(st.ask)
         was = self.body.isVisible()
         self.body.setVisible(asking and not self._folded)

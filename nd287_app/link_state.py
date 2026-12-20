@@ -53,6 +53,7 @@ class LinkState:
         self.judgement = ""
         self.ask = None            # {"round", "kind", "options", "suggested"} 不良内容を選ぶ時
         self.picked = {}           # round -> 選んだ理由
+        self.insp = None           # 製品検査の今の作業・次の作業（rotaryStatus の中身）
 
     def prepare(self, cmd):
         wid = cmd.get("workId") or cmd.get("work_id")
@@ -98,6 +99,28 @@ class LinkState:
 
     def later(self):
         self.ask = None
+
+    def set_inspection(self, doc):
+        """製品検査が書く rotaryStatus（今の作業・次の作業・最後の結果）。自分のロットの物だけ受ける。"""
+        if not isinstance(doc, dict):
+            return
+        wid = str(self.work_id or "")
+        lot = str(doc.get("lotId") or "")
+        if lot and wid and not wid.startswith(lot + "_u"):
+            return                                  # 別のロットの状態は出さない
+        self.insp = {k: str(doc.get(k) or "") for k in ("current", "currentStatus", "next", "lastMsg", "mode")}
+
+    def inspection_lines(self):
+        """3行目以降: 「今: 5. 分割測定 #1（作業中）」「次: 6. 外観 #1」。製品検査から来ていなければ空。"""
+        d = self.insp or {}
+        out = []
+        if d.get("current"):
+            out.append(f"今: {d['current']}" + (f"（{d['currentStatus']}）" if d.get("currentStatus") else ""))
+        elif self.insp is not None:
+            out.append("今: 製品検査で作業中の工程はありません")
+        if d.get("next"):
+            out.append(f"次: {d['next']}")
+        return out
 
     def headline(self):
         """1行目: 例「🔗 TEST-RENDO-1（TEST-RENDO・回転分割）工程5 測定開始」。指令に無い欄は出さない。"""

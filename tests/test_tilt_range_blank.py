@@ -98,10 +98,19 @@ class TestTiltRangeBlank(unittest.TestCase):
         sp = self.d._cond_spins
         sp["wstart"].setValue(0.0)
         sp["wend"].setValue(90.0)
-        self.assertEqual(list(self.w.repeat_blocks()), [0.0, 30.0, 60.0, 90.0])
+        # 箇所数の初めは5（過去の傾斜の再現性ファイル500件で一番多い。会社PC 12-20）→ 範囲を5等分
+        self.assertEqual(list(self.w.repeat_blocks()), [0.0, 22.5, 45.0, 67.5, 90.0])
         self.w.easy_cond_set("rend", 60.0)                   # 人が入れた位置は、分割の範囲で置き換えない
         self.w._tilt_repeat_from_division()
         self.assertEqual(self.w.e_rend.value(), 60.0)
+
+    def test_tilt_repeat_blocks_typed_by_person_are_kept(self):
+        self._enter_cond_div()
+        self.w.easy_cond_set("blocks", 4)                    # 人が入れた箇所数は、初めの5で置き換えない
+        sp = self.d._cond_spins
+        sp["wstart"].setValue(0.0)
+        sp["wend"].setValue(90.0)
+        self.assertEqual(list(self.w.repeat_blocks()), [0.0, 30.0, 60.0, 90.0])
 
 
 if __name__ == "__main__":

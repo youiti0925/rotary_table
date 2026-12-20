@@ -20,8 +20,9 @@ class LeftoverDialog(QtWidgets.QDialog):
         self.results = None
         v = QtWidgets.QVBoxLayout(self)
         intro = QtWidgets.QLabel(
-            "前にこのアプリが作った測定プログラムが、機械に残っています（いま送る番号のものは出していません）。\n"
+            "前にこのアプリが作った測定プログラムが、機械に残っています。\n（いま送る番号のものは出していません）\n"
             "消すものにチェックして［消す］を押してください。手で作ったプログラムは、ここには出ません。\n"
+            "消すプログラムが機械で選ばれているときは、先に別のプログラムを選んでから消します。\n"
             "消す前の中身は、つないだときに取った控え（機械のプログラム一覧ごと）に入っています。")
         intro.setWordWrap(True)
         v.addWidget(intro)

@@ -467,6 +467,9 @@ class _CountLabel(QtWidgets.QLabel):
 
     def set_full(self, text):
         self._full = text
+        # 数だけ（「2 ／ 4」）は必ず入る幅を、いまの字の大きさで決める（固定の40pxだと、字体によって切れた。画面を出さない設定で試験が揺れた）
+        short = text.rsplit("\u3000", 1)[-1] if "\u3000" in text else text
+        self.setMinimumWidth(max(40, self.fontMetrics().horizontalAdvance(short) + 8))
         self._fit()
 
     def resizeEvent(self, e):

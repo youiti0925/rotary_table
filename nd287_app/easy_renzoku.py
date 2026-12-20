@@ -325,7 +325,7 @@ class RenzokuMixin:
             rel = RZ.relation(m, first["stage"])
             same_model = bool(unit >= 2 and model and model == self.ctx.get("rz_prev_model"))
             if unit >= 2 and self._rz_two_ctrl():
-                msg, col = "台ごとに別の号機です。測定機とLANを次の号機へ移して、機械に入れる手順から進みます。", "#8A6A00"
+                msg, col = "別の号機です。測定機とLANを移して、機械に入れる手順から。", "#8A6A00"
             elif unit >= 2 and rel == "same" and same_model:
                 msg, col = "このまま測れます。機械に書く・プログラムを送る手順は、飛ばします。", "#16864C"
             elif unit >= 2 and rel == "same":

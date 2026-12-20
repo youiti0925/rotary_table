@@ -1455,6 +1455,14 @@ def two_units_shots(settings, out, say, pump, inside, Poller):
                         f = out / f"{n[0]:02d}_登録の流れ_{stg}_{sid}.png"
                         d.grab().save(str(f))
                         say(f"{f.name}（{sid}）")
+                        if sid == "cond_div" and d.ctx.get("cond_tilt") and d._range_pending():
+                            w.easy_cond_set("wstart", -30)          # 本物の画面は、傾斜の範囲を人が入れるまで「次へ」を押せない。ここも入れてから進める
+                            w.easy_cond_set("wend", 110)
+                            d._enter(d.i)
+                            pump()
+                            say(f"　傾斜の範囲を入れた: 次へ「{d.b_next.text()}」{'押せる' if d.b_next.isEnabled() else '押せない'}")
+                        if sid == "cond_rep":
+                            say(f"　再現性の初めの位置: {w.e_rstart.value():g}° 〜 {w.e_rend.value():g}°")
                         if sid == "cond_reg":
                             d._cond_register()
                         else:

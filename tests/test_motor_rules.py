@@ -27,7 +27,7 @@ class TestMotorRules(unittest.TestCase):
         out, used = mr.apply(self.cands, ["αiF12/4000-D"], rules, product_models=["RTT-213"])
         self.assertEqual(_units(out), ["31", "32", "35", "82", "84"])
         out, used = mr.apply(self.cands, ["αiS8/4000-B"], rules)
-        self.assertEqual(_units(out), ["20", "21", "22", "23", "31", "82", "84"])
+        self.assertEqual(_units(out), ["18", "20", "21", "22", "23", "31", "82", "84"])
         out, used = mr.apply(self.cands, ["αiS8/4000", "DiS 100"], rules)
         self.assertEqual(len(out), len(self.cands))
         self.assertEqual(used, [])

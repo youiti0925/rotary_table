@@ -16,7 +16,7 @@ class TestControllerMaster(unittest.TestCase):
 
     def test_loads_all_units(self):
         units = [c.unit for c in self.ctls]
-        self.assertEqual(len(units), 27)
+        self.assertEqual(len(units), 28)
         self.assertIn("10", units)
         self.assertIn("86", units)
 
@@ -40,7 +40,7 @@ class TestControllerMaster(unittest.TestCase):
         self.assertIn("10", got)       # X=20A
         self.assertNotIn("17", got)    # 17 は全軸160A
         # 容量空なら全件
-        self.assertEqual(len(C.filter_by_capacity(self.ctls, "")), 27)
+        self.assertEqual(len(C.filter_by_capacity(self.ctls, "")), 28)
 
     def test_axes_with_capacity(self):
         c10 = next(c for c in self.ctls if c.unit == "10")

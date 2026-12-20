@@ -43,14 +43,21 @@ def _clean(s):
     return re.sub(r'[\\/:*?"<>|\s]+', "_", str(s or "")).strip("_")[:40] or "x"
 
 
+class _Skip(Exception):
+    """読まない・残さない理由（画面に出せる日本語）。"""
+
+
 # ------------------------------------------------------------------ 測定保存を残す
-def snapshot_success(settings, meta, *, factory=None, hosts=None, port_open=None, now=None, root=None):
+def snapshot_success(settings, meta, *, expect_cnc_id="", factory=None, hosts=None, port_open=None, now=None, root=None):
     """機械から全パラメータを読んで、測定保存の履歴を1つ残す。読むだけ。戻り値は残したフォルダ。
 
     meta: {"serial": 機番, "model": 型式, "seiban": 受注伝票番号, "unit": 号機, "kind": 測定の種類,
            "axis": 傾斜/回転, "file": 保存したCSV名, "judge": 合否の文, "operator": 作業者,
            "pre_backup": 書く前の控えの場所}
     factory: 設定 → クライアント（試験では偽物）。hosts: 声をかける IP（無ければ台帳＋設定から）。
+    expect_cnc_id: 測った機械の CNC ID（書く前の控えが覚えている）。読んだ機械の CNC ID と比べ、違えば値は残さない。
+    空のとき（駆動装置・CARTOの読み込みなど、このアプリで機械につないで書いていない保存）は機械を読みに行かない
+    （たまたまLANでつながっている別の号機の値を、この機番の実績にしないため。2026-12-20）。
     機械が見えない・読めないときも、履歴は残す（params=無し・理由つき）。例外は出さない。
     """
     from . import focas_client, focas_find, wizard_probe
@@ -62,7 +69,10 @@ def snapshot_success(settings, meta, *, factory=None, hosts=None, port_open=None
         "params": "none", "reason": "",
     }
     data, ident = None, {}
+    info["expect_cnc_id"] = str(expect_cnc_id or "")
     try:
+        if not expect_cnc_id:
+            raise _Skip("このアプリで機械につないで書いた記録が無い保存（駆動装置・CARTOの読み込みなど）なので、機械は読みに行きませんでした")
         try:
             port = int(settings.get("focas_port", focas_find.DEFAULT_PORT))
         except (TypeError, ValueError):
@@ -80,6 +90,10 @@ def snapshot_success(settings, meta, *, factory=None, hosts=None, port_open=None
                                         "timeout": focas_client.connect_timeout(settings),
                                         "families": dict(settings.get("focas_families") or {})})
                 ident = client.call("identify") or {}
+                if str(ident.get("cnc_id") or "") != str(expect_cnc_id):
+                    info.update(host=host, port=port, cnc_id=ident.get("cnc_id"))
+                    ident = {}
+                    raise _Skip(f"つながった機械（CNC ID {info.get('cnc_id') or '読めず'}）は、測った機械ではなかったので、値は残しません")
                 res = client.call("param_dump", {"kind": "param"})
                 data = focas_client.FocasClient.decode_data(res)
                 info.update(host=host, port=port, cnc_id=ident.get("cnc_id"),
@@ -96,6 +110,8 @@ def snapshot_success(settings, meta, *, factory=None, hosts=None, port_open=None
                         close()
                 except Exception:
                     pass
+    except _Skip as e:
+        info["reason"] = str(e)
     except Exception as e:                       # 保存を止めない。理由を残す
         data = data if info.get("params") != "none" else None
         info["reason"] = info["reason"] or f"読めませんでした（{e.__class__.__name__}: {e}）"
@@ -162,6 +178,36 @@ def list_entries(settings, *, hist_root=None, bk_root=None):
             continue
     out.sort(key=lambda e: (e["taken_at"], e["folder"]), reverse=True)
     return out
+
+
+def strength(entry):
+    """実績の強さ（設計 3-2）。強い=最後まで読めた＋合格／弱い=最後まで読めた＋NGあり・判定なし／数えるだけ=読めなかった。
+    測定保存以外（書く前の控えなど）は ''。「回った」と「精度が出た」を混ぜない。"""
+    if entry.get("kind") != K_SUCCESS:
+        return ""
+    info = entry.get("info") or {}
+    if info.get("params") != "full" or not entry.get("has_params"):
+        return "数えるだけ"
+    return "強い" if info.get("judge_mark") == "pass" or str(info.get("judge", "")).startswith("合格") else "弱い"
+
+
+def track_record(entries, model, *, unit=None, state=None):
+    """同じ型式（「,ZA」等も含めそのまま）の実績。機番（台数）で数え、同じ機番は一番新しい1件だけ。
+    戻り値 {"台数", "強い", "最後", "号機": [...]}。state を渡すと状態（モーター/クランプ/種類）も同じものだけ。"""
+    best = {}
+    for e in entries:
+        if e.get("kind") != K_SUCCESS or str(e.get("model", "")).strip() != str(model).strip():
+            continue
+        if unit and e.get("unit") != unit:
+            continue
+        if state is not None and (e.get("info") or {}).get("state", "") != state:
+            continue
+        k = e.get("serial") or e["folder"]
+        if k not in best or (e["taken_at"], e["folder"]) > (best[k]["taken_at"], best[k]["folder"]):
+            best[k] = e
+    es = list(best.values())
+    return {"台数": len(es), "強い": sum(1 for e in es if strength(e) == "強い"),
+            "最後": max((e["taken_at"] for e in es), default=""), "号機": sorted({e["unit"] for e in es if e["unit"]})}
 
 
 _FIELDS = ("kind", "taken_at", "unit", "serial", "model", "seiban", "cnc_id", "what", "note", "machine_dir")

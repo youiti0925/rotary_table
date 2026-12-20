@@ -19,6 +19,7 @@
 """
 
 from pathlib import Path
+import json
 import re
 import threading
 import time
@@ -20759,25 +20760,47 @@ class MainWindow(QtWidgets.QMainWindow):
             if practice.active() or os.environ.get("QT_QPA_PLATFORM") == "offscreen" or not self.settings.get("param_history_on_save", True):
                 return                                   # 練習モード・試験（画面なし）・設定で切った時は残さない
             now = self.now
+            rows = list(self.work_rec.rows() or [])
             pre = ""
-            for s, i, v in (self.work_rec.rows() or []):
-                if i == "控えを取った場所":
-                    pre = v
+            for s_, i_, v_ in rows:
+                if i_ in ("控えを取った場所", "書く前の控えの場所") and v_:
+                    pre = str(v_).split("／")[-1].strip()          # 最後に取った控え
+            bk = {}
+            try:                                                   # 控えが覚えている「測った機械の CNC ID」と号機
+                bk = json.loads((Path(pre) / "控え_情報.json").read_text(encoding="utf-8")) if pre else {}
+            except (OSError, ValueError):
+                bk = {}
+            unit = str(bk.get("unit") or "")
+            if not unit:
+                for s_, i_, v_ in rows:
+                    if i_ in ("書いた号機", "号機（台帳で当たったもの）") and v_:
+                        unit = str(v_)
             judge = ""
+            mark = ""
             try:                                          # 画面の判定行（OK/NG）を数える。判定の行が無ければ「判定なし」
                 vals = [str(v) for _k, v in self.current_result_rows() if str(v).startswith(("OK", "NG"))]
                 ng = sum(1 for v in vals if v.startswith("NG"))
                 judge = ("判定なし" if not vals else (f"NGあり（NG {ng}・OK {len(vals) - ng}）" if ng else f"合格（OK {len(vals)}項目）"))
+                mark = "none" if not vals else ("ng" if ng else "pass")
             except Exception:
                 judge = ""
+            sel = getattr(self, "suffix_sel", None)
+            state = ""
+            try:
+                state = f"モーター={sel.motor}／クランプ={sel.clamp}／種類={list(sel.kinds)}／軸数={sel.multi_axis}" if sel is not None else ""
+            except Exception:
+                pass
+            axes = "／".join(f"{i_.split(': ', 1)[-1]}: {v_}" for s_, i_, v_ in rows if str(i_).startswith("割り当てた軸"))
             meta = {
                 "serial": file_no, "model": self.e_model.text().strip(), "seiban": getattr(now, "seiban", ""),
-                "unit": getattr(now, "unit", ""), "axis": "傾斜" if self.is_tilt() else "回転",
+                "unit": unit, "axis": "傾斜" if self.is_tilt() else "回転",
                 "kind": KR.label(kind) if kind else "", "file": Path(path).name, "operator": self.e_operator.text().strip(),
-                "judge": judge, "pre_backup": pre,
+                "judge": judge, "judge_mark": mark, "state": state, "axes": axes, "pre_backup": pre,
+                "write_job": str(Path(pre) / "書込ジョブ.json") if pre and (Path(pre) / "書込ジョブ.json").exists() else "",
             }
+            expect = str(bk.get("cnc_id") or "")
             settings = self.settings
-            threading.Thread(target=lambda: param_history.snapshot_success(settings, meta), daemon=True).start()
+            threading.Thread(target=lambda: param_history.snapshot_success(settings, meta, expect_cnc_id=expect), daemon=True).start()
         except Exception:
             pass
 

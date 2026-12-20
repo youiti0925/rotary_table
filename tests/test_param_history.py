@@ -29,7 +29,8 @@ class T(unittest.TestCase):
         meta = {"serial": "A123", "model": "RTT-457", "seiban": "50014861", "unit": "23号機", "axis": "傾斜",
                 "kind": "セミクロ", "judge": "合格", **meta}
         return H.snapshot_success(self.settings, meta, factory=lambda st: DirectClient(),
-                                  hosts=["127.0.0.1"], port_open=lambda *a, **k: True, root=self.hist)
+                                  hosts=["127.0.0.1"], port_open=lambda *a, **k: True, root=self.hist,
+                                  expect_cnc_id=meta.pop("_expect", "3C7B5D01-49C1F435-5E28C389-6592C486"))
 
     def entries(self):
         return H.list_entries(self.settings, hist_root=self.hist, bk_root=self.bk)
@@ -52,12 +53,42 @@ class T(unittest.TestCase):
         self.assertEqual(len(H.search(self.entries(), "書く前")), 1)
 
     def test_no_machine_still_recorded(self):
-        f = H.snapshot_success(self.settings, {"serial": "B9"}, hosts=["10.0.0.9"],
+        f = H.snapshot_success(self.settings, {"serial": "B9"}, expect_cnc_id="X", hosts=["10.0.0.9"],
                                port_open=lambda *a, **k: False, root=self.hist)
         e = self.entries()[0]
         self.assertFalse(e["has_params"])
         self.assertIn("つながっていなかった", e["note"])
         self.assertTrue((f / H.INFO).is_file())
+
+    def test_other_machine_not_recorded(self):
+        f = H.snapshot_success(self.settings, {"serial": "D1", "unit": "23号機"}, expect_cnc_id="ZZZZ-OTHER",
+                               factory=lambda st: DirectClient(), hosts=["127.0.0.1"],
+                               port_open=lambda *a, **k: True, root=self.hist)
+        e = self.entries()[0]
+        self.assertFalse(e["has_params"])
+        self.assertIn("測った機械ではなかった", e["note"])
+        self.assertFalse((f / H.PARAM_FILE).exists())
+
+    def test_no_expected_machine_not_read(self):
+        calls = []
+        f = H.snapshot_success(self.settings, {"serial": "D2"}, expect_cnc_id="",
+                               factory=lambda st: calls.append(1) or DirectClient(), hosts=["127.0.0.1"],
+                               port_open=lambda *a, **k: True, root=self.hist)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.entries()[0]["has_params"])
+        self.assertIn("読みに行きませんでした", self.entries()[0]["note"])
+
+    def test_strength_and_track_record(self):
+        self.snap(judge_mark="pass", judge="合格（OK 2項目）")
+        self.snap(serial="N1", judge_mark="ng", judge="NGあり（NG 1・OK 1）")
+        self.snap(serial="N1", judge_mark="pass", judge="合格（OK 2項目）")        # 同じ機番の測り直し
+        H.snapshot_success(self.settings, {"serial": "Q", "model": "RTT-457", "unit": "23号機"}, expect_cnc_id="",
+                           root=self.hist)
+        es = self.entries()
+        self.assertEqual(sorted(H.strength(e) for e in es), ["弱い", "強い", "強い", "数えるだけ"])
+        r = H.track_record(es, "RTT-457", unit="23号機")
+        self.assertEqual((r["台数"], r["強い"]), (3, 2))
+        self.assertEqual(H.track_record(es, "RTT-999")["台数"], 0)
 
     def test_search_words_and_param_number(self):
         self.snap()

@@ -319,9 +319,10 @@ def battery_less_ok(cell, models=(), voltage="") -> bool:
     c = str(cell or "").strip()
     if not c or c[0] not in "○〇◯Oo":
         return False
-    if "専用" not in c:
+    mark = "専用" if "専用" in c else ("のみ" if "のみ" in c else "")
+    if not mark:
         return True
-    cond = c.split("専用")[0].lstrip("○〇◯Oo").strip()
+    cond = c.split(mark)[0].lstrip("○〇◯Oo").strip()
     if re.fullmatch(r"\d{3}V", cond.upper()):
         return str(voltage or "").upper() == cond.upper()
     norm = lambda x: re.sub(r"[\s\-_]", "", str(x or "")).upper()
@@ -380,7 +381,7 @@ def only_dis_b(cands: list, voltage: str = "") -> list:
 
 def only_d_drive(cands: list) -> list:
     """制御装置マスタの「-D駆動」が ○ の号機だけに絞る（cands は [(controller, 軸...)]）。"""
-    return [ca for ca in cands if str(getattr(ca[0], "d_drive", "") or "").strip() in ("○", "〇", "◯", "O", "o")]
+    return [ca for ca in cands if str(getattr(ca[0], "d_drive", "") or "").strip()[:1] in ("○", "〇", "◯", "O", "o")]
 
 
 def is_dd_motor(motor_model: str) -> bool:

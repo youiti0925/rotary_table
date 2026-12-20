@@ -23,6 +23,8 @@ class TestMotorRules(unittest.TestCase):
     def test_default_d_and_b(self):
         rules = mr.load_rules(None)
         out, used = mr.apply(self.cands, ["αiF12/4000-D"], rules)
+        self.assertEqual(_units(out), ["32", "35", "82"])             # 31・84 は RTT-213,215 のときだけ（表: Dﾓｰﾀ可）
+        out, used = mr.apply(self.cands, ["αiF12/4000-D"], rules, product_models=["RTT-213"])
         self.assertEqual(_units(out), ["31", "32", "35", "82", "84"])
         out, used = mr.apply(self.cands, ["αiS8/4000-B"], rules)
         self.assertEqual(len(out), len(self.cands))      # 根拠が「推測」の -B 規則では絞らない（DiS-B が0台になった不具合 12-19）
@@ -30,6 +32,17 @@ class TestMotorRules(unittest.TestCase):
         out, used = mr.apply(self.cands, ["αiS8/4000", "DiS 100"], rules)
         self.assertEqual(len(out), len(self.cands))
         self.assertEqual(used, [])
+
+    def test_b_rule_not_for_400v_and_d_only_models(self):
+        rules = mr.load_rules(None)
+        out, used = mr.apply(self.cands, ["αiS12/4000HV-B"], rules, voltage="400V")
+        self.assertEqual(len(out), len(self.cands))                 # 400V の -B は CNC で絞らない
+        self.assertEqual(used, [])
+        newc = controllers.Controller("91", cnc="35i-MB", caps={"X": "20A"}, d_drive="○ RTT-213,215のみ")
+        c2 = [(newc, [])]
+        self.assertEqual(len(mr.apply(c2, ["αiF4/5000-D"], rules, product_models=["RTT-213"])[0]), 1)
+        self.assertEqual(len(mr.apply(c2, ["αiF4/5000-D"], rules, product_models=["RTT-215,AB"])[0]), 1)
+        self.assertEqual(len(mr.apply(c2, ["αiF4/5000-D"], rules, product_models=["RTT-311"])[0]), 0)
 
     def test_shipped_csv_equals_default(self):
         rules = mr.load_rules(str(ROOT / "マスタ" / "モーター規則.csv"))

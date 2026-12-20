@@ -9025,7 +9025,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         rpath = self.settings.get("motor_rules_csv", "マスタ/モーター規則.csv")
         if rpath and not Path(rpath).is_absolute():
             rpath = str(app_dir() / rpath)
-        self._cand, used_rules = motor_rules.apply(self._cand, d_models, motor_rules.load_rules(rpath))
+        self._cand, used_rules = motor_rules.apply(
+            self._cand, d_models, motor_rules.load_rules(rpath),
+            product_models=[f["meta"].get("model", "") for f in sel], voltage=voltage)
         # バッテリーレス（検出器 …BL、または図番の最後の数字）の製品は、マスタで ○ の号機だけ（○が1台も無ければ一覧は空）
         self._bl_note = ""
         if not temp and any(cautions.battery_less_state(f["meta"].get("motor_no", ""), f["meta"].get("motor_det", ""))[0] for f in sel):

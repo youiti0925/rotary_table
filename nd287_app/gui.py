@@ -5681,9 +5681,13 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             return
 
         def work(progress):
-            return focas_ops.run_program_send(
+            res = focas_ops.run_program_send(
                 client, nc, eob, approved=True, overwrite=overwrite, folder=folder, cnc_id=cid,
                 backup_info=info, progress=progress)
+            if res["ok"]:                              # 送ったら、先頭のプログラムを機械で選ぶ（選ぶだけ。運転は始めない）
+                progs = focas_ops.split_programs(nc, eob)
+                focas_ops.select_after_send(client, res, progs[0]["number"] if progs else None)
+            return res
 
         self._run(work, self._written)
 
@@ -5695,7 +5699,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         if self._wizard:
             head = ("送り終わりました。" if res["ok"] else "書けていないか、読み戻しが一致しません。")
         else:
-            head = ("書けました。読み戻しも一致しました。機械でこのプログラムを選んで、スタートは機械で押してください。"
+            head = ("書けました。読み戻しも一致しました。スタートは機械で押してください（プログラムは選んであるか、下の結果で確かめてください）。"
                     if res["ok"] else "書けていないか、読み戻しが一致しません。下の結果を確認してください。")
         self.txt_result.setPlainText(head + "\n" + "\n".join(focas_ops.describe_program_send(res)))
         self.bar.setFormat("終わりました")

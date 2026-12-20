@@ -3900,7 +3900,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
         def run(chosen, done):
             self._spawn(self._prog_client_work(
-                lambda c: M.prog_cleanup(c, self.settings, rd, chosen, host=host, port=port)), done)
+                lambda c: M.prog_cleanup(c, self.settings, rd, chosen, host=host, port=port,
+                                          prefer=(M.prog_numbers(self.prog_plan) or [None])[0])), done)
         dlg = LeftoverDialog(self, items, run)
         self._cleanup_dlg = dlg
         dlg.exec()

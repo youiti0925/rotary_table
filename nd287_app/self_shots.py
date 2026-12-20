@@ -1342,6 +1342,16 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
             say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}　次へ「{d.b_next.text()}」{'押せる' if d.b_next.isEnabled() else '押せない'}"
                 f"　写真 {'あり' if not d.b_photo.isHidden() else 'なし'}")
             try:
+                vw = d.right_scroll.viewport().width()
+                hb = d.right_scroll.horizontalScrollBar()
+                if d.right_scroll.isVisible() and hb.maximum() > 0:
+                    say(f"　右の札: 横に {hb.maximum()} はみ出しています ★")
+                    for c_ in d.right_w.findChildren(QtWidgets.QWidget):
+                        if c_.isVisible() and c_.minimumSizeHint().width() > vw - 60:
+                            say(f"　　幅が広い部品: {type(c_).__name__} {c_.objectName()} {c_.minimumSizeHint().width()}")
+            except Exception:
+                pass
+            try:
                 sb = d.right_scroll.verticalScrollBar()
                 if d.right_scroll.isVisible() and sb.maximum() > 0:
                     say(f"　右の札: 縦に {sb.maximum()} はみ出しています（動かせば見える） ★")

@@ -1804,6 +1804,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                                     ("印刷", self._print, ""), ("PDF", self._pdf, "")):
                 b = QtWidgets.QPushButton(text)
                 b.setObjectName("sub")
+                b.setStyleSheet("padding:4px 6px; font-size:12px;")          # 4つ並べても横にはみ出さない（150% の画面）
                 b.setToolTip(tip)
                 b.setCursor(QtCore.Qt.PointingHandCursor)
                 b.clicked.connect(lambda _c=False, f=slot: f())
@@ -1811,6 +1812,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if hasattr(self.host, "show_restore_machine") and not c.get("skip_machine"):    # 測り終えたら、書いたパラメータを書く前の値に戻す（2026-12-12 利用者）
                 rb = QtWidgets.QPushButton("機械を元に戻す…")
                 rb.setObjectName("sub")
+                rb.setStyleSheet("padding:4px 6px; font-size:12px;")
                 rb.setCursor(QtCore.Qt.PointingHandCursor)
                 rb.setToolTip("機械に書いたパラメータを、書く前の控えの値に戻します。一覧を見て確かめてから戻します。")
                 rb.clicked.connect(lambda _c=False: self.host.show_restore_machine())

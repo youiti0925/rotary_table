@@ -552,3 +552,51 @@ class AutoHideLabel(QtWidgets.QLabel):
     def setText(self, text):
         super().setText(text)
         self.setVisible(bool(text))
+
+
+# --- 道具の窓の共通の決まり（設計 2章 規則2・3）を、窓が初めて出るときに1回だけ当てる -------------------------------
+_TIDY_SKIP = {"SettingsDialog", "FocasDialog", "FocasWriteDialog", "FocasProgramSendDialog", "ProgramDialog", "ParamWizardDialog",
+              "PastDataDialog", "CartoRunDialog", "HelpDialog", "GraphZoomDialog", "EasyModeDialog", "DetailDialog"}
+_PATHY = ("場所", "フォルダ", "パス", "path", "dir", "ファイル", "\\\\")
+
+
+def tidy_dialog(dlg):
+    """入力欄を窓の幅いっぱいに伸ばさず、中身の幅にする（フォームの1行に1つだけある欄。数の欄は短く）。
+    置き場所の欄（フォルダ・ファイルのパス）は伸ばしたまま。表・ボタン・並んだ行には触らない。"""
+    if getattr(dlg, "_tidied", False):
+        return
+    dlg._tidied = True
+    big = 16777215
+    for form in dlg.findChildren(QtWidgets.QFormLayout):
+        for r in range(form.rowCount()):
+            it = form.itemAt(r, QtWidgets.QFormLayout.FieldRole)
+            wd = it.widget() if it is not None else None
+            if wd is None or wd.maximumWidth() < big:
+                continue
+            if isinstance(wd, (QtWidgets.QSpinBox, QtWidgets.QDoubleSpinBox, QtWidgets.QDateEdit, QtWidgets.QTimeEdit)):
+                wd.setMaximumWidth(120)
+            elif isinstance(wd, QtWidgets.QComboBox):
+                wd.setMaximumWidth(340)
+            elif isinstance(wd, QtWidgets.QLineEdit):
+                hint = (wd.placeholderText() or "") + (wd.text() or "") + wd.objectName() + (wd.toolTip() or "")
+                if any(k in hint for k in _PATHY) or len(wd.placeholderText() or "") > 28:
+                    continue
+                wd.setMaximumWidth(320)
+
+
+class _TidyFilter(QtCore.QObject):
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QDialog):
+            if type(obj).__name__ not in _TIDY_SKIP and type(obj).__module__.startswith("nd287_app"):
+                try:
+                    tidy_dialog(obj)
+                except Exception:                              # 見た目の整えで窓を開けなくしない
+                    pass
+        return False
+
+
+def install_rules(app):
+    """アプリ全体に1回。窓が初めて出るとき tidy_dialog を当てる。"""
+    if getattr(app, "_tidy_filter", None) is None:
+        app._tidy_filter = _TidyFilter(app)
+        app.installEventFilter(app._tidy_filter)

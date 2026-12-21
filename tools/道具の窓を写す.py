@@ -25,6 +25,7 @@ lines = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 G.apply_font(app, 7)
 G.apply_theme(app, "ネイビー・コーポレート")
+WP.install_rules(app)
 
 
 def say(s):
@@ -269,6 +270,51 @@ def menu_shot():
 
 
 menu_shot()
+
+
+def stage3():
+    """第3段: 表の窓・小さな窓（共通の決まり: 欄は中身の幅・数の欄は短く）。使える窓だけ写し、開けない窓は結果.txt に書く。"""
+    if ONLY and not any(o in "31_第3段" for o in ONLY):
+        return
+    from nd287_app import easy_edit_ui, kind_conditions_ui, model_overview_ui, param_history_ui, serial_suffix_ui, motor_capacity_ui, experiment_dialog
+    from nd287_app import work_record_ui, tilt_center_ui, temp_motor_ui
+    import nd287_app.gui as G2
+    w = main_win()
+    s = st()
+    td = _tmp / "s3"; td.mkdir(exist_ok=True)
+    (td / "log.csv").write_text("a,b\n", encoding="utf-8")
+    items = {
+        "31_ばらつき_バッチ作成": lambda: G2.BatchProgramDialog(w, s),
+        "32_FTPサーバー": lambda: G2.FtpServerDialog(w, s),
+        "33_パラメータ作成_詳細": lambda: G2.ParamDialog(w, s),
+        "34_制御装置マスタ": lambda: G2.ControllerMasterDialog(w, str(td / "no_master.csv")),
+        "35_モーター規則": lambda: G2.MotorRulesDialog(w, str(td / "no_rules.csv")),
+        "36_モーター容量": lambda: motor_capacity_ui.MotorCapacityDialog(w, path=str(td / "no_motor.csv")),
+        "37_測定条件の登録": lambda: G2.ConditionRegistryDialog(w),
+        "38_機番の末尾": lambda: serial_suffix_ui.SuffixDialog(w, "123456"),
+        "39_電源モード起動の実験": lambda: experiment_dialog.ExperimentDialog(w, dict(s)),
+        "40_種類別の条件": lambda: kind_conditions_ui.KindConditionDialog(w, s, "RTV-231"),
+        "41_型式ごとの登録": lambda: model_overview_ui.ModelOverviewDialog(w, s, "RTV-231"),
+        "42_パラメータの履歴": lambda: param_history_ui.ParamHistoryDialog(w, s, hist_root=str(td), bk_root=str(td)),
+        "43_アラーム検索": lambda: G2.AlarmHelpDialog(w, s),
+        "44_ピッチエラー補正": lambda: G2.PitchCorrectionDialog(w),
+        "45_生データ": lambda: G2.RawDataDialog(w),
+        "46_分析": lambda: G2.AnalysisDialog(w),
+        "47_作成ログ": lambda: G2.ParamLogDialog(w, str(td / "log.csv")),
+        "48_パラメータを見る": lambda: G2.ParamViewerDialog(w, s),
+        "49_保存した作業の記録": lambda: work_record_ui.WorkRecordDialog(w, str(td / "rec.csv")),
+        "50_BASICから取り込み": lambda: G2.BasicScanDialog(w, str(td), str(td / "m.csv")),
+    }
+    sel = [o for o in ONLY if o != "31_第3段"]
+    ONLY.clear()
+    for name, mk in items.items():
+        if sel and not any(o in name for o in sel):
+            continue
+        snap(name, mk)
+    w.close()
+
+
+stage3()
 (OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
 import subprocess
 subprocess.run(["git", "checkout", "--", "マスタ"], cwd=str(ROOT))      # 主画面を開くとマスタ（モーター番号表）を書き直すので、元に戻す

@@ -3499,6 +3499,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         mid = QtWidgets.QHBoxLayout()
         mid.addWidget(self.steps, 0)
         mid.addWidget(self.stack, 1)
+        self._mid_layout = mid
+        self._steps_top = QtWidgets.QVBoxLayout()          # かんたん作成の中に入れた時、段の一覧はここ（上に横並び）へ移す
+        self._steps_top.setContentsMargins(0, 0, 0, 0)
+        v.addLayout(self._steps_top)
         v.addLayout(mid, 1)
 
         # ② 控え
@@ -4112,9 +4116,22 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._cl_layout.insertWidget(0, self._wr_widget)
         self._cl_layout.removeWidget(self._vr_widget)             # 「同じ値を書く確認」も書くボタンの隣（すぐ下）へ
         self._cl_layout.insertWidget(1, self._vr_widget)
-        iv = self._cf_box.parentWidget().layout()
-        iv.removeWidget(self._cf_box)
-        iv.insertWidget(iv.indexOf(self.lbl_target) + 1, self._cf_box)
+        # 説明の1行は、かんたん作成の「次にやること」の帯と同じ事を言うので出さない。段の一覧は上に横並び（表に幅と高さを回す）
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)       # 外の画面の高さの残りをもらう（中の見当で外の動かし棒を出さない）
+        self.lbl_lead.setVisible(False)
+        self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() + 18)       # 黄色の札は1行の高さ
+        self._mid_layout.removeWidget(self.steps)
+        self.steps.setFlow(QtWidgets.QListView.LeftToRight)
+        self.steps.setWrapping(False)
+        self.steps.setSpacing(2)
+        self.steps.setMinimumWidth(0)
+        self.steps.setMaximumWidth(16777215)
+        self.steps.setFixedHeight(40)
+        self.steps.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.steps.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        for k in range(self.steps.count()):
+            self.steps.item(k).setSizeHint(QtCore.QSize(190, 26))
+        self._steps_top.addWidget(self.steps)
         unwrap_scrollable(self)                  # 外の画面がスクロールする。中にもあると二重になる
 
     def _cancel_job(self):
@@ -7032,6 +7049,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.cmb_cap.addItem(c, c)
         self.cmb_cap.setToolTip("製品データから容量を自動判定します。判定できないときだけ手で選んでください")
         self.cmb_cap.currentIndexChanged.connect(self._update_candidates)
+        self.cmb_cap.setMaximumWidth(260)
         f2.addRow("必要容量", self.cmb_cap)
         self.lbl_need = QtWidgets.QLabel("")
         self.lbl_need.setWordWrap(True)
@@ -7055,6 +7073,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         f2.addRow("使う機械・軸", self.row_pick)
         self._f2 = f2
         self.cmb_ctrl = QtWidgets.QComboBox()
+        self.cmb_ctrl.setMaximumWidth(520)
         self.cmb_ctrl.setToolTip("製品の必要容量を満たす制御装置だけ出します。選ぶと、使う軸を自動で割り当てます。"
                                  "傾斜＋回転を両方選ぶと2軸とも載る号機、片方なら1軸でよい号機が出ます")
         self.cmb_ctrl.currentIndexChanged.connect(self._on_ctrl_changed)
@@ -7121,6 +7140,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             "FANUC: DGPR を 0 にすると、電源を入れ直したときに自動で 1 に戻ります。モーターを変えたときに使います")
         f3.addRow("オプション", self.chk_zero)
         self.cmb_motor = QtWidgets.QComboBox()
+        self.cmb_motor.setMaximumWidth(300)
         self.cmb_motor.addItem("選んでください（機械へ直接書くときに必要）", "")
         self.cmb_motor.addItem("製品のモーター（製品データどおり）", "product")
         self.cmb_motor.addItem("社内の仮モーター（機械のまま。モーター番号 2020 は書かない）", "temp")
@@ -7133,6 +7153,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             "製品のモーターに替えるなら、DGPR（2000 の #1）を 0 にして電源を入れ直す必要があります。")
         self.fm.addRow("モーター", self.cmb_motor)
         self.e_motor_id = QtWidgets.QLineEdit()
+        self.e_motor_id.setMaximumWidth(260)
         self.e_motor_id.setPlaceholderText("仮モーターの番号（2020）。空でも進めます")
         self.e_motor_id.setToolTip("機械に付けた仮モーターの番号（パラメータ 2020）。入れると、機械の今の値と照らし合わせて、"
                                    "違えば書く前に警告します（この番号は書きません）")
@@ -7295,7 +7316,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_now.setTextFormat(QtCore.Qt.PlainText)
         _f = self.lbl_now.font()
         if _f.pointSizeF() > 0:
-            _f.setPointSizeF(_f.pointSizeF() * 1.15)
+            _f.setPointSizeF(_f.pointSizeF() * 1.0)
             self.lbl_now.setFont(_f)
         self.lbl_now.setVisible(False)
         v.addWidget(self.lbl_now)
@@ -10071,6 +10092,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         d.setWindowFlags(QtCore.Qt.Widget)
         d.arrange_embedded()
         self.panel.layout().addWidget(d)
+        self.panel.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)
         self._params_ok = False
         self._params_same = False
         d.write_finished.connect(self._on_writer_finished)
@@ -10131,7 +10153,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return
         if text != self.lbl_now.text():
             self.lbl_now.setText(text)
-            self.lbl_now.setStyleSheet("padding:8px; border-radius:4px; font-weight:bold;"
+            self.lbl_now.setStyleSheet("padding:3px 8px; border-radius:4px; font-weight:bold;"
                                        + self.NOW_STYLE[kind])
         wd = self.lbl_now.width()
         if wd > 50:                               # 折り返した文が切れない高さにする（幅が変わっても追いかける）
@@ -10141,8 +10163,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             f = self.lbl_now.font()
             f.setBold(True)
             fm = QtGui.QFontMetrics(f)
-            h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 20     # 余白 8px×2 と枠
-            if h > 20 and h != self.lbl_now.minimumHeight():
+            h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 14     # 余白 3px×2 と枠
+            if h > 14 and h != self.lbl_now.minimumHeight():
                 self.lbl_now.setMinimumHeight(h)
 
     def _close_writer(self, force=False):
@@ -22816,6 +22838,7 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     install_japanese_standard_buttons(app)
     apply_font(app, settings.get("ui_font_pt", DEFAULT_FONT_PT))
     apply_theme(app, settings.get("ui_theme", DEFAULT_THEME))
+    WP_rules = __import__("nd287_app.window_parts", fromlist=["x"]); WP_rules.install_rules(app)
     from . import shared_ui                  # 共有サーバーの最新マスタを、画面を作る前に写す（つながらなければ前の写しで動く）
     shared_rep = shared_ui.startup(settings, app)
     try:                                     # このPCの制御装置マスタに、同梱の新しい号機・列（バッテリーレス・ブレーキ解除）を足す（足す前の控えを残す）

@@ -83,8 +83,10 @@ class TestEasyFixes(unittest.TestCase):
         import copy
         d = G.FocasWriteDialog(None, copy.deepcopy(DEFAULTS), lambda raw, zero_scope="product": None)
         d.arrange_embedded()
-        iv = d._cf_box.parentWidget().layout()
-        self.assertEqual(iv.indexOf(d._cf_box), iv.indexOf(d.lbl_target) + 1)   # ③は対象の行のすぐ下
+        self.assertEqual(d.stack.indexOf(d._cf_box), 1)                         # 段の中身の並びは入れた時も変わらない（② 確認→書く は2番目）
+        d.steps.setCurrentRow(1)
+        self.assertIs(d.stack.currentWidget(), d._cf_box)                       # 選んだ段と、出ている中身が同じ
+        self.assertTrue(d.lbl_lead.isHidden())                                  # 説明の1行は、外の「次にやること」と同じなので出さない
         self.assertTrue(d._bbx.isHidden())                                      # 閉じるは二重なので出さない
         self.assertEqual(d._cl_layout.indexOf(d._vr_widget), 1)
         self.assertEqual(d._cl_layout.indexOf(d._wr_widget), 0)                 # 書くボタンは箱の先頭

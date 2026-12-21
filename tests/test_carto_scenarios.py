@@ -372,3 +372,47 @@ class TestAngleOnlyJudgement(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPreparedSkip(Scenario):
+    """プログラムが機械にもう入っているとき（2026-12-21 ゆうさん「用意されてたらスキップする機能あるの？」）。窓の「始める」から保存まで、偽の機械で。"""
+
+    def run_with(self, states):
+        from unittest import mock
+        w = World()
+        d = self.make(w)
+        sent_by_fake = d._send_data                  # 本物の _send_data を使う。送りに進んだら（控えを取りに行ったら）偽の送りへ
+        real = D.CartoRunDialog._send_data
+
+        class WentToSend(Exception):
+            pass
+
+        def send(client, data, nums, number):
+            with mock.patch.object(D.focas_ops, "inspect_programs", lambda *a, **k: dict(states)), \
+                    mock.patch.object(D.focas_backup, "take_backup", side_effect=WentToSend()):
+                try:
+                    return real(d, client, data, nums, number)
+                except WentToSend:
+                    return sent_by_fake(client, data, nums, number)
+        d._send_data = send
+        err = self.start(d, w)
+        return w, d, err
+
+    def test_same_content_is_skipped_and_run_goes_through(self):
+        w, d, err = self.run_with({7920: "same"})
+        self.assertIsNone(err, d.said_log[-5:])
+        self.assertEqual(w.sent_log.count("measure"), 0)             # 測定プログラムは送っていない
+        self.assertTrue(any("送りません" in t for t in d.said_log))
+        self.assertEqual(len(w.saved), len(d.titles()))              # それでも最後まで測って保存した
+
+    def test_partly_different_is_sent(self):
+        w, d, err = self.run_with({7920: "same", 7921: "app_old"})
+        self.assertIsNone(err, d.said_log[-5:])
+        self.assertEqual(w.sent_log.count("measure"), 1)
+        self.assertFalse(any("送りません" in t for t in d.said_log))
+        self.assertEqual(len(w.saved), len(d.titles()))
+
+    def test_all_different_is_sent(self):
+        w, d, err = self.run_with({7920: "app_old"})
+        self.assertIsNone(err, d.said_log[-5:])
+        self.assertEqual(w.sent_log.count("measure"), 1)

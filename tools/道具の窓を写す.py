@@ -311,6 +311,14 @@ def stage3():
                                    expect_cnc_id="3C7B5D01-49C1F435-5E28C389-6592C486", now=_t.localtime(_t.time() - 3600 * k))
         return r
 
+    def _condreg():
+        d = G2.ConditionRegistryDialog(w)
+        try:
+            w.e_model.setText("RW-250R"); d.register_current()
+        except Exception:
+            pass
+        return d
+
     def _analysis():
         d = G2.AnalysisDialog(w)
         d.e_cmp_model.setText("RW")
@@ -321,7 +329,24 @@ def stage3():
         dst = td / name
         shutil.copy(ROOT / "マスタ" / name, dst)
         return dst
+    # データを入れた姿（0件の空ではなく、行が出る・切れない事を見る）
+    rec = td / "rec.csv"
+    import csv as _csv
+    with open(rec, "w", newline="", encoding="cp932") as f:
+        wr = _csv.writer(f)
+        wr.writerow(["作業の記録"]); wr.writerow(["区分", "項目", "値"])
+        for k in range(18):
+            wr.writerow(["受注", f"項目{k}", "値の文が長い場合は折り返すか切れるかを見る。" * (1 + k % 3)])
+    basic_dir = td / "BASIC"; basic_dir.mkdir(exist_ok=True)
+    shutil.copy(ROOT / "tests" / "fixtures" / "focas_param_31i.DAT", basic_dir / "F23BASIC.dat")
+    plog = _cp("パラメータ作成ログ.csv")
     items = {
+        "51_データ入り_保存した作業の記録": lambda: work_record_ui.WorkRecordDialog(w, str(rec)),
+        "51_データ入り_BASICから取り込み": lambda: G2.BasicScanDialog(w, str(basic_dir), str(_cp("制御装置マスタ.csv"))),
+        "51_データ入り_パラメータを見る": lambda: G2.ParamViewerDialog(w, s, str(ROOT / "tests" / "fixtures" / "focas_param_31i.DAT")),
+        "51_データ入り_作成ログ": lambda: G2.ParamLogDialog(w, str(plog)),
+        "51_データ入り_測定条件の登録": lambda: _condreg(),
+        "51_データ入り_一括作成": lambda: G2.BatchProgramDialog(w, s),
         "31_ばらつき_バッチ作成": lambda: G2.BatchProgramDialog(w, s),
         "32_FTPサーバー": lambda: G2.FtpServerDialog(w, s),
         "33_パラメータ作成_詳細": lambda: G2.ParamDialog(w, s),
@@ -373,11 +398,18 @@ def flow_windows():
     except Exception as e:
         say(f"機番の末尾: {type(e).__name__}: {e}")
     QtWidgets.QDialog.exec = orig
+    def _pick():
+        g = {"model": "RTV-231,AA", "two_axis": True, "fanuc": True, "seiban": "50014861", "seibans": ["50014861"], "count": 3, "files": {},
+             "axes": [{"kind": "傾斜", "motor": "αiF8/3000-B", "system": "FANUC", "capacity": "40A", "voltage": "200V", "mode": "フル", "encoder": "HEIDENHAIN RCN8380", "gear": "1/90"},
+                      {"kind": "回転", "motor": "αiF12/4000HV-B", "system": "FANUC", "capacity": "20A", "voltage": "400V", "mode": "セミ", "encoder": "", "gear": "1/180"}]}
+        d = product_pick_ui.ProductPickDialog(w, folder="", query="RTV-231", auto=False)
+        d.set_groups([g] * 6, {"n_files": 18, "n_index": 15741}, "RTV-231")
+        return d
     items = {
         "35_流れ_送っていないもの": lambda: shared_ui.CarryDialog(w, st(), False),
         "35_流れ_片付け": lambda: prog_cleanup_ui.LeftoverDialog(w, [{"number": 1234, "comment": "ND287 RW-250R"}, {"number": 1235, "comment": "ND287 RT-283F"}], lambda *a: None),
         "35_流れ_仮モーター": lambda: temp_motor_ui.TempMotorDialog(w, __import__("nd287_app.temp_motor", fromlist=["x"]).load(), ["273"], names=["傾斜", "回転"]),
-        "35_流れ_製品を選ぶ": lambda: product_pick_ui.ProductPickDialog(w, folder="", query="RTV-231", auto=False),
+        "35_流れ_製品を選ぶ": lambda: _pick(),
         "35_流れ_測らない軸の確かめ": lambda: axis_gate.AxisGateDialog(w, {"state": "left_on", "left": ["X"], "enabled": ["X", "A"]}, which=(True, "X", "A")),
     }
     for name, mk in items.items():

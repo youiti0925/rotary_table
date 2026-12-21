@@ -159,10 +159,8 @@ class TestSequenceRecheck(unittest.TestCase):
         with self.assertRaises(R.CartoError) as cm:
             cap.set_targets(c)
         self.assertIn("位置決め", str(cm.exception))
-        cap.sequence_now = lambda: None                 # 読めないときも止める
-        with self.assertRaises(R.CartoError) as cm2:
-            cap.set_targets(c)
-        self.assertIn("確かめられない", str(cm2.exception))
+        cap.sequence_now = lambda: None                 # 読めないときは止めない（2026-12-21 画面は合っているのに読めず止まった）
+        cap.set_targets(c)
         cap.sequence_now = lambda: "positioning"
         cap.set_targets(c)                              # 合っていれば通る
 

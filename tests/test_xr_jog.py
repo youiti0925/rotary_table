@@ -170,3 +170,88 @@ class TestHoldReleasesAtLight(unittest.TestCase):
         ok, err, sec = J.follow(p, -40.0, sleep=lambda x: t.__setitem__(0, t[0] + x), clock=lambda: t[0], max_seconds=120)
         self.assertTrue(ok)
         self.assertLess(abs(p.c + 33.0), 1.0)
+
+
+class TestRealJogButtons(unittest.TestCase):
+    """本物の CaptureJog（ボタンの押し分け）に偽の XR20 をつないで、ジョグが正しい向きに回り、1周せず、光が戻れば止まることを見る。"""
+
+    def drive(self, base, machine_angle, light_offset=None, max_seconds=300.0):
+        from nd287_app import carto_run as R
+        t = [0.0]
+        st = {"c": float(base), "log": [], "span": [float(base), float(base)]}
+        light_at = base + (machine_angle if light_offset is None else light_offset)
+
+        def move(sign, amount, how):
+            st["c"] += sign * amount
+            st["span"] = [min(st["span"][0], st["c"]), max(st["span"][1], st["c"])]
+            st["log"].append((how, sign))
+
+        class Btn:
+            def __init__(s, sign, big):
+                s.sign, s.big = sign, big
+
+            def click(s):
+                move(s.sign, 0.5, "tap")
+                t[0] += 0.25
+
+            def rect(s):
+                return (0, 0, 10, 10) if s.sign > 0 else (20, 0, 30, 10)
+
+        class Counter:
+            @property
+            def name(s):
+                return f"{st['c']:.2f}°"
+
+        jog = R.CaptureJog.__new__(R.CaptureJog)
+        jog.plus, jog.minus = Btn(1, True), Btn(-1, True)
+        jog.small_plus, jog.small_minus = Btn(1, False), Btn(-1, False)
+        jog.counter = Counter()
+        jog.ok = lambda: abs(st["c"] - light_at) <= 1.0
+
+        def press_hold(x, y, seconds, until=None):
+            sign = 1 if x < 15 else -1
+            st["log"].append(("hold", sign))
+            amount = J.K_START * seconds * seconds
+            # 光が戻る所で離す（本物は until で離す）。ここでは目標の光を行き過ぎない位置まで
+            cur = st["c"]
+            new = cur + sign * amount
+            if until:
+                for step in range(1, 101):
+                    pos = cur + sign * amount * step / 100
+                    st["c"] = pos
+                    if abs(pos - light_at) <= 1.0:
+                        break
+                else:
+                    st["c"] = new
+            else:
+                st["c"] = new
+            st["span"] = [min(st["span"][0], st["c"]), max(st["span"][1], st["c"])]
+            t[0] += seconds
+        old = R.U.press_hold
+        R.U.press_hold = press_hold
+        self.addCleanup(lambda: setattr(R.U, "press_hold", old))
+        done, err, sec = J.follow(jog, machine_angle, base=base, sleep=lambda s: t.__setitem__(0, t[0] + s),
+                                  clock=lambda: t[0], max_seconds=max_seconds)
+        return done, st, light_at
+
+    def check(self, base, angle):
+        done, st, light_at = self.drive(base, angle)
+        self.assertTrue(done, st)
+        self.assertLessEqual(abs(st["c"] - light_at), 1.5)                  # 離れたら止まる（光の所で止まっている）
+        lo, hi = st["span"]
+        self.assertLess(hi - lo, abs(angle) + 40.0, st["span"])             # 1周（360°）もしていない・遠くへ行っていない
+
+    def test_minus_40_goes_ccw(self):
+        self.check(0.0, -40.0)
+
+    def test_plus_130_goes_cw(self):
+        self.check(0.0, 130.0)
+
+    def test_minus_40_from_counter_360(self):
+        self.check(360.0, -40.0)
+
+    def test_first_motion_for_minus_target_is_not_cw(self):
+        done, st, _ = self.drive(0.0, -40.0)
+        self.assertTrue(done)
+        first = [s for _, s in st["log"]][:3]
+        self.assertIn(-1, first)                       # 向きの確かめ・最初の長押しは CCW（常に CW を押していた誤りの再発を見る）

@@ -447,7 +447,7 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
         h.addWidget(b)
     h.addStretch(1)
     lbl_state.setWordWrap(False)
-    lbl_state.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+    lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
     lbl_state.setMinimumWidth(110)
     lbl_state.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
     h.addWidget(lbl_state, 1)
@@ -490,3 +490,15 @@ class StateLabel(QtWidgets.QLabel):
         r = 4
         p.drawEllipse(QtCore.QPoint(8, self.height() // 2), r, r)
         p.end()
+
+
+class AutoHideLabel(QtWidgets.QLabel):
+    """文が空の間は場所を取らない（空の行で、つなぐ帯と本体の間が空かない）。"""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setVisible(bool(text))
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))

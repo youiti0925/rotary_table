@@ -1337,10 +1337,22 @@ class ProgramDialog(QtWidgets.QDialog):
         self.c_ftp_passive = QtWidgets.QCheckBox("パッシブ")
         self.c_ftp_passive.setChecked(bool(settings.get("nc_ftp_passive", True)))
 
-        form.addRow("割出軸", self.e_axis)
+        # 20欄を3つのかたまりに（2026-12-21 設計 12）: 動き／番号・形式／含める物。欄は中身の幅で伸ばさない
+        from . import window_parts as WP
+
+        def stay(f):
+            f.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldsStayAtSizeHint)
+            f.setLabelAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+            return f
+        for _sp in (self.e_pre, self.e_reset_sw, self.e_swing_dwell, self.e_dwell,
+                    self.e_clamp_dwell, self.e_unclamp_dwell, self.e_main, self.e_sub):
+            _sp.setMaximumWidth(WP.FIELD_W["num"] + 24)
+        self.cmb_eob.setMaximumWidth(220)
         self.e_pre.setToolTip("測定点でバックラッシを消すための行き過ぎ量です")
-        form.addRow("前振り量", self.e_pre)
         self.e_reset_sw.setToolTip("先頭のカウンター0設定で振る量です（測定の前振りとは別）")
+        form = stay(QtWidgets.QFormLayout())
+        form.addRow("割出軸", self.e_axis)
+        form.addRow("前振り量", self.e_pre)
         form.addRow("リセット振り量", self.e_reset_sw)
         form.addRow("振りドゥエル", self.e_swing_dwell)
         form.addRow("測定ドゥエル", self.e_dwell)
@@ -1362,27 +1374,38 @@ class ProgramDialog(QtWidgets.QDialog):
         clamp_d_row.addWidget(self.e_unclamp_dwell)
         clamp_d_row.addStretch(1)
         form.addRow("クランプ後ドゥエル", clamp_d_row)
-        form.addRow("メインO番号", self.e_main)
-        form.addRow("再現サブプロO番号", self.e_sub)
-        form.addRow("改行(EOB)の形式", self.cmb_eob)
-        form.addRow(self.c_reset)
-        form.addRow(self.c_sub)
-        form.addRow(self.c_return)
-        form.addRow(self.c_div)
-        form.addRow(self.c_rep)
+        g_move = QtWidgets.QGroupBox("動き")
+        g_move.setLayout(form)
+        form_no = stay(QtWidgets.QFormLayout())
+        form_no.addRow("メインO番号", self.e_main)
+        form_no.addRow("再現サブプロO番号", self.e_sub)
+        form_no.addRow("改行(EOB)の形式", self.cmb_eob)
+        g_no = QtWidgets.QGroupBox("番号・形式")
+        g_no.setLayout(form_no)
+        form_inc = QtWidgets.QVBoxLayout()
+        for _c in (self.c_reset, self.c_sub, self.c_return, self.c_div, self.c_rep):
+            form_inc.addWidget(_c)
+        g_inc = QtWidgets.QGroupBox("含める物")
+        g_inc.setLayout(form_inc)
 
         # --- 左：設定（縦に長いのでスクロール）／右：プレビュー の横並び ---
         # 縦一列だと画面の下にはみ出してボタンが押せなかったため（実機で指摘あり）
         left = QtWidgets.QWidget()
         lv = QtWidgets.QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        lv.addLayout(form)
-        lv.addWidget(self._build_send_group())
+        lv.addWidget(g_move)
+        _row2 = QtWidgets.QHBoxLayout()               # 番号・形式 と 含める物 を横に並べて高さを詰める
+        _row2.addWidget(g_no, 0)
+        _row2.addWidget(g_inc, 1)
+        lv.addLayout(_row2)
+        self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())     # 折りたたみ。送る時は下の［機械へ送信］
+        self.send_fold.summary.setText("送り方・送り先。下の［機械へ送信］で送ります")
+        lv.addWidget(self.send_fold)
         lv.addStretch(1)
         self.left_scroll = QtWidgets.QScrollArea()
         self.left_scroll.setWidgetResizable(True)
         self.left_scroll.setWidget(left)
-        self.left_scroll.setMinimumWidth(330)
+        self.left_scroll.setMinimumWidth(440)
         self.left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
 
         right = QtWidgets.QWidget()
@@ -1429,10 +1452,13 @@ class ProgramDialog(QtWidgets.QDialog):
         buttons.addWidget(b_refresh)
         buttons.addWidget(self.b_edit)
         buttons.addStretch(1)
-        buttons.addWidget(b_save)
-        buttons.addWidget(self.b_send)
+        b_save.setObjectName("primary")            # 主ボタンは窓に1つ（保存）。閉じる → 機械へ送信 → 保存 の順
+        for _b in (b_save, self.b_send, b_close):
+            _b.setMinimumWidth(88)
         buttons.addWidget(b_sendhelp)
         buttons.addWidget(b_close)
+        buttons.addWidget(self.b_send)
+        buttons.addWidget(b_save)
         root.addWidget(hscroll_buttons(buttons))   # 文字を大きくしても横に収める
 
         self._fit_to_screen()
@@ -1456,11 +1482,11 @@ class ProgramDialog(QtWidgets.QDialog):
         """画面からはみ出さない大きさで開く（下のボタンが押せなくなるのを防ぐ）。"""
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()
         avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 800)
-        w = max(760, min(1150, avail.width() - 80))
-        h = max(420, min(760, avail.height() - 80))
+        w = max(760, min(1000, avail.width() - 80))
+        h = max(420, min(560, avail.height() - 80))
         self.setMaximumHeight(avail.height())
         self.resize(w, h)
-        self.split.setSizes([int(w * 0.37), w - int(w * 0.37)])
+        self.split.setSizes([max(440, int(w * 0.44)), w - max(440, int(w * 0.44))])
 
     def _check(self):
         """機械が読めない書き方が残っていないか点検して、赤帯で知らせる。"""
@@ -3376,13 +3402,13 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._state_err = False
         self._state_err_poll = False
         self.setWindowTitle("機械へ直接書く（FOCAS）")
-        fit_to_screen(self, 920, 612)
+        fit_to_screen(self, 1040, 612)
         v = QtWidgets.QVBoxLayout(self)
 
         lead = QtWidgets.QLabel(
             "上でつないで、左の <b>① 控え → ② 確認して書く → ③ 結果</b> の順に進めます。"
             "書く前に必ず控えを取り、書いたあと1件ずつ読み戻します。"
-            + (f"<br>{subtitle}" if subtitle else ""))
+            + (f"　<b>{subtitle}</b>" if subtitle else ""))
         lead.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
                         "この画面は、作成した内容のうち機械の今の値と違う項目だけを、1件ずつ機械へ書きます。")
         lead.setWordWrap(True)
@@ -3425,7 +3451,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             "border:2px solid #f59e0b; border-radius:4px;")
         f = self.lbl_target.font()
         if f.pointSizeF() > 0:
-            f.setPointSizeF(f.pointSizeF() * 1.25)
+            f.setPointSizeF(f.pointSizeF() * 1.1)
             self.lbl_target.setFont(f)
         self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 2 + 20)     # 長い機種名・CNC ID の文で、高さが足りず切れた
         v.addWidget(self.lbl_target)
@@ -3456,7 +3482,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.lbl_estop.setStyleSheet(
             "background:#fee2e2; color:#991b1b; font-weight:bold; padding:6px; border:1px solid #b91c1c;")
         self.lbl_estop.setVisible(False)
-        self.lbl_status = QtWidgets.QLabel("")
+        self.lbl_status = WP.AutoHideLabel("")
         self.lbl_status.setWordWrap(True)
         v.addWidget(box)
         v.addWidget(self.lbl_estop)
@@ -3466,6 +3492,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.steps.setFixedWidth(170)
         WP.step_list_style(self.steps)
         self.stack = QtWidgets.QStackedWidget()
+        self.stack.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)      # 段の中身の大きさの見当で窓を押し広げない（窓の高さの残りをもらう）
         mid = QtWidgets.QHBoxLayout()
         mid.addWidget(self.steps, 0)
         mid.addWidget(self.stack, 1)
@@ -3564,7 +3591,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.tbl.setHorizontalHeaderLabels(self.COLS)
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.tbl.horizontalHeader().setStretchLastSection(True)
+        _th = self.tbl.horizontalHeader()                       # 列は中身の幅。説明の長い「何を決める値か」だけ伸ばす（右の列が窓の外に出ない）
+        _th.setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+        _th.setSectionResizeMode(self.COLS.index("何を決める値か"), QtWidgets.QHeaderView.Stretch)
+        _th.setStretchLastSection(False)
         self.tbl.setMinimumHeight(80)
         self.tbl.setMinimumWidth(200)
         self.tbl.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
@@ -3619,7 +3649,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         rl.addWidget(self.lbl_power)
         self.txt_result = QtWidgets.QPlainTextEdit()
         self.txt_result.setReadOnly(True)
-        self.txt_result.setMinimumHeight(110)
+        self.txt_result.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)      # 結果欄は伸び縮みする最後の部品（大きさの見当で窓を押し広げない）
+        self.txt_result.setMinimumHeight(50)
         self.txt_result.setPlaceholderText("書いた結果・照合・増えたアラームがここに出ます")
         rl.addWidget(self.txt_result)
         rr = QtWidgets.QHBoxLayout()
@@ -3640,6 +3671,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_continue.clicked.connect(self.continue_after_power)
         self.b_continue.setVisible(False)
         rl.addWidget(WP.btn_row(self.b_continue, self.b_undo, self.b_undo_one, self.b_resolve))
+        if self._undo_only:                               # 元に戻すだけの窓: 主ボタンは「元に戻す」。② の下の帯（中止の右）に、押せない時も押せない姿で出す
+            self.b_undo.setObjectName("primary")
+            self.b_undo.setMinimumWidth(88)
+            self._wr_widget.layout().addWidget(self.b_undo)
         self.stack.addWidget(rg); self.steps.addItem("③ 結果")
         self.steps.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.steps.setCurrentRow(0)
@@ -4592,6 +4627,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self.lbl_why.setStyleSheet("background:#fef2f2; color:#b91c1c; padding:6px;"
                                        "border:1px solid #fecaca; border-radius:4px;")
         has_unver = self.cmb_verify.count() > 0
+        self._vr_widget.setVisible(has_unver)             # 確認済みでない型が無いときは、この行は出さない（場所を取らない）
         self.cmb_verify.setEnabled(idle and has_unver)
         self.b_verify.setEnabled(idle and has_unver and self._gate_only())
         res = self._result
@@ -5199,7 +5235,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._result = None
         self._detached = None              # 操作盤で取り外し中の軸（None=読めていない）
         self.setWindowTitle("測定プログラムを機械へ直接書く（FOCAS）")
-        fit_to_screen(self, 860, 480)
+        fit_to_screen(self, 800, 420)
         v = QtWidgets.QVBoxLayout(self)
         try:
             self._programs = focas_ops.split_programs(self._nc, self._eob)
@@ -5252,7 +5288,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.lbl_estop.setStyleSheet(
             "background:#fee2e2; color:#991b1b; font-weight:bold; padding:6px; border:1px solid #b91c1c;")
         self.lbl_estop.setVisible(False)
-        self.lbl_status = QtWidgets.QLabel("")
+        self.lbl_status = WP.AutoHideLabel("")
         self.lbl_status.setWordWrap(True)
         v.addWidget(box)
         v.addWidget(self.lbl_estop)
@@ -5278,8 +5314,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         f2.addWidget(WP.btn_row(self.b_cleanup, self.b_write, stretch_left=True))      # 右に主ボタン
         self.txt_result = QtWidgets.QPlainTextEdit()
         self.txt_result.setReadOnly(True)
+        self.txt_result.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)      # 結果欄は伸び縮みする最後の部品（大きさの見当で窓を押し広げない）
         self.txt_result.setPlaceholderText("書いた結果・読み戻しの照合がここに出ます")
-        self.txt_result.setMinimumHeight(60)
+        self.txt_result.setMinimumHeight(30)
         f2.addWidget(self.txt_result, 1)
         v.addWidget(box2, 1)
 
@@ -6833,7 +6870,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
         v = QtWidgets.QVBoxLayout(self)
         title = QtWidgets.QLabel("受注番号から かんたん作成")
-        title.setStyleSheet("font-size:16px; font-weight:bold;")
+        _tf = title.font(); _tf.setBold(True); _tf.setPointSizeF(_tf.pointSizeF() + 2)       # 見出し（+2・太字）。字の大きさの直書きをやめる
+        title.setFont(_tf)
         hrow = QtWidgets.QHBoxLayout()
         hrow.addWidget(title, 1)
         self.b_mode = QtWidgets.QPushButton("全部表示")
@@ -6883,6 +6921,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         box0.setCheckable(True)
         b0v = QtWidgets.QVBoxLayout(box0)
         inner0 = QtWidgets.QWidget(); b0v.addWidget(inner0)
+        from . import window_parts as _WP
+        _WP.plain(inner0)
         box0.toggled.connect(inner0.setVisible)
         f0 = QtWidgets.QFormLayout(inner0)
         self.e_pdir = QtWidgets.QLineEdit(str(settings.get("param_product_dir", "")))
@@ -6931,24 +6971,30 @@ class ParamWizardDialog(QtWidgets.QDialog):
         f1 = QtWidgets.QVBoxLayout(box1)
         srow = QtWidgets.QHBoxLayout()
         self.e_seiban = QtWidgets.QLineEdit()
-        self.e_seiban.setPlaceholderText("受注伝票番号（例 50013078）。伝票番号が無い在庫品は型式（例 TWA-160）")
+        self.e_seiban.setPlaceholderText("例 50013078（在庫品は型式）")
+        self.e_seiban.setMaximumWidth(240)
         self.e_seiban.returnPressed.connect(self.search)
         b_search = QtWidgets.QPushButton("探す")
         b_search.setObjectName("primary"); b_search.clicked.connect(self.search)
         srow.addWidget(QtWidgets.QLabel("受注伝票番号")); srow.addWidget(self.e_seiban, 1)
         srow.addWidget(b_search)
+        srow.addStretch(1)
         f1.addLayout(srow)
         # 型式でも探せる（特注パラ＝製番が無いので型式で引く）
         mrow = QtWidgets.QHBoxLayout()
         self.e_model = QtWidgets.QLineEdit()
-        self.e_model.setPlaceholderText("伝票番号が無いとき（修理品など）: 型式で製品データ・特注パラを探す（例 RTV-231）")
+        self.e_model.setPlaceholderText("修理品など: 型式（例 RTV-231）")
+        self.e_model.setToolTip("伝票番号が無いとき、型式で製品データ・特注パラを探します")
+        self.e_model.setMaximumWidth(240)
         self.e_model.returnPressed.connect(self.search_by_model)
         b_msearch = QtWidgets.QPushButton("型式で探す")
         b_msearch.clicked.connect(self.search_by_model)
         mrow.addWidget(QtWidgets.QLabel("型式")); mrow.addWidget(self.e_model, 1)
         mrow.addWidget(b_msearch)
+        mrow.addStretch(1)
         f1.addLayout(mrow)
         self.found_box = QtWidgets.QWidget()
+        _WP.plain(self.found_box)
         self.found_lay = QtWidgets.QVBoxLayout(self.found_box)
         self.found_lay.setContentsMargins(0, 0, 0, 0)
         self.found_lay.setAlignment(QtCore.Qt.AlignTop)       # 見つかった製品は上から並べる（下寄せにしない）

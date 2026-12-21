@@ -110,6 +110,95 @@ snap("24_元に戻す_確認", lambda: G.FocasWriteDialog(None, st(), None, undo
 snap("30_プログラムを機械へ送る", lambda: G.FocasProgramSendDialog(None, st(), __import__("nd287_app.fanuc", fromlist=["x"]).nc_bytes("%\nO1234 (TEST)\nG04 X1.\nM30\n%\n"), None, machine="18号機"))
 
 
+# --- 偽の機械につないだ後の姿（控えが済んだ②・書いた後の③・元に戻す）---
+sys.path.insert(0, str(ROOT / "tests"))
+import time as _tt
+try:
+    from fake_client import DirectClient
+    from nd287_app import param_build as _PB, focas_ops as _FO
+    _FO.set_estop_mode("released_only")
+except Exception as _e:
+    DirectClient = None
+
+
+def _wait(d, timeout=40):
+    t0 = _tt.monotonic()
+    while _tt.monotonic() - t0 < timeout:
+        app.processEvents()
+        if not d._busy:
+            app.processEvents(); return
+        _tt.sleep(0.01)
+
+
+def machine_run():
+    if DirectClient is None or (ONLY and not any(o in "29_機械へ書く_つないだ後 24_元に戻す_つないだ後" for o in ONLY)):
+        return
+    work = Path(tempfile.mkdtemp(dir=_tmp))
+    sett = st()
+    sett.update(focas_host="127.0.0.1", focas_backup_dir=str(work / "控え"), focas_write_log_csv=str(work / "書込ログ.csv"),
+                focas_registry_csv=str(work / "台帳.csv"), controller_master_csv=str(ROOT / "マスタ" / "制御装置マスタ.csv"))
+    client = DirectClient({"alarms": [[100, 0, 0, "ﾊﾟﾗﾒｰﾀ書き込み可能です"]]})
+    values = {"20": "4", "21": "1"}
+
+    def plan_fn(raw, zero_scope="product", keep_motor=False, axis=None):
+        return _PB.prepare(raw, values, axis=axis or 4, reference="", zero_params=("1850", "1851", "1852"), zero_scope=zero_scope)
+
+    def mk(**kw):
+        d = G.FocasWriteDialog(None, sett, plan_fn if not kw.get("undo_only") else None, client_factory=lambda s_: client, **kw)
+        d._timer.setInterval(600000)
+        d._warn = lambda *a: None; d._info = lambda *a: None
+        d.show(); pump(); return d
+    d = mk(subtitle="RT-283,F 傾斜")
+    d.b_connect.click(); _wait(d); d.b_backup.click(); _wait(d); pump()
+    def save(dlg, name):
+        dlg.grab().save(str(OUT / f"{name}.png"))
+        bars = [sa for sa in dlg.findChildren(QtWidgets.QScrollArea) if sa.horizontalScrollBar().isVisible()]
+        tb = [t for t in dlg.findChildren(QtWidgets.QTableWidget) if t.isVisible() and t.horizontalScrollBar().isVisible()]
+        vb = [sa for sa in dlg.findChildren(QtWidgets.QScrollArea) if sa.verticalScrollBar().isVisible()]
+        for sa in vb:
+            say(f"     縦の棒の持ち主: 中身 {sa.widget().size()} 見える {sa.viewport().size()} 中身の最低 {sa.widget().minimumSizeHint()} {sa.widget().layout().sizeHint() if sa.widget().layout() else ''}")
+        say(f"{name}: {dlg.width()}x{dlg.height()} 外側の横の棒 {len(bars)} 縦の棒 {len(vb)} 表の横の棒 {len(tb)}")
+    save(d, "29_機械へ書く_つないだ後_控えが済んだ②")
+    d.b_write.click(); _wait(d); pump(); d.steps.setCurrentRow(2); pump(30)
+    save(d, "29_機械へ書く_つないだ後_書いた後③")
+    cw = d.stack.currentWidget()
+    say(f"   ③の中身 hint {cw.sizeHint()} min {cw.minimumSizeHint()} 窓の最低 {d.minimumSizeHint()}")
+    for ch in cw.findChildren(QtWidgets.QWidget):
+        if ch.isVisibleTo(cw) and ch.minimumSizeHint().height() > 40:
+            say(f"      {type(ch).__name__} {ch.objectName()} min高さ {ch.minimumSizeHint().height()} {getattr(ch,'text',lambda:'')()[:20] if hasattr(ch,'text') else ''}")
+    d.steps.setCurrentRow(1); pump(); save(d, "29_機械へ書く_つないだ後_書いた後の②")
+    d.close()
+    u = mk(undo_only=True, auto_backup=True)
+    u.b_connect.click(); _wait(u); u.b_backup.click(); _wait(u); pump(); u.steps.setCurrentRow(1); pump()
+    save(u, "24_元に戻す_つないだ後②")
+    u.close()
+
+
+machine_run()
+
+
+def prog_dialog():
+    w = main_win()
+    w.e_model.setText("RW-250R")
+    d = G.ProgramDialog(w, w.settings, dict(rotary=True, include_division=True, include_repeat=False, wheel_pitch=10.0, wheel_start=0.0,
+                                            wheel_end=360.0, worm_pitch=0.5, worm_range=5.0, worm_start=0.0, blocks=[], repeats=1,
+                                            title="ND287 RW-250R", machine="260976K"))
+    d._keep = w
+    return d
+
+
+def wizard():
+    w = main_win()
+    d = G.ParamWizardDialog(w, w.settings, model="RT-283,F", probe_machine=False)
+    d._keep = w
+    return d
+
+
+snap("12_測定プログラムを作る", prog_dialog, lambda d: (d.resize(1000, 560), d.split.setSizes([440, 560])))
+snap("12_測定プログラムを作る_送信の設定を開いた", prog_dialog, lambda d: (d.resize(1000, 560), d.split.setSizes([440, 560]), d.send_fold.set_open(True)))
+snap("23_機械に入れる_かんたん作成", wizard)
+
+
 def menu_shot():
     if ONLY and not any(o in "00_その他メニュー" for o in ONLY):
         return
@@ -123,4 +212,6 @@ def menu_shot():
 
 menu_shot()
 (OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
+import subprocess
+subprocess.run(["git", "checkout", "--", "マスタ"], cwd=str(ROOT))      # 主画面を開くとマスタ（モーター番号表）を書き直すので、元に戻す
 os._exit(0)

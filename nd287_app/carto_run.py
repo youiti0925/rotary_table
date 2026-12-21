@@ -267,6 +267,22 @@ class Capture:
             return "positioning"
         return None
 
+    def dump_parts(self, path):
+        """いまの CARTO の画面の部品（種類・ID・名前・位置）を全部 path へ書く（読むだけ）。光の強さのバー（Signal strength）の部品名と
+        値の形を決める材料（2026-12-21）。書けなくても測定は止めない。"""
+        try:
+            els = self.w.elements(False)
+            with open(path, "w", encoding="utf-8") as f:
+                for e in els:
+                    try:
+                        rect = e.rect()
+                    except Exception:
+                        rect = ""
+                    f.write(f"{e.control_type}\t{e.auto_id}\t{e.name}\t{rect}\n")
+            return True
+        except Exception:
+            return False
+
     # --- XR20 のジョグ（アライメント画面。部品名は実機で未確認。見つからなければ None を返し、部品の一覧を残す） ----------
     def align_jog(self, dump_path=None):
         """アライメント画面の XR20 ジョグ（＋／－・大）と、画面左の角度のカウンターを探して、xr_jog.follow に渡せる部品を返す。

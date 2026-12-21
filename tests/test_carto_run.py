@@ -249,3 +249,22 @@ class TestJogCounterIsReadLive(unittest.TestCase):
         self.assertAlmostEqual(j.read(), 358.58)
         j.counter.now = "392.70°"
         self.assertAlmostEqual(j.read(), 392.70)
+
+
+class TestDumpParts(unittest.TestCase):
+    def test_writes_all_parts_and_never_raises(self):
+        import os, tempfile
+
+        class E:
+            control_type, auto_id, name = 50004, "SignalBar", "75"
+            def rect(self): return (1, 2, 3, 4)
+
+        class W:
+            def elements(self, visible=True): return [E()]
+        cap = R.Capture.__new__(R.Capture)
+        cap.w = W()
+        p = os.path.join(tempfile.mkdtemp(), "x.txt")
+        self.assertTrue(cap.dump_parts(p))
+        self.assertIn("SignalBar", open(p, encoding="utf-8").read())
+        cap.w = None
+        self.assertFalse(cap.dump_parts(p))

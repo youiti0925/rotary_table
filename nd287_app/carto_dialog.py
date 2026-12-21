@@ -186,6 +186,9 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         say("★ブロックスキップが入っています（測定プログラムに / の行があれば飛ばされます）")
     if unknown:
         say("操作盤のシングルブロック等を読めませんでした（確かめずに進みます）")
+    dump = getattr(capture, "dump_parts", None)          # 画面の部品を全部書いておく（光の強さのバーの部品名を決める材料。読むだけ）
+    if dump:
+        dump("CARTOの画面の部品.txt")
     say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
     took = capture.reference(force=True)
     say("リファレンスを取りました" if took else "★リファレンスを取れませんでした（ボタンが見つからない）")

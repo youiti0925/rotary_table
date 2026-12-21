@@ -31,7 +31,7 @@ def launcher(client, number, paused):
             ok, msg = E.select_program(client, number)
             if not ok:
                 return False, msg
-        return E.cycle_start(client)
+        return E.cycle_start(client, resume_program=number if paused else None)
     return go
 
 

@@ -190,12 +190,12 @@ class TestLauncher(unittest.TestCase):
         from nd287_app.carto_dialog import launcher
         got = []
         with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c: got.append(("start",)) or (True, "")):
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None: got.append(("start",) if resume_program is None else ("start", resume_program)) or (True, "")):
             self.assertTrue(launcher(None, 7930, paused)()[0])
         return got
 
     def test_paused_program_is_only_started(self):
-        self.assertEqual(self.calls(True), [("start",)])
+        self.assertEqual(self.calls(True), [("start", 7930)])
         self.assertEqual(self.calls(False), [("select", 7930), ("start",)])
 
 

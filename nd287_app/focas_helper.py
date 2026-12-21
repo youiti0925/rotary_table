@@ -1266,7 +1266,22 @@ class Helper:
             why.append("非常停止中です")
         if v["alarm"] == 1:
             why.append("アラームが出ています")
-        if v["run"] in (2, 3, 4) or v["motion"] != 0:
+        resume = a.get("resume_program")                # M00 などの一時停止から続きを始めるとき、実行中のはずのプログラム番号
+        if resume is not None:
+            try:
+                resume = int(resume)
+            except (TypeError, ValueError):
+                raise FocasError("bad_args", message="続きから始めるプログラム番号が正しくありません")
+            if v["run"] in (3, 4) or v["motion"] != 0:
+                why.append("機械が動いています")
+            elif v["run"] in (1, 2):                    # M00 の止まり（STOP）・送り停止（HOLD）。続きから始めてよい（条件はプログラム番号が合うこと）
+                try:
+                    cur = self.cmd_prog_number({}, emit).get("main")
+                except FocasError:
+                    cur = None
+                if cur != resume:
+                    why.append(f"実行中のプログラムが O{resume} と確かめられません（{'読めません' if cur is None else f'O{cur}'}）")
+        elif v["run"] in (2, 3, 4) or v["motion"] != 0:
             why.append("機械が動いているか、一時停止中です")
         if v["aut"] != 1:
             why.append("モードがメモリ（MEM）ではありません")

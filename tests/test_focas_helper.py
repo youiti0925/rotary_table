@@ -1250,3 +1250,44 @@ class TestCycleStartOverrideZero(unittest.TestCase):
         lib.m.pmc[("G", 12)] = 155
         r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
         self.assertTrue(r.get("ok"), r)
+
+
+class TestCycleStartResume(unittest.TestCase):
+    """M00 などの止まり中: 実行中のプログラムが指定の番号なら起動を許す。"""
+
+    def _lib(self, run, motion=0, name="O7920"):
+        lib, hp, runner = connected({"status": {"aut": 1, "run": run, "motion": motion}, "exeprg_name": name})
+        lib.m.pmc[("G", 12)] = 155
+        return lib, runner
+
+    def test_allows_stop_with_matching_program(self):
+        for run in (1, 2):
+            lib, runner = self._lib(run)
+            r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
+            self.assertTrue(r.get("ok"), r)
+            self.assertTrue(lib.writes_pmc)
+
+    def test_refuses_other_program(self):
+        lib, runner = self._lib(1, name="O1234")
+        r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
+        self.assertEqual(r["error"]["kind"], "not_ready")
+        self.assertEqual(lib.writes_pmc, [])
+
+    def test_refuses_while_moving(self):
+        lib, runner = self._lib(3, 1)
+        r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
+        self.assertEqual(r["error"]["kind"], "not_ready")
+
+    def test_refuses_zero_override_alarm_estop_and_mode(self):
+        for sc, g12 in (({"aut": 1, "run": 1}, 0xFF), ({"aut": 1, "run": 1, "alarm": 1}, 155),
+                        ({"aut": 1, "run": 1, "emergency": 1}, 155), ({"aut": 0, "run": 1}, 155)):
+            lib, hp, runner = connected({"status": sc, "exeprg_name": "O7920"})
+            lib.m.pmc[("G", 12)] = g12
+            r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
+            self.assertEqual(r["error"]["kind"], "not_ready", sc)
+            self.assertEqual(lib.writes_pmc, [])
+
+    def test_without_resume_stop_is_still_refused_when_hold(self):
+        lib, runner = self._lib(2)
+        r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertEqual(r["error"]["kind"], "not_ready")

@@ -52,10 +52,14 @@ def set_mode(client, value):
     return bool(r.get("held", True)), msg
 
 
-def cycle_start(client):
-    """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。"""
+def cycle_start(client, resume_program=None):
+    """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。
+    resume_program: M00 などの止まりからの続き。実行中のプログラムがこの番号のときだけ、止まり中でも起動を許す。"""
+    args = {"confirm": CYCLE_START_CONFIRM}
+    if resume_program is not None:
+        args["resume_program"] = int(resume_program)
     try:
-        r = client.call("cycle_start", {"confirm": CYCLE_START_CONFIRM})
+        r = client.call("cycle_start", args)
     except focas_client.FocasError as e:           # 起動しなかった理由（0%・非常停止・運転中…）は、そのまま画面の文にする
         if e.kind == "not_ready":
             return False, e.message

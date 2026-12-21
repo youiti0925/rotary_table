@@ -166,3 +166,55 @@ class TestSequenceRecheck(unittest.TestCase):
         self.assertIn("確かめられない", str(cm2.exception))
         cap.sequence_now = lambda: "positioning"
         cap.set_targets(c)                              # 合っていれば通る
+
+
+class TestPopupAndHome(unittest.TestCase):
+    def make(self, els):
+        from nd287_app import carto_run as R
+        class W:
+            def __init__(self): self.els = els
+            def elements(self, visible=True): return self.els
+            def front(self): pass
+        cap = R.Capture.__new__(R.Capture)
+        cap.w = W()
+        cap.sleep = lambda s: None
+        cap.popup_log = None
+        return cap
+
+    def el(self, auto_id="", name="", kind=50000):
+        class E:
+            invoked = 0
+            def invoke(s): s.invoked += 1
+            def click(s): s.invoked += 1
+            enabled = True
+        e = E()
+        e.auto_id, e.name, e.control_type = auto_id, name, kind
+        e.rect = lambda: (0, 0, 1, 1)
+        return e
+
+    def test_feed_popup_is_closed_with_ok(self):
+        ok = self.el("", "OK")
+        no = self.el("", "キャンセル")
+        msgs = []
+        cap = self.make([self.el("", "プログラムされた送り速度の変更", 50020), no, ok])
+        cap.popup_log = msgs.append
+        cap.status()
+        self.assertEqual((ok.invoked, no.invoked), (1, 0))
+        self.assertTrue(msgs and "閉じました" in msgs[0])
+
+    def test_no_popup_nothing_pressed(self):
+        ok = self.el("", "OK")
+        cap = self.make([ok])
+        cap.status()
+        self.assertEqual(ok.invoked, 0)
+
+    def test_recover_home_stops_with_reason_when_not_startable(self):
+        cap = self.make([self.el("DataCaptureView_TestStateLabel", "テストが失敗しました", 50020),
+                         self.el("messageBoxText", "光線遮断", 50020)])
+        with self.assertRaises(R.CartoError) as cm:
+            cap.recover_home()
+        self.assertIn("光線遮断", str(cm.exception))
+
+    def test_recover_home_ok_when_start_button_there(self):
+        cap = self.make([self.el("DataCaptureView_StartButton", "開始")])
+        cap.recover_home()

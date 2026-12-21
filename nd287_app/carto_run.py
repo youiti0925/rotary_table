@@ -98,6 +98,9 @@ def classify(*, message="", state="", xr20="", laser=""):
 RETRY_KINDS = ("data_loss",)           # 人が何も直さなくても測り直せるもの（測り直しは1回まで）
 
 
+FEED_POPUP = "プログラムされた送り速度"
+
+
 class CartoError(RuntimeError):
     def __init__(self, kind, message):
         super().__init__(message)
@@ -132,10 +135,55 @@ class Capture:
         names = {"messageBoxText": "message", "DataCaptureView_TestStateLabel": "state",
                  "XR20StatusView_Status": "xr20", "LaserForRotaryStatusView_StatusTextBox": "laser"}
         out = dict.fromkeys(names.values(), "")
-        for e in self.w.elements():
+        els = self.w.elements()
+        for e in els:
             if e.auto_id in names:
                 out[names[e.auto_id]] = e.name
+        self._popup(els)
         return out
+
+    popup_log = None                # 窓を閉じたときの一言を渡す先（say）。None なら記録だけ
+
+    def _popup(self, els):
+        """測定中に CARTO が出す「プログラムされた送り速度の変更」の窓を、OK で閉じる（測定を止めない。2026-12-21 RT-283,F）。"""
+        if not any(FEED_POPUP in (e.name or "") for e in els):
+            return False
+        for word in ("OK", "はい", "Yes", "続行", "閉じる"):
+            btn = next((e for e in els if e.control_type == U.BUTTON and (e.name or "").strip() == word), None)
+            if btn is not None:
+                btn.invoke()
+                self.sleep(0.5)
+                if self.popup_log:
+                    self.popup_log(f"CARTO の「{FEED_POPUP}」の窓を「{word}」で閉じました")
+                return True
+        if self.popup_log:
+            self.popup_log(f"★CARTO に「{FEED_POPUP}」の窓が出ていますが、閉じるボタンが見つかりません。画面で閉じてください")
+        return False
+
+    def recover_home(self, say=lambda t: None):
+        """通しの始めに、CARTO を始められる画面（データ設定・データ取得・アライメントへ行ける所）へ戻す（前のテストの失敗画面などから）。
+        開いたままの確認窓は OK／閉じるで閉じ、動いている・止めたままの測定はやめる。戻せなければ、いま画面に出ている言葉を理由として止める。"""
+        for _ in range(3):
+            els = self.w.elements()
+            boxes = [e for e in els if (e.auto_id or "").startswith("MessageBoxControl_") and e.control_type == U.BUTTON]
+            closer = next((e for e in boxes if (e.name or "").strip() in ("OK", "閉じる")), None)
+            if closer is not None:
+                closer.invoke()
+                self.sleep(1.0)
+                continue
+            break
+        if self.abort():
+            say("CARTO に前の測定が残っていたので、やめました")
+        s = self.status()
+        if self._find("DataCaptureView_StartButton") is None:
+            try:
+                self.step("データ取得")
+            except CartoError:
+                pass
+        if self._find("DataCaptureView_StartButton") is None and self._find("データ設定") is None and self._find("XR20AlignmentView_ReferenceButton") is None:
+            raise CartoError("screen", "CARTO が始められる画面ではありません"
+                                       f"（今: {s.get('state') or '表示なし'}／{s.get('message') or 'メッセージなし'}）。CARTO の画面を測定の画面（ホーム）へ戻してください")
+        return s
 
     def angle_text(self):
         """右上の角度の表示の文字。"""

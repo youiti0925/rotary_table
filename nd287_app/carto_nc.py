@@ -167,7 +167,8 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
 
     def move(v, sec):
         nonlocal shots
-        lines.extend([f"G01{axis}{_num(v)}{measure_feed}", f"G04X{_num(sec)}"])
+        f = feed if abs(v) > BIG_MOVE else measure_feed       # 大きな移動は遅くする（再現の 42.5° の頭で光線遮断が出た。2026-12-21 RT-283,F）
+        lines.extend([f"G01{axis}{_num(v)}{f}", f"G04X{_num(sec)}"])
         shots += sec == at_point
 
     def approach(c, sign):
@@ -205,6 +206,7 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
     return lines, shots
 
 
+BIG_MOVE = 20.0               # これより大きい移動は、ゆっくりの送り（CARTO_FEED）で動く[°]
 READ_DWELL = 7.0              # 画面の数値を読むときの停止（待ち2.5秒＋3回読み約2秒＋余裕。利用者「6〜7秒」）
 READ_OVERRUN = 1.0            # テストを走らせないので XR20 は追わない。レーザーが届く範囲に小さくする
 

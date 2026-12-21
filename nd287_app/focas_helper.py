@@ -43,6 +43,8 @@ ALLOWED_FUNCS = (
     "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdblkcount",
     # いま呼び出してあるプログラム番号（実行中・メイン）を読むだけ（はじめてモードの「プログラムを呼び出す」を機械から確かめる。2026-12-15。実機未確認）
     "cnc_rdprgnum",
+    # 選んでいる（実行側の）プログラムの名前を読むだけ。18号機(31i-MA 92.0)は cnc_rdprgnum の値が合わない（2026-12-21）ので、こちらを先に使う
+    "cnc_exeprgname",
     # ソフトの系列・版数（サーボソフトの版数を読む。読むだけ。2026-11-25 23号機で確認）
     "cnc_rdsyssoft3",
     "cnc_rdproginfo", "cnc_rdpdf_subdir", "cnc_rdpdf_alldir",
@@ -135,6 +137,27 @@ class FocasError(Exception):
 
 def rc_name(rc):
     return RC_NAMES.get(rc, "?")
+
+
+def plausible_prog(n):
+    """プログラム番号として読めるか（0＝選んでいない、〜99999999）。"""
+    return isinstance(n, int) and 0 <= n <= 99999999
+
+
+def parse_exeprgname(raw):
+    """cnc_exeprgname の結果（ODBEXEPRG: char name[36]・long o_num）→ プログラム番号。読めなければ None。
+    o_num を先に見て、0 や範囲外なら名前の末尾の O＋数字（例 O7920・//CNC_MEM/USER/PATH1/O7920）から取る。名前が空で o_num=0 は 0（選んでいない）。"""
+    raw = bytes(raw)
+    if len(raw) < 40:
+        return None
+    name = raw[:36].split(b"\0")[0].decode("ascii", "replace").strip()
+    (o_num,) = struct.unpack("<i", raw[36:40])
+    m = re.search(r"[Oo](\d{1,8})\s*$", name)
+    if m:
+        return int(m.group(1))
+    if 1 <= o_num <= 99999999:
+        return o_num
+    return 0 if not name and o_num == 0 else None
 
 
 def _where_in(data, pos, size):
@@ -494,7 +517,8 @@ class Family31i(Family):
         hp.check("cnc_rdproginfo", hp.read_rc("cnc_rdproginfo", hp.h, ctypes.c_short(0),
                                               ctypes.c_short(12), buf))
         reg, unreg, used, unused = struct.unpack("<hhii", buf.raw)
-        return {"registered": reg, "remaining": unreg, "used": used, "unused": unused}
+        # raw: 生のバイト（16進）。機械によって読み方が合わないことがある（18号機で cnc_rdprgnum が合わなかった）ので、控えに残して後から照らせるようにする
+        return {"registered": reg, "remaining": unreg, "used": used, "unused": unused, "raw": buf.raw.hex()}
 
     def _subdirs(self, hp, path):
         out, start, rc = [], 0, 0
@@ -1334,18 +1358,41 @@ class Helper:
         before = self.cmd_prog_number({}, emit)
         self.check("cnc_search", self.read_rc("cnc_search", self.h, ctypes.c_short(no)))
         after = self.cmd_prog_number({}, emit)
-        return {"number": no, "before": before, "after": after, "selected": after.get("main") == no,
+        # 読み戻せないとき（main=None）: cnc_search が成功(戻り値0)なので「選べた」とするが、確かめられていない（verified=False）と返す
+        readable = after.get("main") is not None
+        return {"number": no, "before": before, "after": after,
+                "selected": (after.get("main") == no) if readable else True, "verified": readable,
                 "aut": v["aut"]}
 
     def cmd_prog_number(self, a, emit):
-        """いま呼び出してあるプログラム番号を読むだけ（cnc_rdprgnum。ODBPRO: short dummy[2]・long data（実行中）・long mdata（メイン））。
-        はじめてモードの「プログラムを呼び出す」が済んだかを、機械から確かめるために使う。読むだけ。
-        構造体の並びは FOCAS の説明書の知識で、実機（23号機）では未確認（2026-12-15）。"""
+        """いま呼び出してあるプログラム番号を読むだけ。**cnc_exeprgname を先に読み**（ODBEXEPRG: char name[36]・long o_num。
+        2026-12-21 18号機 FS31i-MA 92.0 で O7920 と返ることを確かめた）、読めなければ cnc_rdprgnum
+        （ODBPRO: short dummy[2]・long data（実行中）・long mdata（メイン）。23号機でも並びは未確認）。
+        18号機は cnc_rdprgnum の値が合わなかった（生の値 00000000 f01e f01e…）ので、範囲に入らない値は読めなかった扱い（None）にする。
+        戻り {"running","main","source"("exeprgname"|"rdprgnum"|"")}。読めないときは main=None。"""
         self.need_handle()
+        main, source = None, ""
+        try:
+            buf = ctypes.create_string_buffer(40)
+            rc = self.read_rc("cnc_exeprgname", self.h, buf)
+            if rc == 0:
+                main = parse_exeprgname(buf.raw)
+                source = "exeprgname" if main is not None else ""
+        except FocasError:
+            raise
+        except Exception:
+            main = None
+        running = None
         buf = ctypes.create_string_buffer(16)
-        self.check("cnc_rdprgnum", self.read_rc("cnc_rdprgnum", self.h, buf))
-        running, main = struct.unpack("<4xii", buf.raw[:12])
-        return {"running": running, "main": main}
+        rc = self.read_rc("cnc_rdprgnum", self.h, buf)
+        if rc == 0:
+            r, m = struct.unpack("<4xii", buf.raw[:12])
+            running = r if plausible_prog(r) else None
+            if main is None and plausible_prog(m):
+                main, source = m, "rdprgnum"
+        elif main is None:
+            self.check("cnc_rdprgnum", rc)
+        return {"running": running, "main": main, "source": source}
 
     def cmd_quit(self, a, emit):
         self.close()

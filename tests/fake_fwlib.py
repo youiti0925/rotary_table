@@ -200,7 +200,7 @@ class _Fn:
 class FakeFwlib:
     FUNCS = ("cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid",
              "cnc_rdaxisname", "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo",
-             "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_rdblkcount",
+             "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_exeprgname", "cnc_rdblkcount",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
              "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam", "pmc_rdpmcrng",
              "cnc_wrparam",     # 書く関数は cnc_wrparam と cnc_wrpitchr だけ（ヘルパーが呼べる）
@@ -328,7 +328,21 @@ class FakeFwlib:
             arr[i] = self.m.status[k]
         return 0
 
+    def _cnc_exeprgname(self, h, buf):
+        """選んでいるプログラムの名前（ODBEXEPRG: char name[36]・long o_num）。scenario exeprg_name があるときだけ答える（無ければ 0 を返す機械）。"""
+        if "exeprg_name" not in self.sc:
+            return 1                    # EW_FUNC: この機械では使えない
+        name = self.sc["exeprg_name"]
+        if name is None and self.sc.get("main_prog"):
+            name = f"O{self.sc['main_prog']}"
+        name = name or ""
+        _put(buf, name.encode("ascii").ljust(36, b"\0") + struct.pack("<i", 0))
+        return 0
+
     def _cnc_rdprgnum(self, h, buf):
+        if "rdprgnum_raw" in self.sc:
+            _put(buf, bytes.fromhex(self.sc["rdprgnum_raw"]))
+            return 0
         _put(buf, struct.pack("<4xii", int(self.sc.get("running_prog", 0)), int(self.sc.get("main_prog", 0))))
         return 0
 

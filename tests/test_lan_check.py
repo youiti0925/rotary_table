@@ -100,3 +100,27 @@ class TestFullAlertWindow(unittest.TestCase):
         box = A.show(None, r)
         self.assertIn("登録数がいっぱいです", box.text())
         box.close()
+
+
+class TestFreeMainUnknown(unittest.TestCase):
+    def test_unreadable_main_selects_another_before_delete(self):
+        from nd287_app import focas_ops as F
+
+        class C:
+            def __init__(self):
+                self.sel = []
+
+            def call(self, name, args=None):
+                if name == "prog_number":
+                    return {"main": None}
+                if name == "prog_list":
+                    return {"programs": [{"name": "O7920"}, {"name": "O0100"}]}
+                if name == "prog_select":
+                    self.sel.append(args["number"])
+                    return {"selected": True, "verified": False, "before": {}, "after": {}}
+                raise AssertionError(name)
+        c = C()
+        ok, why = F.free_main_before_delete(c, "//CNC_MEM/USER/PATH1/", [7920])
+        self.assertTrue(ok)
+        self.assertEqual(c.sel, [100])
+        self.assertIn("O0100", why)

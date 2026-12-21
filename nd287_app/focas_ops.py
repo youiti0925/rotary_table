@@ -1438,6 +1438,9 @@ def select_main(client, number):
         r = client.call("prog_select", {"number": int(number), "approved": True})
     except Exception as e:
         return False, f"O{int(number):04d} は選べませんでした: {getattr(e, 'message', e)}"
+    if r.get("selected") and r.get("verified") is False:
+        return True, (f"O{int(number):04d} を選びました（機械が受け付けました。ただし選んだ番号を機械から読み戻せないので、"
+                      "機械の画面で O番号を確かめてください）")
     if r.get("selected"):
         return True, f"O{int(number):04d} を選びました（前 O{(r.get('before') or {}).get('main')}）"
     return False, f"O{int(number):04d} を選べていません（いま O{(r.get('after') or {}).get('main')}）。メモリ運転・プログラムの有無を見てください"
@@ -1463,8 +1466,9 @@ def free_main_before_delete(client, folder, doomed, prefer=None):
     選ぶ先: prefer（送った新しいメイン）が機械にあればそれ、無ければ機械の一覧の中の、消さない番号の小さい方（O1〜8999）。"""
     doomed = {int(n) for n in doomed}
     cur = main_program_number(client)
-    if cur is None or cur not in doomed:
+    if cur is not None and cur not in doomed:
         return True, ""
+    unknown = cur is None             # 選ばれている番号を読めない機械（読み方が合わない）: 消す前に、消さない別の番号を選んでおく（選ぶだけで害は無い）
     tree = client.call("prog_list", {"path": folder})
     have = []
     for p in tree.get("programs", []):
@@ -1473,6 +1477,11 @@ def free_main_before_delete(client, folder, doomed, prefer=None):
             have.append(int(m.group(1)))
     cand = ([int(prefer)] if prefer is not None and int(prefer) in have and int(prefer) not in doomed else [])
     cand += sorted(n for n in have if n not in doomed and 1 <= n < 9000 and n not in cand)
+    if unknown:
+        if cand:
+            ok, text = select_main(client, cand[0])
+            return True, (f"選ばれている番号を読めないので、消す前に O{cand[0]:04d} を選びました" if ok else "")
+        return True, ""
     if not cand:
         return False, f"O{cur:04d} は選ばれていますが、代わりに選べるプログラムが機械にありません"
     ok, text = select_main(client, cand[0])

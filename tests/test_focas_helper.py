@@ -72,7 +72,7 @@ class TestApi(unittest.TestCase):
             "cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
             "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdblkcount", "cnc_rdproginfo", "cnc_rdpdf_subdir",
             "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4", "cnc_upend4", "cnc_rdparainfo",
-            "cnc_rdparam", "cnc_rdsyssoft3", "cnc_rdprgnum", "pmc_rdpmcrng", "cnc_rdpitchinfo", "cnc_rdpitchr"}
+            "cnc_rdparam", "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_exeprgname", "pmc_rdpmcrng", "cnc_rdpitchinfo", "cnc_rdpitchr"}
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,

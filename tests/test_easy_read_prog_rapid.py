@@ -113,3 +113,43 @@ class TestPoller(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExeprgname(unittest.TestCase):
+    """2026-12-21 18号機(31i-MA 92.0): cnc_rdprgnum の値が合わず、cnc_exeprgname は O7920 と返る。"""
+
+    def run_cmd(self, scenario, cmd="prog_number", args=None):
+        lib = FakeFwlib(scenario=scenario)
+        hp = H.Helper(lib, sleep=lambda s: None)
+        ev = []
+        self.assertTrue(hp.handle({"id": 1, "cmd": "connect", "args": {"host": "127.0.0.1"}}, ev.append)["ok"])
+        return hp.handle({"id": 2, "cmd": cmd, "args": args or {}}, ev.append)
+
+    GARBAGE = "00000000" + "1ef0ff1e" + "1ef0ff1e" + "00000000"    # 18号機の生の値（f01e が並ぶ）に近い、番号として読めない値
+
+    def test_exeprgname_preferred_when_rdprgnum_is_garbage(self):
+        r = self.run_cmd({"exeprg_name": "O7920", "rdprgnum_raw": self.GARBAGE})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["result"]["main"], r["result"]["source"]), (7920, "exeprgname"))
+        self.assertIsNone(r["result"]["running"])
+
+    def test_path_name_and_fallback_to_rdprgnum(self):
+        r = self.run_cmd({"exeprg_name": "//CNC_MEM/USER/PATH1/O0123"})
+        self.assertEqual(r["result"]["main"], 123)
+        r = self.run_cmd({"main_prog": 9011, "running_prog": 9012})          # exeprgname が使えない機械は今までどおり
+        self.assertEqual((r["result"]["main"], r["result"]["running"], r["result"]["source"]), (9011, 9012, "rdprgnum"))
+
+    def test_unreadable_is_none_and_select_is_unverified(self):
+        r = self.run_cmd({"rdprgnum_raw": self.GARBAGE})
+        self.assertIsNone(r["result"]["main"])
+        r = self.run_cmd({"rdprgnum_raw": self.GARBAGE, "search_ignored": True}, "prog_select", {"number": 7920, "approved": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["result"]["selected"], r["result"]["verified"]), (True, False))
+
+    def test_select_verified_with_exeprgname(self):
+        r = self.run_cmd({"exeprg_name": None, "main_prog": 0, "rdprgnum_raw": self.GARBAGE}, "prog_select",
+                         {"number": 7920, "approved": True})
+        self.assertEqual((r["result"]["selected"], r["result"]["verified"]), (True, True))
+        r = self.run_cmd({"exeprg_name": "O1", "search_ignored": True, "rdprgnum_raw": self.GARBAGE}, "prog_select",
+                         {"number": 7920, "approved": True})
+        self.assertEqual((r["result"]["selected"], r["result"]["verified"]), (False, True))

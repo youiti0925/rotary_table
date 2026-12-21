@@ -149,6 +149,23 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
         sleep(1.0)
 
 
+MANUAL_START_WAIT = 180.0          # アプリの起動が受け付けられない機械で、人が起動ボタンを押すのを待つ[秒]
+
+
+def wait_started(client, timeout, stop_requested=lambda: False, sleep=time.sleep, clock=time.monotonic):
+    """機械が動き出す（運転中 run=3 か 動作あり）のを待つ。読めない時は待ち続ける。"""
+    t0 = clock()
+    while not stop_requested() and clock() - t0 < timeout:
+        try:
+            v = client.call("status")["values"]
+            if v.get("run") == 3 or v.get("motion") not in (0, None):
+                return True
+        except Exception:
+            pass
+        sleep(0.5)
+    return False
+
+
 def align_single(client, capture, number, first, say, *, axis="", stop_requested=lambda: False, jog_follow=None,
                  dump_path=None, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic):
     """1本のプログラムの通し（2026-12-21 ゆうさん）。機械は 0°・レーザーは 0° で合っている前提。
@@ -185,6 +202,10 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         raise carto_run.CartoError("launch", msg)
     ok, msg = E.cycle_start(client)
     say(("起動: " if ok else "★起動できませんでした: ") + msg)
+    if not ok and "運転は始まっていません" in msg:      # 機械が ST を受け付けない（18号機 2026-12-21）: 人が起動ボタンを押すのを待つ
+        say(f"★機械の起動ボタン（サイクルスタート）を押してください。O{number} が選ばれています（最大 {MANUAL_START_WAIT:.0f} 秒待ちます）")
+        ok = wait_started(client, MANUAL_START_WAIT, stop_requested, sleep, clock)
+        say("起動を確認しました（人が押した）" if ok else "★起動ボタンが押されませんでした")
     if not ok:
         raise carto_run.CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
     target = float(first)

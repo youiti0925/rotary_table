@@ -125,3 +125,24 @@ class TestSlowCommandTimeouts(unittest.TestCase):
         t = focas_client.DEFAULT_TIMEOUTS
         self.assertGreater(t["cycle_start"], 5 + 2 + 1)   # ヘルパーの wait(最大5秒)＋hold(最大2秒)＋読み
         self.assertGreaterEqual(t["prog_select"], 10)
+
+
+class TestManualStartFallback(unittest.TestCase):
+    def test_wait_started_sees_run(self):
+        from nd287_app import carto_dialog as D
+        seq = [{"run": 0, "motion": 0}, {"run": 0, "motion": 0}, {"run": 3, "motion": 1}]
+
+        class C:
+            def call(self, name, args=None):
+                return {"values": seq.pop(0) if len(seq) > 1 else seq[0]}
+        t = [0.0]
+        self.assertTrue(D.wait_started(C(), 10, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0]))
+
+    def test_wait_started_times_out(self):
+        from nd287_app import carto_dialog as D
+
+        class C:
+            def call(self, name, args=None):
+                return {"values": {"run": 0, "motion": 0}}
+        t = [0.0]
+        self.assertFalse(D.wait_started(C(), 5, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0]))

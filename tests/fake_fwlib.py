@@ -335,6 +335,9 @@ class FakeFwlib:
         name = self.sc["exeprg_name"]
         if name is None and self.sc.get("main_prog"):
             name = f"O{self.sc['main_prog']}"
+        if self.sc.get("exeprg_lag", 0) > 0:        # 選んだ直後は、読みが前の番号のまま（2026-12-21 18号機）
+            self.sc["exeprg_lag"] -= 1
+            name = f"O{self.sc.get('lag_main', 1)}"
         name = name or ""
         _put(buf, name.encode("ascii").ljust(36, b"\0") + struct.pack("<i", 0))
         return 0

@@ -1391,6 +1391,11 @@ class Helper:
         before = self.cmd_prog_number({}, emit)
         self.check("cnc_search", self.read_rc("cnc_search", self.h, ctypes.c_short(no)))
         after = self.cmd_prog_number({}, emit)
+        for _ in range(3):                     # 選んだ直後は機械の読みが前のままのことがある（2026-12-21 18号機の偽の「選べていない」）。読み直してから判断する
+            if after.get("main") is None or after.get("main") == no:
+                break
+            self.sleep(0.3)
+            after = self.cmd_prog_number({}, emit)
         # 読み戻せないとき（main=None）: cnc_search が成功(戻り値0)なので「選べた」とするが、確かめられていない（verified=False）と返す
         readable = after.get("main") is not None
         return {"number": no, "before": before, "after": after,

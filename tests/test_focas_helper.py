@@ -527,6 +527,15 @@ class TestFamilies(unittest.TestCase):
         self.assertEqual(r["after"]["main"], 7920)
         self.assertFalse(run("prog_select", number=0, approved=True)["ok"])
 
+    def test_prog_select_uses_exeprgname_and_rereads_when_lagging(self):
+        """18号機: cnc_rdprgnum は合わず、cnc_exeprgname が正しい。選んだ直後に読みが前のままでも、読み直して「選べた」とする。"""
+        lib, hp, run = connected({"status": {"aut": 1}, "exeprg_name": None, "rdprgnum_raw": "00000000f01e0000f01e0000",
+                                  "exeprg_lag": 2, "lag_main": 1234})
+        r = run.ok("prog_select", number=7920, approved=True)
+        self.assertTrue(r["selected"], r)
+        self.assertEqual((r["after"]["main"], r["after"]["source"]), (7920, "exeprgname"))
+        self.assertTrue(r["verified"])
+
     def test_prog_select_reports_when_not_selected_and_refuses_while_running(self):
         lib, hp, run = connected({"status": {"aut": 1}, "search_ignored": True})
         self.assertFalse(run.ok("prog_select", number=7920, approved=True)["selected"])

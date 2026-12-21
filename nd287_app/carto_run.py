@@ -195,8 +195,8 @@ class Capture:
             item.click()
             self.sleep(0.8)
             got = self.sequence_now()
-            if got in (None, kind):                 # None=読めない・見分けられない（止めない）
-                return
+            if got == kind:
+                return                              # 読めない（None）ときも通さない（下で止める）
         raise CartoError("screen", f"シーケンスの種類を {'位置決め(Linear)' if kind == 'positioning' else 'ペンジュラム'} にできません"
                                    f"（{'ペンジュラム' if kind == 'positioning' else '位置決め'}のままです）。CARTO の画面で手で選んでください")
 
@@ -262,7 +262,9 @@ class Capture:
             raise CartoError("screen", f"条件が入っていません（点数・回数が {got}。欲しいのは {c.targets}・{c.runs}）")
         # 入れ終わったあと、もう一度シーケンスの種類を読み戻す（前回の再現＝ペンジュラムが残ったまま測り始めない）。読めないときは止めない
         now = self.sequence_now()
-        if now not in (None, c.sequence):
+        if now is None:
+            raise CartoError("screen", "CARTOのシーケンスの種類を確かめられないので測りません。CARTOの画面で種類を確かめてください")
+        if now != c.sequence:
             raise CartoError("screen", f"シーケンスの種類が {'位置決め(Linear)' if c.sequence == 'positioning' else 'ペンジュラム'} になっていません"
                                        f"（{'ペンジュラム' if now == 'pendulum' else '位置決め'}のままです）。測りません")
 

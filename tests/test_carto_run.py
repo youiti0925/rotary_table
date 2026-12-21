@@ -91,9 +91,10 @@ class TestChooseSequence(unittest.TestCase):
         with self.assertRaises(R.CartoError):
             cap.choose_sequence("positioning")
 
-    def test_unreadable_does_not_block(self):
-        cap = self._cap(["???"])
-        cap.choose_sequence("pendulum")
+    def test_unreadable_stops(self):
+        cap = self._cap(["???"] * 3)               # 種類が読めないときも測らない
+        with self.assertRaises(R.CartoError):
+            cap.choose_sequence("pendulum")
 
 
 class TestAlignJogIds(unittest.TestCase):
@@ -159,5 +160,9 @@ class TestSequenceRecheck(unittest.TestCase):
         with self.assertRaises(R.CartoError) as cm:
             cap.set_targets(c)
         self.assertIn("位置決め", str(cm.exception))
+        cap.sequence_now = lambda: None                 # 読めないときも止める
+        with self.assertRaises(R.CartoError) as cm2:
+            cap.set_targets(c)
+        self.assertIn("確かめられない", str(cm2.exception))
         cap.sequence_now = lambda: "positioning"
         cap.set_targets(c)                              # 合っていれば通る

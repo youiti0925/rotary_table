@@ -81,7 +81,7 @@ def next_margin(current):
 
 
 def align_to_start(client, capture, number, first, say, *, axis="", stop_requested=lambda: False, jog_follow=None,
-                   dump_path=None, wait_laser=60.0, sleep=time.sleep, clock=time.monotonic):
+                   dump_path=None, wait_laser=60.0, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic):
     """0° でレーザーを合わせた人の次の段（2026-12-21 ゆうさん）: ① 0° でリファレンス → ② 開始角へゆっくり動く（O{number}）
     → ③ XR20 をジョグで光に合わせる（自分で追う。部品が見つからなければ手で）→ 信号が出るのを確かめる。
     戻りは無い。失敗は carto_run.CartoError。"""
@@ -118,7 +118,7 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
     if jog is not None:
         from . import xr_jog
         follow = jog_follow or xr_jog.follow
-        done, err, sec = follow(jog, target, say=say, stop_requested=stop_requested)
+        done, err, sec = follow(jog, target, say=say, stop_requested=stop_requested, max_seconds=float(jog_wait))
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
@@ -139,7 +139,7 @@ def program_for(dialog, loop_text, tilt, axis=""):
         copy._from_main, copy._axis_set, copy._worm_from_main = dialog._from_main, dialog._axis_set, dialog._worm_from_main
         copy.e_rpos.setText(dialog.e_rpos.text())
         copy.set_stage("指定なし", tilt)
-        for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle", "s_margin", "s_switch"):
+        for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle", "s_margin", "s_switch", "s_jog_wait"):
             getattr(copy, name).setValue(getattr(dialog, name).value())
         copy.e_axis.setText(axis or dialog.e_axis.text())
         copy.set_stage(loop_text, tilt)
@@ -227,6 +227,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_switch = spin(carto_nc.switch_dwell_value(settings.get("carto_switch_dwell")), low, high)
         form.addRow("区切りの切り替えの待ち [秒]", self.s_switch)
         self.s_switch.valueChanged.connect(lambda v: self.settings.__setitem__("carto_switch_dwell", float(v)))
+        self.s_jog_wait = spin(float(settings.get("carto_jog_wait") or 300.0), 30, 900)
+        form.addRow("ジョグで XR20 を合わせる待ち [秒]", self.s_jog_wait)
+        self.s_jog_wait.valueChanged.connect(lambda v: self.settings.__setitem__("carto_jog_wait", float(v)))
         if self._feed_raised:
             QtCore.QTimer.singleShot(0, lambda: self.said.emit(
                 f"傾斜の測定中の送りを F{carto_nc.CARTO_MEASURE_FEED:g} に上げました（前の設定は遅い値でした。窓で変えられます）"))
@@ -647,7 +650,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                     cap0 = self._capture(settle)
                     try:
                         align_to_start(client, cap0, self.numbers()[1], sections[0].first, say,
-                                       axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt")
+                                       axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt",
+                                       jog_wait=float(self.settings.get("carto_jog_wait") or 300.0))
                     finally:
                         cap0.release()
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,

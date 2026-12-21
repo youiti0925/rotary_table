@@ -30,3 +30,8 @@ class TestBackgroundOff(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJogWait(unittest.TestCase):
+    def test_default_300(self):
+        self.assertEqual(S.DEFAULTS["carto_jog_wait"], 300.0)

@@ -167,7 +167,7 @@ def wait_started(client, timeout, stop_requested=lambda: False, sleep=time.sleep
 
 
 def align_single(client, capture, number, first, say, *, axis="", stop_requested=lambda: False, jog_follow=None,
-                 dump_path=None, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic):
+                 dump_path=None, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic, on_start=None):
     """1本のプログラムの通し（2026-12-21 ゆうさん）。機械は 0°・レーザーは 0° で合っている前提。
     ① 0° でリファレンス → ② O{number} を起動（開始角へゆっくり → 止まって待つ → 測定）→ ③ 機械が開始角に着くのを位置で見て、
     XR20 をジョグで光に合わせる（最大 jog_wait 秒）→ 信号OK。そのあと呼ぶ側が CARTO の準備をして、測定が始まる。"""
@@ -208,6 +208,8 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         say("起動を確認しました（人が押した）" if ok else "★起動ボタンが押されませんでした")
     if not ok:
         raise carto_run.CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
+    if on_start:
+        on_start()                                     # ここから先は機械が動いている（止まったら止める・0° へ戻す対象）
     target = float(first)
     t0 = clock()
     pos = None
@@ -977,6 +979,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         def work():
             client = self._connect()              # 読むだけ
             saved = []
+            moved = []                            # 機械が動き出したか（動いていなければ、止まってもリセットも 0° 戻しもしない）
             events = []                           # 測っている間に CARTO が出した表示（光線遮断・Data loss・失敗）。出た段とその点
             send0 = lambda data: self._send_data(client, data, {number}, number)
             send_measure = lambda: self._send_data(client, measure_data, set(nums0), number)
@@ -1004,10 +1007,11 @@ class CartoRunDialog(QtWidgets.QDialog):
                                 raise carto_run.CartoError("machine", why)
                             self._xr20_to_zero(cap0, say)
                         else:               # 0° でなければ、リセット → 0° 戻し → 測定プログラムの送り直し
-                            carto_reset.ensure_zero(client, axis0, number, say, send0, send_measure)
+                            carto_reset.require_zero(client, axis0, say)      # 普通に始める時は、リセットも 0° 戻しもしない（0° でなければ止まって知らせる）
                         align_single(client, cap0, number, sections[0].first, say,
                                        axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt",
-                                       jog_wait=float(self.settings.get("carto_jog_wait") or 300.0))
+                                       jog_wait=float(self.settings.get("carto_jog_wait") or 300.0),
+                                       on_start=lambda: moved.append(1))
                     finally:
                         cap0.release()
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
@@ -1015,9 +1019,11 @@ class CartoRunDialog(QtWidgets.QDialog):
                                    launch=(None if second else launcher(client, number, paused)) if launch_on else None,
                                    guard=bool(second), events=events)
             except Exception as exc:
-                if second:                # 途中で止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
+                if second and moved:      # 機械が動き出したあとに止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
                     self.said.emit("止まったので、機械をリセットして 0° へ戻します")
                     carto_reset.recover(client, axis0, number, say, send0, send_measure)
+                elif second:
+                    self.said.emit("機械はまだ動かしていないので、リセットも 0° 戻しもしません")
                 if getattr(exc, "kind", "") in ("data_loss", "failed", "short_program", "points"):
                     nxt = next_margin(self.s_margin.value())          # 点が欠けたかもしれない: 余裕を 2.0 → 2.5 → 3.0 の順に戻す（①で送り直すと効く）
                     if nxt is not None:

@@ -70,6 +70,19 @@ class T(unittest.TestCase):
         carto_reset.ensure_zero(c, "B", 7930, lambda t: None, lambda d: (True, ""), lambda: (True, ""))
         self.assertEqual(picked[-1], 7930)
 
+    def test_normal_start_never_resets_or_moves_when_not_at_zero(self):
+        c = FakeClient(pos=-40.0)
+        said = []
+        with self.assertRaises(carto_reset.ResetError) as cm:
+            carto_reset.require_zero(c, "B", said.append)
+        self.assertIn("-40", str(cm.exception))
+        self.assertEqual(set(c.calls), {"position"})          # reset・send・起動は一切出していない
+
+    def test_normal_start_at_zero_does_nothing_to_the_machine(self):
+        c = FakeClient(pos=0.0)
+        carto_reset.require_zero(c, "B", lambda t: None)
+        self.assertEqual(set(c.calls), {"position"})
+
     def test_recover_reports_failure_without_raising(self):
         c = FakeClient(pos=10.0, reset_ok=False)
         c.running = True

@@ -111,6 +111,19 @@ def _reselect(client, number, say):
         raise ResetError("測定プログラムを選び直せませんでした: " + msg)
 
 
+def require_zero(client, axis, say):
+    """普通に始める時の確認だけ（機械には何も出さない）。作業者は機械を 0° にして XR20 とレーザーを合わせてから押すので、
+    0° でなければリセットも 0° 戻しもせず、止まって位置を知らせる。位置が読めない時は進む（読めないと言う）。"""
+    pos = read_position(client, axis)
+    if pos is None:
+        say("機械の位置を読めませんでした（0° の前提で進みます）")
+        return
+    if abs(pos) > ZERO_TOL:
+        raise ResetError(f"機械が 0° にいません（位置 {pos:g}°）。XR20 とレーザーは機械の 0° で合わせる手順なので、"
+                         "機械を 0° に戻して合わせ直してから押してください（アプリは動かしません）")
+    say(f"機械は 0° にいます（{pos:g}°）")
+
+
 def ensure_zero(client, axis, number, say, send, send_measure, *, sleep=time.sleep, clock=time.monotonic):
     """通しの最初: 位置を読み、0° でなければ 0° 戻し → 測定プログラムを送り直す。戻り: 戻したか。"""
     pos = read_position(client, axis)

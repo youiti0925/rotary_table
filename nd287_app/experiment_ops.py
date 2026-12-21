@@ -72,10 +72,12 @@ def flags_text(flags):
     return "　スイッチ: " + "・".join(f"{FLAG_NAMES[k]}={'入' if flags.get(k) else ('不明' if flags.get(k) is None else '切')}" for k in FLAG_NAMES)
 
 
-def cycle_start(client, resume_program=None):
+def cycle_start(client, resume_program=None, expect_program=None):
     """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。
     resume_program: M00 などの止まりからの続き。実行中のプログラムがこの番号のときだけ、止まり中でも起動を許す。"""
     args = {"confirm": CYCLE_START_CONFIRM}
+    if expect_program is not None:
+        args["expect_program"] = int(expect_program)
     if resume_program is not None:
         args["resume_program"] = int(resume_program)
         args["hold"] = 1.0                      # M00 からの再開は ST を長めに（0.5 秒では足りないかもしれない。18号機 2026-12-21 は未確定）

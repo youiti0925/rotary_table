@@ -594,6 +594,18 @@ class TestFamilies(unittest.TestCase):
         self.assertEqual(r["error"]["kind"], "bad_args")
         self.assertEqual(lib.writes_pmc, [])
 
+    def test_cycle_start_refuses_when_other_program_selected(self):
+        lib, hp, run = connected({"status": {"aut": 1}, "exeprg_name": "O0002"})
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM, expect_program=7920)
+        self.assertEqual(r["error"]["kind"], "not_ready")
+        self.assertIn("O7920 が選ばれていません", r["error"]["message"])
+        self.assertEqual(lib.writes_pmc, [])
+
+    def test_cycle_start_goes_when_expected_program_selected(self):
+        lib, hp, run = connected({"status": {"aut": 1}, "exeprg_name": "O7920"})
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM, expect_program=7920)
+        self.assertNotIn("error", r)
+
     def test_cycle_start_refuses_on_hold_or_dwell(self):
         for st in ({"aut": 1, "run": 2}, {"aut": 1, "run": 4}, {"aut": 1, "motion": 2}):
             lib, hp, run = connected({"status": st})

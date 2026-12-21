@@ -25,7 +25,7 @@ def patch_ops(test, client, started):
     old = (E.select_program, E.cycle_start)
     E.select_program = lambda c, n: (True, "ok")
 
-    def start(c):
+    def start(c, **kw):
         started.append(1)
         c.pos = 0.0
         return True, "ok"
@@ -53,6 +53,14 @@ class T(unittest.TestCase):
         self.assertEqual(c.calls[0] if c.calls[0] != "position" else c.calls[1], "reset")
         self.assertEqual((len(sent), len(started), len(measured)), (1, 1, 1))
         self.assertIn(b"G01B0.", sent[0])
+
+    def test_measure_program_is_selected_again_after_resend(self):
+        c, started, picked = FakeClient(pos=-40.0), [], []
+        patch_ops(self, c, started)
+        from nd287_app import experiment_ops as E
+        E.select_program = lambda cl, n: (picked.append(n) or True, "ok")
+        carto_reset.ensure_zero(c, "B", 7930, lambda t: None, lambda d: (True, ""), lambda: (True, ""))
+        self.assertEqual(picked[-1], 7930)
 
     def test_recover_reports_failure_without_raising(self):
         c = FakeClient(pos=10.0, reset_ok=False)

@@ -93,6 +93,14 @@ def return_to_zero(client, axis, number, say, send, *, wait=180.0, sleep=time.sl
     return pos
 
 
+def _reselect(client, number, say):
+    """送り直しで O{number} を消して書くと、別の番号(O0002 など)に選び直されたままになる。測定プログラムを選び直す。"""
+    ok, msg = experiment_ops.select_program(client, number)
+    say(("選び直しました: " if ok else "★選び直せませんでした: ") + msg)
+    if not ok:
+        raise ResetError("測定プログラムを選び直せませんでした: " + msg)
+
+
 def ensure_zero(client, axis, number, say, send, send_measure, *, sleep=time.sleep, clock=time.monotonic):
     """通しの最初: 位置を読み、0° でなければ 0° 戻し → 測定プログラムを送り直す。戻り: 戻したか。"""
     pos = read_position(client, axis)
@@ -105,6 +113,7 @@ def ensure_zero(client, axis, number, say, send, send_measure, *, sleep=time.sle
     if not ok:
         raise ResetError("測定プログラムを送り直せませんでした: " + msg)
     say("測定プログラムを送り直しました")
+    _reselect(client, number, say)
     return True
 
 
@@ -116,6 +125,7 @@ def recover(client, axis, number, say, send, send_measure, **kw):
         if not ok:
             raise ResetError("測定プログラムを送り直せませんでした: " + msg)
         say("測定プログラムを送り直しました。やり直せます")
+        _reselect(client, number, say)
         return True, ""
     except Exception as e:
         msg = str(getattr(e, "message", "") or e)

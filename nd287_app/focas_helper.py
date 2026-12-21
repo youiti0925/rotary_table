@@ -1293,6 +1293,14 @@ class Helper:
             why.append("モードがメモリ（MEM）ではありません")
         if self._pmc_read_byte(12) == 0xFF:        # G0012（送りオーバーライド。255−％）が 0%: 起動しても動かず、運転中のまま止まる（2026-12-21 18号機）
             why.append("送りオーバーライドが0%です（操作盤のつまみを100%側へ回してください）")
+        expect = a.get("expect_program")                  # 起動してよいのは、この番号が選ばれている時だけ（O0002 が選ばれたまま起動しかけた 2026-12-21）
+        if expect is not None:
+            try:
+                cur_main = self.cmd_prog_number({}, emit).get("main")
+            except FocasError:
+                cur_main = None
+            if cur_main is not None and cur_main != int(expect):
+                why.append(f"O{int(expect)} が選ばれていません（いま O{cur_main}）")
         flags = self._run_flags()
         for k in ("sbk", "dry", "mlk"):                   # シングルブロック・ドライラン・機械ロックが入っていると、起動しても1行ずつ止まる／動かない（2026-12-21 18号機はシングルブロックだった）
             if flags.get(k):

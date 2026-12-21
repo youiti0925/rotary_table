@@ -255,3 +255,41 @@ class TestRealJogButtons(unittest.TestCase):
         self.assertTrue(done)
         first = [s for _, s in st["log"]][:3]
         self.assertIn(-1, first)                       # 向きの確かめ・最初の長押しは CCW（常に CW を押していた誤りの再発を見る）
+
+
+class TestStaleCounterStops(unittest.TestCase):
+    def test_counter_that_never_updates_does_not_keep_turning(self):
+        """カウンターの読みが同じ値を返し続ける（名前の古い写しを読んでいた 2026-12-21 18号機）。追う量が減らないので、回し続けず止まる。"""
+        class Stale:
+            def __init__(s):
+                s.moved = 0.0
+                s.holds = s.taps = 0
+
+            def read(s):
+                return 0.0                      # 動いても変わらない
+
+            def ok(s):
+                return False
+
+            def tap(s, sign):
+                s.taps += 1
+                s.moved += 0.5 * sign
+
+            def hold(s, sign, sec):
+                s.holds += 1
+                s.moved += J.K_START * sec * sec * sign
+        j = Stale()
+        t = [0.0]
+
+        def sleep(x):
+            t[0] += x
+        h0 = j.hold
+
+        def hold(sign, sec):
+            t[0] += sec
+            h0(sign, sec)
+        j.hold = hold
+        done, err, sec = J.follow(j, -40.0, base=0.0, sleep=sleep, clock=lambda: t[0], max_seconds=300.0)
+        self.assertFalse(done)
+        self.assertLess(abs(j.moved), 360.0, j.moved)          # 1周（360°）しない
+        self.assertLessEqual(j.holds, 12)

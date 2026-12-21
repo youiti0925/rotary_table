@@ -63,6 +63,7 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
     k = K_START
     last_err = None
     arrived_at = None
+    still = 0                  # 長押ししたのにカウンターが動かなかった回数（読みが更新されていない時）
     while clock() - t0 < max_seconds and not stop_requested():
         now = jog.read()
         if now is None:
@@ -120,6 +121,13 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
                 jog.hold(direction, hold)
             sleep(0.8)                                       # 惰性が止まってからカウンターを読む
             after = jog.read()
+            if hold > 0 and after is not None and abs(wrap(after - now)) < 0.2:
+                still += 1
+                if still >= 3:                               # 回しても読みが変わらない: 読みが古いか、動いていない。回し続けて何周もしない
+                    say("XR20 のカウンターが動きません（3回続けて変わらない）。止めます。画面のカウンターを確かめてください")
+                    return False, last_err, clock() - t0
+            else:
+                still = 0
             if hold > 0 and after is not None and abs(after - now) > 1.0:
                 k = 0.5 * k + 0.5 * (abs(after - now) / (hold * hold))     # 実測で k を直す
                 moved = after - now

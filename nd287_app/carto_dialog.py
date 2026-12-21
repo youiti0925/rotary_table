@@ -771,6 +771,14 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _send_data(self, client, data, nums, number):
         """控えを取って1本送る（①と同じ手順。確認の窓は出さない: このアプリが前に送った番号は自動で入れ替え、他は人に聞く）。戻り (成功か, 一言)。"""
         ident = client.call("identify")
+        try:                                     # 機械の中が送る中身と全部同じなら送らない（違う時だけ送り直す）
+            states = focas_ops.inspect_programs(client, data, carto_nc.fanuc.DEFAULT_EOB,
+                                                folder=self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER)
+        except Exception:
+            states = {}
+        if states and all(v == "same" for v in states.values()):
+            self.said.emit("機械の中の " + "・".join(f"O{n}" for n in sorted(states)) + " は送る中身と同じです。送りません")
+            return True, "もう入っています（送りません）"
         self.said.emit("機械の控えを取っています")
         root = focas_backup.resolve_root({"focas_backup_dir": self.settings.get("focas_backup_dir", "")})
         res = focas_backup.take_backup(client, root, self.settings, purpose="書込前",

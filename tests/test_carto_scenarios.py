@@ -337,5 +337,38 @@ class TStopAndRetry(Scenario):
         self.assertEqual(w.saved, d.titles())
 
 
+class TestAngleOnlyJudgement(unittest.TestCase):
+    """ゆうさん 2026-12-21「角度さえ見てればいい・リファレンスしたら0になる」。"""
+
+    def test_angle_matches(self):
+        from nd287_app.carto_dialog import angle_matches
+        self.assertTrue(angle_matches(-40.3, -40.0))
+        self.assertTrue(angle_matches(320.2, -40.0))        # 360° の違いは同じ角度
+        self.assertFalse(angle_matches(-35.0, -40.0))
+        self.assertFalse(angle_matches(None, -40.0))
+
+    def test_weak_light_text_but_angle_ok_goes_on(self):
+        """光の表示が「光量低下」のままでも、カウンターが機械の角度（リファレンス後 0 基準）に合っていれば先へ進む。"""
+        from nd287_app import carto_dialog as D
+
+        from unittest import mock
+        from nd287_app import experiment_ops as E
+
+        class Cap:
+            def reference(s, force=False): return True
+            def status(s): return {"laser": "光量低下", "xr20": "接続"}
+            def align_jog(s, dump_path=None):
+                class J:
+                    def read(j): return -40.2
+                return J()
+        log = []
+        with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
+                mock.patch.object(E, "start_with_retry", lambda *a, **k: (True, "")), \
+                mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):
+            D.align_to_start(None, Cap(), 7921, -40.0, log.append, sleep=lambda s: None,
+                             jog_follow=lambda j, t, **k: (True, 0.2, 5.0))
+        self.assertTrue(any("カウンターが機械の角度に合って" in str(x) for x in log))
+
+
 if __name__ == "__main__":
     unittest.main()

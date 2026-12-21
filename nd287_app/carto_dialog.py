@@ -141,10 +141,14 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
+    angle_target = float(target)
     end = clock() + wait_laser
     while not stop_requested():
         st = capture.status()
         if carto_run.light_good(st.get("laser")) and st.get("xr20") and "切断" not in st.get("xr20", ""):
+            return
+        if jog is not None and hasattr(jog, "read") and angle_matches(jog.read(), angle_target):      # 光は角度が合っていればよい（ゆうさん「角度さえ見てればいい」）
+            say("XR20 のカウンターが機械の角度に合っています（光の表示は見ません）")
             return
         if clock() > end:
             raise carto_run.CartoError("laser", "レーザーが返っていません（光線遮断）。XR20 のジョグで合わせ直してください")
@@ -198,6 +202,8 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         base = j0.read() if j0 is not None else None
     except Exception:
         base = None
+    if base is not None and min(base % 360.0, 360.0 - base % 360.0) > ANGLE_BASE_MAX:        # リファレンスを取ると XR20 のカウンターは 0 になる（2026-12-21 ゆうさん）
+        say(f"★リファレンスのあとなのに XR20 のカウンターが {base:.2f}° です（0° のはず）。この値を基準にします")
     if base is not None:
         say(f"0° の XR20 のカウンター {base:.2f}°（ここから開始角の分だけずらします）")
     ok, why = wait_reset(client)
@@ -240,14 +246,30 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
+    angle_target = (base if base is not None else 0.0) + float(target)
     end = clock() + float(jog_wait)          # 光が戻るのを待つ（ジョグの待ちの範囲。手で寄せている間も待つ）
     while not stop_requested():
         st = capture.status()
         if carto_run.light_good(st.get("laser")) and st.get("xr20") and "切断" not in st.get("xr20", ""):
             return
+        if jog is not None and hasattr(jog, "read") and angle_matches(jog.read(), angle_target):      # 光は角度が合っていればよい（ゆうさん「角度さえ見てればいい」）
+            say("XR20 のカウンターが機械の角度に合っています（光の表示は見ません）")
+            return
         if clock() > end:
             raise carto_run.CartoError("laser", "レーザーが返っていません（光線遮断）。XR20 のジョグで合わせ直してください")
         sleep(1.0)
+
+
+ANGLE_BASE_MAX = 1.0
+ANGLE_OK = 1.0
+
+
+def angle_matches(reading, target, tol=ANGLE_OK):
+    """XR20 のカウンター reading が目標 target[°] に合っているか（360° の違いは同じ角度）。読めなければ False。"""
+    if reading is None:
+        return False
+    d = (float(target) - float(reading)) % 360.0
+    return min(d, 360.0 - d) <= tol
 
 
 def program_for(dialog, loop_text, tilt, axis=""):

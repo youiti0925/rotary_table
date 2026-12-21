@@ -165,7 +165,14 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(F.MachineWatch(m, clock=m.clock, sleep=m.sleep).wait(), "end")
 
     def test_long_dwell_is_a_switch(self):
-        self.assertEqual(watch_of([("運転中", "ドウェル")] * 40).wait(), "switch")
+        self.assertEqual(watch_of([("運転中", "移動中")] + [("運転中", "ドウェル")] * 40).wait(), "switch")
+
+    def test_wait_already_at_start_angle_is_not_a_switch(self):
+        """見張りを始めた時にもう開始角で待っている（1本のプログラムを先に起動した通し）。その長い待ちは切り替えではない
+        （2026-12-21 18号機: -40° の待ちを切り替えと読んで、1点も取らずに止まった）。"""
+        start_wait = [("運転中", "ドウェル")] * 60
+        points = ([("運転中", "移動中")] + [("運転中", "ドウェル")] * 5) * 3
+        self.assertEqual(watch_of(start_wait + points + [("リセット", "なし")]).wait(), "end")
 
     def test_saves_each_section(self):
         log = []

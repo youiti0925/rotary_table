@@ -50,6 +50,12 @@ class MachineWatch:
         began = self.clock()
         dwell_from, ran = None, False
         old = skip_current          # 前の区切りの停止は数えない（その停止の中で次の条件を入れるため）
+        if not old:                 # 見張りを始めた時に、もう開始角で待っている（1本のプログラムを先に起動した通し）なら、その待ちは数えない
+            try:                    # （2026-12-21 18号機: 開始角の長い待ちを「切り替え」と読んで、1点も取らずに止まった）
+                t0 = self.client.call("status").get("text", {})
+                old = t0.get("run") == "運転中" and t0.get("motion") in ("ドウェル", "ドゥエル")
+            except Exception:
+                pass
         points, counted = 0, False
         block = None
         still_since, told = None, None           # ブロックが進まない間の始まり／最後に理由を言った時刻

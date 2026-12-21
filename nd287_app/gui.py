@@ -2711,8 +2711,7 @@ class FocasDialog(QtWidgets.QDialog):
         bf.addRow("号機（フォルダ名に付きます）", self.cmb_unit)
         self.cmb_unit.activated.connect(self._unit_chosen)
         bb = QtWidgets.QHBoxLayout()
-        self.b_backup = QtWidgets.QPushButton("控えを取る")
-        self.b_backup.setObjectName("primary")
+        self.b_backup = QtWidgets.QPushButton("控えを取る")          # 主ボタンは窓に1つ（つなぐ／書く）
         self.b_backup.clicked.connect(self.take_backup)
         self.b_cancel = QtWidgets.QPushButton("中止")
         self.b_cancel.clicked.connect(self._cancel_job)
@@ -3476,8 +3475,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         bk = QtWidgets.QGroupBox("① 控え（バックアップ）を取る　― 書く前に毎回、全部取ります")
         kl = QtWidgets.QVBoxLayout(bk)
         kr = QtWidgets.QHBoxLayout()
-        self.b_backup = QtWidgets.QPushButton("控えを取る")
-        self.b_backup.setObjectName("primary")
+        self.b_backup = QtWidgets.QPushButton("控えを取る")          # 主ボタンは窓に1つ（つなぐ／書く）
         self.b_backup.clicked.connect(self.take_backup)
         self.b_cancel_backup = QtWidgets.QPushButton("中止")
         self.b_cancel_backup.clicked.connect(self._cancel_job)

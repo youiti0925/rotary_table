@@ -14,7 +14,7 @@ gui.py には「ボタン1つ」と attach() の1行だけを足し、中身は�
 """
 from __future__ import annotations
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import main_top, result_guide as RG
 
@@ -34,7 +34,16 @@ class Better(QtCore.QObject):
         menu = win.b_tools.menu() if getattr(win, "b_tools", None) is not None else None
         if menu is not None:                           # 登録の育ち具合（数えて見せるだけ）
             more = getattr(win, "more_menu", None)         # 「その他 ▾」の「そのほか ▸」の中（古い物・試し用。2026-12-21 メニューの見直し）
-            self.act_growth = (menu if more is None else menu).addAction("登録の状況…")
+            self.act_growth = QtGui.QAction("登録の状況…", menu)
+            before = (getattr(win, "_menu_heads", {}) or {}).get("機械・プログラム")       # 「登録」の見出しの下（型式ごとの登録の次）に置く
+            if before is not None:
+                acts = menu.actions()
+                i = acts.index(before)
+                if i and acts[i - 1].isSeparator():
+                    before = acts[i - 1]
+                menu.insertAction(before, self.act_growth)
+            else:
+                menu.addAction(self.act_growth)
             self.act_growth.setToolTip("何が何件登録されていて、何が自動になっているか、次に何を登録すると楽になるかを表示します")
             self.act_growth.triggered.connect(self.open_growth)
             from . import practice

@@ -536,47 +536,86 @@ class SettingsDialog(QtWidgets.QDialog):
         roles_form.addRow(roles_note)
 
         # タブで分ける（2026-12-21 設計 型B）: 表示・通信／保存先・一覧／自動測定のボット／電源のボット。
-        # 欄は中身の幅（伸ばさない）、OK は主ボタン1つ・キャンセルは普通のボタン
+        # 欄は中身の幅（伸ばさない。伸びるのはフォルダの場所だけ）、ボタンは字の幅、OK は主ボタン1つ
         from . import window_parts as WP
-        for _e in (self.e_port, self.e_baud, self.e_parity, self.e_theme, self.e_font):
-            _e.setMaximumWidth(140)
-        form_fields = QtWidgets.QFormLayout()
-        form_fields.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldsStayAtSizeHint)
-        for lab, wdg in (("ポート", self.e_port), ("ボーレート", self.e_baud), ("パリティ", self.e_parity),
-                         ("画面テーマ", self.e_theme), ("文字サイズ", self.e_font)):
-            form_fields.addRow(lab, wdg)
-        form_fields.addRow(self.c_comp_bl)
-        tab_view = QtWidgets.QWidget()
-        tab_view.setLayout(form_fields)
 
-        form_paths = QtWidgets.QFormLayout()
-        form_paths.addRow("測定データ保存先", root_row)
-        form_paths.addRow(".BS/.KS保存先（旧形式）", bs_row)
+        def titled(title, layout):
+            g = QtWidgets.QGroupBox(title)
+            g.setLayout(layout)
+            return g
+
+        def page(*groups):
+            w = QtWidgets.QWidget()
+            WP.plain(w)
+            v = QtWidgets.QVBoxLayout(w)
+            v.setContentsMargins(6, 8, 6, 6)
+            for g in groups:
+                v.addWidget(g)
+            v.addStretch(1)
+            return w
+
+        def stay(form):
+            form.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldsStayAtSizeHint)
+            form.setLabelAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+            return form
+
+        for _e in (self.e_baud, self.e_parity):
+            _e.setFixedWidth(WP.FIELD_W["pick"])
+        self.e_port.setFixedWidth(WP.FIELD_W["pick"])
+        self.e_theme.setFixedWidth(200)
+        self.e_font.setFixedWidth(WP.FIELD_W["num"])
+        f_view = stay(QtWidgets.QFormLayout())
+        f_view.addRow("画面テーマ", self.e_theme)
+        f_view.addRow("文字サイズ", self.e_font)
+        f_view.addRow(self.c_comp_bl)
+        f_com = stay(QtWidgets.QFormLayout())
+        f_com.addRow("ポート", self.e_port)
+        f_com.addRow("ボーレート", self.e_baud)
+        f_com.addRow("パリティ", self.e_parity)
+        tab_view = page(titled("画面", f_view), titled("表示器との通信", f_com))
+
+        f_save = QtWidgets.QFormLayout()
+        f_save.addRow("測定データ保存先", root_row)
+        f_save.addRow(".BS/.KS保存先（旧形式）", bs_row)
+        f_list = QtWidgets.QFormLayout()
         _cond_note = QtWidgets.QLabel("測定条件を探す順: ①種類別の登録 → ②ユーザー条件CSV（古い） → ③会社の一覧（読むだけ）")
         _cond_note.setStyleSheet("color:#475569;")
         _cond_note.setToolTip("①は測定条件_種類別.xlsx（登録は「測定条件の登録」で）。相対パスはアプリのフォルダが基準です。"
                               "温度別の合否規格は settings.json の judgement_spec で編集します。")
-        form_paths.addRow(_cond_note)
-        form_paths.addRow("会社の一覧（測定条件CSV）", self.e_conditions.row)
-        form_paths.addRow("合否判定CSV", self.e_judgement.row)
-        form_paths.addRow("ユーザー回転条件CSV（古い）", self.e_user_rotary.row)
-        form_paths.addRow("ユーザー傾斜条件CSV（古い）", self.e_user_tilt.row)
-        tab_paths = QtWidgets.QWidget()
-        tab_paths.setLayout(form_paths)
+        f_list.addRow(_cond_note)
+        f_list.addRow("会社の一覧（測定条件CSV）", self.e_conditions.row)
+        f_list.addRow("合否判定CSV", self.e_judgement.row)
+        f_list.addRow("ユーザー回転条件CSV（古い）", self.e_user_rotary.row)
+        f_list.addRow("ユーザー傾斜条件CSV（古い）", self.e_user_tilt.row)
+        tab_paths = page(titled("保存先", f_save), titled("測定条件の一覧", f_list))
 
-        sb_group.setTitle("")
-        sb_group.setFlat(True)
-        sb_group.setStyleSheet("QGroupBox{border:none; margin:0; padding:0;}")
-        roles_group.setTitle("")
-        roles_group.setFlat(True)
-        roles_group.setStyleSheet("QGroupBox{border:none; margin:0; padding:0;}")
-        roles_group.layout().setContentsMargins(10, 10, 10, 10)
-        sb_group.layout().setContentsMargins(10, 10, 10, 10)
+        # ボット: 欄は中身の幅・ボタンは字の幅
+        self.cmb_start_method.setFixedWidth(260)
+        self.e_sb_mac.setFixedWidth(200)
+        self.e_sb_pw.setFixedWidth(200)
+        self.cmb_sb_pattern.setFixedWidth(WP.FIELD_W["pick"])
+        for _sp in (self.sp_sb_retry, self.sp_sb_prec, self.sp_sb_wait):
+            _sp.setFixedWidth(WP.FIELD_W["num"] + 10)
+        self.b_sb_help.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+        mac_row.addStretch(1)
+        stay(sb_form)
+        sb_group.setTitle("自動測定（SwitchBot Bot・BLE直結）")
+        sb_group.setFlat(False)
+        sb_group.setStyleSheet("")
+        for _role, (_m, _p) in self.role_edits.items():
+            _m.setFixedWidth(170)
+            _p.setFixedWidth(100)
+        stay(roles_form)
+        roles_group.setTitle("ほかの用途のボット（電源の入り切り）")
+        roles_group.setFlat(False)
+        roles_group.setStyleSheet("")
+        for g in (sb_group, roles_group):
+            g.layout().setContentsMargins(10, 12, 10, 10)
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.addTab(tab_view, "表示・通信")
         self.tabs.addTab(tab_paths, "保存先・一覧")
-        self.tabs.addTab(sb_group, "自動測定のボット")
-        self.tabs.addTab(roles_group, "電源のボット")
+        self.tabs.addTab(page(sb_group), "自動測定のボット")
+        self.tabs.addTab(page(roles_group), "電源のボット")
 
         buttons = QtWidgets.QHBoxLayout()
         b_ok = WP.primary_button("OK")
@@ -598,7 +637,7 @@ class SettingsDialog(QtWidgets.QDialog):
         # 中身をスクロールへ入れ、ボタン列だけ外に残す。
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
-        fit_to_screen(self, 640, 400)
+        fit_to_screen(self, 680, 400)
 
     def _make_file_row(self, value, title):
         """CSVファイルパス用の「入力欄＋参照...」行を作る。
@@ -2565,7 +2604,7 @@ class FocasDialog(QtWidgets.QDialog):
         self._state_err = False          # lbl_state が赤いエラーの文になっている
         self._state_err_poll = False     # その赤い文は、2秒ごとの読み直しの失敗によるもの
         self.setWindowTitle("機械と直接つなぐ（FOCAS）")
-        fit_to_screen(self, 800, 520)
+        fit_to_screen(self, 860, 520)
         v = QtWidgets.QVBoxLayout(self)
 
         lead = QtWidgets.QLabel("<b>読むだけ</b>で、機械には何も書きません。上でつないで、左の ① → ② → ③ の順に進めます。")
@@ -2576,24 +2615,13 @@ class FocasDialog(QtWidgets.QDialog):
         v.addWidget(lead)
 
         # ① つなぐ
-        box = QtWidgets.QGroupBox("① 機械につなぐ")
-        f = QtWidgets.QFormLayout(box)
+        from . import window_parts as WP
         self.e_host = QtWidgets.QLineEdit(str(settings.get("focas_host", "192.168.1.1")))
-        self.e_host.setPlaceholderText("機械の IP アドレス（例 192.168.1.1）")
+        self.e_host.setPlaceholderText("例 192.168.1.1")
         self.sp_port = QtWidgets.QSpinBox()
         self.sp_port.setRange(1, 65535)
         self.sp_port.setValue(int(settings.get("focas_port", 8193)))
         self.sp_port.setToolTip("FOCAS の決まりの番号は 8193 です")
-        row = QtWidgets.QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        self.e_host.setMaximumWidth(180)
-        self.sp_port.setMaximumWidth(84)
-        row.addWidget(self.e_host)
-        row.addWidget(QtWidgets.QLabel("ポート番号"))
-        row.addWidget(self.sp_port)
-        row.addStretch(1)
-        f.addRow("機械の IP アドレス", row)
-        btns = QtWidgets.QHBoxLayout()
         self.b_connect = QtWidgets.QPushButton("つなぐ")
         self.b_connect.setObjectName("primary")
         self.b_connect.clicked.connect(self.connect_machine)
@@ -2603,16 +2631,13 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_setup.setToolTip("FOCAS 用の Python（32bit）と、FANUC のライブラリ（Fwlib32.dll）の場所を選びます")
         self.b_setup.clicked.connect(self.first_setup)
         self.lbl_state = QtWidgets.QLabel("つながっていません")
-        self.lbl_state.setWordWrap(True)
-        btns.addWidget(self.b_connect)
-        btns.addWidget(self.b_disconnect)
-        btns.addWidget(self.b_setup)
-        btns.addWidget(self.lbl_state, 1)
-        f.addRow(hscroll_buttons(btns))
+        box = WP.connect_band("機械のIPアドレス", self.e_host, "ポート", self.sp_port,
+                              self.b_connect, self.b_disconnect, self.b_setup, self.lbl_state)         # 全部の窓で同じ「つなぐ帯」
         v.addWidget(box)
         stack = QtWidgets.QStackedWidget()          # 左に段の一覧、右に選んだ段だけ（縦1本をやめる。2026-12-21）
         self.steps = QtWidgets.QListWidget()
-        self.steps.setFixedWidth(150)
+        self.steps.setFixedWidth(170)
+        WP.step_list_style(self.steps)
         self.steps.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         mid = QtWidgets.QHBoxLayout()
         mid.addWidget(self.steps, 0)
@@ -2636,7 +2661,22 @@ class FocasDialog(QtWidgets.QDialog):
         self.tbl_alarm.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.tbl_alarm.horizontalHeader().setStretchLastSection(True)
         self.tbl_alarm.setMinimumHeight(80)
-        nv.addWidget(self.tbl_alarm)
+        self.lbl_alarm_empty = QtWidgets.QLabel("つなぐと、ここにアラームが出ます")      # 表が空の時の一言
+        self.lbl_alarm_empty.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_alarm_empty.setStyleSheet("color:#64748b;")
+        nv.addWidget(self.lbl_alarm_empty, 1)
+        nv.addWidget(self.tbl_alarm, 1)
+
+        def _alarm_empty(*_a):
+            try:
+                empty = self.tbl_alarm.rowCount() == 0
+                self.tbl_alarm.setVisible(not empty)
+                self.lbl_alarm_empty.setVisible(empty)
+            except RuntimeError:                       # 窓を閉じて消えるとき
+                pass
+        for _sig in (self.tbl_alarm.model().rowsInserted, self.tbl_alarm.model().rowsRemoved, self.tbl_alarm.model().modelReset):
+            _sig.connect(_alarm_empty)
+        _alarm_empty()
         ar = QtWidgets.QHBoxLayout()
         self.b_alarm_help = QtWidgets.QPushButton("対処を見る")
         self.b_alarm_help.setToolTip("選んだアラームの意味と対処の目安を調べます")
@@ -2648,7 +2688,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.lbl_writable.setWordWrap(True)
         self.lbl_writable.setToolTip("この画面は読むだけです。判定だけ出しています。パラメータを書くのは、パラメータ作成画面の『機械へ直接書く…』からです")
         nv.addWidget(self.lbl_writable)
-        stack.addWidget(now); self.steps.addItem("機械のいまの状態")
+        stack.addWidget(now); self.steps.addItem("① 機械のいまの状態")
 
         # ② 控えを取る
         bk = QtWidgets.QGroupBox("② 控え（バックアップ）を取る")
@@ -2664,6 +2704,7 @@ class FocasDialog(QtWidgets.QDialog):
         bf.addRow("控えの置き場所", brow)
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
+        self.cmb_unit.setMaximumWidth(220)
         self.cmb_unit.setToolTip(
             "号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
         bf.addRow("号機（フォルダ名に付きます）", self.cmb_unit)
@@ -2676,10 +2717,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_cancel.clicked.connect(self._cancel_job)
         self.b_open = QtWidgets.QPushButton("フォルダを開く")
         self.b_open.clicked.connect(self.open_backup_folder)
-        bb.addWidget(self.b_backup)
-        bb.addWidget(self.b_cancel)
-        bb.addWidget(self.b_open)
-        bf.addRow(hscroll_buttons(bb))
+        bf.addRow(WP.btn_row(self.b_backup, self.b_cancel, self.b_open))
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 1)
         self.bar.setValue(0)
@@ -2690,7 +2728,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.lbl_check.setWordWrap(True)
         bf.addRow(self.lbl_last)
         bf.addRow(self.lbl_check)
-        stack.addWidget(bk); self.steps.addItem("② 控えを取る")
+        stack.addWidget(bk); self.steps.addItem("② 控え（バックアップ）を取る")
 
         # ③ すること
         st = QtWidgets.QGroupBox("③ 控えを見る")
@@ -2704,10 +2742,9 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_write = QtWidgets.QPushButton("パラメータを書く…")
         self.b_write.setEnabled(False)
         self.b_write.setToolTip("この画面は読むだけです。パラメータを書くのは、パラメータ作成画面の『機械へ直接書く…』からです")
-        for b in (self.b_view, self.b_progs, self.b_write):
-            sh.addWidget(b)
         st_l = QtWidgets.QVBoxLayout(st)
-        st_l.addWidget(hscroll_buttons(sh))
+        st_l.addWidget(WP.btn_row(self.b_view, self.b_progs, self.b_write))
+        st_l.addStretch(1)
         stack.addWidget(st); self.steps.addItem("③ 控えを見る")
 
         # 診断
@@ -2724,15 +2761,13 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_copy.clicked.connect(self._copy_report)
         self.b_why = QtWidgets.QPushButton("いまどこで止まっている？")
         self.b_why.clicked.connect(self.show_diagnosis)
-        for w in (self.b_diag, self.chk_full, self.b_copy, self.b_why):
-            dr.addWidget(w)
-        dl.addWidget(hscroll_buttons(dr))
+        dl.addWidget(WP.btn_row(self.b_diag, self.chk_full, self.b_copy, self.b_why))
         self.diag = QtWidgets.QPlainTextEdit()
         self.diag.setReadOnly(True)
         self.diag.setMinimumHeight(110)
         self.diag.setPlaceholderText("自己診断の結果がここに出ます")
         dl.addWidget(self.diag)
-        stack.addWidget(dg); self.steps.addItem("自己診断")
+        stack.addWidget(dg); self.steps.addItem("④ 自己診断（読むだけ）")
 
         # やり取りの記録（折りたたみ）
         lg = QtWidgets.QGroupBox("やり取りの記録（命令の名前と結果の番号だけ）")
@@ -2743,7 +2778,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.log.setMaximumBlockCount(400)
         self.log.setMinimumHeight(90)
         ll.addWidget(self.log)
-        stack.addWidget(lg); self.steps.addItem("やり取りの記録")
+        stack.addWidget(lg); self.steps.addItem("⑤ やり取りの記録")
         self.steps.currentRowChanged.connect(stack.setCurrentIndex)
         self.steps.setCurrentRow(0)
         self.log_line.connect(self.log.appendPlainText)
@@ -13213,8 +13248,8 @@ class PastDataDialog(QtWidgets.QDialog):
         b_close.clicked.connect(self.accept)
         buttons.addWidget(b_csv)
         buttons.addStretch(1)
+        buttons.addWidget(b_close)          # 全部の窓で「閉じる ＋ 右に主ボタン」の順
         buttons.addWidget(b_load)
-        buttons.addWidget(b_close)
         layout.addLayout(buttons)
         self._records = []
         self._search_gen = 0
@@ -15672,8 +15707,12 @@ class MainWindow(QtWidgets.QMainWindow):
                  "FOCASで書く前に吸い出したパラメータと、測定を保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
                 ("はじめての手順を見る…", lambda: HelpDialog(self, start_title="はじめての手順").exec(), ""))),
         )
-        for head, items in MENU:
-            _h = tools_menu.addAction(head)                   # 見出し（押せない・太字）
+        self._menu_heads = {}
+        for n_head, (head, items) in enumerate(MENU):
+            if n_head:
+                tools_menu.addSeparator()                         # 見出しの間に細い線
+            _h = tools_menu.addAction(head)
+            self._menu_heads[head] = _h                   # 見出し（押せない・太字）
             _h.setEnabled(False)
             _hf = _h.font(); _hf.setBold(True); _h.setFont(_hf)
             for text, slot, tip in items:
@@ -15685,7 +15724,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     act.setToolTip(tip)
                 act.triggered.connect(slot)
         self.act_flow = tools_menu.addAction("作業の案内を出す（上の帯）")
-        self.more_menu = tools_menu.addMenu("そのほか ▸")           # 古い物・試し用
+        self.more_menu = tools_menu.addMenu("そのほか")           # 古い物・試し用
         for text, slot, tip in (
             ("今までの登録（ユーザー条件CSV・古い）…", self.show_condition_editor,
              "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見たり直したりします。種類別の登録が無い型式だけ、こちらの値が入ります"),

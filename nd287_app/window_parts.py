@@ -399,3 +399,62 @@ class MiniPanel(QtWidgets.QWidget):
         super().moveEvent(e)
         if self.isVisible() and self.settings is not None:
             self.settings["carto_mini_pos"] = [self.x(), self.y()]
+
+
+def btn_row(*widgets, stretch_left=False):
+    """ボタンを字の幅で左寄せに並べる行（全幅に伸ばさない・灰色の帯を付けない）。"""
+    row = QtWidgets.QWidget()
+    plain(row)
+    h = QtWidgets.QHBoxLayout(row)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(6)
+    if stretch_left:
+        h.addStretch(1)
+    for w in widgets:
+        if isinstance(w, QtWidgets.QPushButton):
+            w.setMinimumWidth(88)
+            w.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+        h.addWidget(w)
+    if not stretch_left:
+        h.addStretch(1)
+    return row
+
+
+def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state):
+    """「機械につなぐ」の1行の帯（全部の窓で同じ物。2026-12-21 設計 決まり5）:
+    IP・ポート・［つなぐ］［切る］［はじめての設定］・右に状態の札。欄は中身の幅で伸ばさない。"""
+    band = QtWidgets.QFrame()
+    band.setObjectName("connectBand")
+    band.setStyleSheet("QFrame#connectBand{background:#ffffff; border:1px solid #cbd5e1; border-radius:8px;}"
+                       "QFrame#connectBand QLabel{background:transparent; border:none;}")
+    h = QtWidgets.QHBoxLayout(band)
+    h.setContentsMargins(10, 6, 10, 6)
+    h.setSpacing(8)
+    e_host.setFixedWidth(130)
+    sp_port.setFixedWidth(70)
+    h.addWidget(QtWidgets.QLabel(host_label))
+    h.addWidget(e_host)
+    h.addWidget(QtWidgets.QLabel(port_label))
+    h.addWidget(sp_port)
+    for b in (b_connect, b_disconnect, b_setup):
+        b.setMinimumWidth(88)
+        b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+        h.addWidget(b)
+    h.addStretch(1)
+    lbl_state.setWordWrap(False)
+    lbl_state.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+    lbl_state.setMinimumWidth(140)
+    lbl_state.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+    h.addWidget(lbl_state, 1)
+    return band
+
+
+def step_list_style(lst):
+    """左の「段の一覧」の見た目: 角丸の白い面・行の高さ26前後・選んだ行は濃紺に白字。"""
+    lst.setStyleSheet(
+        "QListWidget{background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:4px; outline:0;}"
+        "QListWidget::item{height:26px; padding-left:6px; border-radius:6px; color:#1f2937;}"
+        "QListWidget::item:selected{background:#1e3a8a; color:#ffffff;}"
+        "QListWidget::item:hover:!selected{background:#e7ecf8;}")
+    lst.setFrameShape(QtWidgets.QFrame.NoFrame)
+    lst.setFocusPolicy(QtCore.Qt.NoFocus)

@@ -210,6 +210,28 @@ def split_at_start_m00(lines, number2, comment="CARTO MEASURE 2"):
     return first, second
 
 
+def split_for_alignment(lines, number, comment="CARTO MEASURE"):
+    """傾斜のプログラム（build_tilt。開始角へ行く行と M00 が1つ）を、ゆうさんの流れ（2026-12-21）の3本に分ける。
+    1本目 O{number}: 0° へ行って終わる（人が0°でレーザーを合わせ、そこでリファレンスを取る）
+    2本目 O{number+1}: 開始角へゆっくり行って終わる（行く間は XR20 をジョグで追わせてよい）
+    3本目 O{number+2}: 測定（M00 より後ろを1行も変えない。開始角にいる前提）
+    M00 の止まりは *SP=0 になり ST では再開しなかったので、止めずに終わらせて別の番号で起動する（18号機）。戻り (1本目, 2本目, 3本目)。"""
+    import re
+    idx = [i for i, ln in enumerate(lines) if ln == "M00"]
+    if not idx or idx[0] < 1:
+        raise ValueError("測定を始める M00 がありません")
+    cut = idx[0]
+    move = lines[cut - 1]
+    m = re.match(r"^G90G94G01([A-Z])(\S+?)(F[0-9.]+)$", move)
+    if not m:
+        raise ValueError("開始角へ行く行が見つかりません")
+    axis, feed = m.group(1), m.group(3)
+    a = ["%", f"O{number}({comment} ZERO)", f"G90G94G01{axis}{_num(0.0)}{feed}", "M30", "%"]
+    b = ["%", f"O{number + 1}({comment} START)", move, "M30", "%"]
+    c = ["%", f"O{number + 2}({comment})", "G94"] + lines[cut + 1:]
+    return a, b, c
+
+
 def build_read(c, *, number, axis="A", comment="CARTO READ", overrun=READ_OVERRUN):
     """画面の数値を読む用（行き全部 → 帰り全部）。(行, 読む回数)。停止は1点ごとに別のブロック。"""
     lines = ["%", f"O{number}({comment})", "G91"]

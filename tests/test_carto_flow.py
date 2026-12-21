@@ -1025,3 +1025,23 @@ class TestSuffixButton(unittest.TestCase):
         d.c_loop.setCurrentText("フルクロ")
         self.assertEqual(d.current_suffix(), "")
         d.close()
+
+
+class TestStartNeedsNames(unittest.TestCase):
+    def test_refuses_without_loop_or_suffix(self):
+        from PySide6 import QtWidgets, QtCore
+        from nd287_app.carto_dialog import CartoRunDialog
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "RT-283,F", "117073")
+        said = []
+        d.said.connect(said.append, QtCore.Qt.DirectConnection)
+        d.pull_main = lambda: None
+        d.c_loop.setCurrentIndex(0)                      # 指定なし
+        self.assertTrue(any("フルクロ/セミクロ" in x for x in d.missing_names()))
+        d.start()
+        self.assertTrue(any(x.startswith("始めません") for x in said), said)
+        d.c_loop.setCurrentIndex(2)                      # セミクロ
+        d.e_machine.setText("")
+        self.assertIn("機番", d.missing_names())
+        d.close()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

@@ -792,6 +792,21 @@ class CartoRunDialog(QtWidgets.QDialog):
                                 "families": dict(self.settings.get("focas_families") or {})})
         return _UnitByHostClient(client, self.settings)
 
+    def missing_names(self):
+        """通しを始める前に入っていなければならない名前の条件。足りない物の名前のリスト（2026-12-21 18号機:
+        機番の末尾もセミ/フルも無いまま CARTO へ進め、保存の名前が違うものになりかけた）。"""
+        out = []
+        if not self.e_model.text().strip():
+            out.append("型式")
+        if not self.e_machine.text().strip():
+            out.append("機番")
+        if self.c_loop.currentIndex() == 0:
+            out.append("フルクロ/セミクロ（「指定なし」のまま）")
+        if self._tilt() and self.e_machine.text().strip() and not self.current_suffix() \
+                and not any(ch.isalpha() for ch in self.e_machine.text().strip()):
+            out.append("機番の末尾（傾斜は T・TY・CTY など）")
+        return out
+
     def _conditions_ok(self):
         """窓の条件が使えるか。読めない位置の入力は理由を出して False。"""
         try:
@@ -1002,6 +1017,10 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.c_from.setCurrentIndex(0)
         if self.x_read.isChecked():
             return self.start_read()
+        lack = self.missing_names()
+        if lack:
+            self.said.emit("始めません。次が入っていません: " + "・".join(lack) + "。主画面か、この窓で入れてから押してください")
+            return
         if not self._conditions_ok():
             return
         first = self.c_from.currentIndex()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -23,10 +24,43 @@ def send_message(result, number):
     return "送れませんでした: " + (" / ".join(n for n in notes if n) or str(result))
 
 
-def launcher(client, number, paused):
-    """CARTO の準備のあとに機械を起動する関数。paused=True は M00 で止まった続き（呼び出さずに起動だけ）。"""
+def second_number(number):
+    """傾斜の後半のプログラム番号（前半の次。送った番号から自動で決める）。"""
+    return int(number) + 1
+
+
+def wait_reset(client, *, timeout=60.0, sleep=time.sleep, clock=time.monotonic):
+    """前半（M30 で終わる）が終わってリセット状態（run=0・動作なし）になるのを機械から読んで待つ。戻り (なったか, 一言)。読むだけ。"""
+    t0, last = clock(), None
+    while True:
+        try:
+            v = client.call("status")["values"]
+        except Exception as e:
+            return False, f"機械の状態が読めません: {getattr(e, 'message', e)}"
+        last = v
+        if v.get("run") == 0 and v.get("motion") == 0:
+            return True, ""
+        if clock() - t0 >= timeout:
+            return False, ("前半のプログラムが終わってリセット状態になっていません"
+                           f"（運転状態 {v.get('run')}・動作 {v.get('motion')}）。終わるまで待ってから、もう一度押してください")
+        sleep(0.5)
+
+
+def launcher(client, number, paused, second=None):
+    """CARTO の準備のあとに機械を起動する関数。
+    second があるとき（傾斜）: 前半が終わってリセット状態になったのを読んでから、後半を選んで起動する
+    （M00 の止まりは *SP=0 で ST では再開しなかった。2026-12-21 18号機）。
+    paused=True・second なしは M00 で止まった続き（呼び出さずに起動だけ。ST が効く機械だけ）。"""
     def go():
         from . import experiment_ops as E
+        if second is not None:
+            ok, why = wait_reset(client)
+            if not ok:
+                return False, why
+            ok, msg = E.select_program(client, second)
+            if not ok:
+                return False, msg
+            return E.cycle_start(client)
         if not paused:
             ok, msg = E.select_program(client, number)
             if not ok:
@@ -300,6 +334,11 @@ class CartoRunDialog(QtWidgets.QDialog):
             head += f"_{self.c_loop.currentText()}"
         return [f"{head}_{name}" for _, name in self.kinds()]
 
+    def numbers(self):
+        """送るプログラム番号。傾斜（読み取りでない）は前半・後半の2本、ほかは1本。"""
+        n = int(self.s_number.value())
+        return [n, second_number(n)] if (self._tilt() and not self.x_read.isChecked()) else [n]
+
     def program(self):
         if self.x_read.isChecked():
             lines, shots = carto_nc.build_read(self.worm_conditions(), number=int(self.s_number.value()),
@@ -307,9 +346,12 @@ class CartoRunDialog(QtWidgets.QDialog):
             return carto_nc.nc_bytes(lines), shots
         axis = self.e_axis.text().strip().upper() or "A"
         if self._tilt():
-            lines, shots = carto_nc.build_tilt(self.chosen()[0], number=int(self.s_number.value()), axis=axis,
+            number = int(self.s_number.value())
+            lines, shots = carto_nc.build_tilt(self.chosen()[0], number=number, axis=axis,
                                                return_to=0.0, measure_feed=self.s_feed.value(),
                                                settle=self.s_settle.value())
+            first, second = carto_nc.split_at_start_m00(lines, second_number(number))
+            lines = first[:-1] + second[1:]            # 前半（開始角へ行って M30）＋後半（測定）。1回で2本送る
         else:
             lines, shots = carto_nc.build(self.chosen()[0], number=int(self.s_number.value()), axis=axis)
         return carto_nc.nc_bytes(lines), shots
@@ -363,7 +405,9 @@ class CartoRunDialog(QtWidgets.QDialog):
             return
         data, shots = self.program()
         number = int(self.s_number.value())
-        ask = (f"機械（{self.settings.get('focas_host')}）に O{number} を送ります。\n"
+        nums = self.numbers()
+        names = "・".join(f"O{n}" for n in nums) + ("（前半は開始角まで行って終わり、後半が測定です）" if len(nums) > 1 else "")
+        ask = (f"機械（{self.settings.get('focas_host')}）に {names} を送ります。\n"
                f"回す軸: {self.e_axis.text().upper()}　測る回数: {shots}\n（{self.c_from.currentText()}）")
         if QtWidgets.QMessageBox.question(self, "プログラムを送る", ask) != QtWidgets.QMessageBox.Yes:
             return
@@ -376,7 +420,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 self.said.emit("機械の控えを取っています")
                 root = focas_backup.resolve_root({"focas_backup_dir": self.settings.get("focas_backup_dir", "")})
                 res = focas_backup.take_backup(client, root, self.settings, purpose="書込前",
-                                               host=self.settings.get("focas_host"), only_programs={number})
+                                               host=self.settings.get("focas_host"), only_programs=set(nums))
                 common = dict(folder=self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER,
                               cnc_id=ident.get("cnc_id"), backup_info=focas_backup.load_info(Path(res.folder)),
                               allowed=focas_ops.DEFAULT_ALLOWED_ALARMS)
@@ -489,13 +533,15 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.remember()
         if self._tilt():
             angle = f"{sections[0].first:g}"
-            if not self._confirm(f"機械は {angle}° で一時停止（M00）していますか？\n\n"
-                                 f"まだなら「いいえ」を押して、先に進めてください。\n"
-                                 f"起動を押すと {angle}° へゆっくり動いて止まります。\n"
-                                 f"そこで XR20 とレーザーが見えることを確かめてから「はい」を押してください。"):
+            if not self._confirm(f"前半のプログラム O{self.numbers()[0]} が終わって、機械は {angle}° にいますか？\n\n"
+                                 f"まだなら「いいえ」を押して、先に機械で O{self.numbers()[0]} を呼び出して起動してください。\n"
+                                 f"{angle}° へゆっくり動いて、終わると止まります。\n"
+                                 f"そこで XR20 とレーザーが見えることを確かめてから「はい」を押してください。\n"
+                                 f"（測定は後半 O{self.numbers()[-1]} で、アプリが呼び出して起動します）"):
                 return
         launch_on, number = self.x_launch.isChecked(), int(self.s_number.value())
-        paused = self._tilt()      # 傾斜は M00 で止まった続き。呼び出し直すと最初からになるので、起動だけする
+        paused = self._tilt()      # 傾斜は前半（M30 で終わる）のあと、後半を呼び出して起動する（M00 の止まりは ST で再開しない）
+        second = self.numbers()[-1] if paused else None
         self.said.emit("始めます。" + ("機械の起動はアプリがします" if launch_on else "機械の起動は、合図が出てから押してください"))
 
         def work():
@@ -512,7 +558,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_app.open_capture(say=self.said.emit)
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
-                                   launch=launcher(client, number, paused) if launch_on else None)
+                                   launch=launcher(client, number, paused, second) if launch_on else None)
             except Exception:
                 order = [i for i, _ in self.kinds() if i >= first]
                 self.resume_at.emit(order[min(len(saved), len(order) - 1)])

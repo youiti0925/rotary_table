@@ -679,3 +679,63 @@ class TestSplitAtStartM00(unittest.TestCase):
         self.assertEqual(lines[len(a) - 2 + 1:], b[3:])             # M00 より後ろは1行も変えない
         with self.assertRaises(ValueError):
             N.split_at_start_m00(["%", "M30"], 1)
+
+
+class TestSplitLaunch(unittest.TestCase):
+    """傾斜は前半（M30）と後半に分け、前半が終わってリセットになったのを読んでから、後半を選んで起動する。"""
+
+    class C:
+        def __init__(self, runs):
+            self.runs, self.n = list(runs), 0
+
+        def call(self, name, args=None):
+            v = self.runs[min(self.n, len(self.runs) - 1)]
+            self.n += 1
+            return {"values": {"run": v[0], "motion": v[1]}}
+
+    def test_wait_reset(self):
+        from nd287_app import carto_dialog as D
+        t = [0.0]
+        ok, _ = D.wait_reset(self.C([(3, 1), (3, 1), (0, 0)]), sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+        self.assertTrue(ok)
+        ok, why = D.wait_reset(self.C([(3, 1)]), timeout=3, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+        self.assertFalse(ok)
+        self.assertIn("リセット状態になっていません", why)
+        ok, _ = D.wait_reset(self.C([(2, 0)]), timeout=1, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+        self.assertFalse(ok)                       # 一時停止（HOLD）はリセットではない
+
+    def test_launcher_selects_second_then_starts_only_after_reset(self):
+        from nd287_app import experiment_ops as E
+        from nd287_app import carto_dialog as D
+        got = []
+        with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None: got.append(("start", resume_program)) or (True, "")), \
+                mock.patch.object(D, "wait_reset", lambda c, **k: got.append(("wait",)) or (True, "")):
+            self.assertTrue(D.launcher(None, 7920, True, second=7921)()[0])
+        self.assertEqual(got, [("wait",), ("select", 7921), ("start", None)])
+        got.clear()
+        with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None: got.append(("start",)) or (True, "")), \
+                mock.patch.object(D, "wait_reset", lambda c, **k: (False, "まだ")):
+            ok, msg = D.launcher(None, 7920, True, second=7921)()
+        self.assertFalse(ok)
+        self.assertEqual(got, [])                  # リセットでなければ選びも起動もしない
+
+    def test_dialog_sends_two_programs_for_tilt(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        from nd287_app import focas_ops
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "RT-283,F", "18")
+        d.set_stage("セミクロ", True)
+        d.e_axis.setText("Z")
+        n = int(d.s_number.value())
+        self.assertEqual(d.numbers(), [n, n + 1])
+        data, shots = d.program()
+        progs = focas_ops.split_programs(data, "\n\r\r")
+        self.assertEqual([p["number"] for p in progs], [n, n + 1])
+        self.assertIn(b"M30", progs[0]["wire"])
+        self.assertNotIn(b"M00", data)
+        d.set_stage("セミクロ", False)
+        self.assertEqual(d.numbers(), [int(d.s_number.value())])
+        d.close()

@@ -21004,8 +21004,19 @@ class MainWindow(QtWidgets.QMainWindow):
             self._carto_run.remember = lambda: save_settings(self.settings)
             if getattr(self, "_carto_stage", None):
                 self._carto_run.set_stage(*self._carto_stage)
+        self._carto_preset_from_main()
         self._carto_run.show()
         self._carto_run.raise_()
+
+    def _carto_preset_from_main(self):
+        """傾斜で範囲が決まっている（登録・人の入力）とき、CARTO の窓の開始・終了・刻み・箇所数・回数を主画面と同じにする。
+        2026-12-21 RT-283,F: 窓の初めの値は -110〜110° のままで、主画面に -40〜130° を入れても窓に入らなかった（2か所に打つ・食い違う）。
+        測っている最中は触らない。傾斜でない・範囲が決まっていないときは何もしない。"""
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is None or not self.is_tilt() or not getattr(self, "_tilt_range_ok", False) or dlg.b_stop.isEnabled():
+            return
+        dlg.apply_tilt_conditions(self.e_wstart.value(), self.e_wend.value(), self.e_wheel.value(),
+                                  self.e_blocks.value(), self.e_repeats.value())
 
     def load_carto(self, paths):
         """レニショー CARTO の RTA を読み込む（結果・検査表はこのアプリの形で出す）"""

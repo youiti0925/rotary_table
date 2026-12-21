@@ -1221,8 +1221,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.art.set_svg(easy_art.plug(bool(rd["ok"]), failed=not rd["ok"]))
         if not rd["ok"]:
             self._set_bands([])
-            self.lbl_title.setText("機械につながりません")
-            self.lbl_text.setText(rd["error"])
+            lan = rd.get("lan") or {}
+            self.lbl_title.setText(lan.get("title") or "機械につながりません")       # 原因が分かれば大きく言う（12-21 ケーブル抜け）
+            self.lbl_text.setText("\n".join(lan["lines"]) if lan.get("lines") and lan.get("kind") != "unknown" else rd["error"])
             for line in M.lan_guide(self.settings, self.unit)[:1]:
                 self._lab(line, f"color:#5A6876; font-size:{self._fs(14)}px;")
             self._lan_offer()

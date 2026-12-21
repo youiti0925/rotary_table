@@ -144,6 +144,15 @@ def fits_unit(idn, unit):
 
 
 # ------------------------------------------------------------------ つなぐ（読むだけ）
+def _lan_diag(settings, reg, port):
+    """つながらない原因（PC側のケーブル抜け等）。診断が失敗しても元の文のまま進む。"""
+    try:
+        from . import lan_check
+        return lan_check.diagnose(wizard_probe.candidate_hosts(settings, reg))
+    except Exception:
+        return None
+
+
 def read_machine(settings, client_factory, *, port_open=None, on_client=None):
     """機械を読む（書かない・控えも取らない）。戻り値 {"ok","error","probe","status","alarms","ident"}。
     probe は wizard_probe.read_machine と同じ形（号機は CNC ID が台帳にあるときだけ入る）。"""
@@ -158,7 +167,8 @@ def read_machine(settings, client_factory, *, port_open=None, on_client=None):
     except Exception as e:
         return {"ok": False, "error": str(e)}
     if not host:
-        return {"ok": False, "error": "機械が見つかりません（電源と LAN ケーブルを確かめてください）"}
+        return {"ok": False, "lan": _lan_diag(settings, reg, port),
+                "error": "機械が見つかりません（電源と LAN ケーブルを確かめてください）"}
     client = None
     try:
         client = client_factory(settings)

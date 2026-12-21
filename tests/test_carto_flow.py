@@ -417,6 +417,24 @@ class TestDialog(unittest.TestCase):
         d.close()
 
 
+    def test_main_tilt_conditions_fill_the_dialog(self):
+        """RT-283,F: 主画面の傾斜 -40〜130°・5°刻み・5箇所×7回 を窓に入れると、その範囲のプログラムになる。"""
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "RT-283,F", "18")
+        d.apply_tilt_conditions(-40, 130, 5, 5, 7)
+        d.set_stage("セミクロ", True)
+        d.e_axis.setText("B")
+        first, worm, rep = d.sections()
+        self.assertEqual((first.first, first.last, first.interval, first.targets), (-40, 130, 5, 35))
+        self.assertEqual((worm.first, worm.last, worm.interval, worm.targets), (0, 5, 0.5, 11))
+        self.assertEqual((rep.first, rep.last, rep.targets, rep.runs), (-40, 130, 5, 7))
+        text = d.program()[0].decode("ascii", "ignore")
+        self.assertIn("G90G94G01B-40.F216.", text)
+        d.close()
+
+
 class TestFasterTilt(unittest.TestCase):
     """2026-12-18: 安定時間 0.5 秒・停止 3.5 秒・送り F600。"""
 

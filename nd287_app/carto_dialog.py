@@ -171,6 +171,16 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.c_kind.setCurrentText("傾斜" if tilt else "回転")
         self.c_loop.setCurrentText(loop_text)
 
+    def apply_tilt_conditions(self, start, end, pitch, points, runs):
+        """主画面の傾斜の条件を入れる（傾斜にして、刻み・箇所数・回数まで。ウォームは段の既定のまま）。"""
+        if not self._tilt():
+            self.c_kind.setCurrentText("傾斜")
+        self.s_start.setValue(start)
+        self.s_end.setValue(end)
+        self.s_wheel.setValue(pitch)
+        self.s_points.setValue(points)
+        self.s_runs.setValue(runs)
+
     def _tilt(self):
         return self.c_kind.currentText() == "傾斜"
 

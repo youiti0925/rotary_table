@@ -123,7 +123,7 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
             if hold > 0 and after is not None and abs(after - now) > 1.0:
                 k = 0.5 * k + 0.5 * (abs(after - now) / (hold * hold))     # 実測で k を直す
                 moved = after - now
-                if (moved > 0) != (direction * sign > 0) or abs(wrap(target - after)) > abs(wrap(target - now)) + 0.5:
+                if (moved > 0) != (err > 0) and abs(wrap(target - after)) > abs(wrap(target - now)) + 0.5:
                     sign = -sign                             # 長押しのあと目標から遠ざかった: 向きを反転（2026-12-21 18号機で 40° を通り過ぎて回り続けた）
                     say("ジョグで目標から遠ざかりました。向きを反転します")
         else:

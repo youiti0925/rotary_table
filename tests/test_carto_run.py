@@ -217,3 +217,20 @@ class TestPopupAndHome(unittest.TestCase):
     def test_recover_home_ok_when_start_button_there(self):
         cap = self.make([self.el("DataCaptureView_StartButton", "開始")])
         cap.recover_home()
+
+
+class TestJogTapDirection(unittest.TestCase):
+    def test_tap_minus_clicks_ccw_even_when_small_buttons_exist(self):
+        clicked = []
+
+        class B:
+            def __init__(self, n):
+                self.n = n
+
+            def click(self):
+                clicked.append(self.n)
+        j = R.CaptureJog.__new__(R.CaptureJog)
+        j.plus, j.minus, j.small_plus, j.small_minus = B("cw"), B("ccw"), B("scw"), B("sccw")
+        j.tap(-1)
+        j.tap(1)
+        self.assertEqual(clicked, ["sccw", "scw"])

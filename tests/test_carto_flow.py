@@ -796,7 +796,7 @@ class TestAlignToStart(unittest.TestCase):
                 return jog
             def status(self):
                 v = lasers.pop(0) if len(lasers) > 1 else lasers[0]
-                return {"laser": "光線遮断" if v == "光線遮断" else "", "xr20": "接続"}
+                return {"laser": "光線遮断" if v == "光線遮断" else "戻り良好", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: log.append(("select", n)) or (True, "")), \
                 mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: log.append("start") or (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: log.append("wait") or (True, "")):
@@ -852,7 +852,7 @@ class TestAlignUsesPosition(unittest.TestCase):
         class Cap:
             def reference(self, force=False): pass
             def align_jog(self, dump_path=None): return object()
-            def status(self): return {"laser": "", "xr20": "接続"}
+            def status(self): return {"laser": "戻り良好", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
                 mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):

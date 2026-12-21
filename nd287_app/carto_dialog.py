@@ -205,6 +205,26 @@ def program_for(dialog, loop_text, tilt, axis=""):
 HANDS_OFF_TEXT = "CARTOを起動します。終わるまで、画面・マウス・キーボードに触らないでください（触ると、測定が失敗します）"
 
 
+class _UnitByHostClient:
+    """CNC ID が読めない機械（18号機）の取り違え防止。人が「この IP は号機N」と決めた機械（設定 focas_unit_by_host）だけ、
+    CNC ID の代わりに「号機N@IP」を使う（2026-12-21 ゆうさん「CNC IDが読めない18号機は、号機を選んでIPが合えば書いていい」）。
+    CNC ID が読める機械には何もしない。IP が決めた物と違う・決めていないときは今までどおり書かない。"""
+
+    def __init__(self, client, settings):
+        self._c = client
+        self._unit = (settings.get("focas_unit_by_host") or {}).get(str(settings.get("focas_host") or "").strip())
+        self._host = str(settings.get("focas_host") or "").strip()
+
+    def call(self, name, *a, **kw):
+        r = self._c.call(name, *a, **kw)
+        if name == "identify" and self._unit and isinstance(r, dict) and not r.get("cnc_id"):
+            r = dict(r, cnc_id=f"号機{self._unit}@{self._host}", cnc_id_by_unit=True)
+        return r
+
+    def __getattr__(self, k):
+        return getattr(self._c, k)
+
+
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
@@ -532,7 +552,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         client.call("connect", {"host": self.settings.get("focas_host"),
                                 "port": int(self.settings.get("focas_port", 8193) or 8193),
                                 "families": dict(self.settings.get("focas_families") or {})})
-        return client
+        return _UnitByHostClient(client, self.settings)
 
     def _conditions_ok(self):
         """窓の条件が使えるか。読めない位置の入力は理由を出して False。"""

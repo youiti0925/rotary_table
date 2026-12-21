@@ -199,6 +199,7 @@ DEFAULTS = dict(
     # 台帳: 機械ごとの番号（CNC ID）→ 人が選んだ号機・最後の IP。次から号機を CNC ID で引く
     focas_registry_csv=r"マスタ/FOCAS機械台帳.csv",
     focas_host="192.168.1.1",
+    focas_unit_by_host={},       # CNC ID が読めない機械だけ。人が決めた {"IP": "号機"}（例 {"192.168.1.1": "18"}）。この IP なら CNC ID の代わりに「号機N@IP」で機械を確かめる
     focas_port=8193,
     focas_timeout=10,            # 接続の時間切れ[秒]
     param_history_on_save=True,  # 測定を保存したとき、機械のパラメータ全部を読んで「パラメータ履歴」に残す（読むだけ）

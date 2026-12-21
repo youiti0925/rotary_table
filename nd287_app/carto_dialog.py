@@ -158,6 +158,15 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     if hasattr(capture, "recover_home"):
         say("CARTO の画面を確かめています（前の測定が残っていればやめます）")
         capture.recover_home(say)
+    on, unknown, raw = E.run_flags(client)
+    bad = [n for n in on if n != "ブロックスキップ"]
+    if bad:
+        raise carto_run.CartoError("machine", "★操作盤で " + "・".join(bad) + " が入っています。切ってからもう一度押してください"
+                                   "（シングルブロックだと1行ごとに止まり、測れません）")
+    if "ブロックスキップ" in on:
+        say("★ブロックスキップが入っています（測定プログラムに / の行があれば飛ばされます）")
+    if unknown:
+        say("操作盤のシングルブロック等を読めませんでした（確かめずに進みます）")
     say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
     capture.reference()
     base = None                                       # 0° で光が合っている時の XR20 のカウンター（ここから機械の角度だけずらす）

@@ -52,6 +52,26 @@ def set_mode(client, value):
     return bool(r.get("held", True)), msg
 
 
+FLAG_NAMES = {"sbk": "シングルブロック", "dry": "ドライラン", "mlk": "機械ロック", "skip": "ブロックスキップ"}
+
+
+def run_flags(client):
+    """操作盤のシングルブロック等を読む（読むだけ）。戻り (入っているものの名前のリスト, 読めない物があるか, 生の値)。"""
+    try:
+        r = client.call("run_flags")
+    except Exception:
+        return [], True, {}
+    on = [FLAG_NAMES[k] for k in ("sbk", "dry", "mlk", "skip") if r.get(k)]
+    return on, any(r.get(k) is None for k in FLAG_NAMES), r
+
+
+def flags_text(flags):
+    """起動の診断の文に足す一言。"""
+    if not flags:
+        return ""
+    return "　スイッチ: " + "・".join(f"{FLAG_NAMES[k]}={'入' if flags.get(k) else ('不明' if flags.get(k) is None else '切')}" for k in FLAG_NAMES)
+
+
 def cycle_start(client, resume_program=None):
     """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。
     resume_program: M00 などの止まりからの続き。実行中のプログラムがこの番号のときだけ、止まり中でも起動を許す。"""
@@ -76,6 +96,8 @@ def cycle_start(client, resume_program=None):
         msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
                 f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}"
                 f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}］")
+    if not r.get("started"):
+        msg += flags_text((r.get("diag") or {}).get("flags"))
     if resume_program is not None and not r.get("started"):
         msg += "　" + resume_failure_reason(r)
     return bool(r.get("started")), msg

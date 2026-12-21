@@ -121,6 +121,7 @@ PMC_SET_SPECS = {
     "mode": {"addr": 43, "mask": 0b00000111},
 }
 CYCLE_START_CONFIRM = "CYCLE_START_ST"   # cycle_start を呼ぶ側が付ける確認の印（付けなければ何も書かない）
+RUN_FLAG_NAMES = {"sbk": "シングルブロック", "dry": "ドライラン", "mlk": "機械ロック", "skip": "ブロックスキップ"}
 PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3, "T": 6, "K": 7, "C": 8, "D": 9}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書の知識。G F X Y は実機で確認、T K C D は2026-12-17に足した・実機未確認）
 DLL_NAME = "Fwlib32.dll"
 DLL_SEARCH = (r"C:\Program Files (x86)\FANUC SERVO GUIDE", r"C:\Windows\SysWOW64")
@@ -1292,8 +1293,10 @@ class Helper:
             why.append("モードがメモリ（MEM）ではありません")
         if self._pmc_read_byte(12) == 0xFF:        # G0012（送りオーバーライド。255−％）が 0%: 起動しても動かず、運転中のまま止まる（2026-12-21 18号機）
             why.append("送りオーバーライドが0%です（操作盤のつまみを100%側へ回してください）")
-        if self._pmc_read_byte(46) & 0x02:         # G0046.1 SBK（シングルブロック）: 18号機で ST が受け付けられず起動しなかった（2026-12-21 ゆうさんが見つけた）
-            why.append("シングルブロックが入っています（操作盤のシングルブロックを切ってください）")
+        flags = self._run_flags()
+        for k in ("sbk", "dry", "mlk"):                   # シングルブロック・ドライラン・機械ロックが入っていると、起動しても1行ずつ止まる／動かない（2026-12-21 18号機はシングルブロックだった）
+            if flags.get(k):
+                why.append(RUN_FLAG_NAMES[k] + "が入っています")
         if why:
             raise FocasError("not_ready", message="起動しません: " + "・".join(why))
         mask = 1 << bit
@@ -1331,8 +1334,32 @@ class Helper:
         diag["g124"] = self._diag_range("G", 124, 124)            # 軸取り外し（指令）
         diag["f110"] = self._diag_range("F", 110, 110)            # 軸取り外し（完了）
         diag["f_after"] = self._diag_range("F", 0, 1)           # F0.5=STL（起動中ランプ）・F0.7=OP（自動運転中）
+        diag["flags"] = flags
         return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started,
                 "status": st, "diag": diag}
+
+    def _run_flags(self):
+        """運転に効く操作盤のスイッチを PMC から読む（読むだけ）。読めなければ None。
+        sbk=シングルブロック(G46.1 または F4.3 MSBK)・dry=ドライラン(G46.7)・mlk=機械ロック(G44.1)・skip=ブロックスキップ(G44.0)。
+        オプショナルストップ(M01)の番地は確かめていないので読まない。"""
+        out = {}
+        try:
+            g44, g46, f4 = (self._pmc_read_byte(44), self._pmc_read_byte(46), self._pmc_read_f_byte(4))
+        except FocasError:
+            return {"sbk": None, "dry": None, "mlk": None, "skip": None}
+        out["sbk"] = bool(g46 & 0x02 or f4 & 0x08)
+        out["dry"] = bool(g46 & 0x80)
+        out["mlk"] = bool(g44 & 0x02)
+        out["skip"] = bool(g44 & 0x01)
+        return out
+
+    def _pmc_read_f_byte(self, byte):
+        return self._pmc_range("F", byte, byte)[0]
+
+    def cmd_run_flags(self, a, emit):
+        """シングルブロック・ドライラン・機械ロック・ブロックスキップの今の状態を読む（読むだけ）。"""
+        self.need_handle()
+        return self._run_flags()
 
     def _diag_range(self, area, s, e):
         """起動の診断用に PMC を読む（G7〜G8・F0〜F1）。読めなければ None（診断のためだけなので、失敗しても起動の結果は変えない）。"""
@@ -1510,7 +1537,7 @@ class Helper:
         return {"bye": True}
 
     COMMANDS = {
-        "pmc_read": cmd_pmc_read, "pmc_dump": cmd_pmc_dump, "cycle_start": cmd_cycle_start,
+        "pmc_read": cmd_pmc_read, "pmc_dump": cmd_pmc_dump, "cycle_start": cmd_cycle_start, "run_flags": cmd_run_flags,
         "pmc_set": cmd_pmc_set, "prog_select": cmd_prog_select,
         "prog_number": cmd_prog_number, "position": cmd_position, "reset": cmd_reset,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,

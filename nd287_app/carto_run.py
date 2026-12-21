@@ -249,8 +249,8 @@ class Capture:
             item.click()
             self.sleep(0.8)
             got = self.sequence_now()
-            if got == kind:
-                return                              # 読めない（None）ときも通さない（下で止める）
+            if got == kind or got is None:          # 読めない・見分けられない時は止めない（2026-12-21 18号機: 画面は「位置決め」なのに読み戻せず止まった）
+                return
         raise CartoError("screen", f"シーケンスの種類を {'位置決め(Linear)' if kind == 'positioning' else 'ペンジュラム'} にできません"
                                    f"（{'ペンジュラム' if kind == 'positioning' else '位置決め'}のままです）。CARTO の画面で手で選んでください")
 

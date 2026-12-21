@@ -91,10 +91,9 @@ class TestChooseSequence(unittest.TestCase):
         with self.assertRaises(R.CartoError):
             cap.choose_sequence("positioning")
 
-    def test_unreadable_stops(self):
-        cap = self._cap(["???"] * 3)               # 種類が読めないときも測らない
-        with self.assertRaises(R.CartoError):
-            cap.choose_sequence("pendulum")
+    def test_unreadable_passes(self):
+        cap = self._cap(["???"] * 3)               # 読めない時は止めない（2026-12-21 画面は合っているのに読み戻せず止まった）。逆の種類と読めた時だけ止める
+        cap.choose_sequence("pendulum")
 
 
 class TestAlignJogIds(unittest.TestCase):

@@ -329,13 +329,13 @@ class Capture:
             self._put("安定時間", f"{self.settle:g}", x)
 
     # --- リファレンス（XR20 の基準取り） ------------------------------------------
-    def reference(self, timeout=150):
+    def reference(self, timeout=150, force=False):
         """XR20 のリファレンスが済んでいなければ取る。取ったら True（通し測定の最初に必ず確かめる）。
 
         CARTO の表示「リファレンス未実施」を読んで判断する。開始を押したあとに「リファレンス」の
         小窓が出ることもある（2026-12-16 実機）。取っているあいだは光線遮断が一時的に出る。"""
-        if "リファレンス" not in self.status().get("xr20", ""):
-            return False
+        if not force and "リファレンス" not in self.status().get("xr20", ""):
+            return False                    # force=True（0° で合わせた後の通しの最初）は、表示が Ok でも必ず取る（2026-12-21 ゆうさん「リファレンスしたの？」「してないよ」）
         prompt = self._find("DatumPromptView_Datum")
         if prompt is not None:
             prompt.invoke()
@@ -442,4 +442,5 @@ class CaptureJog:
 
     def ok(self):
         s = self.cap.status()
-        return light_good(s.get("laser")) and "切断" not in s.get("xr20", "")
+        x = s.get("xr20", "") or ""
+        return light_good(s.get("laser")) and "切断" not in x and "エラー" not in x and "リファレンス" not in x

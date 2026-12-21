@@ -790,7 +790,7 @@ class TestAlignToStart(unittest.TestCase):
         lasers = list(laser)
 
         class Cap:
-            def reference(self): log.append("reference")
+            def reference(self, force=False): log.append("reference")
             def align_jog(self, dump_path=None):
                 log.append("jog?")
                 return jog
@@ -826,7 +826,7 @@ class TestAlignToStart(unittest.TestCase):
         from nd287_app import experiment_ops as E
 
         class Cap:
-            def reference(self): pass
+            def reference(self, force=False): pass
             def align_jog(self, dump_path=None): return None
             def status(self): return {"laser": "光線遮断", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
@@ -850,7 +850,7 @@ class TestAlignUsesPosition(unittest.TestCase):
                 return {"value": {"Z": pos}}
 
         class Cap:
-            def reference(self): pass
+            def reference(self, force=False): pass
             def align_jog(self, dump_path=None): return object()
             def status(self): return {"laser": "", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \

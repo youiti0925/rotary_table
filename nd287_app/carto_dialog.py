@@ -104,7 +104,8 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
     → ③ XR20 をジョグで光に合わせる（自分で追う。部品が見つからなければ手で）→ 信号が出るのを確かめる。
     戻りは無い。失敗は carto_run.CartoError。"""
     say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
-    capture.reference()
+    took = capture.reference(force=True)
+    say("リファレンスを取りました" if took else "★リファレンスを取れませんでした（ボタンが見つからない）")
     ok, why = wait_reset(client)
     if not ok:
         raise carto_run.CartoError("machine", why)
@@ -186,7 +187,8 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     if unknown:
         say("操作盤のシングルブロック等を読めませんでした（確かめずに進みます）")
     say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
-    capture.reference()
+    took = capture.reference(force=True)
+    say("リファレンスを取りました" if took else "★リファレンスを取れませんでした（ボタンが見つからない）")
     base = None                                       # 0° で光が合っている時の XR20 のカウンター（ここから機械の角度だけずらす）
     try:
         j0 = capture.align_jog(dump_path=dump_path)

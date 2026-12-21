@@ -433,7 +433,7 @@ class CaptureJog:
 
     def hold(self, sign, seconds):
         left, top, right, bottom = self._button(sign).rect()
-        U.press_hold((left + right) // 2, (top + bottom) // 2, seconds)
+        U.press_hold((left + right) // 2, (top + bottom) // 2, seconds, until=self.ok)      # 光が戻ったらすぐ離す（良い所を行き過ぎない）
 
     def ok(self):
         s = self.cap.status()

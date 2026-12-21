@@ -19,10 +19,10 @@ TAP_STEP = 0.5            # 1回押したときの角度[°]
 HOLD_MAX = 3.0            # 長押しの上限[秒]（これ以上の動きは未測定）
 HOLD_MIN = 0.8
 K_START = 13.84 / 3.0 ** 2   # 動いた量[°] ≒ k × 秒²（2026-12-21 実測: 3秒で 13.84°）
-MARGIN = 2.0              # 目標の手前で止めるつもりの余裕[°]（実測の行き過ぎが約 2°）
-FINE_BAND = 3.0           # この角度以内は 0.5° ずつ
+MARGIN = 5.0              # 目標の手前で止めるつもりの余裕[°]（惰性は 6〜9°・実測の行き過ぎ約 2°。2026-12-21 光が通る良い所を行き過ぎたので広げた）
+FINE_BAND = 6.0           # この角度以内は長押しせず 0.5° ずつ
 TOLERANCE = 0.5
-OK_WAIT = 3.0             # 着いてから信号が戻るのを待つ秒数
+OK_WAIT = 1.0             # 目標に着いてから光が戻るのを待つ秒数（来なければ向きが逆とみなす）
 
 
 def hold_for(distance, k=K_START, margin=MARGIN):
@@ -44,29 +44,57 @@ def moved(hold, k=K_START):
 def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, max_seconds=60.0,
            tolerance=TOLERANCE, stop_requested=lambda: False):
     """target[°] へ XR20 を寄せる。jog は read()（カウンター[°]。読めなければ None）・hold(sign, 秒)・tap(sign)・ok()（信号OKか）を持つ。
+    light()（光の量。大きいほど強い）があれば使う（無ければ ok() を 1／0 の光の量とみなす）。
+    毎回、角度と光の量を記録して、光が一番強かった角度を覚える。光が戻った（ok）ら、角度に関わらずそこで止まる。
+    通り過ぎて光が弱くなったら、その角度へ戻る。目標に着いても光が通らないときは、符号を逆（-target）にして、すぐ逆向きへ追う
+    （2026-12-21 ゆうさん「40度言って逆だなってわかったら逆に動け」「角度と光の量を見てればわかる」「逆向きは長押し多めに」）。
     戻り (寄せられたか, 最後の差[°], 秒)。寄せ切れなくても例外にはしない（呼ぶ側が手で合わせてもらう）。"""
     t0 = clock()
     sign = 1                   # ジョグ＋が、カウンターを増やす向きか（-1 なら反対）
     probed = False
     flipped_target = False
     k = K_START
+    tap_deg = TAP_STEP         # 小ジョグ1回で実際に動く量（測って直す）
     last_err = None
     arrived_at = None
+    best_v, best_a = 0.0, None             # 光が一番強かった（量, 角度）
+    returning = False
+    light = getattr(jog, "light", None)
+
+    def level():
+        try:
+            if light is not None:
+                v = light()
+                if v is not None:
+                    return float(v)
+        except Exception:
+            pass
+        return 1.0 if jog.ok() else 0.0
+
     while clock() - t0 < max_seconds and not stop_requested():
         now = jog.read()
         if now is None:
             sleep(0.3)
             continue
+        v = level()
+        if v > best_v:
+            best_v, best_a = v, now
         err = target - now
         last_err = err
+        if jog.ok():                                          # 光が戻ったら、角度に関わらずそこで止める（光が通る良い所を行き過ぎない）
+            return True, err, clock() - t0
+        if best_a is not None and best_v > 0 and v < best_v * 0.5 and abs(now - best_a) > tolerance and not returning:
+            returning = True                                   # 通り過ぎた: 光が一番強かった角度へ戻る
+            target = best_a
+            err = target - now
+            say(f"光が一番強かった {best_a:.2f}° を通り過ぎました。そこへ戻ります")
         if abs(err) <= tolerance:
-            if jog.ok():
-                return True, err, clock() - t0
             arrived_at = arrived_at if arrived_at is not None else clock()
             if clock() - arrived_at >= OK_WAIT and not flipped_target:
-                flipped_target = True                       # 着いたのに信号が戻らない: カウンターが機械と逆向きかもしれない
-                target, arrived_at = -target, None
-                say("カウンターが目標に着いても信号が戻りません。カウンターが逆向きかもしれないので、目標の符号を反転します")
+                flipped_target = True                       # 着いたのに光が来ない: 向きが逆。すぐ逆向きへ追う
+                target, arrived_at, returning = -target, None, False
+                best_v, best_a = 0.0, None
+                say("目標に着いても光が通りません。向きが逆だったので、逆向きの角度へ追います")
             sleep(0.4)
             continue
         arrived_at = None
@@ -78,7 +106,10 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
             sleep(0.4)
             after = jog.read()
             probed = True
-            if after is not None and abs(after - now) >= 0.4:
+            if after is not None and abs(after - now) >= 0.3:
+                tap_deg = max(0.2, abs(after - now) / 2.0)   # 小ジョグ1回の量を測る
+                if tap_deg > 2.0:
+                    say(f"★小ジョグ1回で約 {tap_deg:.1f}° 動いています（想定 0.5°）。細かい合わせは長押しの短さで調べてください")
                 if abs(target - after) > abs(err) + 0.2:     # 遠ざかった → ジョグの向きを反転
                     sign = -sign
                     say("ジョグの向きが逆でした。反転して続けます")
@@ -95,9 +126,11 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
             if hold > 0 and after is not None and abs(after - now) > 1.0:
                 k = 0.5 * k + 0.5 * (abs(after - now) / (hold * hold))     # 実測で k を直す
         else:
-            n = max(1, min(4, int(round(abs(err) / TAP_STEP))))
+            n = max(1, min(4, int(round(abs(err) / max(tap_deg, 0.2)))))
             for _ in range(n):
                 jog.tap(direction)
                 sleep(0.25)
+                if jog.ok():                                  # 1回ごとに光を見る
+                    break
             sleep(0.4)
     return False, last_err, clock() - t0

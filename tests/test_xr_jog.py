@@ -109,3 +109,39 @@ class TestFollow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStopsAtLight(unittest.TestCase):
+    class P:
+        def __init__(s, light_at=-33.0):
+            s.c, s.taps, s.holds, s.at = 0.0, 0, 0, light_at
+
+        def read(s): return s.c
+        def ok(s): return abs(s.c - s.at) < 1.0
+        def tap(s, sign): s.c += sign * 0.5; s.taps += 1
+
+        def hold(s, sign, sec):                               # 光が戻ったら押すのをやめる（press_hold の until と同じ）
+            dist = 1.5 * sec * sec
+            while dist > 0 and not s.ok():
+                step = min(0.2, dist)
+                s.c += sign * step
+                dist -= step
+            s.holds += 1
+
+    def go(self, p, target):
+        t = [0.0]
+
+        def sleep(x): t[0] += x
+        return J.follow(p, target, sleep=sleep, clock=lambda: t[0], max_seconds=120)
+
+    def test_stops_when_light_returns_even_before_target_angle(self):
+        p = self.P(-33.0)
+        ok, err, sec = self.go(p, -40.0)
+        self.assertTrue(ok)
+        self.assertLess(abs(p.c + 33.0), 1.0)                  # 光が戻った所で止まる。-40° まで行かない
+
+    def test_light_on_the_opposite_side_is_found_after_flip(self):
+        p = self.P(+40.0)                                      # 目標 -40° の逆側に光がある
+        ok, err, sec = self.go(p, -40.0)
+        self.assertTrue(ok)
+        self.assertLess(abs(p.c - 40.0), 1.0)

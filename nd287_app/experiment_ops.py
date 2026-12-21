@@ -59,6 +59,12 @@ def cycle_start(client):
     if not r.get("seen_on"):
         msg += "。※立てた信号が読み戻せません（ラダーが上書きしている可能性）"
     msg += "。起動を確認" if r.get("started") else "。※運転は始まっていません（ラダーが受け付けていない可能性）"
+    d = r.get("diag") or {}
+    if d and not r.get("started"):          # 受け付けなかったとき: 後から原因を決められるよう、PMC の値を文に残す（G7=ST 等・G8=*SP 等・F0=STL/OP 等）
+        def hx(v):
+            return " ".join(f"{b:02X}" for b in v) if v else "読めず"
+        msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
+                f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}］")
     return bool(r.get("started")), msg
 
 

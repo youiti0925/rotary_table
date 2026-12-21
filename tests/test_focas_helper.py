@@ -1201,3 +1201,27 @@ class TestPitch(unittest.TestCase):
         r = run("pitch_write", start=0, values=[128])
         self.assertFalse(r["ok"])
         self.assertEqual(lib.m.pitch_writes, [])
+
+
+class TestCycleStartDiag(unittest.TestCase):
+    def test_result_has_pmc_diagnosis_and_message_shows_it_when_not_started(self):
+        from nd287_app import experiment_ops as E
+        lib = FakeFwlib(scenario={})
+        hp = H.Helper(lib, sleep=lambda s: None)
+        ev = []
+        self.assertTrue(hp.handle({"id": 1, "cmd": "connect", "args": {"host": "127.0.0.1"}}, ev.append)["ok"])
+        r = hp.handle({"id": 2, "cmd": "cycle_start", "args": {"confirm": H.CYCLE_START_CONFIRM, "wait": 1.0}}, ev.append)
+        if r["ok"]:
+            d = r["result"]["diag"]
+            self.assertEqual(len(d["g_before"]), 2)
+            self.assertIn("f_after", d)
+
+        class C:
+            def call(self, name, args=None):
+                return {"address": "G0007.2", "seen_on": False, "started": False,
+                        "diag": {"g_before": [0, 0x30], "g_on": [0, 0x30], "g_hold": [0, 0x30], "g_after": [0, 0x30],
+                                 "f_before": [0x00, 0], "f_after": [0x00, 0]}}
+        ok, msg = E.cycle_start(C())
+        self.assertFalse(ok)
+        self.assertIn("診断 G7,G8", msg)
+        self.assertIn("書いた直後 00 30", msg)

@@ -981,3 +981,40 @@ class TestStartDoesEverything(unittest.TestCase):
         self.assertTrue(d.b_send.isFlat() and d.b_export.isFlat())
         self.assertIn("プログラムを送る", d.b_start.toolTip())
         d.close()
+
+
+class TestSuffixButton(unittest.TestCase):
+    def make(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        return CartoRunDialog(None, {}, "RT-283,F", "266492")
+
+    def test_button_exists_next_to_machine(self):
+        d = self.make()
+        self.assertTrue(hasattr(d, "b_suffix"))
+        self.assertIn("末尾", d.b_suffix.text())
+        d.close()
+
+    def test_tail_comes_from_conditions_tilt_semi_and_full(self):
+        d = self.make()
+        d.c_kind.setCurrentText("傾斜")
+        d.c_loop.setCurrentText("セミクロ")
+        self.assertTrue(d._tilt())
+        self.assertEqual(d.current_suffix(), "TY")
+        d.c_loop.setCurrentText("フルクロ")
+        self.assertEqual(d.current_suffix(), "CTY")
+        self.assertTrue(d.titles()[0].startswith("RT-283,F_266492CTY"), d.titles())
+        d.close()
+
+    def test_drive_unit_from_main_conditions_and_user_choice_sticks(self):
+        d = self.make()
+        d.suffix_args = lambda: {"motor": "driver", "clamp": False}
+        d.c_kind.setCurrentText("傾斜")
+        d.c_loop.setCurrentText("セミクロ")
+        self.assertEqual(d.current_suffix(), "KTY")
+        d._suffix_user = True
+        d.suffix_sel.__init__(motor="normal", clamp=False, kinds=[])
+        d.c_loop.setCurrentText("フルクロ")
+        self.assertEqual(d.current_suffix(), "")
+        d.close()

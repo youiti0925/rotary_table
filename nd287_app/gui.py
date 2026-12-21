@@ -21584,6 +21584,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
             self._carto_run.remember = lambda: save_settings(self.settings)
             self._carto_run.pull_main = self._carto_pull_main
+            self._carto_run.suffix_args = lambda: self.suffix_auto_args()
             if getattr(self, "_carto_stage", None):
                 self._carto_run.set_stage(*self._carto_stage)
         dlg = self._carto_run

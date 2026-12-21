@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtWidgets
 
 from . import sent_cleanup_ui, sent_programs
 from . import carto_reset
+from . import serial_suffix as SS
 from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
 
 
@@ -329,7 +330,19 @@ class CartoRunDialog(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout()
         self.e_model, self.e_machine = QtWidgets.QLineEdit(model), QtWidgets.QLineEdit(machine)
         form.addRow("型式", self.e_model)
-        form.addRow("機番", self.e_machine)
+        self.suffix_sel = SS.Selection()
+        self._suffix_user = False                 # 人が表で選んだら True（条件が変わっても勝手に選び直さない）
+        self.suffix_args = None                   # 主画面の条件から末尾の素（motor・clamp）を返す関数（gui が付ける）
+        self.b_suffix = QtWidgets.QPushButton("末尾…")
+        self.b_suffix.setToolTip("機番の末尾（社内の表）を選びます。条件（傾斜・セミクロ/フルクロなど）から先に選んであります")
+        self.b_suffix.clicked.connect(self.pick_suffix)
+        mrow = QtWidgets.QHBoxLayout()
+        mrow.setContentsMargins(0, 0, 0, 0)
+        mrow.addWidget(self.e_machine, 1)
+        mrow.addWidget(self.b_suffix)
+        self.lbl_suffix = QtWidgets.QLabel("")
+        mrow.addWidget(self.lbl_suffix)
+        form.addRow("機番", mrow)
 
         def spin(value, low, high, decimals=0):
             w = QtWidgets.QDoubleSpinBox()
@@ -617,6 +630,10 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def _loop_changed(self, _text):
         """傾斜の刻みは登録（測定条件_種類別）のとおり: フルクロ 10°・セミクロ 5°。"""
+        try:
+            self._show_suffix()
+        except Exception:
+            pass
         if self._tilt():
             if not self._from_main:                        # 主画面の条件を入れたあとは、その刻みのまま
                 self.s_wheel.setValue({"フルクロ": 10, "セミクロ": 5}.get(self.c_loop.currentText(), 5))
@@ -657,12 +674,51 @@ class CartoRunDialog(QtWidgets.QDialog):
         picked = [(c, t) for (i, _), c, t in zip(self.kinds(), self.sections(), self.titles()) if i >= first]
         return [c for c, _ in picked], [t for _, t in picked]
 
+    def auto_suffix_args(self):
+        """条件から決まる末尾の素。傾斜セミクロ=TY・フルクロ=CTY（2026-12-18 ゆうさん）。駆動装置・クランプは主画面の条件から。"""
+        base = {}
+        try:
+            base = dict(self.suffix_args() or {}) if self.suffix_args else {}
+        except Exception:
+            base = {}
+        motor = base.get("motor") if base.get("motor") in ("driver", "temp", "normal") else "normal"
+        kinds = []
+        if self.c_loop.currentText() == "フルクロ":
+            kinds.append("close")
+        if self._tilt():
+            kinds.append("tilt_set")
+        try:
+            SS.suffix(motor, bool(base.get("clamp")), kinds)
+        except ValueError:
+            motor, kinds = "normal", (["close"] if "close" in kinds else []) + (["tilt_set"] if self._tilt() else [])
+        return dict(motor=motor, clamp=bool(base.get("clamp")), kinds=kinds, multi_axis=1, ng=0)
+
+    def current_suffix(self):
+        """窓の機番に付ける末尾。人が表で選んでいればそれ、無ければ条件から。"""
+        if not self._suffix_user:
+            self.suffix_sel.__init__(**self.auto_suffix_args())
+        try:
+            return self.suffix_sel.suffix()
+        except ValueError:
+            return ""
+
+    def _show_suffix(self):
+        tail = self.current_suffix()
+        self.lbl_suffix.setText(f"→ 末尾 {tail or 'なし'}")
+
+    def pick_suffix(self):
+        from .serial_suffix_ui import SuffixDialog
+        self.current_suffix()
+        dlg = SuffixDialog(self, self.e_machine.text().strip(), self.suffix_sel)
+        if dlg.exec() == QtWidgets.QDialog.Accepted:
+            self._suffix_user = True
+        self._show_suffix()
+
     def titles(self):
         machine = self.e_machine.text().strip()
-        if self._tilt() and machine:                              # 機番の末尾: 傾斜セミクロ=TY・フルクロ=CTY（2026-12-18 ゆうさん）
-            tail = "CTY" if self.c_loop.currentText() == "フルクロ" else "TY"
-            if not machine.upper().endswith(tail):
-                machine += tail
+        tail = self.current_suffix()
+        if machine and tail and not machine.upper().endswith(tail):          # 機番の末尾（社内の表）。もう付いていれば重ねない
+            machine += tail
         head = f"{self.e_model.text().strip()}_{machine}"
         if self._tilt():
             head += "_傾斜"

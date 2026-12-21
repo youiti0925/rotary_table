@@ -452,7 +452,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         row2.addWidget(self.b_pick)
         self.b_check = QtWidgets.QPushButton("このPCのCARTOで操作できるか確かめる")
         self.b_start.setStyleSheet("QPushButton { font-weight: bold; padding: 6px 14px; }")
-        self.b_start.setToolTip("これ1つで全部します: プログラムを送る→つなぐ→必要ならリセットして0°へ戻す→リファレンス→起動→測定→書き出して取り込む")
+        self.b_start.setToolTip("これ1つで全部します: プログラムを送る→つなぐ→（機械が0°でなければ止まって知らせます）→0°でリファレンス→起動→XR20を光に合わせる→ホイール→ウォーム→再現→保存→書き出して取り込む")
         for b, tip in ((self.b_send, "プログラムだけを個別に送りたいとき用です（②でも自動で送ります）"),
                        (self.b_export, "取り込みだけを個別にやりたいとき用です（②の最後でも自動でします）")):
             b.setFlat(True)
@@ -1038,7 +1038,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         elif self._tilt():
             angle = f"{sections[0].first:g}"
             if not self._confirm(f"XR20 とレーザーを、機械の 0° で合わせ終わりましたか？\n\n"
-                                 f"「はい」のあとは、アプリが 測定プログラムを送る（同じ番号は控えを取って入れ替え）→ 機械が 0° でなければリセットして戻す → "
+                                 f"「はい」のあとは、アプリが 測定プログラムを送る（同じ番号は控えを取って入れ替え）→ 機械が 0° でなければ止めて知らせます（アプリは動かしません） → "
                                  f"0° でリファレンス → 起動（{angle}° へゆっくり動く）→ XR20 を光に合わせる → 測定 → 書き出して取り込む、"
                                  f"まで1本のプログラムで自動で進めます。"):
                 return

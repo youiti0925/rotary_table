@@ -117,3 +117,11 @@ class TestReadRetryAfterTimeout(unittest.TestCase):
         w._c, w._unit, w._host, w._settings = C(), None, "", {}
         with self.assertRaises(focas_client.FocasError):
             w.call("cycle_start")
+
+
+class TestSlowCommandTimeouts(unittest.TestCase):
+    def test_cycle_start_waits_longer_than_helper(self):
+        from nd287_app import focas_client
+        t = focas_client.DEFAULT_TIMEOUTS
+        self.assertGreater(t["cycle_start"], 5 + 2 + 1)   # ヘルパーの wait(最大5秒)＋hold(最大2秒)＋読み
+        self.assertGreaterEqual(t["prog_select"], 10)

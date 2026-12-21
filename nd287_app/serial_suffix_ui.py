@@ -128,8 +128,11 @@ class SuffixDialog(QtWidgets.QDialog):
         ok.clicked.connect(self.accept)
         ng = QtWidgets.QPushButton("やめる")
         ng.clicked.connect(self.reject)
+        ok.setObjectName("primary")
+        ok.setMinimumWidth(88)
+        ng.setMinimumWidth(88)
+        b.addWidget(ng)                      # 順は やめる → 主ボタン
         b.addWidget(ok)
-        b.addWidget(ng)
         lay.addLayout(b)
         self.setMinimumSize(0, 0)
         self._show()

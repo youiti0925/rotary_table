@@ -13185,13 +13185,29 @@ class ConditionRegistryDialog(QtWidgets.QDialog):
         b_del.clicked.connect(self.delete_selected)
         b_load.clicked.connect(self.load_selected_to_screen)
         b_close.clicked.connect(self.accept)
-        buttons.addWidget(b_reg)
+        from . import window_parts as _WPc
+        b_del.setStyleSheet(_WPc.danger_button("").styleSheet())            # 危ない操作は左で赤い枠
+        b_reg.setObjectName("primary")                                    # 主ボタンは右に1つ
         buttons.addWidget(b_del)
         buttons.addWidget(b_load)
         buttons.addStretch(1)
         buttons.addWidget(b_close)
+        buttons.addWidget(b_reg)
         layout.addLayout(buttons)
+        self.lbl_empty_reg = _WPc.AutoHideLabel("")
+        self.lbl_empty_reg.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_empty_reg.setStyleSheet("color:#94a3b8;")
+        layout.insertWidget(layout.indexOf(self.table) + 1, self.lbl_empty_reg)
+        self._sync_empty_reg()
+        self.table.model().rowsInserted.connect(lambda *_: self._sync_empty_reg())
+        self.table.model().rowsRemoved.connect(lambda *_: self._sync_empty_reg())
+        self.table.model().modelReset.connect(self._sync_empty_reg)
         self.on_target_changed()
+
+    def _sync_empty_reg(self):
+        n = self.table.rowCount()
+        self.lbl_empty_reg.setText("" if n else "まだ登録がありません（画面の条件を決めて「現在の画面条件で登録/更新」を押します）")
+        self.table.setVisible(bool(n))
 
     @property
     def spec(self):

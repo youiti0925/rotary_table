@@ -91,6 +91,8 @@ class ParamHistoryDialog(QtWidgets.QDialog):
             row.addWidget(b)
         row.addStretch(1)
         b = QtWidgets.QPushButton("閉じる")
+        b.setObjectName("primary")
+        b.setMinimumWidth(88)
         b.clicked.connect(self.accept)
         row.addWidget(b)
         v.addLayout(row)
@@ -107,6 +109,8 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         n_ok = sum(1 for e in self.all if e["kind"] == H.K_SUCCESS)
         self.lbl.setText(f"全部で {len(self.all)} 件（測定保存 {n_ok} 件・書く前の控えなど {len(self.all) - n_ok} 件）　"
                          f"いま出ているのは {len(self.shown)} 件。緑=測定を保存したとき（合否は内容欄）、黄=書く前の控え。")
+        if not self.all:
+            self.lbl.setText("まだ記録がありません（測定を保存したとき・機械へ書く前に、ここへ自動で残ります）")
         self.tbl.setRowCount(len(self.shown))
         for r, e in enumerate(self.shown):
             for c, k in enumerate(KEYS):

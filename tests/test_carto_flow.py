@@ -797,3 +797,39 @@ class TestAlignToStart(unittest.TestCase):
                 mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):
             D.align_to_start(None, Cap(), 7921, -40.0, lambda x: None, sleep=lambda s: t.__setitem__(0, t[0] + s),
                              clock=lambda: t[0], wait_laser=5.0)
+
+
+class TestAlignUsesPosition(unittest.TestCase):
+    def go(self, pos):
+        from nd287_app import carto_dialog as D
+        from nd287_app import experiment_ops as E
+        got = []
+
+        class Client:
+            def call(self, name, args=None):
+                got.append((name, args))
+                if pos is None:
+                    raise RuntimeError("読めない")
+                return {"value": {"Z": pos}}
+
+        class Cap:
+            def reference(self): pass
+            def align_jog(self, dump_path=None): return object()
+            def status(self): return {"laser": "", "xr20": "接続"}
+        with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None: (True, "")), \
+                mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):
+            D.align_to_start(Client(), Cap(), 7921, -40.0, lambda t: None, axis="Z", sleep=lambda s: None,
+                             jog_follow=lambda j, target, **k: got.append(("target", target)) or (True, 0.0, 1.0))
+        return got
+
+    def test_target_is_the_read_position(self):
+        self.assertIn(("target", -40.2), self.go(-40.2))
+
+    def test_unreadable_falls_back_to_start_angle(self):
+        self.assertIn(("target", -40.0), self.go(None))
+
+    def test_not_arrived_stops(self):
+        from nd287_app import carto_run
+        with self.assertRaises(carto_run.CartoError):
+            self.go(-10.0)

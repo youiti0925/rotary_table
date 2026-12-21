@@ -200,7 +200,7 @@ class _Fn:
 class FakeFwlib:
     FUNCS = ("cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid",
              "cnc_rdaxisname", "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdproginfo",
-             "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_exeprgname", "cnc_rdblkcount",
+             "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_exeprgname", "cnc_absolute", "cnc_machine", "cnc_rdblkcount",
              "cnc_rdpdf_subdir", "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4",
              "cnc_upend4", "cnc_rdparainfo", "cnc_rdparam", "pmc_rdpmcrng",
              "cnc_wrparam",     # 書く関数は cnc_wrparam と cnc_wrpitchr だけ（ヘルパーが呼べる）
@@ -341,6 +341,21 @@ class FakeFwlib:
         name = name or ""
         _put(buf, name.encode("ascii").ljust(36, b"\0") + struct.pack("<i", 0))
         return 0
+
+    def _position(self, key, h, axis, length, buf):
+        """ODBAXIS: short dummy・short type・long data[]。scenario positions_abs / positions_mach（最小単位の整数の並び）。
+        scenario position_size があるときは、その長さだけ受け付け、ほかは EW_LENGTH(2)。"""
+        if _val(length) != self.sc.get("position_size", _val(length)):
+            return 2
+        vals = self.sc.get(key, [0] * len(self.m.axis_names))
+        _put(buf, struct.pack("<hh", 0, 0) + b"".join(struct.pack("<i", int(v)) for v in vals))
+        return 0
+
+    def _cnc_absolute(self, h, axis, length, buf):
+        return self._position("positions_abs", h, axis, length, buf)
+
+    def _cnc_machine(self, h, axis, length, buf):
+        return self._position("positions_mach", h, axis, length, buf)
 
     def _cnc_rdprgnum(self, h, buf):
         if "rdprgnum_raw" in self.sc:

@@ -72,7 +72,7 @@ class TestApi(unittest.TestCase):
             "cnc_allclibhndl3", "cnc_freelibhndl", "cnc_sysinfo", "cnc_rdcncid", "cnc_rdaxisname",
             "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdblkcount", "cnc_rdproginfo", "cnc_rdpdf_subdir",
             "cnc_rdpdf_alldir", "cnc_upstart4", "cnc_upload4", "cnc_upend4", "cnc_rdparainfo",
-            "cnc_rdparam", "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_exeprgname", "pmc_rdpmcrng", "cnc_rdpitchinfo", "cnc_rdpitchr"}
+            "cnc_rdparam", "cnc_rdsyssoft3", "cnc_rdprgnum", "cnc_exeprgname", "cnc_absolute", "cnc_machine", "pmc_rdpmcrng", "cnc_rdpitchinfo", "cnc_rdpitchr"}
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,
@@ -1324,3 +1324,28 @@ class TestResumeFailureReason(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(got["hold"], 1.0)
         self.assertIn("上書き", msg)
+
+
+class TestPosition(unittest.TestCase):
+    """軸の今の位置を読むだけ（cnc_absolute・cnc_machine）。動かさない。"""
+
+    def test_reads_absolute_and_machine(self):
+        lib, hp, run = connected({"positions_abs": [0, 0, -40000, 12345, 0, 0], "positions_mach": [1, 2, 3, 4, 5, 6]})
+        r = run.ok("position")
+        self.assertEqual(r["axes"], ["X", "Y", "Z", "A", "B", "C"])
+        self.assertEqual(r["value"]["Z"], -40.0)
+        self.assertAlmostEqual(r["value"]["A"], 12.345)
+        m = run.ok("position", kind="machine", axis="B")
+        self.assertEqual((m["axes"], m["raw"]), (["B"], [5]))
+        self.assertEqual(lib.writes_pmc, [])
+
+    def test_retries_other_length_and_rejects_bad_args(self):
+        lib, hp, run = connected({"positions_abs": [0, 0, 7000, 0, 0, 0], "position_size": 4 + 4 * 8})
+        self.assertEqual(run.ok("position", axis="Z")["value"]["Z"], 7.0)
+        self.assertEqual(run("position", kind="bogus")["error"]["kind"], "bad_args")
+        self.assertEqual(run("position", axis="Q")["error"]["kind"], "bad_args")
+        self.assertEqual(run("position", scale=0)["error"]["kind"], "bad_args")
+
+    def test_error_is_reported(self):
+        lib, hp, run = connected({"position_size": 1})
+        self.assertFalse(run("position")["ok"])

@@ -43,6 +43,8 @@ ALLOWED_FUNCS = (
     "cnc_statinfo", "cnc_rdalmmsg", "cnc_rdblkcount",
     # いま呼び出してあるプログラム番号（実行中・メイン）を読むだけ（はじめてモードの「プログラムを呼び出す」を機械から確かめる。2026-12-15。実機未確認）
     "cnc_rdprgnum",
+    # 軸の今の位置を読むだけ（絶対座標・機械座標。CARTO のジョグ追従と「着いたか」の確認用。2026-12-21。動かさない。実機は未確認）
+    "cnc_absolute", "cnc_machine",
     # 選んでいる（実行側の）プログラムの名前を読むだけ。18号機(31i-MA 92.0)は cnc_rdprgnum の値が合わない（2026-12-21）ので、こちらを先に使う
     "cnc_exeprgname",
     # ソフトの系列・版数（サーボソフトの版数を読む。読むだけ。2026-11-25 23号機で確認）
@@ -1432,6 +1434,56 @@ class Helper:
             self.check("cnc_rdprgnum", rc)
         return {"running": running, "main": main, "source": source}
 
+    POSITION_FUNCS = {"absolute": "cnc_absolute", "machine": "cnc_machine"}
+    ODBAXIS_SIZES = (4 + 4 * 32, 4 + 4 * 8)            # ODBAXIS（short dummy・short type・long data[MAX_AXIS]）。DLL の MAX_AXIS が 32 か 8 かで長さが違う
+
+    def _axis_names_now(self):
+        n = ctypes.c_short(32)
+        buf = ctypes.create_string_buffer(4 * 32)
+        rc = self.read_rc("cnc_rdaxisname", self.h, ctypes.byref(n), buf)
+        if rc != 0:
+            self.check("cnc_rdaxisname", rc)
+        out = []
+        for i in range(max(0, min(n.value, 32))):
+            c = buf.raw[2 * i]
+            out.append(chr(c) if 32 < c < 127 else "?")
+        return out
+
+    def cmd_position(self, a, emit):
+        """軸の今の位置を読むだけ（動かさない）。kind=absolute（絶対座標）か machine（機械座標）。
+        戻り {"kind","axes":["X","Y"..],"raw":[整数..],"value":{"X": 角度または長さ ..}}。raw は最小単位の整数。
+        scale（既定 1000＝最小単位 0.001）で割った値を value に入れる。**単位の決め方（最小設定単位 IS-B/IS-C）は機械ごとに違い、実機は未確認**。
+        axis（軸の文字）を渡すと、その軸だけ返す。"""
+        self.need_handle()
+        kind = a.get("kind", "absolute")
+        fname = self.POSITION_FUNCS.get(kind)
+        if fname is None:
+            raise FocasError("bad_args", message="kind は absolute か machine です")
+        try:
+            scale = float(a.get("scale", 1000.0))
+        except (TypeError, ValueError):
+            raise FocasError("bad_args", message="scale が正しくありません")
+        if scale <= 0:
+            raise FocasError("bad_args", message="scale は正の数です")
+        names = self._axis_names_now()
+        rc = None
+        for size in self.ODBAXIS_SIZES:
+            buf = ctypes.create_string_buffer(size)
+            rc = self.read_rc(fname, self.h, ctypes.c_short(-1), ctypes.c_short(size), buf)
+            if rc != 2:                                  # 2 = EW_LENGTH（長さが合わないときだけ別の長さで読み直す）
+                break
+        if rc != 0:
+            self.check(fname, rc)
+        raw = list(struct.unpack_from(f"<{len(names)}i", buf.raw, 4))
+        axes = names
+        want = str(a.get("axis") or "").upper()[:1]
+        if want:
+            if want not in axes:
+                raise FocasError("bad_args", message=f"軸 {want} が機械にありません（{''.join(axes)}）")
+            i = axes.index(want)
+            axes, raw = [axes[i]], [raw[i]]
+        return {"kind": kind, "axes": axes, "raw": raw, "value": {n: v / scale for n, v in zip(axes, raw)}}
+
     def cmd_quit(self, a, emit):
         self.close()
         return {"bye": True}
@@ -1439,7 +1491,7 @@ class Helper:
     COMMANDS = {
         "pmc_read": cmd_pmc_read, "pmc_dump": cmd_pmc_dump, "cycle_start": cmd_cycle_start,
         "pmc_set": cmd_pmc_set, "prog_select": cmd_prog_select,
-        "prog_number": cmd_prog_number,
+        "prog_number": cmd_prog_number, "position": cmd_position,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,

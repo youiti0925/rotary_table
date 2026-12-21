@@ -80,7 +80,7 @@ def next_margin(current):
     return None
 
 
-def align_to_start(client, capture, number, first, say, *, stop_requested=lambda: False, jog_follow=None,
+def align_to_start(client, capture, number, first, say, *, axis="", stop_requested=lambda: False, jog_follow=None,
                    dump_path=None, wait_laser=60.0, sleep=time.sleep, clock=time.monotonic):
     """0° でレーザーを合わせた人の次の段（2026-12-21 ゆうさん）: ① 0° でリファレンス → ② 開始角へゆっくり動く（O{number}）
     → ③ XR20 をジョグで光に合わせる（自分で追う。部品が見つからなければ手で）→ 信号が出るのを確かめる。
@@ -102,12 +102,23 @@ def align_to_start(client, capture, number, first, say, *, stop_requested=lambda
     ok, why = wait_reset(client, timeout=120.0)
     if not ok:
         raise carto_run.CartoError("machine", why)
+    target = float(first)
+    if axis:                                          # 着いたかを機械の今の位置で確かめ、その角度へ XR20 を寄せる（読めなければ開始角のまま）
+        try:
+            pos = float((client.call("position", {"axis": axis, "kind": "absolute"}) or {}).get("value", {}).get(axis))
+        except Exception:
+            pos = None
+        if pos is not None:
+            if abs(pos - first) > 0.5:
+                raise carto_run.CartoError("machine", f"機械は {pos:g}° で止まりました（開始角は {first:g}°）。機械を確かめてください")
+            target = pos
+            say(f"機械の位置 {pos:g}°（読み取り）")
     say(f"機械は {first:g}° に着きました。XR20 を光に合わせます")
     jog = capture.align_jog(dump_path=dump_path)
     if jog is not None:
         from . import xr_jog
         follow = jog_follow or xr_jog.follow
-        done, err, sec = follow(jog, float(first), say=say, stop_requested=stop_requested)
+        done, err, sec = follow(jog, target, say=say, stop_requested=stop_requested)
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
@@ -636,7 +647,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                     cap0 = self._capture(settle)
                     try:
                         align_to_start(client, cap0, self.numbers()[1], sections[0].first, say,
-                                       stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt")
+                                       axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt")
                     finally:
                         cap0.release()
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,

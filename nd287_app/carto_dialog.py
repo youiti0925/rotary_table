@@ -69,7 +69,8 @@ def launcher(client, number, paused, second=None):
     return go
 
 
-MARGIN_STEPS = (2.0, 2.5, 3.0)         # 測定点の余裕。2.0 秒で試し、点が欠けたら 2.5 → 3.0 の順に戻す（2026-12-21 ゆうさん）
+HOLD_EXTRA = 90.0                      # 開始角で止まる時間に足す、CARTO の準備（条件入れ・開始）の余裕[秒]
+MARGIN_STEPS = (3.0,)         # 測定点の余裕。2.0 秒で試し、点が欠けたら 2.5 → 3.0 の順に戻す（2026-12-21 ゆうさん）
 
 
 def next_margin(current):
@@ -123,6 +124,58 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
     end = clock() + wait_laser
+    while not stop_requested():
+        st = capture.status()
+        if st.get("laser") != "光線遮断" and st.get("xr20") and "切断" not in st.get("xr20", ""):
+            return
+        if clock() > end:
+            raise carto_run.CartoError("laser", "レーザーが返っていません（光線遮断）。XR20 のジョグで合わせ直してください")
+        sleep(1.0)
+
+
+def align_single(client, capture, number, first, say, *, axis="", stop_requested=lambda: False, jog_follow=None,
+                 dump_path=None, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic):
+    """1本のプログラムの通し（2026-12-21 ゆうさん）。機械は 0°・レーザーは 0° で合っている前提。
+    ① 0° でリファレンス → ② O{number} を起動（開始角へゆっくり → 止まって待つ → 測定）→ ③ 機械が開始角に着くのを位置で見て、
+    XR20 をジョグで光に合わせる（最大 jog_wait 秒）→ 信号OK。そのあと呼ぶ側が CARTO の準備をして、測定が始まる。"""
+    from . import experiment_ops as E
+    say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
+    capture.reference()
+    ok, why = wait_reset(client)
+    if not ok:
+        raise carto_run.CartoError("machine", why)
+    ok, msg = E.select_program(client, number)
+    if not ok:
+        raise carto_run.CartoError("launch", msg)
+    ok, msg = E.cycle_start(client)
+    say(("起動: " if ok else "★起動できませんでした: ") + msg)
+    if not ok:
+        raise carto_run.CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
+    target = float(first)
+    t0 = clock()
+    pos = None
+    while axis and clock() - t0 < 120.0 and not stop_requested():          # 開始角に着くのを位置で待つ
+        try:
+            pos = float((client.call("position", {"axis": axis, "kind": "absolute"}) or {}).get("value", {}).get(axis))
+        except Exception:
+            pos = None
+        if pos is not None and abs(pos - first) <= 0.5:
+            break
+        sleep(1.0)
+    if pos is not None:
+        if abs(pos - first) > 0.5:
+            raise carto_run.CartoError("machine", f"機械は {pos:g}° で止まりました（開始角は {first:g}°）。機械を確かめてください")
+        target = pos
+        say(f"機械が {pos:g}° に着きました（読み取り）。XR20 を光に合わせます（最大 {jog_wait:.0f} 秒）")
+    jog = capture.align_jog(dump_path=dump_path)
+    if jog is not None:
+        from . import xr_jog
+        follow = jog_follow or xr_jog.follow
+        done, err, sec = follow(jog, target, say=say, stop_requested=stop_requested, max_seconds=float(jog_wait))
+        say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
+    else:
+        say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
+    end = clock() + 30.0
     while not stop_requested():
         st = capture.status()
         if st.get("laser") != "光線遮断" and st.get("xr20") and "切断" not in st.get("xr20", ""):
@@ -423,7 +476,11 @@ class CartoRunDialog(QtWidgets.QDialog):
     def numbers(self):
         """送るプログラム番号。傾斜（読み取りでない）は前半・後半の2本、ほかは1本。"""
         n = int(self.s_number.value())
-        return [n, n + 1, n + 2] if (self._tilt() and not self.x_read.isChecked()) else [n]
+        return [n]
+
+    def hold_seconds(self):
+        """開始角で止まる秒数＝ジョグで合わせる待ち＋CARTO の準備の余裕。"""
+        return float(self.settings.get("carto_jog_wait") or 300.0) + HOLD_EXTRA
 
     def program(self):
         if self.x_read.isChecked():
@@ -437,8 +494,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                                                return_to=0.0, measure_feed=self.s_feed.value(),
                                                settle=self.s_settle.value(), margin=self.s_margin.value(),
                                                switch_dwell=self.s_switch.value())
-            a, b, c = carto_nc.split_for_alignment(lines, number)
-            lines = a[:-1] + b[1:-1] + c[1:]           # 0°へ行く・開始角へ行く・測定の3本。1回で送る
+            lines = carto_nc.single_program(lines, self.hold_seconds())   # 1本: 開始角へ → ジョグで合わせる待ち → 測定
         else:
             lines, shots = carto_nc.build(self.chosen()[0], number=int(self.s_number.value()), axis=axis)
         return carto_nc.nc_bytes(lines), shots
@@ -623,13 +679,13 @@ class CartoRunDialog(QtWidgets.QDialog):
             if not self._confirm(f"機械は 0° にいて、レーザーを 0° で合わせ終わりましたか？\n\n"
                                  f"まだなら「いいえ」を押して、先に機械で O{self.numbers()[0]} を呼び出して起動し（0° へ行きます）、"
                                  f"レーザーを合わせてください。\n"
-                                 f"「はい」のあとは、アプリが 0° でリファレンス → {angle}° へゆっくり動く → "
-                                 f"XR20 を光に合わせる → 測定、まで自動で進めます。"):
+                                 f"「はい」のあとは、アプリが 0° でリファレンス → プログラムを起動（{angle}° へゆっくり動く）→ "
+                                 f"XR20 を光に合わせる → 測定、まで1本のプログラムで自動で進めます。"):
                 return
         launch_on, number = self.x_launch.isChecked(), int(self.s_number.value())
-        paused = self._tilt()      # 傾斜は前半（M30 で終わる）のあと、後半を呼び出して起動する（M00 の止まりは ST で再開しない）
-        second = self.numbers()[-1] if paused else None
-        if paused and not launch_on:
+        paused = False
+        second = self._tilt()      # 傾斜は1本のプログラム。アプリが 0° でリファレンス → 起動 → ジョグで合わせる → CARTO の準備、の順に進める
+        if second and not launch_on:
             self.said.emit("傾斜は、アプリが機械を起動する設定（起動のチェック）で使います")
             return
         self.said.emit("始めます。" + ("機械の起動はアプリがします" if launch_on else "機械の起動は、合図が出てから押してください"))
@@ -646,17 +702,17 @@ class CartoRunDialog(QtWidgets.QDialog):
             try:
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
-                if second is not None:
+                if second:
                     cap0 = self._capture(settle)
                     try:
-                        align_to_start(client, cap0, self.numbers()[1], sections[0].first, say,
+                        align_single(client, cap0, number, sections[0].first, say,
                                        axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt",
                                        jog_wait=float(self.settings.get("carto_jog_wait") or 300.0))
                     finally:
                         cap0.release()
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
-                                   launch=launcher(client, number, paused, second) if launch_on else None)
+                                   launch=(None if second else launcher(client, number, paused)) if launch_on else None)
             except Exception as exc:
                 if getattr(exc, "kind", "") in ("data_loss", "failed", "short_program", "points"):
                     nxt = next_margin(self.s_margin.value())          # 点が欠けたかもしれない: 余裕を 2.0 → 2.5 → 3.0 の順に戻す（①で送り直すと効く）

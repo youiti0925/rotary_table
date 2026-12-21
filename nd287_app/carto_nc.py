@@ -146,7 +146,7 @@ def point_dwell(settle, margin=None):
 # CARTO の安定時間（読み取りの時間。RTA の TriggerDwell）。2026-12-18 利用者「読取0.5にしようか」。それまでは 1 秒・停止 4 秒
 CARTO_SETTLE = 0.5
 CARTO_SETTLE_RANGE = (0.3, 2.0)
-CARTO_SETTLE_MARGIN = 2.0     # 測定点の停止 = 安定時間 + これ。2026-12-21 ゆうさん承認で 3.0 → 2.0 で試す（欠けたら 2.5 → 3.0 に戻す。12-16「取得時間＋3〜4秒」が元の値）
+CARTO_SETTLE_MARGIN = 3.0     # 測定点の停止 = 安定時間 + これ。2026-12-21 ゆうさん承認で 3.0 → 2.0 で試す（欠けたら 2.5 → 3.0 に戻す。12-16「取得時間＋3〜4秒」が元の値）
 CARTO_DWELL = CARTO_SETTLE + CARTO_SETTLE_MARGIN
 CARTO_OVERRUN_DWELL = 0.5     # 行き過ぎて切り返すときの停止（見本は 2 秒。2026-12-18 利用者「0.5秒でいい」）
 
@@ -243,6 +243,17 @@ def split_for_alignment(lines, number, comment="CARTO MEASURE"):
     b = ["%", f"O{number + 1}({comment} START)", move, "M30", "%"]
     c = ["%", f"O{number + 2}({comment})", "G94"] + lines[cut + 1:]
     return a, b, c
+
+
+def single_program(lines, hold):
+    """傾斜のプログラム（build_tilt）を、1本のまま使う形に直す（2026-12-21 ゆうさん「プログラム一つにして」）。
+    開始角へゆっくり行く → hold 秒そこで止まる（その間に XR20 をジョグで光に合わせ、CARTO の準備をする）→ 測定。
+    M00 は使わない（18号機は M00 の止まりを ST で再開できなかった）。M00 より後ろは1行も変えない。機械は 0° にいてレーザーが合っている前提。"""
+    idx = [i for i, ln in enumerate(lines) if ln == "M00"]
+    if not idx or idx[0] < 1:
+        raise ValueError("測定を始める M00 がありません")
+    cut = idx[0]
+    return lines[:cut] + [f"G04X{_num(float(hold))}", "G94"] + lines[cut + 1:]
 
 
 def build_read(c, *, number, axis="A", comment="CARTO READ", overrun=READ_OVERRUN):

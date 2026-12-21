@@ -51,14 +51,14 @@ class TestTiltCartoForm(unittest.TestCase):
             if "G01B" in line:
                 v = float(line.split("G01B")[1].split("F")[0])
                 pos = round(pos + v, 4) if rel else v
-            if line == "G04X2.5":
+            if line == "G04X3.5":
                 got.append(pos)
         return got, pos
 
     def test_goes_slowly_to_start_stops_then_measures(self):
         lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
         self.assertEqual(lines[:9], ["%", "O7930(CARTO MEASURE)", "G90G94G01B-110.F216.", "M00", "G91",
-                                     "G01B-4.F600.", "G04X0.5", "G01B4.F600.", "G04X2.5"])
+                                     "G01B-4.F600.", "G04X0.5", "G01B4.F600.", "G04X3.5"])
         got, end = self.run_lines(lines)
         self.assertEqual(shots, 46)
         self.assertEqual(got, list(range(-110, 111, 10)) + list(range(110, -111, -10)))
@@ -530,10 +530,10 @@ class TestFasterTilt(unittest.TestCase):
 
     def test_dwell_follows_settle(self):
         lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
-        self.assertIn("G04X2.5", lines)
+        self.assertIn("G04X3.5", lines)
         self.assertEqual(shots, 46)
         slow, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930, settle=1.0, measure_feed=216)
-        self.assertIn("G04X3.", slow)
+        self.assertIn("G04X4.", slow)
         self.assertIn("G01B10.F216.", slow)
         self.assertEqual(shots, 46)
         self.assertEqual((N.settle_value(None), N.settle_value(9), N.settle_value(0)), (0.5, 2.0, 0.3))
@@ -721,7 +721,7 @@ class TestSplitLaunch(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(got, [])                  # リセットでなければ選びも起動もしない
 
-    def test_dialog_sends_three_programs_for_tilt(self):
+    def test_dialog_sends_one_program_for_tilt(self):
         from PySide6 import QtWidgets
         from nd287_app.carto_dialog import CartoRunDialog
         from nd287_app import focas_ops
@@ -730,17 +730,24 @@ class TestSplitLaunch(unittest.TestCase):
         d.set_stage("セミクロ", True)
         d.e_axis.setText("Z")
         n = int(d.s_number.value())
-        self.assertEqual(d.numbers(), [n, n + 1, n + 2])
+        self.assertEqual(d.numbers(), [n])
         data, shots = d.program()
         progs = focas_ops.split_programs(data, "\n\r\r")
-        self.assertEqual([p["number"] for p in progs], [n, n + 1, n + 2])
-        self.assertIn(b"G01Z0.F216", progs[0]["wire"].replace(b"G90G94", b""))
-        self.assertIn(b"M30", progs[0]["wire"])
-        self.assertIn(b"M30", progs[1]["wire"])
+        self.assertEqual([p["number"] for p in progs], [n])           # 1本だけ（18号機は登録が満杯）
         self.assertNotIn(b"M00", data)
-        d.set_stage("セミクロ", False)
-        self.assertEqual(d.numbers(), [int(d.s_number.value())])
+        self.assertIn(b"G04X390.", data)                                # 開始角で 300秒＋90秒 止まる
+        self.assertEqual(data.count(b"M30"), 1)
         d.close()
+
+    def test_single_program_shape(self):
+        lines, _ = N.build_tilt([R.tilt_wheel(-40, 40, 5)], number=7920, axis="Z")
+        one = N.single_program(lines, 390)
+        i = one.index("G04X390.")
+        self.assertEqual(one[i - 1], "G90G94G01Z-40.F216.")
+        self.assertEqual(one[i + 1], "G94")
+        self.assertNotIn("M00", one)
+        self.assertEqual(one[:i - 1], lines[:lines.index("M00") - 1])
+        self.assertEqual(one[i + 2:], lines[lines.index("M00") + 1:])
 
 
 class TestAlignToStart(unittest.TestCase):

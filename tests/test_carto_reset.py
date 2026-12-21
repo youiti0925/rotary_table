@@ -83,6 +83,28 @@ class T(unittest.TestCase):
         carto_reset.require_zero(c, "B", lambda t: None)
         self.assertEqual(set(c.calls), {"position"})
 
+    def test_start_retries_once_with_burst_when_not_accepted(self):
+        from nd287_app import experiment_ops as E
+        calls = []
+
+        def fake(c, resume_program=None, expect_program=None, burst=False):
+            calls.append(burst)
+            return (False, "x。※運転は始まっていません") if not burst else (True, "ok")
+        old = E.cycle_start
+        E.cycle_start = fake
+        self.addCleanup(lambda: setattr(E, "cycle_start", old))
+        ok, msg = E.start_with_retry(None, sleep=lambda s: None)
+        self.assertEqual((ok, calls), (True, [False, True]))
+
+    def test_start_does_not_retry_when_it_started(self):
+        from nd287_app import experiment_ops as E
+        calls = []
+        old = E.cycle_start
+        E.cycle_start = lambda c, resume_program=None, expect_program=None, burst=False: (calls.append(burst) or True, "ok")
+        self.addCleanup(lambda: setattr(E, "cycle_start", old))
+        self.assertTrue(E.start_with_retry(None, sleep=lambda s: None)[0])
+        self.assertEqual(calls, [False])
+
     def test_recover_reports_failure_without_raising(self):
         c = FakeClient(pos=10.0, reset_ok=False)
         c.running = True

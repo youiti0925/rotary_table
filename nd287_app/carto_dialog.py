@@ -114,7 +114,7 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
     if not ok:
         raise carto_run.CartoError("launch", msg)
     say(f"開始角 {first:g}° へゆっくり動きます（O{number}）")
-    ok, msg = E.cycle_start(client, expect_program=number)
+    ok, msg = E.start_with_retry(client, expect_program=number, say=say, sleep=sleep)
     say(("起動: " if ok else "★起動できませんでした: ") + msg)
     if not ok:
         raise carto_run.CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
@@ -203,7 +203,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     ok, msg = E.select_program(client, number)
     if not ok:
         raise carto_run.CartoError("launch", msg)
-    ok, msg = E.cycle_start(client, expect_program=number)
+    ok, msg = E.start_with_retry(client, expect_program=number, say=say, sleep=sleep)
     say(("起動: " if ok else "★起動できませんでした: ") + msg)
     if not ok and "運転は始まっていません" in msg:      # 機械が ST を受け付けない（18号機 2026-12-21）: 人が起動ボタンを押すのを待つ
         say(f"★機械の起動ボタン（サイクルスタート）を押してください。O{number} が選ばれています（最大 {MANUAL_START_WAIT:.0f} 秒待ちます）")

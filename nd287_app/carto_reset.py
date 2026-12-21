@@ -90,7 +90,7 @@ def return_to_zero(client, axis, number, say, send, *, wait=180.0, sleep=time.sl
     ok, msg = experiment_ops.select_program(client, number)
     if not ok:
         raise ResetError(msg)
-    ok, msg = experiment_ops.cycle_start(client)
+    ok, msg = experiment_ops.start_with_retry(client, say=say)
     say(("起動: " if ok else "★起動できませんでした: ") + msg)
     if not ok:
         raise ResetError("0° へ戻すプログラムを起動できませんでした: " + msg)

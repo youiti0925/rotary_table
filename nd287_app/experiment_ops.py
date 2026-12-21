@@ -72,12 +72,26 @@ def flags_text(flags):
     return "　スイッチ: " + "・".join(f"{FLAG_NAMES[k]}={'入' if flags.get(k) else ('不明' if flags.get(k) is None else '切')}" for k in FLAG_NAMES)
 
 
-def cycle_start(client, resume_program=None, expect_program=None):
+def start_with_retry(client, expect_program=None, say=lambda t: None, sleep=time.sleep):
+    """起動して、始まらなければ（ラダーが ST を打ち消す機械・リセット直後）数秒待って ST を書き続ける形で1回だけ入れ直す。
+    戻り (ok, 一言)。それでも始まらなければ、呼ぶ側が人に起動ボタンを頼む。実機未確認。"""
+    ok, msg = cycle_start(client, expect_program=expect_program)
+    if ok or "運転は始まっていません" not in msg:
+        return ok, msg
+    say("起動が受け付けられませんでした。3秒待って、ST を続けて書く形でもう一度試します")
+    sleep(3.0)
+    return cycle_start(client, expect_program=expect_program, burst=True)
+
+
+def cycle_start(client, resume_program=None, expect_program=None, burst=False):
     """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。
     resume_program: M00 などの止まりからの続き。実行中のプログラムがこの番号のときだけ、止まり中でも起動を許す。"""
     args = {"confirm": CYCLE_START_CONFIRM}
     if expect_program is not None:
         args["expect_program"] = int(expect_program)
+    if burst:
+        args["burst"] = True                    # ST を数十ms ごとに書き続ける（ラダーが書き直す機械向け。実機未確認）
+        args["hold"] = max(float(args.get("hold", 0.5)), 1.0)
     if resume_program is not None:
         args["resume_program"] = int(resume_program)
         args["hold"] = 1.0                      # M00 からの再開は ST を長めに（0.5 秒では足りないかもしれない。18号機 2026-12-21 は未確定）

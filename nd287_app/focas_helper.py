@@ -1312,12 +1312,21 @@ class Helper:
         if before & mask:
             raise FocasError("not_ready", message="起動の信号がもう入っています。起動しません")
         seen_on = False
+        burst = bool(a.get("burst"))
+        burst_n = 0
         diag = {"g_before": self._diag_range("G", 7, 8), "f_before": self._diag_range("F", 0, 1)}
         try:
             self._pmc_write_g_byte(byte, before | mask)
             seen_on = bool(self._pmc_read_byte(byte) & mask)
             diag["g_on"] = self._diag_range("G", 7, 8)        # 書いた直後（ラダーが上書きしていれば ST が 0 に戻っている）
-            self.sleep(hold)
+            if burst:                                          # ラダーが毎スキャン G7.2 を書き直す機械: 書き直されても、立った所を CNC が拾うまで何度も書く（立ち上がりを何度も作る）
+                t_end = self.clock() + hold
+                while self.clock() < t_end:
+                    self.sleep(0.02)
+                    self._pmc_write_g_byte(byte, before | mask)
+                    burst_n += 1
+            else:
+                self.sleep(hold)
             diag["g_hold"] = self._diag_range("G", 7, 8)
         finally:
             try:
@@ -1343,6 +1352,7 @@ class Helper:
         diag["f110"] = self._diag_range("F", 110, 110)            # 軸取り外し（完了）
         diag["f_after"] = self._diag_range("F", 0, 1)           # F0.5=STL（起動中ランプ）・F0.7=OP（自動運転中）
         diag["flags"] = flags
+        diag["burst_writes"] = burst_n
         return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started,
                 "status": st, "diag": diag}
 

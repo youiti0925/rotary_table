@@ -606,6 +606,11 @@ class TestFamilies(unittest.TestCase):
         r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM, expect_program=7920)
         self.assertNotIn("error", r)
 
+    def test_cycle_start_burst_writes_st_repeatedly(self):
+        lib, hp, run = connected({"status": {"aut": 1}})
+        r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, burst=True, hold=1.0)
+        self.assertGreater(r["diag"]["burst_writes"], 3)
+
     def test_cycle_start_refuses_on_hold_or_dwell(self):
         for st in ({"aut": 1, "run": 2}, {"aut": 1, "run": 4}, {"aut": 1, "motion": 2}):
             lib, hp, run = connected({"status": st})

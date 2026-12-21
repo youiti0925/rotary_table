@@ -204,6 +204,8 @@ DEFAULTS = dict(
     param_history_on_save=True,  # 測定を保存したとき、機械のパラメータ全部を読んで「パラメータ履歴」に残す（読むだけ）
     focas_backup_dir="機械バックアップ",  # 控えの置き場所（BASIC・製品データのフォルダの中は不可）
     carto_measure_feed=600.0,              # CARTOで通し測定: 傾斜の測定中の送り[°/分]（216〜1200）
+    carto_settle_margin=3.0,               # 同: 測定点の停止 = 安定時間 + これ[秒]（1.5〜5）。ゆうさん 12-16「取得時間＋3〜4秒、＋4秒では失敗なし」。詰めるときは点が全部取れるのを見ながら
+    carto_switch_dwell=150.0,              # 同: 区切り（ホイール→ウォーム→再現）の切り替えの停止[秒]（60〜300）。実測は 条件入れ→開始待ち 60〜66 秒＋停止の検出 10 秒＋保存
     carto_settle=0.5,                      # 同: CARTO の安定時間[秒]（0.3〜2.0）。測定点の停止はこれ+3秒
     focas_prog_folder="//CNC_MEM/USER/PATH1/",
     focas_allowed_alarms=["SW0100"],       # これだけなら書けるアラーム（SW0100＝PWE が ON）

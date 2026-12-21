@@ -76,7 +76,7 @@ def program_for(dialog, loop_text, tilt, axis=""):
         copy._from_main, copy._axis_set, copy._worm_from_main = dialog._from_main, dialog._axis_set, dialog._worm_from_main
         copy.e_rpos.setText(dialog.e_rpos.text())
         copy.set_stage("指定なし", tilt)
-        for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle"):
+        for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle", "s_margin", "s_switch"):
             getattr(copy, name).setValue(getattr(dialog, name).value())
         copy.e_axis.setText(axis or dialog.e_axis.text())
         copy.set_stage(loop_text, tilt)
@@ -141,6 +141,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_start.setEnabled(False)
         self.s_end.setEnabled(False)
         low, high = carto_nc.CARTO_MEASURE_FEED_RANGE
+        self._feed_raised = False
+        if float(settings.get("carto_measure_feed") or 0) and float(settings.get("carto_measure_feed")) < carto_nc.CARTO_MEASURE_FEED \
+                and not settings.get("carto_feed_600_applied"):
+            # 12-18 の F360 が設定に残っていた（2026-12-21 の O7920 は F360）。ゆうさん「もっとはやくてもいい」の F600 にする（1回だけ。あとは窓で変えられる）
+            settings["carto_measure_feed"] = carto_nc.CARTO_MEASURE_FEED
+            self._feed_raised = True
+        settings["carto_feed_600_applied"] = True
         self.s_feed = spin(carto_nc.measure_feed_value(settings.get("carto_measure_feed")), low, high)
         form.addRow("傾斜の測定中の送り [°/分]", self.s_feed)
         self.s_feed.setEnabled(False)
@@ -149,6 +156,17 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_settle = spin(carto_nc.settle_value(settings.get("carto_settle")), low, high, 2)
         form.addRow("CARTOの安定時間（読み取り） [秒]", self.s_settle)
         self.s_settle.valueChanged.connect(lambda v: self.settings.__setitem__("carto_settle", float(v)))
+        low, high = carto_nc.CARTO_MARGIN_RANGE
+        self.s_margin = spin(carto_nc.margin_value(settings.get("carto_settle_margin")), low, high, 1)
+        form.addRow("測定点の余裕（停止＝安定時間＋これ） [秒]", self.s_margin)
+        self.s_margin.valueChanged.connect(lambda v: self.settings.__setitem__("carto_settle_margin", float(v)))
+        low, high = carto_nc.SWITCH_DWELL_RANGE
+        self.s_switch = spin(carto_nc.switch_dwell_value(settings.get("carto_switch_dwell")), low, high)
+        form.addRow("区切りの切り替えの待ち [秒]", self.s_switch)
+        self.s_switch.valueChanged.connect(lambda v: self.settings.__setitem__("carto_switch_dwell", float(v)))
+        if self._feed_raised:
+            QtCore.QTimer.singleShot(0, lambda: self.said.emit(
+                f"傾斜の測定中の送りを F{carto_nc.CARTO_MEASURE_FEED:g} に上げました（前の設定は遅い値でした。窓で変えられます）"))
         self.remember = lambda: None          # 設定の保存（主画面が入れる）
         self.c_kind.currentTextChanged.connect(self._kind_changed)
         self.c_loop.currentTextChanged.connect(self._loop_changed)
@@ -222,14 +240,16 @@ class CartoRunDialog(QtWidgets.QDialog):
         for _ in range(form.rowCount()):
             r = form.takeRow(0)
             rows.append((r.labelItem.widget() if r.labelItem else None, r.fieldItem.widget() if r.fieldItem else None))
-        half = (len(rows) + 1) // 2
-        left, right = QtWidgets.QFormLayout(), QtWidgets.QFormLayout()
+        cols = 3 if len(rows) > 14 else 2           # 欄が増えたら3列（縦が 672 を超えないように）
+        per = -(-len(rows) // cols)
+        forms = [QtWidgets.QFormLayout() for _ in range(cols)]
         for k, (label, field) in enumerate(rows):
-            (left if k < half else right).addRow(label, field)
+            forms[k // per].addRow(label, field)
         out = QtWidgets.QHBoxLayout()
-        out.addLayout(left)
-        out.addSpacing(16)
-        out.addLayout(right)
+        for n, f in enumerate(forms):
+            if n:
+                out.addSpacing(16)
+            out.addLayout(f)
         return out
 
     def set_axis(self, letter):
@@ -349,7 +369,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             number = int(self.s_number.value())
             lines, shots = carto_nc.build_tilt(self.chosen()[0], number=number, axis=axis,
                                                return_to=0.0, measure_feed=self.s_feed.value(),
-                                               settle=self.s_settle.value())
+                                               settle=self.s_settle.value(), margin=self.s_margin.value(),
+                                               switch_dwell=self.s_switch.value())
             first, second = carto_nc.split_at_start_m00(lines, second_number(number))
             lines = first[:-1] + second[1:]            # 前半（開始角へ行って M30）＋後半（測定）。1回で2本送る
         else:

@@ -97,6 +97,7 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
     """
     saved = []
+    t_done = None
     for i, (c, title) in enumerate(zip(sections, titles)):
         say(f"{title}: CARTO に条件を入れています")
         capture.set_targets(c)
@@ -106,6 +107,8 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             say("XR20 の電池が少なくなっています。途中で切れると測り直しです")
         empty = _table(capture)                          # 値が入る前の CARTO の表
         capture.release()
+        if t_done is not None:                           # 前の区切りが終わってから、次の準備ができるまで（切り替えの待ち 150 秒を詰める材料）
+            say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
         try:
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c,
                            launch=launch if i == 0 else None)
@@ -122,6 +125,7 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             if i + 1 < len(sections):
                 raise
             return saved
+        t_done = time.monotonic()
         capture.save(title)
         capture.release()
         saved.append(title)

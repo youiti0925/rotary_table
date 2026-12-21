@@ -739,3 +739,33 @@ class TestSplitLaunch(unittest.TestCase):
         d.set_stage("セミクロ", False)
         self.assertEqual(d.numbers(), [int(d.s_number.value())])
         d.close()
+
+
+class TestSpeedSettings(unittest.TestCase):
+    def test_point_dwell_margin_and_floor(self):
+        self.assertEqual(N.point_dwell(0.5), 3.5)
+        self.assertEqual(N.point_dwell(0.5, 2.0), 2.5)
+        self.assertEqual(N.point_dwell(0.3, 1.5), 2.2)           # 見張りが測定点と数えられる下限（2.0 秒超）
+        self.assertEqual(N.point_dwell(0.5, 99), 5.5)            # 範囲の上限 5
+        s = [R.tilt_wheel(-40, 130, 5)]
+        a, _ = N.build_tilt(s, number=1, axis="Z", margin=2.0)
+        self.assertIn("G04X2.5", a)
+
+    def test_switch_dwell_goes_into_program(self):
+        s = [R.tilt_wheel(-40, 130, 5), R.worm(5, 10)]
+        lines, _ = N.build_tilt(s, number=1, axis="Z", switch_dwell=N.switch_dwell_value(100))
+        self.assertIn("G04X100.", lines)
+        self.assertEqual(N.switch_dwell_value(5), 60.0)
+
+    def test_old_slow_feed_is_raised_once(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        st = {"carto_measure_feed": 360.0}
+        d = CartoRunDialog(None, st, "RT-283,F", "18")
+        self.assertEqual(d.s_feed.value(), 600.0)
+        d.close()
+        st2 = {"carto_measure_feed": 360.0, "carto_feed_600_applied": True}     # 2回目以降は、人が決めた値を尊重する
+        d = CartoRunDialog(None, st2, "RT-283,F", "18")
+        self.assertEqual(d.s_feed.value(), 360.0)
+        d.close()

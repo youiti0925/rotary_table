@@ -127,9 +127,22 @@ def settle_value(value):
     return _clamped(value, CARTO_SETTLE, CARTO_SETTLE_RANGE)
 
 
-def point_dwell(settle):
-    """CARTO の安定時間 → プログラムの測定点の停止[秒]。"""
-    return round(settle_value(settle) + CARTO_SETTLE_MARGIN, 2)
+CARTO_MARGIN_RANGE = (1.5, 5.0)
+MIN_POINT_DWELL = 2.2          # 見張り（carto_flow.POINT_DWELL = 2.0）が測定点と数えられる下限。これより短いと点が取れたか見張れない
+SWITCH_DWELL_RANGE = (60.0, 300.0)
+
+
+def margin_value(value):
+    return _clamped(value, CARTO_SETTLE_MARGIN, CARTO_MARGIN_RANGE)
+
+
+def switch_dwell_value(value):
+    return _clamped(value, SWITCH_DWELL, SWITCH_DWELL_RANGE)
+
+
+def point_dwell(settle, margin=None):
+    """CARTO の安定時間 → プログラムの測定点の停止[秒]（安定時間 + 余裕）。"""
+    return round(max(settle_value(settle) + margin_value(margin), MIN_POINT_DWELL), 2)
 # CARTO の安定時間（読み取りの時間。RTA の TriggerDwell）。2026-12-18 利用者「読取0.5にしようか」。それまでは 1 秒・停止 4 秒
 CARTO_SETTLE = 0.5
 CARTO_SETTLE_RANGE = (0.3, 2.0)
@@ -139,7 +152,7 @@ CARTO_OVERRUN_DWELL = 0.5     # 行き過ぎて切り返すときの停止（見
 
 
 def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, start_at=None,
-               return_to=None, measure_feed=CARTO_MEASURE_FEED, settle=CARTO_SETTLE):
+               return_to=None, measure_feed=CARTO_MEASURE_FEED, settle=CARTO_SETTLE, margin=None):
     """傾斜: CARTO の見本と同じ形（2026-12-18）。(行, 測る回数)。
 
     開始角へ G90 でゆっくり行って M00 → 人はそこで XR20 が見える状態にし、CARTO の測定を始めてから起動。
@@ -150,7 +163,7 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
     measure_feed = f"F{_num(measure_feed_value(measure_feed))}"
     lines = ["%", f"O{number}({comment})"]
     shots = 0
-    at_point = point_dwell(settle)
+    at_point = point_dwell(settle, margin)
 
     def move(v, sec):
         nonlocal shots

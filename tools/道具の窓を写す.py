@@ -99,6 +99,17 @@ _bs = _tmp / "bs"; (_bs / "RW").mkdir(parents=True, exist_ok=True); shutil.copy(
 (_bs / "TWA").mkdir(exist_ok=True); shutil.copy(_fx / "261166ITY.ks", _bs / "TWA" / "261166ITY.ks")
 snap("20_過去データ_1件", lambda: past(_bs, "RW"))
 snap("20_過去データ_空", lambda: past(_tmp / "none_here", "RW"))
+def stepw(i):
+    return lambda d: d.steps.setCurrentRow(i)
+
+
+snap("29_機械へ書く_控え", lambda: G.FocasWriteDialog(None, st(), lambda *a, **k: None, subtitle="RT-283,F 傾斜"))
+snap("29_機械へ書く_確認と書く", lambda: G.FocasWriteDialog(None, st(), lambda *a, **k: None, subtitle="RT-283,F 傾斜"), stepw(1))
+snap("29_機械へ書く_結果", lambda: G.FocasWriteDialog(None, st(), lambda *a, **k: None), stepw(2))
+snap("24_元に戻す_確認", lambda: G.FocasWriteDialog(None, st(), None, undo_only=True), stepw(1))
+snap("30_プログラムを機械へ送る", lambda: G.FocasProgramSendDialog(None, st(), __import__("nd287_app.fanuc", fromlist=["x"]).nc_bytes("%\nO1234 (TEST)\nG04 X1.\nM30\n%\n"), None, machine="18号機"))
+
+
 def menu_shot():
     if ONLY and not any(o in "00_その他メニュー" for o in ONLY):
         return

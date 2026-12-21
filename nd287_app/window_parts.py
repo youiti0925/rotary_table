@@ -420,7 +420,7 @@ def btn_row(*widgets, stretch_left=False):
     return row
 
 
-def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state):
+def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state, extra=()):
     """「機械につなぐ」の1行の帯（全部の窓で同じ物。2026-12-21 設計 決まり5）:
     IP・ポート・［つなぐ］［切る］［はじめての設定］・右に状態の札。欄は中身の幅で伸ばさない。"""
     band = QtWidgets.QFrame()
@@ -430,20 +430,25 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
     h = QtWidgets.QHBoxLayout(band)
     h.setContentsMargins(10, 6, 10, 6)
     h.setSpacing(8)
-    e_host.setFixedWidth(130)
-    sp_port.setFixedWidth(70)
+    e_host.setFixedWidth(120)
+    sp_port.setFixedWidth(64)
     h.addWidget(QtWidgets.QLabel(host_label))
     h.addWidget(e_host)
     h.addWidget(QtWidgets.QLabel(port_label))
     h.addWidget(sp_port)
+    for lab, w in extra:                       # 号機の欄など（ラベル, 欄）
+        h.addWidget(QtWidgets.QLabel(lab))
+        h.addWidget(w)
     for b in (b_connect, b_disconnect, b_setup):
+        if b is None:
+            continue
         b.setMinimumWidth(88)
         b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         h.addWidget(b)
     h.addStretch(1)
     lbl_state.setWordWrap(False)
     lbl_state.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-    lbl_state.setMinimumWidth(140)
+    lbl_state.setMinimumWidth(110)
     lbl_state.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
     h.addWidget(lbl_state, 1)
     return band
@@ -458,3 +463,30 @@ def step_list_style(lst):
         "QListWidget::item:hover:!selected{background:#e7ecf8;}")
     lst.setFrameShape(QtWidgets.QFrame.NoFrame)
     lst.setFocusPolicy(QtCore.Qt.NoFocus)
+
+
+class StateLabel(QtWidgets.QLabel):
+    """つなぐ帯の右の状態の文。文字はそのまま（text() は変えない）。左に灰・緑・赤の丸を描く
+    （「つながりました」「動作中」は緑、「エラー」「できません」「書きません」などは赤、それ以外は灰）。"""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setContentsMargins(18, 0, 0, 0)
+
+    def dot_color(self):
+        t = self.text()
+        if t.startswith(("つながりました", "動作中")) and "ただし" not in t:
+            return GREEN
+        if any(k in t for k in ("エラー", "できません", "書きません", "失敗", "ただし")):
+            return RED
+        return GRAY
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtGui.QColor(self.dot_color()))
+        r = 4
+        p.drawEllipse(QtCore.QPoint(8, self.height() // 2), r, r)
+        p.end()

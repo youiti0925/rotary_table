@@ -605,6 +605,7 @@ class SettingsDialog(QtWidgets.QDialog):
         for _role, (_m, _p) in self.role_edits.items():
             _m.setFixedWidth(170)
             _p.setFixedWidth(100)
+            _p.setPlaceholderText("パスワード")
         stay(roles_form)
         roles_group.setTitle("ほかの用途のボット（電源の入り切り）")
         roles_group.setFlat(False)
@@ -2630,7 +2631,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_setup = QtWidgets.QPushButton("はじめての設定")
         self.b_setup.setToolTip("FOCAS 用の Python（32bit）と、FANUC のライブラリ（Fwlib32.dll）の場所を選びます")
         self.b_setup.clicked.connect(self.first_setup)
-        self.lbl_state = QtWidgets.QLabel("つながっていません")
+        self.lbl_state = WP.StateLabel("つながっていません")
         box = WP.connect_band("機械のIPアドレス", self.e_host, "ポート", self.sp_port,
                               self.b_connect, self.b_disconnect, self.b_setup, self.lbl_state)         # 全部の窓で同じ「つなぐ帯」
         v.addWidget(box)
@@ -3376,21 +3377,20 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._state_err = False
         self._state_err_poll = False
         self.setWindowTitle("機械へ直接書く（FOCAS）")
-        fit_to_screen(self, 900, 760)
+        fit_to_screen(self, 920, 612)
         v = QtWidgets.QVBoxLayout(self)
 
         lead = QtWidgets.QLabel(
-            "<b>FOCAS</b>（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
-            "この画面は、作成した内容のうち<b>機械の今の値と違う項目だけ</b>を、1件ずつ機械へ書きます。<br>"
-            "<b>上から ① → ② → ③ の順に進めてください。</b>書く前に必ず控え（バックアップ）を取り、"
-            "書いたあと1件ずつ読み戻して確かめます。"
+            "上でつないで、左の <b>① 控え → ② 確認して書く → ③ 結果</b> の順に進めます。"
+            "書く前に必ず控えを取り、書いたあと1件ずつ読み戻します。"
             + (f"<br>{subtitle}" if subtitle else ""))
+        lead.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
+                        "この画面は、作成した内容のうち機械の今の値と違う項目だけを、1件ずつ機械へ書きます。")
         lead.setWordWrap(True)
         lead.setTextFormat(QtCore.Qt.RichText)
         if self._undo_only:                       # 元に戻すだけの窓
-            lead.setText("<b>機械を元に戻します。</b>このPCから前に書いたパラメータを、書く前の値（そのとき取った控え）に戻します。<br>"
-                         "<b>① つなぐ → ② 控えを取る（自動）→ 下の［前回書いた分を元の値に戻す］</b>。戻す前に、番号ごとに"
-                         "『書いた値 → 元の値』の一覧を見せます。書くあいだは非常停止を押しておきます。")
+            lead.setText("<b>機械を元に戻します。</b>前に書いたパラメータを、書く前の値（そのとき取った控え）に戻します。"
+                         "戻す前に『書いた値 → 元の値』の一覧を見せます。書くあいだは非常停止を押しておきます。")
         v.addWidget(lead)
         self.lbl_lead = lead                      # かんたん作成の中に入れるときは、何を書くかの1行だけにする
         self._subtitle = subtitle
@@ -3428,54 +3428,52 @@ class FocasWriteDialog(QtWidgets.QDialog):
         if f.pointSizeF() > 0:
             f.setPointSizeF(f.pointSizeF() * 1.25)
             self.lbl_target.setFont(f)
-        self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 3 + 24)     # 長い機種名・CNC ID の文で、高さが足りず切れた
+        self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 2 + 20)     # 長い機種名・CNC ID の文で、高さが足りず切れた
         v.addWidget(self.lbl_target)
 
-        # ① つなぐ
-        box = QtWidgets.QGroupBox("① 機械につなぐ")
-        bf = QtWidgets.QFormLayout(box)
+        # つなぐ帯（全部の窓で同じ物）。号機は帯の中、非常停止の赤い帯・状態は帯の下
+        from . import window_parts as WP
         self.e_host = QtWidgets.QLineEdit(str(settings.get("focas_host", "192.168.1.1")))
-        self.e_host.setPlaceholderText("機械の IP アドレス（例 192.168.1.1）")
+        self.e_host.setPlaceholderText("例 192.168.1.1")
         self.sp_port = QtWidgets.QSpinBox()
         self.sp_port.setRange(1, 65535)
         self.sp_port.setValue(int(settings.get("focas_port", 8193)))
-        row = QtWidgets.QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.e_host, 1)
-        row.addWidget(QtWidgets.QLabel("ポート番号"))
-        row.addWidget(self.sp_port)
-        bf.addRow("機械の IP アドレス", row)
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
         self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
+        self.cmb_unit.setMaximumWidth(130)
         self.cmb_unit.currentIndexChanged.connect(lambda _i: self._show_target())
         self.cmb_unit.activated.connect(self._unit_chosen)
-        bf.addRow("号機（記録に残ります）", self.cmb_unit)
-        brow = QtWidgets.QHBoxLayout()
         self.b_connect = QtWidgets.QPushButton("つなぐ")
         self.b_connect.setObjectName("primary")
         self.b_connect.clicked.connect(self.connect_machine)
         self.b_disconnect = QtWidgets.QPushButton("切る")
         self.b_disconnect.clicked.connect(self.disconnect_machine)
-        self.lbl_state = QtWidgets.QLabel("つながっていません")
-        self.lbl_state.setWordWrap(True)
-        brow.addWidget(self.b_connect)
-        brow.addWidget(self.b_disconnect)
-        brow.addWidget(self.lbl_state, 1)
-        bf.addRow(hscroll_buttons(brow))
+        self.lbl_state = WP.StateLabel("つながっていません")
+        box = WP.connect_band("IP", self.e_host, "ポート", self.sp_port, self.b_connect, self.b_disconnect, None,
+                              self.lbl_state, extra=(("号機（記録に残ります）", self.cmb_unit),))
         self.lbl_estop = QtWidgets.QLabel("")
         self.lbl_estop.setWordWrap(True)
         self.lbl_estop.setStyleSheet(
             "background:#fee2e2; color:#991b1b; font-weight:bold; padding:6px; border:1px solid #b91c1c;")
         self.lbl_estop.setVisible(False)
-        bf.addRow(self.lbl_estop)
         self.lbl_status = QtWidgets.QLabel("")
         self.lbl_status.setWordWrap(True)
-        bf.addRow(self.lbl_status)
         v.addWidget(box)
+        v.addWidget(self.lbl_estop)
+        v.addWidget(self.lbl_status)
+        # 左に段の一覧、右に選んだ段だけ（縦1本をやめる）。控えが取れたら② へ、書き始めたら③ へ自動で移る
+        self.steps = QtWidgets.QListWidget()
+        self.steps.setFixedWidth(170)
+        WP.step_list_style(self.steps)
+        self.stack = QtWidgets.QStackedWidget()
+        mid = QtWidgets.QHBoxLayout()
+        mid.addWidget(self.steps, 0)
+        mid.addWidget(self.stack, 1)
+        v.addLayout(mid, 1)
 
         # ② 控え
-        bk = QtWidgets.QGroupBox("② 控え（バックアップ）を取る　― 書く前に毎回、全部取ります")
+        bk = QtWidgets.QGroupBox("① 控え（バックアップ）を取る　― 書く前に毎回、全部取ります")
         kl = QtWidgets.QVBoxLayout(bk)
         kr = QtWidgets.QHBoxLayout()
         self.b_backup = QtWidgets.QPushButton("控えを取る")
@@ -3483,10 +3481,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_backup.clicked.connect(self.take_backup)
         self.b_cancel_backup = QtWidgets.QPushButton("中止")
         self.b_cancel_backup.clicked.connect(self._cancel_job)
-        kr.addWidget(self.b_backup)
-        kr.addWidget(self.b_cancel_backup)
-        kr.addStretch(1)
-        kl.addWidget(hscroll_buttons(kr))
+        kl.addWidget(WP.btn_row(self.b_backup, self.b_cancel_backup))
         # 初めての制御装置（台帳にも号機の候補にも無い）: 控えをその号機の BASIC として登録（人が押したときだけ）
         self.box_first = QtWidgets.QWidget()
         fr = QtWidgets.QHBoxLayout(self.box_first)
@@ -3504,7 +3499,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         fr.addWidget(self.e_first_unit)
         fr.addWidget(self.b_first_unit, 1)
         self.box_first.setVisible(False)
-        kl.addWidget(self.box_first)
+        v.addWidget(self.box_first)                # 初めての制御装置の札は、段をまたいでいつも見える所（段の一覧の上）
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 1)
         self.bar.setValue(0)
@@ -3512,10 +3507,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.lbl_backup = QtWidgets.QLabel("控え: まだ取っていません（機械は読むだけです）")
         self.lbl_backup.setWordWrap(True)
         kl.addWidget(self.lbl_backup)
-        v.addWidget(bk)
+        self.stack.addWidget(bk); self.steps.addItem("① 控え（バックアップ）")
+        kl.addStretch(1)
 
         # 確認
-        cf = QtWidgets.QGroupBox("③ 元に戻す" if self._undo_only else "③ 確認 → 書く")
+        cf = QtWidgets.QGroupBox("② 元に戻す" if self._undo_only else "② 確認 → 書く")
         cl = QtWidgets.QVBoxLayout(cf)
         self.lbl_summary = QtWidgets.QLabel("控えを取ると、機械と違う項目の一覧がここに出ます")
         self.lbl_summary.setWordWrap(True)
@@ -3571,7 +3567,9 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl.horizontalHeader().setStretchLastSection(True)
-        self.tbl.setMinimumHeight(120)
+        self.tbl.setMinimumHeight(80)
+        self.tbl.setMinimumWidth(200)
+        self.tbl.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
         cl.addWidget(self.tbl, 1)
         vr = QtWidgets.QHBoxLayout()
         self.cmb_verify = QtWidgets.QComboBox()
@@ -3581,10 +3579,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
             "確認済みでない型を、1つ選んで『今と同じ値』を書き、読み戻して、アラームが増えないことを見ます。\n"
             "値は変わりません。ただし機械への書込なので、ボタンを押した時点で書きます")
         self.b_verify.clicked.connect(self.verify_kind)
-        vr.addWidget(QtWidgets.QLabel("確認済みでない型:"))
-        vr.addWidget(self.cmb_verify, 1)
-        vr.addWidget(self.b_verify)
-        self._vr_widget = hscroll_buttons(vr)
+        self._vr_widget = WP.btn_row(self.b_verify)
+        self._vr_widget.layout().insertWidget(0, self.cmb_verify)
+        self._vr_widget.layout().insertWidget(0, QtWidgets.QLabel("確認済みでない型:"))
+        self.cmb_verify.setMaximumWidth(220)
         cl.addWidget(self._vr_widget)
         self.lbl_why = QtWidgets.QLabel("")
         self.lbl_why.setWordWrap(True)
@@ -3596,13 +3594,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_stop = QtWidgets.QPushButton("中止")
         self.b_stop.setToolTip("次の1件の前で止まります（いま書いている1件は最後まで書きます）")
         self.b_stop.clicked.connect(self._cancel_job)
-        wr.addWidget(self.b_write)
-        wr.addWidget(self.b_stop)
-        wr.addStretch(1)
         self._cl_layout = cl
-        self._wr_widget = hscroll_buttons(wr)
+        self._wr_widget = WP.btn_row(self.b_stop, self.b_write, stretch_left=True)      # 閉じる・中止 → 右に主ボタン
         cl.addWidget(self._wr_widget)
-        v.addWidget(cf, 1)
+        self.stack.addWidget(cf); self.steps.addItem("② 元に戻す" if self._undo_only else "② 確認 → 書く")
         self._cf_box = cf
 
         # 結果
@@ -3646,17 +3641,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_continue.setToolTip("電源を入れ直したあとに押します。つなぎ直して控えを取り直し、残りの差を一覧にします")
         self.b_continue.clicked.connect(self.continue_after_power)
         self.b_continue.setVisible(False)
-        rr.addWidget(self.b_continue)
-        rr.addWidget(self.b_undo)
-        rr.addWidget(self.b_undo_one)
-        rr.addWidget(self.b_resolve)
-        rr.addStretch(1)
-        rl.addWidget(hscroll_buttons(rr))
-        v.addWidget(rg)
+        rl.addWidget(WP.btn_row(self.b_continue, self.b_undo, self.b_undo_one, self.b_resolve))
+        self.stack.addWidget(rg); self.steps.addItem("③ 結果")
+        self.steps.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.steps.setCurrentRow(0)
 
-        bbx = QtWidgets.QDialogButtonBox()
-        bbx.addButton("閉じる", QtWidgets.QDialogButtonBox.RejectRole)
-        bbx.rejected.connect(self.reject)
+        bbx = QtWidgets.QWidget()
+        _bh = QtWidgets.QHBoxLayout(bbx)
+        _bh.setContentsMargins(0, 0, 0, 0)
+        _b_close = QtWidgets.QPushButton("閉じる")
+        _b_close.setMinimumWidth(88)
+        _b_close.clicked.connect(self.reject)
+        _bh.addStretch(1)
+        _bh.addWidget(_b_close)
         v.addWidget(bbx)
         self._bbx = bbx
         wrap_long_labels(self)
@@ -4012,7 +4009,15 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
         self._run(work, self._backup_ok, self._backup_failed, mode="backup")
 
+    def _goto(self, i):
+        """段の一覧の選びを移す（控えが取れたら②、書き始めたら③）。"""
+        try:
+            self.steps.setCurrentRow(i)
+        except (AttributeError, RuntimeError):
+            pass
+
     def _backup_ok(self, res):
+        self._goto(1)
         self.bar.setRange(0, 1)
         self.bar.setValue(1)
         self.bar.setFormat("終わりました")
@@ -5135,6 +5140,21 @@ def _focas_read_detached(client, ident):
     return easy_flow.detached_axes(names, g[0], f[0])
 
 
+def _goto_on_call(cls, names, page):
+    """ボタンの処理の頭で「段の一覧」を移す（処理の中身は変えない）。"""
+    for name in names:
+        orig = getattr(cls, name)
+
+        def wrapped(self, *a, __orig=orig, **k):
+            self._goto(page)
+            return __orig(self, *a, **k)
+        setattr(cls, name, wrapped)
+
+
+_goto_on_call(FocasWriteDialog, ("start_write", "start_undo", "start_undo_one", "start_resolve", "verify_kind"), 2)
+
+
+
 class FocasProgramSendDialog(QtWidgets.QDialog):
     """測定プログラムを機械へ直接書く（FOCAS）。測定プログラム作成画面の「機械へ送信」→ 送り方「機械へ直接（FOCAS）」から開く。
 
@@ -5181,7 +5201,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._result = None
         self._detached = None              # 操作盤で取り外し中の軸（None=読めていない）
         self.setWindowTitle("測定プログラムを機械へ直接書く（FOCAS）")
-        fit_to_screen(self, 760, 620)
+        fit_to_screen(self, 860, 480)
         v = QtWidgets.QVBoxLayout(self)
         try:
             self._programs = focas_ops.split_programs(self._nc, self._eob)
@@ -5192,11 +5212,10 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             self._split_err = ""
         names = "・".join(f"O{p['number']}" for p in self._programs) or "（読み取れません）"
         lead = QtWidgets.QLabel(
-            "<b>FOCAS</b>（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
-            "この画面は、作った測定プログラムを機械のメモリへ直接書きます。<br>"
-            "<b>① 機械につなぐ → ② 確認して書く の順に進めてください。</b>"
-            "書く前に機械のプログラム一覧ごと控え（バックアップ）を取り、書いたあと読み戻して確かめます。"
+            "上でつないで、下で確認して書きます。書く前に機械のプログラム一覧ごと控えを取り、書いたあと読み戻します。"
             "<b>起動（スタート）は機械側で押してください。</b>")
+        lead.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読み書きする FANUC の仕組みです。"
+                        "この画面は、作った測定プログラムを機械のメモリへ直接書きます。")
         lead.setWordWrap(True)
         lead.setTextFormat(QtCore.Qt.RichText)
         self.lbl_lead = lead
@@ -5211,48 +5230,37 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             lead.setVisible(False)
             self.lbl_programs.setVisible(False)
 
-        box = QtWidgets.QGroupBox("① 機械につなぐ")
-        bf = QtWidgets.QFormLayout(box)
+        from . import window_parts as WP
         self.e_host = QtWidgets.QLineEdit(str(settings.get("focas_host", "192.168.1.1")))
-        self.e_host.setPlaceholderText("機械の IP アドレス（例 192.168.1.1）")
+        self.e_host.setPlaceholderText("例 192.168.1.1")
         self.sp_port = QtWidgets.QSpinBox()
         self.sp_port.setRange(1, 65535)
         self.sp_port.setValue(int(settings.get("focas_port", 8193)))
-        row = QtWidgets.QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.e_host, 1)
-        row.addWidget(QtWidgets.QLabel("ポート番号"))
-        row.addWidget(self.sp_port)
-        bf.addRow("機械の IP アドレス", row)
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
         self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
+        self.cmb_unit.setMaximumWidth(160)
         self.cmb_unit.activated.connect(self._unit_chosen)
-        bf.addRow("号機（記録に残ります）", self.cmb_unit)
-        brow = QtWidgets.QHBoxLayout()
         self.b_connect = QtWidgets.QPushButton("つなぐ")
         self.b_connect.setObjectName("primary")
         self.b_connect.clicked.connect(self.connect_machine)
         self.b_disconnect = QtWidgets.QPushButton("切る")
         self.b_disconnect.clicked.connect(self.disconnect_machine)
-        self.lbl_state = QtWidgets.QLabel("つながっていません")
-        self.lbl_state.setWordWrap(True)
-        brow.addWidget(self.b_connect)
-        brow.addWidget(self.b_disconnect)
-        brow.addWidget(self.lbl_state, 1)
-        bf.addRow(hscroll_buttons(brow))
+        self.lbl_state = WP.StateLabel("つながっていません")
+        box = WP.connect_band("IP", self.e_host, "ポート", self.sp_port, self.b_connect, self.b_disconnect, None,
+                              self.lbl_state, extra=(("号機", self.cmb_unit),))        # 全部の窓で同じ「つなぐ帯」
         self.lbl_estop = QtWidgets.QLabel("")
         self.lbl_estop.setWordWrap(True)
         self.lbl_estop.setStyleSheet(
             "background:#fee2e2; color:#991b1b; font-weight:bold; padding:6px; border:1px solid #b91c1c;")
         self.lbl_estop.setVisible(False)
-        bf.addRow(self.lbl_estop)
         self.lbl_status = QtWidgets.QLabel("")
         self.lbl_status.setWordWrap(True)
-        bf.addRow(self.lbl_status)
         v.addWidget(box)
+        v.addWidget(self.lbl_estop)
+        v.addWidget(self.lbl_status)
 
-        box2 = QtWidgets.QGroupBox("② 確認して書く")
+        box2 = QtWidgets.QGroupBox("確認して書く")
         f2 = QtWidgets.QVBoxLayout(box2)
         self.lbl_backup = QtWidgets.QLabel("控え: まだ取っていません（つなぐと自動で取ります。機械は読むだけです）")
         self.lbl_backup.setWordWrap(True)
@@ -5269,7 +5277,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
                                   "（選んで確かめたものだけ。手で作ったものは出しません）")
         self.b_cleanup.clicked.connect(self.open_cleanup)
         self.b_cleanup.setVisible(self._wizard)
-        f2.addWidget(hscroll_buttons(self._row(self.b_write, self.b_cleanup)))
+        f2.addWidget(WP.btn_row(self.b_cleanup, self.b_write, stretch_left=True))      # 右に主ボタン
         self.txt_result = QtWidgets.QPlainTextEdit()
         self.txt_result.setReadOnly(True)
         self.txt_result.setPlaceholderText("書いた結果・読み戻しの照合がここに出ます")
@@ -5277,9 +5285,14 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         f2.addWidget(self.txt_result, 1)
         v.addWidget(box2, 1)
 
-        bbx = QtWidgets.QDialogButtonBox()
-        bbx.addButton("閉じる", QtWidgets.QDialogButtonBox.RejectRole)
-        bbx.rejected.connect(self.reject)
+        bbx = QtWidgets.QWidget()
+        _bh = QtWidgets.QHBoxLayout(bbx)
+        _bh.setContentsMargins(0, 0, 0, 0)
+        _b_close = QtWidgets.QPushButton("閉じる")
+        _b_close.setMinimumWidth(88)
+        _b_close.clicked.connect(self.reject)
+        _bh.addStretch(1)
+        _bh.addWidget(_b_close)
         v.addWidget(bbx)
         if self._wizard:                    # かんたん作成の中: 「送る」を先頭に出す（下に隠れて見つからなかった）・窓の「閉じる」は二重なので出さない
             v.removeWidget(box2)

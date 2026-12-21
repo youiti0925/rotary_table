@@ -133,15 +133,24 @@ def _trouble(s):
     return "・".join(bad)
 
 
+def point_total(c):
+    """1つの段で取る点の数。行って戻る並び（positioning）は 往復で ターゲット数×2。再現性（pendulum）は数え方が確かでないので None（棒を出さない）。"""
+    if c is None or getattr(c, "sequence", "") != "positioning":
+        return None
+    return 2 * int(c.targets)
+
+
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
-            launch=None, guard=False, events=None):
+            launch=None, guard=False, events=None, progress=None):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
     """
     saved = []
     t_done = None
+    note = progress or (lambda *a: None)          # 窓へ段の進みを知らせる口: note(段の番号, "start"|"points"|"done", 点数, 全部の点数 or None)
     for i, (c, title) in enumerate(zip(sections, titles)):
+        note(i, "start", 0, point_total(c))
         say(f"{title}: CARTO に条件を入れています")
         capture.set_targets(c)
         capture.set_tolerance(c)
@@ -156,7 +165,8 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
         try:
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c,
-                           launch=launch if i == 0 else None, events=events, started=guard)
+                           launch=launch if i == 0 else None, events=events, started=guard,
+                           on_count=lambda n, i=i, c=c: note(i, "points", n, point_total(c)))
         except CartoError as e:
             if e.kind != "machine" or DONE_TEXT not in (capture.status() or {}).get("state", ""):
                 capture.abort()                          # 起動待ちのまま残すと、次の開始が押せない
@@ -166,6 +176,7 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             capture.save(title)
             capture.release()
             saved.append(title)
+            note(i, "done", 0, None)
             say(f"{title}: 保存しました")
             if i + 1 < len(sections):
                 raise
@@ -174,6 +185,7 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         capture.save(title)
         capture.release()
         saved.append(title)
+        note(i, "done", 0, None)
         say(f"{title}: 保存しました")
         if got == "end" and i + 1 < len(sections):
             raise CartoError("short_program", "機械のプログラムが途中で終わりました")
@@ -202,7 +214,7 @@ def _table(capture):
         return None
 
 
-def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False):
+def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None):
     """launch: CARTO の準備（条件入れ・開始・解除）が終わったあとに機械を起動する関数 () -> (成功か, 一言)。
     失敗したら起動待ちには進まない（機械が起動していないので待っても来ない）。無ければ今までどおり人が押す。"""
     if i == 0 and launch is not None:
@@ -225,6 +237,8 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
 
     def on_tick(points):
         """測っているあいだ、2秒ごとに CARTO の表示（光線遮断・Data loss・失敗）を読み、出た段とその点を記録する（止めはしない）。"""
+        if on_count is not None:
+            on_count(points)
         now = time.monotonic()
         if now - last[0] < 2.0:
             return

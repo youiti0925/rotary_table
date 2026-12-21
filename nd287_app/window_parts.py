@@ -1,0 +1,369 @@
+"""窓の見た目の共通の部品（2026-12-21 設計「窓の見た目の設計し直し」2章・3章・7-1）。
+
+中の処理は持たない。窓の大きさ・欄の幅・下の帯・段の一覧・「いま」の帯・折りたたみ・右下の小さい画面だけ。
+色の意味は1つ: 緑＝済・つながっている／濃紺＝今・主ボタン／赤＝止まった・危ない操作／灰＝まだ。
+"""
+from __future__ import annotations
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+SIZE_S, SIZE_M, SIZE_L = 480, 780, 1040          # 窓の幅の3種類（小・中・大）
+MAX_H = 612                                      # 高さの上限（会社PC 150% の使える所 672 から）
+
+GREEN, NAVY, RED, GRAY = "#16a34a", "#1e3a8a", "#dc2626", "#94a3b8"
+SOFT_NAVY, SOFT_RED = "#e7ecf8", "#fde8e8"
+
+FIELD_W = {"num": 84, "short": 64, "pick": 120, "model": 190}      # 欄は中身の幅（伸ばさない）
+
+
+def fix_width(widget, kind="num"):
+    widget.setFixedWidth(FIELD_W[kind])
+    return widget
+
+
+def fit_size(dialog, want_w, want_h, margin=40):
+    """窓の大きさを、中身の見当と、その画面に入る大きさの小さい方にする（大きい画面ではそのまま）。"""
+    screen = dialog.screen() or QtWidgets.QApplication.primaryScreen()
+    avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 672)
+    w = max(360, min(int(want_w), avail.width() - margin))
+    h = max(280, min(int(want_h), MAX_H, avail.height() - margin))
+    dialog.resize(w, h)
+    return w, h
+
+
+def heading(text):
+    lab = QtWidgets.QLabel(text)
+    f = lab.font()
+    f.setBold(True)
+    f.setPointSizeF(max(f.pointSizeF(), 1) + 2)
+    lab.setFont(f)
+    return lab
+
+
+def pair(*items):
+    """「ラベル 欄」の組を1行に並べる（関係の深い2つは1行。欄は伸ばさない）。items: (ラベル文字 or None, ウィジェット)…"""
+    row = QtWidgets.QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    for label, w in items:
+        if label:
+            row.addWidget(QtWidgets.QLabel(label))
+        row.addWidget(w)
+    row.addStretch(1)
+    return row
+
+
+class Chip(QtWidgets.QLabel):
+    """右上の「● 18号機 つながっています」の札。state: ok(緑)／ng(赤)／none(灰)。"""
+
+    def __init__(self, text="", state="none"):
+        super().__init__()
+        self.setObjectName("wpChip")
+        self.set(text, state)
+
+    def set(self, text, state="none"):
+        color = {"ok": GREEN, "ng": RED}.get(state, GRAY)
+        self.setText(f'<span style="color:{color}">●</span> {text}')
+        self.setStyleSheet("#wpChip{border:1px solid #cbd5e1;border-radius:11px;padding:2px 10px;background:#ffffff;}")
+
+
+class FoldBox(QtWidgets.QWidget):
+    """ふだん変えない欄を折りたたむ。閉じている間は1行の要約だけ出す。"""
+
+    toggled = QtCore.Signal(bool)
+
+    def __init__(self, title, content: QtWidgets.QWidget):
+        super().__init__()
+        self._title = title
+        self.button = QtWidgets.QPushButton()
+        self.button.setFlat(True)
+        self.button.setCursor(QtCore.Qt.PointingHandCursor)
+        self.button.setStyleSheet(f"QPushButton{{color:{NAVY};font-weight:bold;text-align:left;border:none;padding:2px 0;}}")
+        self.summary = QtWidgets.QLabel("")
+        self.summary.setStyleSheet(f"color:{GRAY};")
+        self.summary.setWordWrap(True)
+        self.content = content
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        lay.addWidget(self.button)
+        lay.addWidget(self.summary)
+        lay.addWidget(content)
+        self.button.clicked.connect(lambda: self.set_open(not self.is_open()))
+        self.set_open(False)
+
+    def is_open(self):
+        return not self.content.isHidden()
+
+    def set_open(self, on):
+        self.content.setVisible(bool(on))
+        self.summary.setVisible(not on)
+        self.button.setText(("▾ " if on else "▸ ") + self._title + ("" if on else "（ふだんは変えない）"))
+        self.toggled.emit(bool(on))
+
+    def set_summary(self, text):
+        self.summary.setText(text)
+
+
+STAGE_STATES = ("wait", "now", "done", "fail")
+
+
+class StageList(QtWidgets.QWidget):
+    """進み具合: 段の一覧。済=緑の✓／今=濃紺（点数の棒つき）／失敗=赤／まだ=灰。
+    行の右端に、その段の操作ボタン（「送る…」など）を置ける（add_action）。"""
+
+    def __init__(self, stages):
+        super().__init__()
+        self.stages = list(stages)                 # [(key, 名前)]
+        self.rows = {}
+        grid = QtWidgets.QGridLayout(self)
+        grid.setContentsMargins(4, 2, 4, 2)
+        grid.setVerticalSpacing(3)
+        grid.setColumnStretch(1, 1)
+        for r, (key, name) in enumerate(self.stages):
+            mark = QtWidgets.QLabel()
+            mark.setFixedSize(20, 20)
+            mark.setAlignment(QtCore.Qt.AlignCenter)
+            title = QtWidgets.QLabel(name)
+            detail = QtWidgets.QLabel("")
+            bar = QtWidgets.QProgressBar()
+            bar.setTextVisible(False)
+            bar.setFixedHeight(6)
+            bar.hide()
+            box = QtWidgets.QVBoxLayout()
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(1)
+            box.addWidget(title)
+            box.addWidget(bar)
+            holder = QtWidgets.QWidget()
+            holder.setObjectName("stRow")
+            holder.setLayout(box)
+            grid.addWidget(mark, r, 0, QtCore.Qt.AlignVCenter)
+            grid.addWidget(holder, r, 1)
+            grid.addWidget(detail, r, 2)
+            self.rows[key] = dict(mark=mark, title=title, detail=detail, bar=bar, holder=holder, action=None, n=r + 1, state="wait", grid=grid, row=r, visible=True)
+        self.reset()
+
+    def show_only(self, keys):
+        """いま通る段だけ見せ、番号を振り直す。"""
+        n = 0
+        for key, _ in self.stages:
+            row = self.rows[key]
+            on = key in keys
+            row["visible"] = on
+            for w in (row["mark"], row["holder"], row["detail"], row["action"]):
+                if w is not None:
+                    w.setVisible(on)
+            if on:
+                n += 1
+                row["n"] = n
+                self.set_state(key, row["state"], row["detail"].text() if row["state"] in ("done", "fail") else "",
+                               row["bar"].value(), row["bar"].maximum() if not row["bar"].isHidden() else None)
+
+    def add_action(self, key, button):
+        row = self.rows[key]
+        row["grid"].addWidget(button, row["row"], 3)
+        row["action"] = button
+
+    def reset(self):
+        for key, _ in self.stages:
+            self.set_state(key, "wait")
+
+    def state_of(self, key):
+        return self.rows[key]["state"]
+
+    def set_state(self, key, state, detail="", done=0, total=None):
+        row = self.rows[key]
+        row["state"] = state
+        color = {"done": GREEN, "now": NAVY, "fail": RED}.get(state, GRAY)
+        glyph = {"done": "✓", "fail": "✕"}.get(state, str(row["n"]))
+        filled = state in ("done", "now", "fail")
+        row["mark"].setText(glyph)
+        row["mark"].setStyleSheet(
+            f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
+            f"border:1px solid {color};border-radius:10px;font-weight:bold;")
+        row["title"].setStyleSheet(f"color:{'#1f2933' if state != 'wait' else GRAY};font-weight:{'bold' if state == 'now' else 'normal'};")
+        text = detail or {"wait": "まだ", "now": "測っています" if total or done else "進めています", "done": "済", "fail": "止まりました"}[state]
+        row["detail"].setText(text)
+        row["detail"].setStyleSheet(f"color:{color};")
+        bg = SOFT_RED if state == "fail" else SOFT_NAVY if state == "now" else "transparent"
+        row["holder"].setStyleSheet(f"#stRow{{background:{bg};border-radius:3px;}}")
+        bar = row["bar"]
+        if state == "now" and total:
+            bar.setRange(0, int(total))
+            bar.setValue(min(int(done), int(total)))
+            bar.setStyleSheet(f"QProgressBar{{background:#dbe3f3;border:none;border-radius:3px;}}QProgressBar::chunk{{background:{NAVY};border-radius:3px;}}")
+            bar.show()
+            row["detail"].setText(f"{int(done)} / {int(total)} 点")
+        else:
+            bar.hide()
+
+    def current(self):
+        """今の段の key（無ければ None）。"""
+        for key, _ in self.stages:
+            if self.rows[key]["state"] in ("now", "fail"):
+                return key
+        return None
+
+
+class NowBand(QtWidgets.QLabel):
+    """「いま: …」の帯。濃紺＝今／赤＝止まった／緑＝全部済／灰＝まだ。"""
+
+    def __init__(self):
+        super().__init__("いま: まだ始めていません")
+        self.setObjectName("wpNow")
+        self.setWordWrap(True)
+        pt = QtWidgets.QApplication.font().pointSize()
+        self._pt = (pt if pt > 0 else 9) + 2              # 毎回 font() を読むと前の指定を足し込んで大きくなり続ける。最初に1回だけ決める
+        self.show_text("まだ始めていません", "idle")
+
+    def show_text(self, text, kind="now"):
+        bg = {"now": NAVY, "fail": RED, "done": GREEN}.get(kind, "#cbd5e1")
+        fg = "#ffffff" if kind != "idle" else "#334155"
+        head = {"fail": "", "done": ""}.get(kind, "いま: ")
+        self.setText(head + text)
+        self.setStyleSheet(f"#wpNow{{background:{bg};color:{fg};font-weight:bold;padding:6px 10px;border-radius:4px;font-size:{self._pt}pt;}}")
+        self.kind = kind
+
+
+def danger_button(text):
+    b = QtWidgets.QPushButton(text)
+    b.setStyleSheet(f"QPushButton{{color:{RED};border:1px solid {RED};background:#ffffff;padding:4px 12px;border-radius:4px;}}"
+                    f"QPushButton:disabled{{color:{GRAY};border-color:#cbd5e1;}}")
+    return b
+
+
+def primary_button(text):
+    b = QtWidgets.QPushButton(text)
+    b.setObjectName("primary")
+    b.setMinimumWidth(88)
+    return b
+
+
+def menu_button(text, items):
+    """「やり直し ▾」のような、ふだん使わない物をまとめるボタン。items: [(文字, 呼ぶ関数)]。メニューの項目を返す。"""
+    b = QtWidgets.QPushButton(text + " ▾")
+    b.setMinimumWidth(88)
+    menu = QtWidgets.QMenu(b)
+    actions = []
+    for label, fn in items:
+        act = menu.addAction(label)
+        act.triggered.connect(lambda _=False, f=fn: f())
+        actions.append(act)
+    b.setMenu(menu)
+    return b, actions
+
+
+class MiniPanel(QtWidgets.QWidget):
+    """CARTO が主役の間、画面の右下に出す小さい画面（340×207・案_6b）。段は丸の1列、今の段だけ棒と点数。
+    押せるのは「元の大きさ」と「中止」だけ。人が動かした場所は覚える（settings）。"""
+
+    restore = QtCore.Signal()
+    stop = QtCore.Signal()
+    reset = QtCore.Signal()
+
+    SIZE = (340, 207)
+
+    def __init__(self, stages, settings=None):
+        super().__init__(None, QtCore.Qt.Tool | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.FramelessWindowHint)
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating, True)            # 出てもCARTOの画面からフォーカスを奪わない
+        self.settings = settings if settings is not None else {}
+        self.keys = [k for k, _ in stages]
+        self.names = dict(stages)
+        self.setObjectName("wpMini")
+        self.setStyleSheet("#wpMini{background:#eef1f6;border:1px solid #94a3b8;}")
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(5)
+        self.hands = QtWidgets.QLabel("CARTOを動かしています。触らないでください")
+        self.hands.setStyleSheet(f"background:{RED};color:#ffffff;font-weight:bold;padding:3px 8px;border-radius:3px;")
+        self.head = QtWidgets.QLabel("")
+        self.head.setStyleSheet("font-weight:bold;")
+        self.dots = {}
+        dots = QtWidgets.QHBoxLayout()
+        dots.setSpacing(4)
+        for n, k in enumerate(self.keys, 1):
+            d = QtWidgets.QLabel(str(n))
+            d.setFixedSize(20, 20)
+            d.setAlignment(QtCore.Qt.AlignCenter)
+            self.dots[k] = d
+            dots.addWidget(d)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        self.bar_text = QtWidgets.QLabel("")
+        self.bar_text.setStyleSheet(f"color:{NAVY};")
+        barrow = QtWidgets.QHBoxLayout()
+        self.bar_name = QtWidgets.QLabel("")
+        barrow.addWidget(self.bar_name)
+        barrow.addWidget(self.bar, 1)
+        barrow.addWidget(self.bar_text)
+        self.now = NowBand()
+        self.b_reset = danger_button("リセット（機械を止める）")
+        self.b_restore = QtWidgets.QPushButton("元の大きさ")
+        self.b_stop = QtWidgets.QPushButton("中止")
+        btn = QtWidgets.QHBoxLayout()
+        btn.addWidget(self.b_reset)
+        btn.addStretch(1)
+        btn.addWidget(self.b_restore)
+        btn.addWidget(self.b_stop)
+        for w in (self.hands, self.head):
+            lay.addWidget(w)
+        lay.addLayout(dots)
+        lay.addLayout(barrow)
+        lay.addWidget(self.now)
+        lay.addLayout(btn)
+        self.b_restore.clicked.connect(self.restore)
+        self.b_stop.clicked.connect(self.stop)
+        self.b_reset.clicked.connect(self.reset)
+        self.resize(*self.SIZE)
+        self.setMinimumSize(*self.SIZE)
+        self.set_state({k: ("wait", "", 0, None) for k in self.keys}, "", "", "idle")
+
+    def set_state(self, states, head, now_text, now_kind):
+        """states: {key: (状態, 詳細, 点, 全部)}"""
+        cur = None
+        for k in self.keys:
+            st, _detail, _n, _tot = states.get(k, ("wait", "", 0, None))
+            color = {"done": GREEN, "now": NAVY, "fail": RED}.get(st, GRAY)
+            filled = st in ("done", "now", "fail")
+            self.dots[k].setText({"done": "✓", "fail": "✕"}.get(st, str(self.keys.index(k) + 1)))
+            self.dots[k].setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
+                                       f"border:1px solid {color};border-radius:10px;font-weight:bold;")
+            if st in ("now", "fail"):
+                cur = k
+        self.head.setText(head)
+        if cur is not None and states[cur][3] and states[cur][0] == "now":
+            _st, _d, n, tot = states[cur]
+            self.bar.setRange(0, int(tot))
+            self.bar.setValue(min(int(n), int(tot)))
+            self.bar.setStyleSheet(f"QProgressBar{{background:#dbe3f3;border:none;border-radius:3px;}}QProgressBar::chunk{{background:{NAVY};border-radius:3px;}}")
+            self.bar_name.setText(f"{self.keys.index(cur) + 1} {self.names[cur]}")
+            self.bar_text.setText(f"{int(n)} / {int(tot)} 点")
+            for w in (self.bar, self.bar_name, self.bar_text):
+                w.show()
+        else:
+            for w in (self.bar, self.bar_name, self.bar_text):
+                w.hide()
+        if now_text:
+            self.now.show_text(now_text, now_kind)
+
+    def set_hands_off(self, on):
+        self.hands.setVisible(bool(on))
+
+    # --- 置き場所: 右下を初めの場所にし、人が動かしたら覚える。CARTOの画面に重なるなら空いた隅へ（会社PCで見て決める） ---
+    def place(self):
+        saved = self.settings.get("carto_mini_pos")
+        screen = QtWidgets.QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 672)
+        if isinstance(saved, (list, tuple)) and len(saved) == 2:
+            x, y = int(saved[0]), int(saved[1])
+            if avail.adjusted(-20, -20, 20, 20).contains(QtCore.QPoint(x + 40, y + 40)):
+                self.move(x, y)
+                return
+        self.move(avail.right() - self.width() - 8, avail.bottom() - self.height() - 8)
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        if self.isVisible() and self.settings is not None:
+            self.settings["carto_mini_pos"] = [self.x(), self.y()]

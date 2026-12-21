@@ -979,13 +979,16 @@ class TestMainFieldsLocked(unittest.TestCase):
 
 
 class TestStartDoesEverything(unittest.TestCase):
-    def test_start_is_the_prominent_button_and_send_export_are_flat(self):
+    def test_start_is_the_one_primary_button(self):
+        """窓の見た目の決まり3: 濃紺の主ボタンは窓に1つ（「通し測定を始める」）。送る・取り込むは段の一覧の行の中。"""
         from PySide6 import QtWidgets
         from nd287_app.carto_dialog import CartoRunDialog
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         d = CartoRunDialog(None, {}, "RT-283,F", "18")
-        self.assertIn("bold", d.b_start.styleSheet())
-        self.assertTrue(d.b_send.isFlat() and d.b_export.isFlat())
+        self.assertEqual(d.b_start.objectName(), "primary")
+        self.assertEqual(d.b_start.text(), "通し測定を始める")
+        shown = [b.text() for b in d.findChildren(QtWidgets.QPushButton) if b.objectName() == "primary" and b.isVisibleTo(d)]
+        self.assertEqual(shown, ["通し測定を始める"])
         self.assertIn("プログラムを送る", d.b_start.toolTip())
         d.close()
 

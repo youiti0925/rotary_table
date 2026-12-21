@@ -11,6 +11,8 @@ from . import sent_cleanup_ui, sent_programs
 from . import carto_reset
 from . import serial_suffix as SS
 from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
+from .window_parts import (Chip, FoldBox, NowBand, StageList, danger_button, fit_size, fix_width, heading, menu_button,
+                           pair, primary_button)
 
 
 def send_message(result, number):
@@ -357,23 +359,14 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.setWindowTitle("CARTOで通し測定")
         self._stop = threading.Event()
         self._thread = None
-        form = QtWidgets.QFormLayout()
         self.e_model, self.e_machine = QtWidgets.QLineEdit(model), QtWidgets.QLineEdit(machine)
-        form.addRow("型式", self.e_model)
         self.suffix_sel = SS.Selection()
         self._suffix_user = False                 # 人が表で選んだら True（条件が変わっても勝手に選び直さない）
         self.suffix_args = None                   # 主画面の条件から末尾の素（motor・clamp）を返す関数（gui が付ける）
         self.b_suffix = QtWidgets.QPushButton("末尾…")
         self.b_suffix.setToolTip("機番の末尾（社内の表）を選びます。条件（傾斜・セミクロ/フルクロなど）から先に選んであります")
         self.b_suffix.clicked.connect(self.pick_suffix)
-        mrow = QtWidgets.QHBoxLayout()
-        mrow.setContentsMargins(0, 0, 0, 0)
-        self.e_machine.setMinimumWidth(60)          # 狭い列で数字の頭が欠けて見えた（117073 が 17073）
-        mrow.addWidget(self.e_machine, 1)
-        mrow.addWidget(self.b_suffix)
         self.lbl_suffix = QtWidgets.QLabel("")
-        form.addRow("機番", mrow)
-        form.addRow("", self.lbl_suffix)                  # 横に並べると列が広がり、150% の 1280 に収まらない
 
         def spin(value, low, high, decimals=0):
             w = QtWidgets.QDoubleSpinBox()
@@ -394,19 +387,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._from_main = False            # 主画面の条件を入れたら True（切り替えの既定で上書きしない）
         self.e_rpos = QtWidgets.QLineEdit()
         self.e_rpos.setPlaceholderText("空なら等分（例: -40, 0, 45, 90, 130）")
-        for label, w in (("ホイールの刻み [°]", self.s_wheel), ("ウォームの範囲 [°]", self.s_span),
-                         ("ウォームの分割数", self.s_div), ("再現性の位置の数", self.s_points),
-                         ("再現性の回数", self.s_runs), ("再現性の位置 [°]", self.e_rpos), ("回す軸", self.e_axis), ("プログラム番号", self.s_number)):
-            form.addRow(label, w)
         self.c_kind = QtWidgets.QComboBox()
         self.c_kind.addItems(["回転", "傾斜"])
-        form.insertRow(2, "回転／傾斜", self.c_kind)
         self.c_loop = QtWidgets.QComboBox()
         self.c_loop.addItems(["指定なし", "フルクロ", "セミクロ"])
-        form.insertRow(3, "フルクロ／セミクロ", self.c_loop)
         self.s_start, self.s_end = spin(-110, -360, 360, 3), spin(110, -360, 360, 3)
-        form.insertRow(4, "傾斜の開始角度 [°]", self.s_start)
-        form.insertRow(5, "傾斜の終了角度 [°]", self.s_end)
         self.s_start.setEnabled(False)
         self.s_end.setEnabled(False)
         low, high = carto_nc.CARTO_MEASURE_FEED_RANGE
@@ -418,23 +403,18 @@ class CartoRunDialog(QtWidgets.QDialog):
             self._feed_raised = True
         settings["carto_feed_600_applied"] = True
         self.s_feed = spin(carto_nc.measure_feed_value(settings.get("carto_measure_feed")), low, high)
-        form.addRow("傾斜の測定中の送り [°/分]", self.s_feed)
         self.s_feed.setEnabled(False)
         self.s_feed.valueChanged.connect(lambda v: self.settings.__setitem__("carto_measure_feed", float(v)))
         low, high = carto_nc.CARTO_SETTLE_RANGE
         self.s_settle = spin(carto_nc.settle_value(settings.get("carto_settle")), low, high, 2)
-        form.addRow("CARTOの安定時間（読み取り） [秒]", self.s_settle)
         self.s_settle.valueChanged.connect(lambda v: self.settings.__setitem__("carto_settle", float(v)))
         low, high = carto_nc.CARTO_MARGIN_RANGE
         self.s_margin = spin(carto_nc.margin_value(settings.get("carto_settle_margin")), low, high, 1)
-        form.addRow("測定点の余裕（停止＝安定時間＋これ） [秒]", self.s_margin)
         self.s_margin.valueChanged.connect(lambda v: self.settings.__setitem__("carto_settle_margin", float(v)))
         low, high = carto_nc.SWITCH_DWELL_RANGE
         self.s_switch = spin(carto_nc.switch_dwell_value(settings.get("carto_switch_dwell")), low, high)
-        form.addRow("区切りの切り替えの待ち [秒]", self.s_switch)
         self.s_switch.valueChanged.connect(lambda v: self.settings.__setitem__("carto_switch_dwell", float(v)))
         self.s_jog_wait = spin(float(settings.get("carto_jog_wait") or 300.0), 30, 900)
-        form.addRow("ジョグで XR20 を合わせる待ち [秒]", self.s_jog_wait)
         self.s_jog_wait.valueChanged.connect(lambda v: self.settings.__setitem__("carto_jog_wait", float(v)))
         if self._feed_raised:
             QtCore.QTimer.singleShot(0, lambda: self.said.emit(
@@ -445,22 +425,18 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.c_loop.currentTextChanged.connect(self._loop_changed)
         self.c_from = QtWidgets.QComboBox()
         self.c_from.addItems(["ホイールから（全部）", "ウォームから", "再現性だけ"])
-        form.addRow("どこから測るか", self.c_from)
-        self.x_read = QtWidgets.QCheckBox("ウォームだけを、画面の角度を読んで測る（0.002°刻みなど）")
-        form.addRow("", self.x_read)
-        self.x_launch = QtWidgets.QCheckBox(
-            "CARTOの準備が終わったら、アプリがプログラムを呼び出して起動する（機械はメモリ運転・非常停止なし）")
-        self.x_launch.setToolTip("チェックが無いときは、今までどおり人が機械の起動ボタンを押します")
-        form.addRow("", self.x_launch)
+        self.x_read = QtWidgets.QCheckBox("ウォームだけ、画面の角度を読んで測る（0.002°刻みなど）")
+        self.x_launch = QtWidgets.QCheckBox("CARTOの準備後、アプリが機械を起動する")
+        self.x_launch.setToolTip("機械はメモリ運転・非常停止なし。チェックが無いときは、今までどおり人が機械の起動ボタンを押します")
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
-        self.b_send = QtWidgets.QPushButton("① プログラムを機械へ送る…")
-        self.b_start = QtWidgets.QPushButton("② 通し測定を始める")
+        self.b_send = QtWidgets.QPushButton("送る…")
+        self.b_start = primary_button("通し測定を始める")
         self.b_stop = QtWidgets.QPushButton("中止")
         self.b_stop.setEnabled(False)
-        self.b_export = QtWidgets.QPushButton("③ 書き出して取り込む")
-        self.b_reset = QtWidgets.QPushButton("リセット（機械を止める）")
-        self.b_reset.setToolTip("機械をリセットして止めます（動いている途中でも押せます）。0°へ戻すのは下の「やり直し」のボタンです")
+        self.b_export = QtWidgets.QPushButton("取り込む")
+        self.b_reset = danger_button("リセット（機械を止める）")
+        self.b_reset.setToolTip("機械をリセットして止めます（動いている途中でも押せます）。0°へ戻すのは「やり直し」です")
         self.b_retry_step = QtWidgets.QPushButton("やり直し: 失敗した段だけ")
         self.b_retry_all = QtWidgets.QPushButton("やり直し: 最初から")
         self.b_retry_ng = QtWidgets.QPushButton("やり直し: 規格外の段だけ（1回）")
@@ -468,44 +444,25 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.only, self.judge, self._ng_done = None, None, set()       # judge: () -> 規格外だった段の名前の一覧（"ホイール" "ウォーム" "再現性"）／判定できなければ None
         for b in (self.b_retry_step, self.b_retry_all):
             b.setToolTip("リセット → 0°へ戻す → 測定プログラムを送り直し → 光合わせ → 測り直し、までアプリがします")
+        self.b_pick = QtWidgets.QPushButton("CARTOの一覧から選んで取り込む")
+        self.b_pick.setToolTip("手で撮った測定など、題名が違うものを CARTO の一覧から選んで書き出して取り込みます")
+        self.b_check = QtWidgets.QPushButton("このPCのCARTOを確かめる")
+        self.b_check.setToolTip("このPCのCARTOの画面を、アプリが操作できるか確かめます")
+        self.b_start.setToolTip("これ1つで全部します: プログラムを送る→つなぐ→（機械が0°でなければ止まって知らせます）→0°でリファレンス→起動→XR20を光に合わせる→ホイール→ウォーム→再現→保存→書き出して取り込む")
+        self.b_send.setToolTip("プログラムだけを個別に送りたいとき用です（「通し測定を始める」でも自動で送ります）")
+        self.b_export.setToolTip("取り込みだけを個別にやりたいとき用です（通し測定の最後でも自動でします）")
+        self.b_check.clicked.connect(self.check_pc)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(70)
-        row = QtWidgets.QHBoxLayout()
-        for b in (self.b_send, self.b_start, self.b_stop, self.b_reset):
-            row.addWidget(b)
-        row_retry = QtWidgets.QHBoxLayout()
-        row_retry.addWidget(self.b_retry_step)
-        row_retry.addWidget(self.b_retry_all)
-        row_retry.addWidget(self.b_retry_ng)
-        row2 = QtWidgets.QHBoxLayout()
-        row2.addWidget(self.b_export)
-        self.b_pick = QtWidgets.QPushButton("CARTOの一覧から選んで取り込む")
-        self.b_pick.setToolTip("手で撮った測定など、題名が違うものを CARTO の一覧から選んで書き出して取り込みます")
-        row2.addWidget(self.b_pick)
-        self.b_check = QtWidgets.QPushButton("このPCのCARTOで操作できるか確かめる")
-        self.b_start.setStyleSheet("QPushButton { font-weight: bold; padding: 6px 14px; }")
-        self.b_start.setToolTip("これ1つで全部します: プログラムを送る→つなぐ→（機械が0°でなければ止まって知らせます）→0°でリファレンス→起動→XR20を光に合わせる→ホイール→ウォーム→再現→保存→書き出して取り込む")
-        for b, tip in ((self.b_send, "プログラムだけを個別に送りたいとき用です（②でも自動で送ります）"),
-                       (self.b_export, "取り込みだけを個別にやりたいとき用です（②の最後でも自動でします）")):
-            b.setFlat(True)
-            b.setToolTip(tip)
-        row2.addWidget(self.b_check)
-        self.b_check.clicked.connect(self.check_pc)
         self.lbl_hands_off = QtWidgets.QLabel(HANDS_OFF_TEXT)
         self.lbl_hands_off.setObjectName("handsOff")
         self.lbl_hands_off.setWordWrap(True)
         self.lbl_hands_off.setAlignment(QtCore.Qt.AlignCenter)
-        self.lbl_hands_off.setStyleSheet("#handsOff{background:#c62828;color:white;font-weight:bold;font-size:%dpt;padding:10px;border-radius:6px;}"
-                                         % (self.font().pointSize() + 6 if self.font().pointSize() > 0 else 14))
+        self.lbl_hands_off.setStyleSheet("#handsOff{background:#c62828;color:white;font-weight:bold;font-size:%dpt;padding:6px;border-radius:6px;}"
+                                         % (self.font().pointSize() + 2 if self.font().pointSize() > 0 else 10))
         self.lbl_hands_off.hide()
-        box = QtWidgets.QVBoxLayout(self)
-        box.addWidget(self.lbl_hands_off)
-        box.addLayout(self._two_columns(form))
-        box.addLayout(row)
-        box.addLayout(row_retry)
-        box.addLayout(row2)
-        box.addWidget(self.log)
+        self._build_layout()
         self.b_send.clicked.connect(self.send)
         self.b_start.clicked.connect(self.start)
         self.b_stop.clicked.connect(self._stop.set)
@@ -523,7 +480,265 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.alert.connect(self._on_alert)
         self.said.connect(self.log.appendPlainText)
         self.said.connect(self._show_if_start)
+        self.said.connect(self._say_boundary)
+        self.stage.connect(self._on_stage)
+        self.failed.connect(self._on_failed)
+        self.link.connect(self.chip.set)
         self.done.connect(lambda: self._busy(False))
+        self._wire_header()
+        self._refresh_header()
+
+    # --- 見た目（設計 窓の見た目の設計し直し 2・3章。中の処理は変えない） ---------------------------------
+    STAGES = (("send", "プログラムを機械へ送る"), ("ref", "0°でリファレンス"), ("align", "開始角へ動かし、XR20を合わせる"),
+              ("wheel", "ホイール（分割）"), ("worm", "ウォーム"), ("repeat", "再現性"), ("import", "書き出して取り込む"))
+    NOW_TEXT = {"send": "測定プログラムを機械へ送っています", "ref": "0° でリファレンスを取っています",
+                "align": "開始角へ動かし、XR20 を光に合わせています（機械が動きます）",
+                "wheel": "ホイールを測っています（機械が動きます）", "worm": "ウォームを測っています（機械が動きます）",
+                "repeat": "再現性を測っています（機械が動きます）", "import": "CARTO から書き出して、アプリへ取り込んでいます"}
+
+    def _build_layout(self):
+        field = lambda w, kind="num": fix_width(w, kind)
+        # 上の1行: 題（型式・機番＋末尾）・条件の要約・つながりの札
+        self.lbl_title = heading("")
+        self.lbl_cond = QtWidgets.QLabel("")
+        self.lbl_cond.setStyleSheet("color:#64748b;")
+        self.chip = Chip(self._chip_text(""), "none")
+        top = QtWidgets.QHBoxLayout()
+        top.addWidget(self.lbl_title)
+        top.addWidget(self.lbl_cond, 1)
+        top.addWidget(self.chip)
+        # 左: 製品・測る範囲・機械・折りたたみ
+        g_product = QtWidgets.QGroupBox("製品")
+        f1 = QtWidgets.QFormLayout(g_product)
+        field(self.e_model, "model")
+        mrow = pair((None, field(self.e_machine)), (None, self.b_suffix), (None, self.lbl_suffix))
+        f1.addRow("型式", self.e_model)
+        f1.addRow("機番", mrow)
+        f1.addRow("種類", pair((None, field(self.c_kind, "short")), (None, field(self.c_loop, "pick"))))
+        g_range = QtWidgets.QGroupBox("測る範囲")
+        f2 = QtWidgets.QFormLayout(g_range)
+        f2.addRow("傾斜の角度 [°]", pair((None, field(self.s_start)), ("〜", field(self.s_end))))
+        f2.addRow("ホイールの刻み [°]", pair((None, field(self.s_wheel))))
+        f2.addRow("ウォーム", pair(("範囲 [°]", field(self.s_span)), ("分割", field(self.s_div, "short"))))
+        f2.addRow("再現性", pair(("位置の数", field(self.s_points, "short")), ("回数", field(self.s_runs, "short"))))
+        f2.addRow("再現性の位置 [°]", self.e_rpos)
+        g_machine = QtWidgets.QGroupBox("機械")
+        f3 = QtWidgets.QFormLayout(g_machine)
+        f3.addRow("回す軸", pair((None, field(self.e_axis, "short")), ("プログラム番号", field(self.s_number))))
+        f3.addRow("測定中の送り [°/分]", pair((None, field(self.s_feed))))
+        f3.addRow("どこから測るか", pair((None, field(self.c_from, "model"))))
+        f3.addRow("", self.x_launch)
+        inner = QtWidgets.QWidget()
+        f4 = QtWidgets.QFormLayout(inner)
+        f4.setContentsMargins(0, 0, 0, 0)
+        f4.addRow("CARTOの安定時間 [秒]", pair((None, field(self.s_settle)), ("測定点の余裕 [秒]", field(self.s_margin))))
+        f4.addRow("切り替えの待ち [秒]", pair((None, field(self.s_switch)), ("ジョグの待ち [秒]", field(self.s_jog_wait))))
+        f4.addRow("", self.x_read)
+        for f in (f1, f2, f3, f4):
+            f.setVerticalSpacing(3)                    # 縦を詰める（折りたたみを開いても 612 に入れる）
+            f.setContentsMargins(8, 4, 8, 2) if f is not f4 else None
+        self.fold = FoldBox("待ち時間・測り方", inner)
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(2)
+        for w in (g_product, g_range, g_machine, self.fold):
+            left.addWidget(w)
+        left.addStretch(1)
+        # 右: 進み具合（段の一覧）・いまの帯・止まった時の2ボタン・記録
+        self.stages = StageList(self.STAGES)
+        self.stages.add_action("send", self.b_send)
+        self.stages.add_action("import", self.b_export)
+        self.now_band = NowBand()
+        self.b_fail_step = primary_button("失敗した段だけやり直す")
+        self.b_fail_all = QtWidgets.QPushButton("最初から")
+        self.b_fail_step.clicked.connect(self.b_retry_step.click)
+        self.b_fail_all.clicked.connect(self.b_retry_all.click)
+        self.fail_row = QtWidgets.QWidget()
+        fr = QtWidgets.QHBoxLayout(self.fail_row)
+        fr.setContentsMargins(0, 0, 0, 0)
+        fr.addWidget(self.b_fail_step)
+        fr.addWidget(self.b_fail_all)
+        fr.addStretch(1)
+        self.fail_row.hide()
+        g_prog = QtWidgets.QGroupBox("進み具合")
+        pv = QtWidgets.QVBoxLayout(g_prog)
+        pv.addWidget(self.stages)
+        pv.addWidget(self.now_band)
+        pv.addWidget(self.fail_row)
+        pv.addWidget(QtWidgets.QLabel("記録"))
+        pv.addWidget(self.log, 1)
+        body = QtWidgets.QHBoxLayout()
+        body.addLayout(left, 0)
+        body.addWidget(g_prog, 1)
+        # 下の帯: 左=危ない操作／中=ふだん使わない物は ▾／右=中止と主ボタン
+        for b in (self.b_retry_step, self.b_retry_all, self.b_retry_ng, self.b_pick):
+            b.hide()                                  # 本体は隠しておき、下の ▾ のメニューと止まった時の帯から押す（試験・他の窓からは今までどおり click() できる）
+            b.setParent(self)
+        self.b_retry_menu, acts = menu_button("やり直し", [("失敗した段だけ", self.b_retry_step.click), ("最初から", self.b_retry_all.click),
+                                                       ("規格外の段だけ（1回）", self.b_retry_ng.click)])
+        self.b_import_menu, acts2 = menu_button("取り込み", [("CARTOの一覧から選んで取り込む", self.b_pick.click)])
+        self._menu_actions = [(self.b_retry_step, acts[0]), (self.b_retry_all, acts[1]), (self.b_retry_ng, acts[2]), (self.b_pick, acts2[0])]
+        bottom = QtWidgets.QHBoxLayout()
+        bottom.addWidget(self.b_reset)
+        bottom.addStretch(1)
+        for b in (self.b_retry_menu, self.b_import_menu, self.b_check, self.b_stop, self.b_start):
+            bottom.addWidget(b)
+        line = QtWidgets.QFrame()
+        line.setFrameShape(QtWidgets.QFrame.HLine)
+        line.setStyleSheet("color:#cbd5e1;")
+        box = QtWidgets.QVBoxLayout(self)
+        box.addWidget(self.lbl_hands_off)
+        box.addLayout(top)
+        box.addLayout(body, 1)
+        box.addWidget(line)
+        box.addLayout(bottom)
+        self.fold.toggled.connect(self._fold_toggled)
+        self.stages.set_state("send", "wait")
+        self._mini = None
+        self._want_mini = False
+        self._mini_was_shown = False
+        self._mini_pref = True                          # 測っている間は右下の小さい画面へ（「元の大きさ」で戻せる）
+        self.fit_size = lambda: fit_size(self, 820, 579)
+        self.fit_size()
+
+    def _chip_text(self, tail):
+        host = str(self.settings.get("focas_host") or "").strip()
+        unit = (self.settings.get("focas_unit_by_host") or {}).get(host)
+        base = f"{unit}号機 {host}" if unit and host else host or "機械が決まっていません"
+        return f"{base} {tail}".strip()
+
+    def _fold_toggled(self, on):
+        """開くと左の列が長くなる。窓の高さは上限(612)まで。"""
+        want = 640 if on else 579
+        fit_size(self, 820, want)
+
+    def _wire_header(self):
+        for w in (self.e_model, self.e_machine, self.e_axis):
+            w.textChanged.connect(self._refresh_header)
+        for w in (self.c_kind, self.c_loop):
+            w.currentTextChanged.connect(self._refresh_header)
+        for w in (self.s_start, self.s_end, self.s_wheel, self.s_number, self.s_settle, self.s_margin, self.s_switch, self.s_jog_wait):
+            w.valueChanged.connect(self._refresh_header)
+        self.c_from.currentIndexChanged.connect(self._refresh_header)
+
+    def _refresh_header(self, *_):
+        """上の題・条件の要約・折りたたみの要約・段の一覧に出す段（回転・フルクロはウォーム無し）を、いまの入力に合わせる。"""
+        machine = self.e_machine.text().strip()
+        try:
+            tail = self.current_suffix()
+        except Exception:
+            tail = ""
+        if machine and tail and not machine.upper().endswith(tail):
+            machine += tail
+        self.lbl_title.setText(f"{self.e_model.text().strip() or '型式未入力'}　{machine or '機番未入力'}")
+        kind, loop = self.c_kind.currentText(), self.c_loop.currentText()
+        parts = [kind + ("" if loop == "指定なし" else "・" + loop)]
+        if self._tilt():
+            parts.append(f"{self.s_start.value():g}〜{self.s_end.value():g}°")
+        parts += [f"{self.s_wheel.value():g}°刻み", f"軸 {self.e_axis.text().strip() or '?'}", f"O{int(self.s_number.value())}"]
+        self.lbl_cond.setText("　".join(parts))
+        self.fold.set_summary(f"安定{self.s_settle.value():g}秒・余裕{self.s_margin.value():g}秒・切り替え{self.s_switch.value():g}秒・"
+                              f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から")
+        self._sync_stage_rows()
+
+    def _sync_stage_rows(self):
+        """いまの条件で実際に通る段だけ見せて、番号を振り直す（回転は ①②③ が無い／フルクロの傾斜はウォームが無い）。"""
+        names = {0: "wheel", 1: "worm", 2: "repeat"}
+        keys = [names[i] for i, _ in self.kinds()] + ["import"]
+        if self._tilt():
+            keys = ["send", "ref", "align"] + keys
+        self.stages.show_only(keys)
+
+    # 窓の外（流れ）から段の進みを受ける。裏の糸から出すので Signal を通す
+    stage = QtCore.Signal(str, str, int, int)          # 段の key, "now"|"points"|"done", 点数, 全部の点数（無ければ -1）
+    failed = QtCore.Signal(str)
+    link = QtCore.Signal(str, str)
+
+    def _on_stage(self, key, event, n, total):
+        total = None if total is None or total < 0 else total
+        if key in ("wheel", "worm", "repeat"):                       # 測り始めたら、準備の段は済
+            for k in ("send", "ref", "align"):
+                if self.stages.state_of(k) in ("now", "wait") and self.stages.rows[k]["visible"]:
+                    self.stages.set_state(k, "done")
+        self.fail_row.hide()
+        if event == "done":
+            self.stages.set_state(key, "done")
+            self.now_band.show_text("次の段へ進んでいます" if key != "import" else "全部済みました。元の画面で結果を見てください",
+                                    "now" if key != "import" else "done")
+        else:
+            self.stages.set_state(key, "now", done=n, total=total)
+            self.now_band.show_text(self.NOW_TEXT.get(key, "測っています"), "now")
+        self._push_mini()
+
+    def _say_boundary(self, text):
+        """リファレンスを取り終えた所から「開始角へ動かし…」の段（align_single の中の言葉。ここだけ文から見分ける）。"""
+        if self.stages.state_of("ref") == "now" and "リファレンスを取りました" in text:
+            self._on_stage("ref", "done", 0, -1)
+            self._on_stage("align", "now", 0, -1)
+
+    def _on_failed(self, text):
+        key = self.stages.current()
+        if key is not None:
+            self.stages.set_state(key, "fail", detail="止まりました")
+        self.now_band.show_text(f"止まりました: {text}", "fail")
+        self.fail_row.show()
+        self._leave_mini()                                              # 止まったら元の大きさへ戻し、次に押す物を見せる
+        self._push_mini()
+
+    def _stage_reset(self, retry, first):
+        """始める時の段の初期化。最初から＝全部まだ／途中から＝済んだ段は済のまま。"""
+        self.stages.reset()
+        self.fail_row.hide()
+        names = ("wheel", "worm", "repeat")
+        if first and retry != "all":
+            for i, _ in self.kinds():
+                if i < first:
+                    self.stages.set_state(names[i], "done", detail="済（前に測りました）")
+        self.now_band.show_text("始めています", "now")
+
+    def _stage_key(self, idx):
+        return ("wheel", "worm", "repeat")[idx]
+
+    # --- 右下の小さい画面（CARTO を動かしている間。設計 7-1） ---
+    def _mini_panel(self):
+        if self._mini is None:
+            from .window_parts import MiniPanel
+            self._mini = MiniPanel([(k, n) for k, n in self.STAGES], self.settings)
+            self._mini.restore.connect(self._mini_restore)
+            self._mini.stop.connect(self._stop.set)
+            self._mini.reset.connect(self.b_reset.click)
+        return self._mini
+
+    def _enter_mini(self):
+        if not self._mini_pref or self.settings.get("carto_mini") is False:
+            return
+        mini = self._mini_panel()
+        self._push_mini()
+        mini.set_hands_off(True)
+        mini.place()
+        mini.show()
+        self.hide()
+
+    def _leave_mini(self):
+        if self._mini is not None and self._mini.isVisible():
+            self._mini.hide()
+            self.show()
+            self.raise_()
+
+    def _mini_restore(self):
+        self._mini_pref = False                                         # この測定の間は元の大きさのまま
+        self._leave_mini()
+
+    def _push_mini(self):
+        if self._mini is None:
+            return
+        rows = self.stages.rows
+        states = {}
+        for key, _ in self.STAGES:
+            r = rows[key]
+            total = r["bar"].maximum() if not r["bar"].isHidden() else None
+            states[key] = (r["state"], "", r["bar"].value() if total else 0, total)
+        self._mini.set_state({k: v for k, v in states.items() if rows[k]["visible"]} | {k: ("wait", "", 0, None) for k in states if not rows[k]["visible"]},
+                             self.lbl_title.text(), self.now_band.text().removeprefix("いま: "), self.now_band.kind)
 
     def _show_if_start(self, text):
         """起動してほしい時だけ前に出る。ずっと最前面だと CARTO のボタンを隠し、ほかの窓も押せなくなる（2026-12-18 実機）。"""
@@ -535,28 +750,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         """切替の後: 回転／傾斜とフルクロ／セミクロを、その段にする（選ぶだけ。何も送らない）。"""
         self.c_kind.setCurrentText("傾斜" if tilt else "回転")
         self.c_loop.setCurrentText(loop_text)
-
-    @staticmethod
-    def _two_columns(form):
-        """縦に長い入力欄の列を、左右2列に並べ直す（会社PC 150% の使える所 1280×672 に収める。2026-12-21）。"""
-        rows = []
-        for _ in range(form.rowCount()):
-            r = form.takeRow(0)
-            fld = None
-            if r.fieldItem is not None:
-                fld = r.fieldItem.widget() or r.fieldItem.layout()      # 機番の行は、入力欄＋末尾ボタン＋表示の横並び（layout）。widget だけ見ると消えて、末尾ボタンが出なかった
-            rows.append((r.labelItem.widget() if r.labelItem else None, fld))
-        cols = 3 if len(rows) > 14 else 2           # 欄が増えたら3列（縦が 672 を超えないように）
-        per = -(-len(rows) // cols)
-        forms = [QtWidgets.QFormLayout() for _ in range(cols)]
-        for k, (label, field) in enumerate(rows):
-            forms[k // per].addRow(label, field)
-        out = QtWidgets.QHBoxLayout()
-        for n, f in enumerate(forms):
-            if n:
-                out.addSpacing(16)
-            out.addLayout(f)
-        return out
 
     # --- 前回の条件を覚える（入れ替え・起動し直しのたびに入れ直さない。2026-12-21 ゆうさん「測定条件入れてるのにまたCARTOで入れるの？」） ---
     _SPINS = ("s_start", "s_end", "s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number")
@@ -805,20 +998,40 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_retry_step.setEnabled(not on)
         self.b_retry_all.setEnabled(not on)
         self.b_retry_ng.setEnabled(not on)
+        for b, act in getattr(self, "_menu_actions", ()):
+            act.setEnabled(not on)
+        self.b_retry_menu.setEnabled(not on)
+        self.b_import_menu.setEnabled(not on)
+        self.b_fail_step.setEnabled(not on)
+        self.b_fail_all.setEnabled(not on)
         if not on:
             self.lbl_hands_off.hide()
+            if self._mini is not None:
+                self._mini.hide()
+            if self.isHidden() and self._mini_was_shown:
+                self.show()
+                self.raise_()
+            self._mini_pref = True
+            self._mini_was_shown = False
 
     def _run(self, work, hands_off=False):
         self._stop.clear()
         self._busy(True)
         self.lbl_hands_off.setVisible(bool(hands_off))    # アプリが CARTO を動かす間は、触らないよう大きく出す
+        mini, self._want_mini = self._want_mini, False
+        if hands_off and mini:
+            self._mini_was_shown = self._mini_pref and self.isVisible()
+            if self._mini_was_shown:
+                self._enter_mini()                        # 右下の小さい画面へ（CARTO の画面を隠さない）
 
         def body():
             try:
                 work()
             except Exception as e:                # 画面に理由を出す（黙って止まらない）
                 self.said.emit(f"止まりました: {e}")
+                self.failed.emit(str(e))
             finally:
+                self.link.emit(self._chip_text(""), "none")
                 self.done.emit()
 
         self._thread = threading.Thread(target=body, daemon=True)
@@ -827,6 +1040,7 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _connect(self):
         client = focas_client.make_client(self.settings)
         client.start()
+        self.link.emit(self._chip_text("つながっています"), "ok")
         client.call("connect", {"host": self.settings.get("focas_host"),
                                 "port": int(self.settings.get("focas_port", 8193) or 8193),
                                 "families": dict(self.settings.get("focas_families") or {})})
@@ -1047,6 +1261,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.exported.emit([str(path)])
             carto_app.close_all(say=self.said.emit)
 
+        self._want_mini = True                            # 通しの本体だけ、右下の小さい画面へ（リセット・確かめ等の短い操作では出さない）
         self._run(work, hands_off=True)
 
     def start(self, checked=False, retry=None):
@@ -1090,6 +1305,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         if second and not launch_on:
             self.said.emit("傾斜は、アプリが機械を起動する設定（起動のチェック）で使います")
             return
+        self._stage_reset(retry, first)
+        names_all = [self._stage_key(i) for i, _ in self.kinds() if i >= first and (self.only is None or i in self.only)]
+        names_now = {"v": names_all}                                  # いま測っている区切りの段の名前（自動の測り直しで残りだけになる）
+
+        def progress(i, event, n, total):                              # 流れ（carto_flow.run_all）から窓へ: どの段が始まった・済んだ・何点目
+            self.stage.emit(names_now["v"][i], "now" if event == "start" else event, n, -1 if total is None else int(total))
+
         self.said.emit("始めます。" + ("機械の起動はアプリがします" if launch_on else "機械の起動は、合図が出てから押してください"))
         axis0 = self.e_axis.text().strip().upper()[:1]
         measure_data = self.program()[0] if second else None          # 0° 戻しで上書きされたとき送り直す測定プログラム（画面の値はここで読む）
@@ -1123,6 +1345,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
                 if second:
+                    self.stage.emit("send", "now", 0, -1)
                     if not retry:                 # ② 1つで済ませる: まず測定プログラムを機械へ送る（同じ番号は控えを取って自動で入れ替え）
                         say("測定プログラムを機械へ送ります")
                         ok, msg = send_measure()
@@ -1131,13 +1354,17 @@ class CartoRunDialog(QtWidgets.QDialog):
                             raise carto_run.CartoError("send", "測定プログラムを送れませんでした: " + msg)
                     cap0 = self._capture(settle)
                     try:
+                        if not retry:
+                            self.stage.emit("send", "done", 0, -1)
                         if retry:           # リセット → 0° 戻し → 送り直し → XR20 を 0° の光へ（失敗が起きた直後の状態から）
                             ok, why = carto_reset.recover(client, axis0, number, say, send0, send_measure)
                             if not ok:
                                 raise carto_run.CartoError("machine", why)
+                            self.stage.emit("send", "done", 0, -1)
                             self._xr20_to_zero(cap0, say)
                         else:               # 0° でなければ、リセット → 0° 戻し → 測定プログラムの送り直し
                             carto_reset.require_zero(client, axis0, say)      # 普通に始める時は、リセットも 0° 戻しもしない（0° でなければ止まって知らせる）
+                        self.stage.emit("ref", "now", 0, -1)
                         align_single(client, cap0, number, sections[0].first, say,
                                        axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt",
                                        jog_wait=float(self.settings.get("carto_jog_wait") or 300.0),
@@ -1147,7 +1374,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
                                    launch=(None if second else launcher(client, number, paused)) if launch_on else None,
-                                   guard=bool(second), events=events)
+                                   guard=bool(second), events=events, progress=progress)
 
             tries = 0
             try:
@@ -1167,6 +1394,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                         cur_retry, cur_sections, cur_titles = True, sections[len(saved):], titles[len(saved):]
                         if not cur_sections:
                             raise
+                        names_now["v"] = names_all[len(saved):]
                         order0 = [i for i, _ in self.kinds() if i >= first]
                         nk = order0[min(len(saved), len(order0) - 1)]
                         if nk in progs:
@@ -1187,7 +1415,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                         self.said.emit(f"測定点の余裕を {nxt:g} 秒に戻しました。①で送り直してから測り直してください")
                 order = [i for i, _ in self.kinds() if i >= first]
                 self.resume_at.emit(order[min(len(saved), len(order) - 1)])
-                self.said.emit("原因を直してから「やり直し: 失敗した段だけ」か「やり直し: 最初から」を押してください"
+                self.said.emit("原因を直してから、「失敗した段だけやり直す」か「最初から」を押してください"
                                "（リセット・0° 戻し・光合わせ・測り直しまでアプリがします）")
                 raise
             finally:
@@ -1204,10 +1432,12 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.said.emit("保存できました。書き出して取り込みます")
             self._export_work()
 
+        self._want_mini = True                            # 通しの本体だけ、右下の小さい画面へ（リセット・確かめ等の短い操作では出さない）
         self._run(work, hands_off=True)
 
     # --- 書き出して取り込む ------------------------------------------------------
     def _export_work(self):
+        self.stage.emit("import", "now", 0, -1)
         carto_app.open_explore(say=self.said.emit)
         explore = carto_export.Explore()
         files = []
@@ -1215,6 +1445,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.said.emit(f"{title}: 書き出しています")
             files.append(str(explore.export(title)))
         self.exported.emit(files)
+        self.stage.emit("import", "done", 0, -1)
         carto_app.close_all(say=self.said.emit)          # 終わったら CARTO を閉じる（元から開いていた場合も）
 
     def export(self):
@@ -1310,7 +1541,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         ng = self.ng_kinds()
         if ng:
             self.said.emit("★規格から外れた段: " + "・".join(n for i, n in self.kinds() if i in ng)
-                           + "。測り直すなら「やり直し: 規格外の段だけ（1回）」を押してください（合格の段は測り直しません）")
+                           + "。測り直すなら「やり直し ▾」の「規格外の段だけ（1回）」を押してください（合格の段は測り直しません）")
         self._sent_box = sent_cleanup_ui.offer(self, self.settings)        # 送ったプログラムを消すか聞く
 
     # --- 裏の糸から人に聞く ------------------------------------------------------

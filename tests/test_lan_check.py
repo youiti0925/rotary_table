@@ -36,3 +36,51 @@ class TestDiagnose(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDownloadRefusedWhere(unittest.TestCase):
+    """機械が cnc_download4 を断ったとき、どのバイト・どの行かが文に出る。"""
+
+    def test_message_has_position_and_lines(self):
+        from nd287_app import focas_client, focas_helper
+        data = b"%\n\r\rO7920(X)\n\r\rG91\n\r\r" + b"G01Z5.F360.\n\r\r" * 3 + b"%\n\r\r"
+        d = focas_helper._where_in(data, 0, 1280)
+        self.assertEqual((d["at"], d["total"]), (0, len(data)))
+        self.assertIn("O7920(X)", d["near"])
+        err = {"kind": "focas", "func": "cnc_download4", "rc": 5, "name": "EW_DATA", **d}
+        text, _hint = focas_client.describe(err)
+        self.assertIn("データ不正", text)
+        self.assertIn("O7920(X)", text)
+
+
+class TestProgramCountFull(unittest.TestCase):
+    """18号機（登録72本・残り0）: 「データ不正」と断られたら登録数がいっぱいだと大きく言う。"""
+
+    class Client:
+        def __init__(self, remaining, fail=False):
+            self.remaining, self.fail = remaining, fail
+
+        def call(self, name, args=None):
+            if name == "prog_info":
+                return {"registered": 72, "remaining": self.remaining, "used": 32500, "unused": 106000}
+            raise AssertionError(name)
+
+    def test_full(self):
+        from nd287_app import focas_ops as F
+        g = F.capacity_guidance(self.Client(0))
+        self.assertTrue(g["full"])
+        self.assertIn("登録数がいっぱいです。不要なプログラムを選んで消してください", g["text"])
+        self.assertIn("72", g["text"])
+
+    def test_not_full(self):
+        from nd287_app import focas_ops as F
+        g = F.capacity_guidance(self.Client(5))
+        self.assertFalse(g["full"])
+        self.assertEqual(g["text"], "")
+
+    def test_data_error_detected(self):
+        from nd287_app import focas_client as C, focas_ops as F
+        e = C._from_dict({"kind": "focas", "func": "cnc_download4", "rc": 5, "name": "EW_DATA"})
+        self.assertTrue(F.is_data_error(e))
+        self.assertIn("データ不正", e.message)
+        self.assertFalse(F.is_data_error(C._from_dict({"kind": "focas", "func": "cnc_download4", "rc": 7})))

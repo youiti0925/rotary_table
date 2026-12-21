@@ -15,6 +15,8 @@ def send_message(result, number):
     if result.get("ok"):
         return "送りました（読み戻しも一致）"
     notes = [str(i.get("note") or "") for i in result.get("items", [])]
+    if result.get("full"):
+        return "送れませんでした: " + focas_ops.FULL_TEXT + "（" + " / ".join(n for n in notes if n) + "）"
     if any("EW_REJECT" in n for n in notes) and any(i.get("existed") for i in result.get("items", [])):
         return (f"送れませんでした: 機械が O{number} の入れ替えを断りました（機械で呼び出している番号は入れ替えられません）。\n"
                 f"「プログラム番号」を {number + 1} に変えて①をもう一度押すか、機械で別のプログラムを呼び出してから①を押してください。")
@@ -163,6 +165,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.exported.connect(self._load)
         self.resume_at.connect(self.c_from.setCurrentIndex)
         self.ask_user.connect(self._on_ask)
+        self.alert.connect(self._on_alert)
         self.said.connect(self.log.appendPlainText)
         self.said.connect(self._show_if_start)
         self.done.connect(lambda: self._busy(False))
@@ -378,6 +381,11 @@ class CartoRunDialog(QtWidgets.QDialog):
                               cnc_id=ident.get("cnc_id"), backup_info=focas_backup.load_info(Path(res.folder)),
                               allowed=focas_ops.DEFAULT_ALLOWED_ALARMS)
                 plan = focas_ops.check_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB, **common)
+                if any(focas_ops.FULL_TEXT in r for r in plan.get("reasons") or []):
+                    g = focas_ops.capacity_guidance(client)
+                    self.said.emit("送れません: " + (g["text"] or focas_ops.FULL_TEXT))
+                    self.alert.emit(g["text"] or focas_ops.FULL_TEXT)
+                    return
                 overwrite = False
                 if plan.get("overwrite_needed") and not plan.get("reasons"):
                     overwrite = self._confirm(f"機械にはもう O{number} があります。入れ替えますか？")
@@ -390,6 +398,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                                      machine=self.e_machine.text(), host=self.settings.get("focas_host"),
                                      port=int(self.settings.get("focas_port", 8193) or 8193))
                 self.said.emit(send_message(result, number))
+                if result.get("full"):                      # 「データ不正」と断られた: 登録数がいっぱい
+                    self.alert.emit(next((str(i.get("note")) for i in result.get("items", []) if i.get("note")), focas_ops.FULL_TEXT))
             finally:
                 client.close()
 
@@ -528,6 +538,15 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     # --- 裏の糸から人に聞く ------------------------------------------------------
     ask_user = QtCore.Signal(str, object)
+    alert = QtCore.Signal(str)
+
+    def _on_alert(self, text):
+        """大きく知らせる（登録数がいっぱい）。消すのは人が選ぶ。送った記録があれば消す窓も出す。"""
+        QtWidgets.QMessageBox.critical(self, "プログラムが送れません", text)
+        try:
+            self._sent_box = sent_cleanup_ui.offer(self, self.settings)
+        except Exception:
+            pass
 
     def _confirm(self, text):
         answer, ready = [False], threading.Event()

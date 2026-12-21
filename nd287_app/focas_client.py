@@ -97,6 +97,12 @@ def describe(err):
         return (f"機械との接続が切れました（{where}{rcs}）。", "もう一度つないでください")
     if kind == "focas":
         mean = RC_MEANING.get(rc, "")
+        if func.startswith("cnc_dwn") or func.startswith("cnc_download"):
+            if rc == 5:
+                mean = "プログラムの中身が機械の形式に合いません（データ不正）"
+            if err.get("near"):
+                mean += (("。" if mean else "") + f"送った {err.get('at')}〜{err.get('chunk_end')} バイト目（全体 {err.get('total')}）の行: "
+                         + str(err.get("near")))
         return (f"機械が {func} を受け付けませんでした（{rcs}）。" + (mean + "。" if mean else ""),
                 "")
     if kind == "timeout":

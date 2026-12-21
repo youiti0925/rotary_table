@@ -137,6 +137,16 @@ def rc_name(rc):
     return RC_NAMES.get(rc, "?")
 
 
+def _where_in(data, pos, size):
+    """送っているプログラム data の pos〜pos+size バイトのどこかで機械が断った。その塊に入る行（区切りで切ったもの）を返す。
+    機械が行ごとに読んで断るので、塊のどの行かは分からないが、「何バイト目あたり・どの行からどの行まで」は分かる（2026-12-21 18号機のデータ不正）。"""
+    chunk = bytes(data[pos:pos + size])
+    lines = [b.strip(b"\r\n") for b in chunk.replace(b"\r", b"\n").split(b"\n")]
+    lines = [b.decode("ascii", "replace") for b in lines if b]
+    near = " / ".join(lines[:3] + (["…"] + lines[-2:] if len(lines) > 5 else lines[3:]))
+    return {"at": pos, "chunk_end": pos + len(chunk), "total": len(data), "near": near[:300]}
+
+
 def _fail(func, rc):
     """戻り値が 0 以外のときのエラー。接続が切れた戻り値は lost にする。"""
     kind = "lost" if rc in RC_LOST else "focas"
@@ -780,7 +790,9 @@ class Family31i(Family):
                     hp.sleep(0.02)
                     continue
                 if rc != 0:
-                    raise _fail("cnc_download4", rc)
+                    err = _fail("cnc_download4", rc)
+                    err.detail.update(_where_in(data, pos, len(chunk)))      # 機械が断った所（バイト位置と、その前後の行）を残す
+                    raise err
                 sent = ln.value if 0 < ln.value <= len(chunk) else len(chunk)
                 pos += sent
                 emit({"event": "progress", "done": pos, "total": len(data), "note": note})

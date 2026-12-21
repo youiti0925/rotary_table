@@ -1345,6 +1345,29 @@ def _find_existing(client, folder, number):
     return None
 
 
+FULL_TEXT = "登録数がいっぱいです。不要なプログラムを選んで消してください"
+
+
+def capacity_guidance(client):
+    """機械のプログラムの登録数を読み直す。戻り {"full","registered","remaining","text"}。残りが 0 以下なら full=True で、画面に大きく出す文を text に入れる。
+    読めなければ full=False・text=""。2026-12-21 18号機: 登録 72 本・残り 0 で、機械は中身を調べる前に「データ不正」(EW_DATA) で断った
+    （空きメモリがあっても、本数の枠が 0 だと 1 本も入らない。23号機 11-22 にも同じことがあった）。"""
+    try:
+        info = client.call("prog_info")
+        remaining, registered = int(info.get("remaining", 1)), info.get("registered")
+    except Exception:
+        return {"full": False, "registered": None, "remaining": None, "text": ""}
+    full = remaining <= 0
+    text = (f"{FULL_TEXT}。\n（登録 {registered} 本・あと登録できる数 {remaining}。空きメモリがあっても、本数の枠が 0 だと1本も入りません）"
+            if full else "")
+    return {"full": full, "registered": registered, "remaining": remaining, "text": text}
+
+
+def is_data_error(err):
+    """送ったときの「データ不正」（EW_DATA=5）か。"""
+    return getattr(err, "kind", "") == "focas" and (getattr(err, "detail", None) or {}).get("rc") == 5
+
+
 def check_program_send(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER, cnc_id=None, backup_info=None,
                        allowed=DEFAULT_ALLOWED_ALARMS):
     """書く前の点検（読むだけ）。戻り値 dict:
@@ -1374,7 +1397,7 @@ def check_program_send(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER, cnc_id=No
                      "exists": ex is not None, "existing": ex})
     new_count = sum(1 for r in rows if not r["exists"])
     if new_count > info.get("remaining", 0):
-        reasons.append(f"登録できる残り本数が足りません（残り {info.get('remaining')} 本・新しく入れるのは {new_count} 本）。"
+        reasons.append(f"{FULL_TEXT}（登録 {info.get('registered')} 本・残り本数 {info.get('remaining')}・新しく入れるのは {new_count} 本）。"
                        "空きメモリがあっても、本数の枠が 0 だと 1 本も入りません")
     need = sum(r["size"] for r in rows if not r["exists"])
     if need > info.get("unused", 0):
@@ -1500,7 +1523,13 @@ def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAU
             it["note"] = f"書けませんでした: {e.message}"
             if e.kind in ("lost", "timeout", "not_connected"):
                 it["note"] += "（途中で止まりました。機械に入ったかは、つなぎ直して一覧で確かめてください）"
-            return {"items": items, "ok": False, "folder": folder}
+            full = False
+            if is_data_error(e):                                       # データ不正: 登録数がいっぱいかを読み直す
+                g = capacity_guidance(client)
+                if g["full"]:
+                    full = True
+                    it["note"] = g["text"] + "\n" + it["note"]
+            return {"items": items, "ok": False, "folder": folder, "full": full}
         if not res.get("written"):
             it["note"] = "書きませんでした（機械に同じ番号があります）"
             return {"items": items, "ok": False, "folder": folder}

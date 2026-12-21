@@ -61,6 +61,11 @@ def record(settings, result, *, cnc_id, folder, unit="", machine="", host="", po
         return []
 
 
+def is_ours(settings, cnc_id, folder, number):
+    """この機械（CNC ID・置き場所）へ、このアプリが前に送って記録した番号か。"""
+    return any(r["cnc_id"] == cnc_id and r["folder"] == folder and int(r["number"]) == int(number) for r in load(settings))
+
+
 def forget(settings, cnc_id, folder, numbers):
     numbers = {int(n) for n in numbers}
     if not numbers:

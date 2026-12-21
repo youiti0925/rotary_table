@@ -627,7 +627,14 @@ class CartoRunDialog(QtWidgets.QDialog):
                     return
                 overwrite = False
                 if plan.get("overwrite_needed") and not plan.get("reasons"):
-                    overwrite = self._confirm(f"機械にはもう O{number} があります。入れ替えますか？")
+                    existing = [p["number"] for p in plan["programs"] if p["exists"]]
+                    ident_id = common["cnc_id"]
+                    if existing and all(sent_programs.is_ours(self.settings, ident_id, common["folder"], n) for n in existing):
+                        overwrite = True                 # このアプリが前に送ったものだけは、確認なしで入れ替える（控えは上で取り済み。2026-12-21 ゆうさん）
+                        self.said.emit("機械にある " + "・".join(f"O{n}" for n in existing)
+                                       + " は、このアプリが前に送ったものなので、控えを取ったうえで自動で入れ替えます")
+                    else:
+                        overwrite = self._confirm(f"機械にはもう O{number} があります（このアプリが送ったものではありません）。入れ替えますか？")
                     if not overwrite:
                         self.said.emit("送るのをやめました")
                         return
@@ -674,7 +681,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         except Exception:
             names = []
         axis = self.e_axis.text().strip().upper()
-        return carto_flow.MachineWatch(client, stall=lambda: stall_check.explain(client, names, axis), say=say)
+        watch = carto_flow.MachineWatch(client, stall=lambda: stall_check.explain(client, names, axis), say=say)
+        watch.axis = axis[:1]
+        return watch
 
     def _capture(self, settle):
         capture = carto_run.Capture()
@@ -765,7 +774,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                         cap0.release()
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
-                                   launch=(None if second else launcher(client, number, paused)) if launch_on else None)
+                                   launch=(None if second else launcher(client, number, paused)) if launch_on else None,
+                                   guard=bool(second))
             except Exception as exc:
                 if getattr(exc, "kind", "") in ("data_loss", "failed", "short_program", "points"):
                     nxt = next_margin(self.s_margin.value())          # 点が欠けたかもしれない: 余裕を 2.0 → 2.5 → 3.0 の順に戻す（①で送り直すと効く）

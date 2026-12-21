@@ -880,3 +880,50 @@ class TestBigMoveSlow(unittest.TestCase):
         self.assertTrue(big and all(ln.endswith("F216.") for ln in big), big)
         small = [ln for ln in lines if ln.startswith("G01Z4.")]
         self.assertTrue(all(ln.endswith("F600.") for ln in small))
+
+
+class TestArmedBeforeMotion(unittest.TestCase):
+    class W:
+        def __init__(self, running, dwell, pos=None):
+            self.r, self.d, self.pos = running, dwell, pos
+        def in_dwell(self): return self.r, self.d
+
+    def test_machine_already_moving_stops_with_reason(self):
+        with self.assertRaises(F.CartoError) as cm:
+            F._guard_armed_before_motion(self.W(True, False), "ウォーム", lambda t: None)
+        self.assertEqual(cm.exception.kind, "late")
+
+    def test_waiting_in_dwell_or_not_started_is_fine(self):
+        said = []
+        F._guard_armed_before_motion(self.W(True, True), "ウォーム", said.append)
+        F._guard_armed_before_motion(self.W(False, False), "ウォーム", said.append)
+        F._guard_armed_before_motion(object(), "ウォーム", said.append)       # in_dwell の無い見張りは何もしない
+        self.assertEqual(len(said), 1)
+
+    def test_first_point_position_check(self):
+        said = []
+
+        class Client:
+            def call(self, cmd, args=None):
+                return {"value": {"Z": POS[0]}}
+        POS = [-39.5]
+        w = F.MachineWatch(Client(), say=said.append)
+        w.axis = "Z"
+        w._check_first(-40.0)
+        self.assertTrue(said[-1].startswith("★") and "0.50°" in said[-1])
+        POS[0] = -40.05
+        w._check_first(-40.0)
+        self.assertIn("合っています", said[-1])
+
+
+class TestIsOurs(unittest.TestCase):
+    def test_only_recorded_numbers_are_ours(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import sent_programs as SP
+        with tempfile.TemporaryDirectory() as d:
+            st = {"focas_backup_dir": d}
+            SP.record(st, {"items": [{"number": 7920, "written": True, "match": True}]}, cnc_id="ID1", folder="//CNC_MEM/USER/PATH1/")
+            self.assertTrue(SP.is_ours(st, "ID1", "//CNC_MEM/USER/PATH1/", 7920))
+            self.assertFalse(SP.is_ours(st, "ID1", "//CNC_MEM/USER/PATH1/", 7921))      # 送っていない番号
+            self.assertFalse(SP.is_ours(st, "ID2", "//CNC_MEM/USER/PATH1/", 7920))      # 別の機械

@@ -539,7 +539,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         return [c for c, _ in picked], [t for _, t in picked]
 
     def titles(self):
-        head = f"{self.e_model.text().strip()}_{self.e_machine.text().strip()}"
+        machine = self.e_machine.text().strip()
+        if self._tilt() and machine:                              # 機番の末尾: 傾斜セミクロ=TY・フルクロ=CTY（2026-12-18 ゆうさん）
+            tail = "CTY" if self.c_loop.currentText() == "フルクロ" else "TY"
+            if not machine.upper().endswith(tail):
+                machine += tail
+        head = f"{self.e_model.text().strip()}_{machine}"
         if self._tilt():
             head += "_傾斜"
         if self.c_loop.currentIndex():
@@ -845,6 +850,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         def work():
             client = self._connect()              # 読むだけ
             saved = []
+            events = []                           # 測っている間に CARTO が出した表示（光線遮断・Data loss・失敗）。出た段とその点
             send0 = lambda data: self._send_data(client, data, {number}, number)
             send_measure = lambda: self._send_data(client, measure_data, set(nums0), number)
 
@@ -874,7 +880,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
                                    launch=(None if second else launcher(client, number, paused)) if launch_on else None,
-                                   guard=bool(second))
+                                   guard=bool(second), events=events)
             except Exception as exc:
                 if second:                # 途中で止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
                     self.said.emit("止まったので、機械をリセットして 0° へ戻します")
@@ -891,6 +897,14 @@ class CartoRunDialog(QtWidgets.QDialog):
                 raise
             finally:
                 client.close()
+                if events:
+                    try:
+                        with open("CARTOの表示の記録.txt", "a", encoding="utf-8") as f:
+                            for e in events:
+                                f.write(f"{e['at']}\t{e['title']}\t{e['point']}点目付近\t{e['kind']}\t{e['text']}\n")
+                        self.said.emit(f"CARTO の表示の記録を {len(events)} 件、CARTOの表示の記録.txt に残しました")
+                    except OSError:
+                        pass
             self.resume_at.emit(0)
             self.said.emit("保存できました。書き出して取り込みます")
             self._export_work()
@@ -953,6 +967,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         ready.set()
 
     def _load(self, files):
+        try:
+            from . import carto_check
+            for line in carto_check.check_files(files):          # 点のずれ（1段ぶんの飛び）があれば、取り込む前に知らせる
+                self.said.emit(line)
+        except Exception:
+            pass
         self.parent().load_carto(files)
         self.said.emit("取り込みました。元の画面で結果を見てください")
         self._sent_box = sent_cleanup_ui.offer(self, self.settings)        # 送ったプログラムを消すか聞く

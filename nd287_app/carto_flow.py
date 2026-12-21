@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 
-from .carto_run import CartoError
+from .carto_run import CartoError, classify
 
 LONG_STOP = 10.0              # これ以上のドウェルは「切り替えの停止」（ふだんは最長 5 秒）
 DONE_TEXT = "テストを完了しました"
@@ -45,7 +45,7 @@ class MachineWatch:
             return None
 
     def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
-             on_points=None, first=None):
+             on_points=None, first=None, on_tick=None):
         """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
         began = self.clock()
         dwell_from, ran = None, False
@@ -58,6 +58,8 @@ class MachineWatch:
                 raise CartoError("stopped", "中止しました")
             got = self.client.call("status")
             s = got.get("text", {})
+            if on_tick is not None:
+                on_tick(points)
             # ブロックが変わったら別の停止。0.5°などの短い移動は読みと読みのあいだに終わり、
             # ドウェルが続いているように見える（2026-12-18: ウォームを途中で「切り替え」と読んで止めた）
             blk = got.get("blk")
@@ -126,7 +128,7 @@ def _trouble(s):
 
 
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
-            launch=None, guard=False):
+            launch=None, guard=False, events=None):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
@@ -148,7 +150,7 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
         try:
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c,
-                           launch=launch if i == 0 else None)
+                           launch=launch if i == 0 else None, events=events)
         except CartoError as e:
             if e.kind != "machine" or DONE_TEXT not in (capture.status() or {}).get("state", ""):
                 capture.abort()                          # 起動待ちのまま残すと、次の開始が押せない
@@ -194,7 +196,7 @@ def _table(capture):
         return None
 
 
-def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None):
+def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None):
     """launch: CARTO の準備（条件入れ・開始・解除）が終わったあとに機械を起動する関数 () -> (成功か, 一言)。
     失敗したら起動待ちには進まない（機械が起動していないので待っても来ない）。無ければ今までどおり人が押す。"""
     if i == 0 and launch is not None:
@@ -210,7 +212,25 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
         if empty and _table(capture) == empty:
             say(f"★{title}: CARTO の表に点が入っていないようです。公差（今 {c.tolerance:g}°）とレーザーを CARTO の画面で確かめてください")
 
-    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0, on_points=on_points,
+    seen, last = set(), [0.0]
+
+    def on_tick(points):
+        """測っているあいだ、2秒ごとに CARTO の表示（光線遮断・Data loss・失敗）を読み、出た段とその点を記録する（止めはしない）。"""
+        now = time.monotonic()
+        if now - last[0] < 2.0:
+            return
+        last[0] = now
+        try:
+            bad = classify(**capture.status())
+        except Exception:
+            return
+        if bad and (bad[0], title) not in seen:
+            seen.add((bad[0], title))
+            if events is not None:
+                events.append({"title": title, "point": points, "kind": bad[0], "text": bad[1], "at": time.strftime("%H:%M:%S")})
+            say(f"★{title}: {points} 点目の付近で CARTO が「{bad[1]}」と表示しました（記録しました）")
+
+    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0, on_points=on_points, on_tick=on_tick,
                      first=(c.first if c is not None and c.sequence != "pendulum" else None))
     capture.wait_state(DONE_TEXT, timeout=30)            # 点が取れていなければここで失敗が分かる
     return got

@@ -244,7 +244,15 @@ class _UnitByHostClient:
         self._host = str(settings.get("focas_host") or "").strip()
 
     def call(self, name, *a, **kw):
-        r = self._c.call(name, *a, **kw)
+        try:
+            r = self._c.call(name, *a, **kw)
+        except focas_client.FocasError as e:
+            # 「機械につながっていません」: ヘルパーが作り直された・つなぎが切れた。何も実行されていないので、つなぎ直して1回だけやり直す
+            # （新しい版を入れた直後など。2026-12-21 実機でリセットと0°戻しが止まった）
+            if getattr(e, "kind", "") != "not_connected" or name in ("connect", "disconnect"):
+                raise
+            self.reconnect()
+            r = self._c.call(name, *a, **kw)
         if name == "identify" and self._unit and isinstance(r, dict) and not r.get("cnc_id"):
             r = dict(r, cnc_id=f"号機{self._unit}@{self._host}", cnc_id_by_unit=True)
         return r

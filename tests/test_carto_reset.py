@@ -60,6 +60,28 @@ class T(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("リセット", why)
 
+    def test_dialog_client_reconnects_once_when_not_connected(self):
+        from nd287_app import carto_dialog, focas_client
+
+        class Raw:
+            def __init__(self):
+                self.calls = []
+                self.connected = False
+
+            def call(self, name, args=None):
+                self.calls.append(name)
+                if name == "connect":
+                    self.connected = True
+                    return {}
+                if not self.connected:
+                    raise focas_client.FocasError("not_connected", "機械につながっていません")
+                return {"ok": 1}
+
+        raw = Raw()
+        c = carto_dialog._UnitByHostClient(raw, {"focas_host": "192.168.1.1"})
+        self.assertEqual(c.call("reset", {"approved": True}), {"ok": 1})
+        self.assertEqual(raw.calls, ["reset", "connect", "reset"])
+
 
 if __name__ == "__main__":
     unittest.main()

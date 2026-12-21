@@ -1291,3 +1291,27 @@ class TestCycleStartResume(unittest.TestCase):
         lib, runner = self._lib(2)
         r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM)
         self.assertEqual(r["error"]["kind"], "not_ready")
+
+
+class TestResumeFailureReason(unittest.TestCase):
+    def test_reasons(self):
+        from nd287_app import experiment_ops as E
+        base = {"seen_on": True, "started": False}
+        self.assertIn("上書き", E.resume_failure_reason({"seen_on": False}))
+        self.assertIn("*SP", E.resume_failure_reason(dict(base, diag={"g_before": [0, 0x00], "f_after": [0, 0]})))
+        self.assertIn("SPL", E.resume_failure_reason(dict(base, diag={"g_before": [0, 0x20], "f_after": [0x10, 0]})))
+        self.assertIn("STL", E.resume_failure_reason(dict(base, diag={"g_before": [0, 0x20], "f_after": [0x20, 0]})))
+        self.assertIn("診断", E.resume_failure_reason(dict(base, diag={"g_before": [0, 0x20], "f_after": [0, 0]})))
+
+    def test_resume_message_has_reason_and_longer_hold(self):
+        from nd287_app import experiment_ops as E
+        got = {}
+
+        class C:
+            def call(self, name, args=None):
+                got.update(args)
+                return {"address": "G0007.2", "seen_on": False, "started": False, "diag": {}}
+        ok, msg = E.cycle_start(C(), resume_program=7920)
+        self.assertFalse(ok)
+        self.assertEqual(got["hold"], 1.0)
+        self.assertIn("上書き", msg)

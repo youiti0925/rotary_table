@@ -58,6 +58,7 @@ def cycle_start(client, resume_program=None):
     args = {"confirm": CYCLE_START_CONFIRM}
     if resume_program is not None:
         args["resume_program"] = int(resume_program)
+        args["hold"] = 1.0                      # M00 からの再開は ST を長めに（0.5 秒では足りないかもしれない。18号機 2026-12-21 は未確定）
     try:
         r = client.call("cycle_start", args)
     except focas_client.FocasError as e:           # 起動しなかった理由（0%・非常停止・運転中…）は、そのまま画面の文にする
@@ -75,7 +76,25 @@ def cycle_start(client, resume_program=None):
         msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
                 f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}"
                 f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}］")
+    if resume_program is not None and not r.get("started"):
+        msg += "　" + resume_failure_reason(r)
     return bool(r.get("started")), msg
+
+
+def resume_failure_reason(r):
+    """M00 などの止まりから起動の信号を入れても再開しなかったとき、PMC の値から考えられる理由を1つ選んで文にする（読むだけ。*SP など安全の信号は書かない）。
+    G7.2=ST・G8.5=*SP（0 で送り停止）・F0.4=SPL（送り停止中）・F0.5=STL（起動中）。"""
+    d = r.get("diag") or {}
+    gb, g_on, fa = d.get("g_before"), d.get("g_on"), d.get("f_after")
+    if not r.get("seen_on"):
+        return "考えられる理由: 立てたSTがすぐ消えています（ラダーが G7 を操作盤の入力で毎回上書きしている）。アプリからは起動できないので、操作盤のサイクルスタートを押してください。"
+    if gb and len(gb) > 1 and not (gb[1] & 0x20):
+        return "考えられる理由: *SP（G8.5）が0で、送り停止がかかっています。操作盤の送り停止を解除してから、もう一度押してください（アプリは安全の信号を書き換えません）。"
+    if fa and fa[0] & 0x10:
+        return "考えられる理由: 送り停止中（F0.4=SPL）です。操作盤の送り停止を解除してから、もう一度押してください。"
+    if fa and fa[0] & 0x20:
+        return "STは受け付けられ、起動中（F0.5=STL）になっています。動き出すのを待ってください。"
+    return "考えられる理由: STは入りましたが受け付けられていません（M00 のあとにSTのほかの条件が要るか、立ち下がりの時間が足りない）。上の［診断］の値を測定スレッドへ送ってください。"
 
 
 def focas_cycle_start(settings, client_factory=None):

@@ -109,3 +109,37 @@ class TestFollow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _WrapJog:
+    """カウンターが 1周を超えている（458°）XR20。光は 400°（=40°）付近で戻る。"""
+    def __init__(self, start, light_at):
+        self.pos, self.light_at, self.dir = start, light_at, 1
+
+    def read(self):
+        return self.pos
+
+    def tap(self, sign):
+        self.pos += 0.5 * sign
+
+    def hold(self, sign, sec):
+        self.pos += 1.54 * sec * sec * sign
+
+    def ok(self):
+        return abs(self.pos - self.light_at) <= 1.0
+
+
+def test_follow_wraps_counter_over_one_turn():
+    from nd287_app import xr_jog
+    t = [0.0]
+    jog = _WrapJog(458.4, 400.0)
+    done, err, sec = xr_jog.follow(jog, 40.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0], max_seconds=120)
+    assert done and abs(jog.pos - 400.0) <= 1.0
+
+
+def test_follow_stops_as_soon_as_light_returns():
+    from nd287_app import xr_jog
+    t = [0.0]
+    jog = _WrapJog(30.0, 30.0)          # 目標 40° の手前、いまの所で光が戻っている
+    done, err, sec = xr_jog.follow(jog, 40.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0], max_seconds=60)
+    assert done and jog.pos == 30.0

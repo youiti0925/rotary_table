@@ -25,6 +25,11 @@ TOLERANCE = 0.5
 OK_WAIT = 3.0             # 着いてから信号が戻るのを待つ秒数
 
 
+def wrap(err):
+    """角度の差を -180〜180 に直す（XR20 のカウンターは 1周を超えて 458° などと数える。2026-12-21 18号機）。"""
+    return (err + 180.0) % 360.0 - 180.0
+
+
 def hold_for(distance, k=K_START, margin=MARGIN):
     """distance[°] 動くために長押しする秒数（惰性を含む実測のモデル）。足りなければ 0（押さない）。上限 HOLD_MAX。"""
     want = distance - margin
@@ -57,7 +62,9 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
         if now is None:
             sleep(0.3)
             continue
-        err = target - now
+        if jog.ok():                                         # 光が戻ったら、どこでもその場で止める（2026-12-21 ゆうさん「角度と光の量みてれば」）
+            return True, target - now, clock() - t0
+        err = wrap(target - now)                             # カウンターは 360° を超えて数える → いちばん近い同じ向きへ
         last_err = err
         if abs(err) <= tolerance:
             if jog.ok():
@@ -79,7 +86,7 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
             after = jog.read()
             probed = True
             if after is not None and abs(after - now) >= 0.4:
-                if abs(target - after) > abs(err) + 0.2:     # 遠ざかった → ジョグの向きを反転
+                if abs(wrap(target - after)) > abs(err) + 0.2:     # 遠ざかった → ジョグの向きを反転
                     sign = -sign
                     say("ジョグの向きが逆でした。反転して続けます")
             continue

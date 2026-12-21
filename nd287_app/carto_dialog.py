@@ -29,13 +29,28 @@ def second_number(number):
     return int(number) + 1
 
 
+STATUS_TIMEOUT = 15.0
+
+
 def wait_reset(client, *, timeout=60.0, sleep=time.sleep, clock=time.monotonic):
     """前半（M30 で終わる）が終わってリセット状態（run=0・動作なし）になるのを機械から読んで待つ。戻り (なったか, 一言)。読むだけ。"""
     t0, last = clock(), None
+    retried = False
     while True:
         try:
-            v = client.call("status")["values"]
+            try:
+                v = client.call("status", timeout=STATUS_TIMEOUT)["values"]       # 5秒の既定では18号機で間に合わないことがある
+            except TypeError:
+                v = client.call("status")["values"]                                # 引数を受けない読み手（試験用）
         except Exception as e:
+            kind = getattr(e, "kind", "")
+            if kind in ("timeout", "lost") and not retried and hasattr(client, "reconnect"):
+                retried = True                                                      # 時間切れ→つなぎ直して1回だけ読み直す
+                try:
+                    client.reconnect()
+                    continue
+                except Exception as e2:
+                    e = e2
             return False, f"機械の状態が読めません: {getattr(e, 'message', e)}"
         last = v
         if v.get("run") == 0 and v.get("motion") == 0:
@@ -215,6 +230,7 @@ class _UnitByHostClient:
 
     def __init__(self, client, settings):
         self._c = client
+        self._settings = settings
         self._unit = (settings.get("focas_unit_by_host") or {}).get(str(settings.get("focas_host") or "").strip())
         self._host = str(settings.get("focas_host") or "").strip()
 
@@ -223,6 +239,13 @@ class _UnitByHostClient:
         if name == "identify" and self._unit and isinstance(r, dict) and not r.get("cnc_id"):
             r = dict(r, cnc_id=f"号機{self._unit}@{self._host}", cnc_id_by_unit=True)
         return r
+
+    def reconnect(self):
+        """時間切れでヘルパーを止めたあと、同じ機械へつなぎ直す（読み直し用）。"""
+        s = self._settings
+        self._c.call("connect", {"host": s.get("focas_host"),
+                                 "port": int(s.get("focas_port", 8193) or 8193),
+                                 "families": dict(s.get("focas_families") or {})})
 
     def __getattr__(self, k):
         return getattr(self._c, k)

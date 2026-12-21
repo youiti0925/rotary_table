@@ -704,6 +704,36 @@ class TestSplitLaunch(unittest.TestCase):
         ok, _ = D.wait_reset(self.C([(2, 0)]), timeout=1, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
         self.assertFalse(ok)                       # 一時停止（HOLD）はリセットではない
 
+    def test_wait_reset_timeout_reconnects_once(self):
+        """状態読みが時間切れ→つなぎ直して1回だけ読み直す。15秒で待つ。2回目の時間切れは理由を返す。"""
+        from nd287_app import carto_dialog as D
+        from nd287_app import focas_client as F
+
+        class Cl:
+            def __init__(self, fails):
+                self.fails, self.timeouts, self.reconnects = fails, [], 0
+
+            def call(self, name, args=None, timeout=None):
+                self.timeouts.append(timeout)
+                if self.fails:
+                    self.fails -= 1
+                    raise F.FocasError("timeout", "機械から返事がありません。")
+                return {"values": {"run": 0, "motion": 0}}
+
+            def reconnect(self):
+                self.reconnects += 1
+
+        c = Cl(1)
+        ok, _ = D.wait_reset(c)
+        self.assertTrue(ok)
+        self.assertEqual(c.reconnects, 1)
+        self.assertEqual(c.timeouts[0], 15.0)
+        c = Cl(5)
+        ok, why = D.wait_reset(c)
+        self.assertFalse(ok)
+        self.assertEqual(c.reconnects, 1)
+        self.assertIn("機械の状態が読めません", why)
+
     def test_launcher_selects_second_then_starts_only_after_reset(self):
         from nd287_app import experiment_ops as E
         from nd287_app import carto_dialog as D

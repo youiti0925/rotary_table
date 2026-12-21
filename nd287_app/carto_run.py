@@ -436,8 +436,17 @@ class CaptureJog:
         ((self.small_plus or self.plus) if sign > 0 else (self.small_minus or self.minus)).click()     # かっこは読みやすさのため（Python では元の書き方でも同じ動き。2026-12-21 に誤って一周の原因と書いた→訂正）
 
     def hold(self, sign, seconds):
-        left, top, right, bottom = self._button(sign).rect()
-        U.press_hold((left + right) // 2, (top + bottom) // 2, seconds, until=self.ok)      # 光が戻ったらすぐ離す（良い所を行き過ぎない）
+        """長押しの代わりに、大きいボタンを UIA の click で回数だけ押す（1回 0.5°）。画面の座標を押す長押しは、会社PC（150%）で
+        CCW のつもりでも CW に回り続けた（2026-12-21 18号機で2回一周。座標のずれと推測）。click なら押すボタンを取り違えない。"""
+        from . import xr_jog
+        n = max(1, min(80, int(round(xr_jog.moved(seconds) / xr_jog.TAP_STEP))))
+        button = self._button(sign)
+        sleep = getattr(getattr(self, "cap", None), "sleep", None) or (lambda sec: None)
+        for i in range(n):
+            button.click()
+            sleep(0.15)
+            if i % 4 == 3 and self.ok():            # 光が戻ったらすぐやめる（良い所を行き過ぎない）
+                return
 
     def ok(self):
         s = self.cap.status()

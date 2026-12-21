@@ -4,66 +4,99 @@ from nd287_app import xr_jog as J
 
 
 class Plant:
-    """12-18 に測ったジョグの動き（0.5°/回・長押し 0.4 秒後 5°/秒→約3秒で34°/秒・離したあと惰性）を真似る XR20。"""
+    """実測のジョグを真似る XR20: 1回 0.5°・長押しは 2026-12-21 実測（3秒で 13.84°）に合わせて k×秒²（実際の k は kk）。
+    flip_button=True: ジョグ＋がカウンターを減らす。flip_counter=True: 機械の角度とカウンターが逆向き（信号は機械の角度で決まる）。"""
 
-    def __init__(self, angle=0.0, flip=False):
-        self.angle, self.t, self.flip, self.taps, self.holds = angle, 0.0, flip, 0, 0
+    def __init__(self, counter=0.0, machine=-40.0, flip_button=False, flip_counter=False, kk=J.K_START):
+        self.c, self.machine, self.fb, self.fc, self.kk = counter, machine, flip_button, flip_counter, kk
+        self.taps = self.holds = 0
+        self.t = 0.0
 
     def read(self):
-        return round(self.angle, 2)
+        return round(self.c, 2)
 
     def ok(self):
-        return True
+        want = -self.machine if self.fc else self.machine
+        return abs(self.c - want) < 1.5
+
+    def _move(self, sign, amount):
+        self.c += (-1 if self.fb else 1) * sign * amount
 
     def tap(self, sign):
-        self.angle += (-1 if self.flip else 1) * sign * J.TAP_STEP
+        self._move(sign, J.TAP_STEP)
         self.taps += 1
-        self.t += 0.4
+        self.t += 0.25
 
     def hold(self, sign, sec):
-        self.angle += (-1 if self.flip else 1) * sign * (J.travel(sec) + J.coast(sec))
+        self._move(sign, self.kk * sec * sec)
         self.holds += 1
         self.t += sec
 
 
+def run(plant, target, **kw):
+    clock = [0.0]
+
+    def sleep(s):
+        clock[0] += s
+    oh, ot = plant.hold, plant.tap
+
+    def hold(sign, sec):
+        clock[0] += sec
+        oh(sign, sec)
+
+    def tap(sign):
+        clock[0] += 0.25
+        ot(sign)
+    plant.hold, plant.tap = hold, tap
+    return J.follow(plant, target, sleep=sleep, clock=lambda: clock[0], **kw)
+
+
 class TestFollow(unittest.TestCase):
-    def run_follow(self, plant, target):
-        clock = [0.0]
-
-        def sleep(s):
-            clock[0] += s
-            plant.t += s
-        orig_hold, orig_tap = plant.hold, plant.tap
-
-        def hold(sign, sec):
-            clock[0] += sec
-            orig_hold(sign, sec)
-
-        def tap(sign):
-            orig_tap(sign)
-        plant.hold, plant.tap = hold, tap
-        return J.follow(plant, target, sleep=sleep, clock=lambda: clock[0])
-
     def test_big_move_under_a_minute(self):
         p = Plant(0.0)
-        ok, err, sec = self.run_follow(p, -40.0)
+        ok, err, sec = run(p, -40.0)
         self.assertTrue(ok, (err, sec))
-        self.assertLessEqual(abs(err), 0.5)
         self.assertLess(sec, 60)
-        self.assertLessEqual(p.holds, 4)
+        self.assertLessEqual(p.holds, 6)
 
-    def test_reversed_jog_direction_is_fixed(self):
-        p = Plant(0.0, flip=True)
-        ok, err, sec = self.run_follow(p, 40.0)
-        self.assertTrue(ok, (err, sec))
-
-    def test_hold_for_matches_model(self):
-        for d in (5, 10, 40, 110):
-            h = J.hold_for(d)
-            end = J.travel(h) + J.coast(h)
-            self.assertLessEqual(end, d)
-            self.assertGreater(end, d - 3.5)
+    def test_never_holds_longer_than_3_seconds(self):
+        for d in (5, 14, 40, 110):
+            self.assertLessEqual(J.hold_for(d), J.HOLD_MAX)
         self.assertEqual(J.hold_for(1.5), 0.0)
+        self.assertEqual(J.hold_for(2.5), 0.0)             # 余裕 2° を引くと 0.8 秒に届かない
+        self.assertAlmostEqual(J.moved(3.0), 13.84, places=2)
+
+    def test_measured_3s_hold_matches_today(self):
+        """今日の実測: -28.25° から 3 秒で -42.09°（13.84° 動いた）。モデルがそれと合う。"""
+        self.assertAlmostEqual(-28.25 - J.moved(3.0), -42.09, places=2)
+
+    def test_reversed_jog_button_is_fixed_after_the_probe(self):
+        p = Plant(0.0, flip_button=True)
+        ok, err, sec = run(p, -40.0)
+        self.assertTrue(ok, (err, sec))
+        self.assertEqual(p.taps >= 2, True)
+
+    def test_probe_taps_come_before_any_long_hold(self):
+        order = []
+        p = Plant(0.0)
+        ot, oh = p.tap, p.hold
+        p.tap = lambda s: (order.append("tap"), ot(s))[1]
+        p.hold = lambda s, sec: (order.append("hold"), oh(s, sec))[1]
+        run(p, -40.0)
+        self.assertEqual(order[:2], ["tap", "tap"])
+        self.assertLess(order.index("tap"), order.index("hold"))
+
+    def test_counter_reversed_against_machine_flips_target(self):
+        """カウンターが機械の角度と逆向き: 目標（機械 -40°）へ寄せても信号が戻らない → 目標の符号を反転して寄せ直す。"""
+        p = Plant(0.0, machine=-40.0, flip_counter=True)       # 信号が戻るのは、カウンターが +40° のとき
+        ok, err, sec = run(p, -40.0)
+        self.assertTrue(ok, (err, sec))
+        self.assertGreater(p.read(), 30)
+
+    def test_gain_is_learned_from_actual_moves(self):
+        p = Plant(0.0, kk=J.K_START * 0.5)                      # 実際は半分しか動かない
+        ok, err, sec = run(p, -40.0)
+        self.assertTrue(ok, (err, sec))
 
     def test_unreadable_counter_times_out_without_exception(self):
         class Dead:

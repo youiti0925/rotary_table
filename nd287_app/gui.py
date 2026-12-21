@@ -18650,6 +18650,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.flow_bar.isVisible():
             return
         self._refresh_chips()
+        self._sync_stall_poller()
         if self.isVisible() and not getattr(self, "_flow_polished", False):
             self._flow_polished = True      # 窓が出る前に付けた「今やる所」の色は効かないので、出たあと1回付け直す
             self._flow_key = None
@@ -18657,6 +18658,9 @@ class MainWindow(QtWidgets.QMainWindow):
             g = flow_guide.main_flow(**self._flow_inputs())
         except Exception:
             return
+        stall = self._stall_text()
+        if stall and g["kind"] in ("wait", "do"):
+            g = dict(g, kind="stop", text=stall, short=stall.split("。", 1)[0] + "。")
         key = (g["stage"], g["kind"], g["text"], g["button"], g["skip"])
         if key == getattr(self, "_flow_key", None):
             return
@@ -18676,6 +18680,40 @@ class MainWindow(QtWidgets.QMainWindow):
             label = label.split("（", 1)[0] + label.rsplit("）", 1)[-1]
         self.b_flow.setText(label)
         self.b_flow_skip.setVisible(bool(g["skip"]))
+
+    # ----- 測定中の「運転中なのに軸が動かない」見張り（FOCAS で機械が見えているときだけ読む。表示器だけなら読みに行かない） -----
+
+    def _sync_stall_poller(self):
+        """取込中で、FOCAS の機械が見えているあいだだけ読む（はじめてモードと同じ 1 秒ごと・8 秒止まったら理由探し）。"""
+        want = bool(self.is_capturing() and (getattr(self, "_focas_watch_host", "") or ""))
+        poller = getattr(self, "_stall_poller", None)
+        if want and poller is None:
+            from . import easy_machine
+            poller = easy_machine.MachinePoller(self.settings)
+            poller.want_stall(self._stall_axis_letter())
+            poller.start()
+            self._stall_poller = poller
+        elif not want and poller is not None:
+            self._stall_poller = None
+            try:
+                poller.stop()
+            except Exception:
+                pass
+
+    def _stall_axis_letter(self):
+        try:
+            return (self.settings.get("carto_axis") or "")[:1]
+        except Exception:
+            return ""
+
+    def _stall_text(self):
+        poller = getattr(self, "_stall_poller", None)
+        if poller is None:
+            return ""
+        try:
+            return poller.state().get("stall") or ""
+        except Exception:
+            return ""
 
     def _flow_skip(self):
         self._flow_machine_done = True
@@ -21839,6 +21877,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cmd_timer.stop()
         if getattr(self, "web", None) is not None:
             self.web.stop()
+        poller = getattr(self, "_stall_poller", None)
+        self._stall_poller = None
+        if poller is not None:
+            poller.stop()
         if getattr(self, "focas_watch_timer", None) is not None:
             self.focas_watch_timer.stop()
         self.dev.close()

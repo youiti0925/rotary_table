@@ -175,3 +175,70 @@ class TestStallInEasyMode(unittest.TestCase):
         state = F.machine_state({"values": {"aut": 1, "run": 3, "emergency": 0, "alarm": 0}}, [], online=True, stall="運転中なのに…0%")
         self.assertEqual(F.OFFLINE["stall"], "")
         self.assertIn("0%", state["stall"])
+
+
+class TestStallInNormalScreen(unittest.TestCase):
+    """通常画面の測定中: FOCAS で機械が見えていて取込中のときだけ読みに行く（表示器だけなら読まない）。"""
+
+    def test_poller_only_while_capturing_with_host(self):
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6 import QtWidgets
+        from nd287_app import gui
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        import copy, tempfile
+        from pathlib import Path
+        from nd287_app.nd287 import DummyDevice
+        from nd287_app.settings import DEFAULTS
+        tmp = tempfile.TemporaryDirectory()
+        t = Path(tmp.name)
+        st = copy.deepcopy(DEFAULTS)
+        st.update(focas_auto_find=False, save_root=str(t / "s"), bs_save_root="", webapp_sync_enabled=False,
+                  user_rotary_csv=str(t / "r.csv"), user_tilt_csv=str(t / "t.csv"),
+                  user_rotary_repeat_csv=str(t / "rr.csv"), user_tilt_repeat_csv=str(t / "tr.csv"))
+        w = gui.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+        made = []
+
+        class FakePoller:
+            def __init__(self, settings, **k):
+                made.append(self)
+                self.started = self.stopped = False
+                self.axis = None
+                self.st = {}
+            def want_stall(self, a): self.axis = a
+            def start(self): self.started = True
+            def stop(self): self.stopped = True
+            def state(self): return self.st
+        from nd287_app import easy_machine
+        orig = easy_machine.MachinePoller
+        easy_machine.MachinePoller = FakePoller
+        try:
+            cap = {"v": False}
+            w.is_capturing = lambda: cap["v"]
+            w._focas_watch_host = ""
+            cap["v"] = True
+            w._sync_stall_poller()
+            self.assertEqual(made, [])                       # 機械が見えていない（表示器だけ）→ 読まない
+            w._focas_watch_host = "192.168.1.1"
+            cap["v"] = False
+            w._sync_stall_poller()
+            self.assertEqual(made, [])                       # 取込中でない → 読まない
+            cap["v"] = True
+            w._sync_stall_poller()
+            self.assertEqual(len(made), 1)
+            self.assertTrue(made[0].started)
+            w._sync_stall_poller()
+            self.assertEqual(len(made), 1)                   # 2回目は作らない
+            made[0].st = {"stall": "運転中なのに軸が動いていません。考えられる理由: 0%"}
+            self.assertIn("0%", w._stall_text())
+            cap["v"] = False
+            w._sync_stall_poller()
+            self.assertTrue(made[0].stopped)
+            self.assertEqual(w._stall_text(), "")
+        finally:
+            easy_machine.MachinePoller = orig
+            w.close()
+            w.deleteLater()
+            from PySide6 import QtCore
+            app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            tmp.cleanup()

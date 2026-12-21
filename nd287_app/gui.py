@@ -5712,6 +5712,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     def _checked(self, chk):
         if chk["reasons"]:
             self.txt_result.setPlainText("今は書けません。\n・" + "\n・".join(chk["reasons"]))
+            from . import full_alert
+            full_alert.show(self, full_alert.full_reason(chk["reasons"]))      # 登録数がいっぱいなら大きく知らせる
             return
         if self._wizard and not self._axis_safety_ok(ask_unread=False):
             self.txt_result.setPlainText("やめました（測らない軸の取り外しを確かめてから、もう一度押してください。機械には何も書いていません）")
@@ -5769,6 +5771,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.txt_result.setPlainText(head + "\n" + "\n".join(focas_ops.describe_program_send(res)))
         self.bar.setFormat("終わりました")
         self.sent.emit(res)
+        from . import full_alert
+        full_alert.show(self, full_alert.result_text(res))                     # 「データ不正」＝登録数がいっぱい
 
     # --- 閉じる ------------------------------------------------------------------------
 

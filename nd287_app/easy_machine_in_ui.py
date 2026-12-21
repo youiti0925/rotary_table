@@ -3957,6 +3957,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             else:
                 self.prog_rd = res
             self._render()
+            self._alert_full(((res or {}).get("chk") or {}).get("reasons") if isinstance(res, dict) else None)
         self._spawn(self._prog_client_work(lambda c: M.prog_read(
             c, self.settings, plan, host=host, port=port, unit=self.unit, controllers_list=self.planner.controllers(), allowed=allowed,
             progress=lambda d, t, n: self.progress_sig.emit(f"元の値の控え {d}/{t}: {n}"), root=self.env.get("backup_root"),
@@ -3982,6 +3983,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             else:
                 self.prog_rd = res
             self._render()
+            self._alert_full(((res or {}).get("chk") or {}).get("reasons") if isinstance(res, dict) else None)
         allowed = M.prog_allowed(self._msettings(), self.unit)
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
                                                                     allowed=allowed)), done)
@@ -4112,6 +4114,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._prog_send_now(plan, rd, ow)
         self._spawn(self._prog_axis_read, checked)
 
+    def _alert_full(self, reasons, res=None):
+        """プログラムの登録数がいっぱいなら、大きな赤い窓で知らせる（消すのは人が選ぶ）。窓は描き直しのあとに出す。"""
+        from . import full_alert
+        text = full_alert.full_reason(reasons) or full_alert.result_text(res)
+        if text:
+            QtCore.QTimer.singleShot(0, lambda: full_alert.show(self, text))
+
     def _prog_send_now(self, plan, rd, ow):
         host, port = self._prog_host()
         self._busy = self.prog_sent = True
@@ -4129,6 +4138,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 return
             self.prog_results = {it["number"]: it for it in res["items"]}
             self.prog_select = res.get("select")
+            self._alert_full(None, res)
             self._prog_log(res)
             sent_programs.record(self.settings, res, cnc_id=rd["cnc_id"], folder=rd["folder"], unit=self.unit,
                                  machine=(self.env.get("serial_fn") or (lambda: ""))(), host=host, port=port)

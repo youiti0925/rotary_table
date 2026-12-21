@@ -1728,6 +1728,8 @@ def run_programs_send(client, nc, eob, *, approved, overwrite_numbers=(), groups
         elif n in done:
             items.append(done[n])
     out = {"items": items, "ok": ok, "folder": folder, "skipped": skipped}
+    if todo and res.get("full"):
+        out["full"] = True
     if ok:
         select_after_send(client, out, select_number if select_number is not None else (progs[0]["number"] if progs else None))
     return out

@@ -542,7 +542,8 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def _on_alert(self, text):
         """大きく知らせる（登録数がいっぱい）。消すのは人が選ぶ。送った記録があれば消す窓も出す。"""
-        QtWidgets.QMessageBox.critical(self, "プログラムが送れません", text)
+        from . import full_alert
+        full_alert.show(self, text)
         try:
             self._sent_box = sent_cleanup_ui.offer(self, self.settings)
         except Exception:

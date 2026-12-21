@@ -84,3 +84,19 @@ class TestProgramCountFull(unittest.TestCase):
         self.assertTrue(F.is_data_error(e))
         self.assertIn("データ不正", e.message)
         self.assertFalse(F.is_data_error(C._from_dict({"kind": "focas", "func": "cnc_download4", "rc": 7})))
+
+
+class TestFullAlertWindow(unittest.TestCase):
+    def test_shows_big_window_only_when_full(self):
+        from PySide6 import QtWidgets
+        from nd287_app import focas_ops as F, full_alert as A
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        self.assertEqual(A.full_reason(["機械が動いています"]), "")
+        r = A.full_reason([F.FULL_TEXT + "（登録 72 本）"])
+        self.assertIn("登録数がいっぱいです", r)
+        self.assertEqual(A.result_text({"full": False, "items": []}), "")
+        self.assertIn("消してください", A.result_text({"full": True, "items": [{"note": F.FULL_TEXT}]}))
+        self.assertIsNone(A.show(None, ""))
+        box = A.show(None, r)
+        self.assertIn("登録数がいっぱいです", box.text())
+        box.close()

@@ -143,7 +143,7 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
     end = clock() + wait_laser
     while not stop_requested():
         st = capture.status()
-        if st.get("laser") != "光線遮断" and st.get("xr20") and "切断" not in st.get("xr20", ""):
+        if carto_run.light_good(st.get("laser")) and st.get("xr20") and "切断" not in st.get("xr20", ""):
             return
         if clock() > end:
             raise carto_run.CartoError("laser", "レーザーが返っていません（光線遮断）。XR20 のジョグで合わせ直してください")
@@ -238,7 +238,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     end = clock() + float(jog_wait)          # 光が戻るのを待つ（ジョグの待ちの範囲。手で寄せている間も待つ）
     while not stop_requested():
         st = capture.status()
-        if st.get("laser") != "光線遮断" and st.get("xr20") and "切断" not in st.get("xr20", ""):
+        if carto_run.light_good(st.get("laser")) and st.get("xr20") and "切断" not in st.get("xr20", ""):
             return
         if clock() > end:
             raise carto_run.CartoError("laser", "レーザーが返っていません（光線遮断）。XR20 のジョグで合わせ直してください")

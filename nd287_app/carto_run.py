@@ -15,6 +15,12 @@ CAPTURE_TITLE = "CARTO - Capture"
 SEQUENCE_ITEM = {"positioning": "Linear", "pendulum": "Pendulum"}   # 一覧の項目の名前（画面の表示は日本語）
 
 
+def light_good(laser):
+    """レーザーの光が十分か。「光線遮断」も「光量低下」も合っていない扱い（2026-12-21 18号機: 光量低下で止まり、光が無いまま先へ進んだ）。"""
+    t = str(laser or "")
+    return bool(t) and "遮断" not in t and "低下" not in t
+
+
 @dataclass(frozen=True)
 class Conditions:
     """CARTO に入れる条件。NC プログラムと同じ値から作る（食い違うと点が取れない）。"""
@@ -437,4 +443,4 @@ class CaptureJog:
 
     def ok(self):
         s = self.cap.status()
-        return s.get("laser") != "光線遮断" and "切断" not in s.get("xr20", "")
+        return light_good(s.get("laser")) and "切断" not in s.get("xr20", "")

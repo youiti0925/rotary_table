@@ -6299,7 +6299,8 @@ class ControllerMasterDialog(QtWidgets.QDialog):
                 it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
                 self.tbl.setItem(r, col, it)
         self.tbl.resizeColumnsToContents()
-        self.tbl.horizontalHeader().setStretchLastSection(True)
+        self.tbl.horizontalHeader().setStretchLastSection(False)
+        self.tbl.horizontalHeader().setSectionResizeMode(3, QtWidgets.QHeaderView.Stretch)      # 伸ばすのは容量の列だけ
         self.lbl.setText(f"{len(self._ctls)} 号機　{self.master_path}")
         self.lbl_empty.setText("" if self._ctls else "まだ号機がありません（「手入力で追加」か「取り込み」で登録します）")
         self.tbl.setVisible(bool(self._ctls))

@@ -283,17 +283,22 @@ def stage3():
     s = st()
     td = _tmp / "s3"; td.mkdir(exist_ok=True)
     (td / "log.csv").write_text("a,b\n", encoding="utf-8")
+    def _cp(name):                                   # 本物のマスタの写しで開く（本物を書き換えない）
+        import shutil
+        dst = td / name
+        shutil.copy(ROOT / "マスタ" / name, dst)
+        return dst
     items = {
         "31_ばらつき_バッチ作成": lambda: G2.BatchProgramDialog(w, s),
         "32_FTPサーバー": lambda: G2.FtpServerDialog(w, s),
         "33_パラメータ作成_詳細": lambda: G2.ParamDialog(w, s),
-        "34_制御装置マスタ": lambda: G2.ControllerMasterDialog(w, str(td / "no_master.csv")),
-        "35_モーター規則": lambda: G2.MotorRulesDialog(w, str(td / "no_rules.csv")),
-        "36_モーター容量": lambda: motor_capacity_ui.MotorCapacityDialog(w, path=str(td / "no_motor.csv")),
+        "34_制御装置マスタ": lambda: G2.ControllerMasterDialog(w, str(_cp("制御装置マスタ.csv"))),
+        "35_モーター規則": lambda: G2.MotorRulesDialog(w, str(_cp("モーター規則.csv"))),
+        "36_モーター容量": lambda: motor_capacity_ui.MotorCapacityDialog(w, path=str(_cp("モーター番号表.csv"))),
         "37_測定条件の登録": lambda: G2.ConditionRegistryDialog(w),
         "39_電源モード起動の実験": lambda: experiment_dialog.ExperimentDialog(w, dict(s)),
-        "40_種類別の条件": lambda: kind_conditions_ui.KindConditionDialog(w, s, "RTV-231"),
-        "41_型式ごとの登録": lambda: model_overview_ui.ModelOverviewDialog(w, s, "RTV-231"),
+        "40_種類別の条件": lambda: kind_conditions_ui.KindConditionDialog(w, s, "RBS-250"),
+        "41_型式ごとの登録": lambda: model_overview_ui.ModelOverviewDialog(w, s, "RBS-250"),
         "42_パラメータの履歴": lambda: param_history_ui.ParamHistoryDialog(w, s, hist_root=str(td), bk_root=str(td)),
         "43_アラーム検索": lambda: G2.AlarmHelpDialog(w, s),
         "44_ピッチエラー補正": lambda: G2.PitchCorrectionDialog(w),

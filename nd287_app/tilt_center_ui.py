@@ -279,7 +279,8 @@ class TiltCenterDialog(QtWidgets.QDialog):
         try:
             self.data = doc_to_data(load_ks(path))
         except Exception as e:  # noqa: BLE001
-            self.lbl.setText(f"⚠ 読めませんでした: {e}")
+            from . import window_parts as _WPe
+            self.lbl.setText("⚠ " + _WPe.japanese_error(e))
             return
         self.lbl.setText(f"結果: {os.path.basename(path)}")
         self._refresh()

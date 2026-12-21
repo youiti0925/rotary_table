@@ -641,3 +641,20 @@ def install_rules(app):
     if getattr(app, "_tidy_filter", None) is None:
         app._tidy_filter = _TidyFilter(app)
         app.installEventFilter(app._tidy_filter)
+
+
+def japanese_error(e, what="読めませんでした"):
+    """窓に出す失敗の一言。英語の例外文（[Errno 2] …）はそのまま出さず、日本語にして、元の文は記録（ログ）へ残す。"""
+    import logging
+    logging.getLogger("nd287").warning("%s: %r", what, e)
+    if isinstance(e, FileNotFoundError):
+        why = "ファイルが見つかりません"
+    elif isinstance(e, PermissionError):
+        why = "ファイルを開けません（ほかで使用中か、権限がありません）"
+    elif isinstance(e, UnicodeError):
+        why = "文字の形式が違うため読めません"
+    elif isinstance(e, OSError):
+        why = "ファイルの読み書きに失敗しました"
+    else:
+        why = "中身の形が想定と違います"
+    return f"{what}: {why}（くわしい内容は記録に残しました）"

@@ -14,7 +14,7 @@ class ModelOverviewDialog(QtWidgets.QDialog):
         self.open_register = open_register               # open_register(型式) → 登録の窓
         self.setWindowTitle("型式ごとの登録（1枚で見る）")
         self.setMinimumSize(640, 380)
-        self.resize(780, 440)
+        self.resize(780, 360)
         lay = QtWidgets.QVBoxLayout(self)
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))

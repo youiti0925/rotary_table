@@ -21,9 +21,9 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         self.setWindowTitle("パラメータの履歴（書く前の控え・測定保存時）")
         try:
             from .gui import fit_to_screen
-            fit_to_screen(self, 1180, 640)
+            fit_to_screen(self, 1040, 600)
         except Exception:
-            self.resize(1180, 640)
+            self.resize(1040, 600)
         self.all, self.shown = [], []
         self._carried = ""                    # 上の欄から下の欄へ自動で入れた番号
         v = QtWidgets.QVBoxLayout(self)

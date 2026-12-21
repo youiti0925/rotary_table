@@ -86,7 +86,8 @@ class WorkRecordDialog(QtWidgets.QDialog):
             self.rows = export.load_record(self.path)
             err = ""
         except Exception as e:
-            self.rows, err = [], f"読めませんでした: {e}"
+            from . import window_parts as _WPe
+            self.rows, err = [], _WPe.japanese_error(e)
         if err:
             self.lbl.setText(err)
         elif not self.rows:

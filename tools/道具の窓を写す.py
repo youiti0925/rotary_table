@@ -25,7 +25,7 @@ lines = []
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 G.apply_font(app, 7)
 G.apply_theme(app, "ネイビー・コーポレート")
-WP.install_rules(app)
+getattr(WP, "install_rules", lambda a: None)(app)
 
 
 def say(s):
@@ -291,7 +291,6 @@ def stage3():
         "35_モーター規則": lambda: G2.MotorRulesDialog(w, str(td / "no_rules.csv")),
         "36_モーター容量": lambda: motor_capacity_ui.MotorCapacityDialog(w, path=str(td / "no_motor.csv")),
         "37_測定条件の登録": lambda: G2.ConditionRegistryDialog(w),
-        "38_機番の末尾": lambda: serial_suffix_ui.SuffixDialog(w, "123456"),
         "39_電源モード起動の実験": lambda: experiment_dialog.ExperimentDialog(w, dict(s)),
         "40_種類別の条件": lambda: kind_conditions_ui.KindConditionDialog(w, s, "RTV-231"),
         "41_型式ごとの登録": lambda: model_overview_ui.ModelOverviewDialog(w, s, "RTV-231"),
@@ -314,6 +313,41 @@ def stage3():
     w.close()
 
 
+def flow_windows():
+    """保存や測定の流れで開く窓を、アプリの入口と同じ呼び方で写す（機番の末尾・送っていないもの・片付け・仮モーター・製品を選ぶ・測らない軸）。"""
+    if ONLY and not any(o in "35_流れの窓" for o in ONLY):
+        return
+    ONLY.clear()
+    from nd287_app import shared_ui, prog_cleanup_ui, temp_motor_ui, product_pick_ui, axis_gate
+    w = main_win()
+    # 機番の末尾: 主画面の入口 _open_suffix_dialog をそのまま呼び、exec だけ写真に差し替える
+    w.e_machine.setText("123456")
+    orig = QtWidgets.QDialog.exec
+
+    def grab_exec(self):
+        self.show(); pump(); self.grab().save(str(OUT / "35_流れ_機番の末尾.png"))
+        bars = [sa for sa in self.findChildren(QtWidgets.QAbstractScrollArea) if sa.horizontalScrollBar().isVisible()]
+        say(f"35_流れ_機番の末尾: {self.width()}x{self.height()} 横の棒 {len(bars)} 表の幅 {self.picker.tbl.width()} 必要 {self.picker.tbl.horizontalHeader().length()}")
+        return QtWidgets.QDialog.Rejected
+    QtWidgets.QDialog.exec = grab_exec
+    try:
+        w._open_suffix_dialog(True)
+    except Exception as e:
+        say(f"機番の末尾: {type(e).__name__}: {e}")
+    QtWidgets.QDialog.exec = orig
+    items = {
+        "35_流れ_送っていないもの": lambda: shared_ui.CarryDialog(w, st(), False),
+        "35_流れ_片付け": lambda: prog_cleanup_ui.LeftoverDialog(w, [{"number": 1234, "comment": "ND287 RW-250R"}, {"number": 1235, "comment": "ND287 RT-283F"}], lambda *a: None),
+        "35_流れ_仮モーター": lambda: temp_motor_ui.TempMotorDialog(w, __import__("nd287_app.temp_motor", fromlist=["x"]).load(), ["273"], names=["傾斜", "回転"]),
+        "35_流れ_製品を選ぶ": lambda: product_pick_ui.ProductPickDialog(w, folder="", query="RTV-231", auto=False),
+        "35_流れ_測らない軸の確かめ": lambda: axis_gate.AxisGateDialog(w, {"state": "left_on", "left": ["X"], "enabled": ["X", "A"]}, which=(True, "X", "A")),
+    }
+    for name, mk in items.items():
+        snap(name, mk)
+    w.close()
+
+
+flow_windows()
 stage3()
 (OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
 import subprocess

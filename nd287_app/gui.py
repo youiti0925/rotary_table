@@ -825,7 +825,7 @@ class RawDataDialog(QtWidgets.QDialog):
         self.admin = False
         self.entries = []  # 行 → データ書き戻し先
         self.setWindowTitle("生データ")
-        fit_to_screen(self, 680, 640)
+        fit_to_screen(self, 780, 560)
         layout = QtWidgets.QVBoxLayout(self)
         self.table = QtWidgets.QTableWidget()
         self.table.verticalHeader().setVisible(False)
@@ -13151,7 +13151,7 @@ class ConditionRegistryDialog(QtWidgets.QDialog):
         self.win = win
         self.TARGETS = condition_targets()
         self.setWindowTitle("測定条件の登録/編集")
-        fit_to_screen(self, 660, 480)
+        fit_to_screen(self, 660, 420)
         layout = QtWidgets.QVBoxLayout(self)
 
         top = QtWidgets.QHBoxLayout()
@@ -14913,7 +14913,10 @@ class AlarmHelpDialog(QtWidgets.QDialog):
 
         split = QtWidgets.QHBoxLayout()
         self.list = QtWidgets.QListWidget()
-        self.list.setMaximumWidth(280)
+        self.list.setMaximumWidth(340)
+        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        from . import window_parts as _WPa
+        _WPa.step_list_style(self.list)                         # 左の一覧は通しの窓と同じ見た目（選んだ行は濃紺）
         self.list.currentRowChanged.connect(self._show_row)
         self.body = QtWidgets.QTextBrowser()
         split.addWidget(self.list)
@@ -14923,6 +14926,7 @@ class AlarmHelpDialog(QtWidgets.QDialog):
         bottom = QtWidgets.QHBoxLayout()
         bottom.addStretch(1)
         b_close = QtWidgets.QPushButton("閉じる")
+        b_close.setObjectName("primary"); b_close.setMinimumWidth(88)
         b_close.clicked.connect(self.accept)
         bottom.addWidget(b_close)
         layout.addLayout(bottom)

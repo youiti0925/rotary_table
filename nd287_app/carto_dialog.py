@@ -427,6 +427,16 @@ class CartoRunDialog(QtWidgets.QDialog):
 
         self._run(work, hands_off=True)
 
+    def _watch(self, client, say):
+        """機械の見張り。運転中なのに軸が動かないときは、PMC の信号から理由を画面に出す（読むだけ）。"""
+        from . import stall_check
+        try:
+            names = (client.call("identify") or {}).get("axis_names") or []
+        except Exception:
+            names = []
+        axis = self.e_axis.text().strip().upper()
+        return carto_flow.MachineWatch(client, stall=lambda: stall_check.explain(client, names, axis), say=say)
+
     def _capture(self, settle):
         capture = carto_run.Capture()
         capture.settle = settle
@@ -500,7 +510,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             try:
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
-                carto_flow.run_all(self._capture(settle), carto_flow.MachineWatch(client), sections,
+                carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
                                    launch=launcher(client, number, paused) if launch_on else None)
             except Exception:

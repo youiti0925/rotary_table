@@ -64,7 +64,8 @@ def cycle_start(client):
         def hx(v):
             return " ".join(f"{b:02X}" for b in v) if v else "読めず"
         msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
-                f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}］")
+                f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}"
+                f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}］")
     return bool(r.get("started")), msg
 
 

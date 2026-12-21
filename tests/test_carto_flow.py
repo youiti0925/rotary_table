@@ -597,3 +597,68 @@ class TestLaunch(unittest.TestCase):
                       launch=lambda: (False, "呼べない"))
         self.assertIn("abort", order)
         self.assertNotIn("save", order)
+
+
+class TestStallWatch(unittest.TestCase):
+    """運転中なのにブロックが進まないとき、理由を言う（機械が動かない原因の候補。2026-12-21 18号機）。"""
+
+    def test_says_why_after_8_seconds_and_again_after_30(self):
+        said, asked = [], []
+        m = FakeMachine([("運転中", "移動中")] * 100 + [("リセット", "なし")])
+        w = F.MachineWatch(m, clock=m.clock, sleep=m.sleep, stall=lambda: asked.append(m.t) or "送りオーバーライドが 0%", say=said.append)
+        self.assertEqual(w.wait(), "end")
+        self.assertEqual(len(said), 2)
+        self.assertTrue(said[0].startswith("★"))
+        self.assertGreaterEqual(asked[0], 8)
+        self.assertGreaterEqual(asked[1] - asked[0], 30)
+
+    def test_silent_when_no_reason_or_when_progressing(self):
+        said = []
+        m = FakeMachine([("運転中", "移動中")] * 60 + [("リセット", "なし")])
+        w = F.MachineWatch(m, clock=m.clock, sleep=m.sleep, stall=lambda: "", say=said.append)
+        w.wait()
+        self.assertEqual(said, [])
+        n = [0]
+
+        def call(cmd):
+            n[0] += 1
+            return {"text": {"run": "運転中" if n[0] < 80 else "リセット", "motion": "移動中", "alarm": "なし", "emergency": "なし"},
+                    "blk": n[0] // 4}
+        m2 = FakeMachine([])
+        m2.call = call
+        asked = []
+        F.MachineWatch(m2, clock=m2.clock, sleep=m2.sleep, stall=lambda: asked.append(1) or "x", say=said.append).wait()
+        self.assertEqual(asked, [])
+
+
+class TestStallCheck(unittest.TestCase):
+    def test_causes(self):
+        from nd287_app import stall_check as S
+        ok = {"g7": 0, "g8": 0xFF, "g12": 155, "g44": 0, "g130": 0xFF, "g124": 0, "f0": 0x80, "f110": 0}
+        self.assertEqual(S.causes(ok, ["X", "Y", "Z"], "Z"), [])
+        self.assertEqual(S.override_percent(155), 100)
+        self.assertIn("0%", S.causes(dict(ok, g12=0xFF))[0])
+        self.assertTrue(any("*SP" in c for c in S.causes(dict(ok, g8=0xFF & ~0x20))))
+        self.assertTrue(any("SPL" in c for c in S.causes(dict(ok, f0=0x90))))
+        self.assertTrue(any("マシンロック" in c for c in S.causes(dict(ok, g44=0x02))))
+        self.assertTrue(any("取り外し" in c for c in S.causes(dict(ok, g124=0x04), ["X", "Y", "Z"], "Z")))
+        self.assertEqual(S.causes(dict(ok, g124=0x04), ["X", "Y", "Z"], "X"), [])
+        self.assertTrue(any("*ITx" in c for c in S.causes(dict(ok, g130=0xFF & ~0x04), ["X", "Y", "Z"], "Z")))
+
+    def test_explain_reads_pmc(self):
+        from nd287_app import stall_check as S
+
+        class C:
+            def call(self, name, args=None):
+                a, s = args["area"], args["start"]
+                data = {("G", 7): [0, 0xFF, 0, 0, 0, 0xFF], ("G", 44): [0], ("G", 130): [0xFF], ("G", 124): [0],
+                        ("F", 0): [0], ("F", 110): [0]}[(a, s)]
+                return {"bytes": data}
+        text = S.explain(C(), ["X", "Y", "Z"], "Z")
+        self.assertIn("運転中なのに軸が動いていません", text)
+        self.assertIn("0%", text)
+
+        class Bad:
+            def call(self, name, args=None):
+                raise RuntimeError("x")
+        self.assertEqual(S.explain(Bad()), "")

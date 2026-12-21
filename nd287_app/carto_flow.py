@@ -11,14 +11,17 @@ from .carto_run import CartoError
 LONG_STOP = 10.0              # これ以上のドウェルは「切り替えの停止」（ふだんは最長 5 秒）
 DONE_TEXT = "テストを完了しました"
 POINT_DWELL = 2.0             # これ以上のドウェルは測定点（行き過ぎの 0.5〜1 秒は数えない。測定点は 3.3 秒以上）
+STALL_AFTER = 8.0             # 運転中で同じブロックのまま、これだけ経ったら「動かない理由」を機械の信号から探す
+STALL_AGAIN = 30.0            # 理由を言ったあと、また言うまでの間隔
 CHECK_AFTER = 3               # 測定点の停止がこの回数来たら、CARTO の表に値が入ったかを見る
 
 
 class MachineWatch:
     """FOCAS の状態を読み、長い停止・プログラムの終わり・アラームを返す。"""
 
-    def __init__(self, client, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, client, clock=time.monotonic, sleep=time.sleep, stall=None, say=None):
         self.client, self.clock, self.sleep = client, clock, sleep
+        self.stall, self.say = stall, say        # stall: 「運転中なのに動かない」の理由を返す関数 () -> 文（無ければ ""）。say: 画面に出す
 
     def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
              on_points=None):
@@ -28,6 +31,7 @@ class MachineWatch:
         old = skip_current          # 前の区切りの停止は数えない（その停止の中で次の条件を入れるため）
         points, counted = 0, False
         block = None
+        still_since, told = None, None           # ブロックが進まない間の始まり／最後に理由を言った時刻
         while True:
             if stop_requested():
                 raise CartoError("stopped", "中止しました")
@@ -38,7 +42,20 @@ class MachineWatch:
             blk = got.get("blk")
             if blk != block:
                 block, dwell_from, counted = blk, None, False
+                still_since = None
             now = self.clock()
+            if self.stall and s.get("run") == "運転中" and s.get("motion") not in ("ドウェル", "ドゥエル"):
+                still_since = still_since if still_since is not None else now
+                if now - still_since >= STALL_AFTER and (told is None or now - told >= STALL_AGAIN):
+                    told = now
+                    try:
+                        why = self.stall()
+                    except Exception:
+                        why = ""
+                    if why and self.say:
+                        self.say("★" + why)
+            else:
+                still_since = None
             if _trouble(s):
                 # 1 回の読みだけでは止めない（2026-12-18: 機械にアラームが無いのに止まった）。何と出たかも言う
                 self.sleep(0.5)

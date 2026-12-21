@@ -1302,6 +1302,10 @@ class Helper:
                 break
             self.sleep(0.2)
         diag["g_after"] = self._diag_range("G", 7, 8)
+        diag["g12"] = self._diag_range("G", 12, 12)               # 送りオーバーライド（255−％）
+        diag["g44"] = self._diag_range("G", 44, 44)               # G44.1 マシンロック
+        diag["g124"] = self._diag_range("G", 124, 124)            # 軸取り外し（指令）
+        diag["f110"] = self._diag_range("F", 110, 110)            # 軸取り外し（完了）
         diag["f_after"] = self._diag_range("F", 0, 1)           # F0.5=STL（起動中ランプ）・F0.7=OP（自動運転中）
         return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started,
                 "status": st, "diag": diag}

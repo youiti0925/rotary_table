@@ -159,6 +159,14 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         capture.recover_home(say)
     say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
     capture.reference()
+    base = None                                       # 0° で光が合っている時の XR20 のカウンター（ここから機械の角度だけずらす）
+    try:
+        j0 = capture.align_jog(dump_path=dump_path)
+        base = j0.read() if j0 is not None else None
+    except Exception:
+        base = None
+    if base is not None:
+        say(f"0° の XR20 のカウンター {base:.2f}°（ここから開始角の分だけずらします）")
     ok, why = wait_reset(client)
     if not ok:
         raise carto_run.CartoError("machine", why)
@@ -189,7 +197,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     if jog is not None:
         from . import xr_jog
         follow = jog_follow or xr_jog.follow
-        done, err, sec = follow(jog, target, say=say, stop_requested=stop_requested, max_seconds=float(jog_wait))
+        done, err, sec = follow(jog, target, say=say, stop_requested=stop_requested, max_seconds=float(jog_wait), base=base)
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")

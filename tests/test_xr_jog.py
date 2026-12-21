@@ -143,3 +143,12 @@ def test_follow_stops_as_soon_as_light_returns():
     jog = _WrapJog(30.0, 30.0)          # 目標 40° の手前、いまの所で光が戻っている
     done, err, sec = xr_jog.follow(jog, 40.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0], max_seconds=60)
     assert done and jog.pos == 30.0
+
+
+def test_follow_relative_to_base_and_flip_to_other_side():
+    """0° で光が合った時のカウンター 360° から: まず +40°（400°）を狙い、光が無ければ逆の 320° を狙う。"""
+    from nd287_app import xr_jog
+    t = [0.0]
+    jog = _WrapJog(360.0, 320.0)
+    done, err, sec = xr_jog.follow(jog, 40.0, base=360.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0], max_seconds=300)
+    assert done and abs(jog.pos - 320.0) <= 1.0

@@ -46,11 +46,17 @@ def moved(hold, k=K_START):
     return k * hold * hold
 
 
+SCAN = (0.5, -1.0, 1.5, -2.0, 2.5, -3.0)   # 着いても光が無いとき、目標のまわりを 0.5° ずつ左右に探す（相対の押す数）
+
+
 def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, max_seconds=60.0,
-           tolerance=TOLERANCE, stop_requested=lambda: False):
+           tolerance=TOLERANCE, stop_requested=lambda: False, base=None):
     """target[°] へ XR20 を寄せる。jog は read()（カウンター[°]。読めなければ None）・hold(sign, 秒)・tap(sign)・ok()（信号OKか）を持つ。
     戻り (寄せられたか, 最後の差[°], 秒)。寄せ切れなくても例外にはしない（呼ぶ側が手で合わせてもらう）。"""
     t0 = clock()
+    if base is not None:                 # 0° で光が合った時のカウンターから、機械が動いた分だけずらす（2026-12-21 ゆうさん「40度カウンタ見て終わり、そこから光見て微調整」）
+        target = float(base) + float(target)
+    scanned = False
     sign = 1                   # ジョグ＋が、カウンターを増やす向きか（-1 なら反対）
     probed = False
     flipped_target = False
@@ -70,9 +76,24 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
             if jog.ok():
                 return True, err, clock() - t0
             arrived_at = arrived_at if arrived_at is not None else clock()
+            if not scanned and clock() - arrived_at >= 1.0:   # 光を見ながら目標のまわりを少しずつ探す
+                scanned = True
+                say("目標の角度に着きました。光を見ながら少しずつ合わせます")
+                for step in SCAN:
+                    for _ in range(int(round(abs(step) / TAP_STEP))):
+                        jog.tap(1 if step > 0 else -1)
+                        sleep(0.3)
+                        if jog.ok():
+                            now2 = jog.read()
+                            return True, (target - now2) if now2 is not None else 0.0, clock() - t0
+                    if stop_requested():
+                        break
+                arrived_at = None
+                continue
             if clock() - arrived_at >= OK_WAIT and not flipped_target:
                 flipped_target = True                       # 着いたのに信号が戻らない: カウンターが機械と逆向きかもしれない
-                target, arrived_at = -target, None
+                target = (2 * float(base) - target) if base is not None else -target
+                arrived_at, scanned = None, False
                 say("カウンターが目標に着いても信号が戻りません。カウンターが逆向きかもしれないので、目標の符号を反転します")
             sleep(0.4)
             continue

@@ -1292,6 +1292,8 @@ class Helper:
             why.append("モードがメモリ（MEM）ではありません")
         if self._pmc_read_byte(12) == 0xFF:        # G0012（送りオーバーライド。255−％）が 0%: 起動しても動かず、運転中のまま止まる（2026-12-21 18号機）
             why.append("送りオーバーライドが0%です（操作盤のつまみを100%側へ回してください）")
+        if self._pmc_read_byte(46) & 0x02:         # G0046.1 SBK（シングルブロック）: 18号機で ST が受け付けられず起動しなかった（2026-12-21 ゆうさんが見つけた）
+            why.append("シングルブロックが入っています（操作盤のシングルブロックを切ってください）")
         if why:
             raise FocasError("not_ready", message="起動しません: " + "・".join(why))
         mask = 1 << bit

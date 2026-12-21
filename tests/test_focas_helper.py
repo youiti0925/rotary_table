@@ -1272,6 +1272,24 @@ class TestCycleStartOverrideZero(unittest.TestCase):
         self.assertTrue(r.get("ok"), r)
 
 
+class TestCycleStartSingleBlock(unittest.TestCase):
+    def test_refuses_when_single_block_is_on(self):
+        lib, hp, run = connected({"status": {"aut": 1}})
+        lib.m.pmc[("G", 12)] = 155
+        lib.m.pmc[("G", 46)] = 0x02
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertEqual(r["error"]["kind"], "not_ready")
+        self.assertIn("シングルブロック", r["error"]["message"])
+        self.assertEqual(lib.writes_pmc, [])
+
+    def test_other_bits_of_g46_do_not_block(self):
+        lib, hp, run = connected({"status": {"aut": 1}})
+        lib.m.pmc[("G", 12)] = 155
+        lib.m.pmc[("G", 46)] = 0x01
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertTrue(r.get("ok"), r)
+
+
 class TestCycleStartResume(unittest.TestCase):
     """M00 などの止まり中: 実行中のプログラムが指定の番号なら起動を許す。"""
 

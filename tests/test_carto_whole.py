@@ -261,6 +261,10 @@ class Base(unittest.TestCase):
     def start(self, d, w, **kw):
         restore = patch_time(w.clk)
         self.addCleanup(restore)
+        import os, tempfile
+        cwd, tmp = os.getcwd(), tempfile.mkdtemp()
+        os.chdir(tmp)                                   # 窓が「CARTOの表示の記録.txt」などを現在の場所に書くので、一時の場所で回す
+        self.addCleanup(lambda: os.chdir(cwd))
         with mock.patch.object(carto_app, "open_explore", lambda **k: None), mock.patch.object(carto_app, "open_capture", lambda **k: None), \
                 mock.patch.object(carto_app, "close_all", lambda **k: None):
             try:

@@ -185,7 +185,7 @@ class Capture:
     def choose_sequence(self, kind):
         """シーケンスの種類を選び、選べたか読み戻す（2026-12-21 18号機: 選んだつもりが前のテストの「ペンジュラム」のままだった）。
         読んだ値が別の種類なら選び直し、3回で直らなければ止める。値が読めない・見分けられないときは止めずに記録だけ残す。"""
-        for attempt in range(3):
+        for _attempt in range(3):
             combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
             combo.expand()
             self.sleep(0.5)
@@ -195,11 +195,8 @@ class Capture:
             item.click()
             self.sleep(0.8)
             got = self.sequence_now()
-            if got in (None, kind):
-                if got is None:
-                    self.step("シーケンスの種類は読み戻せませんでした")
+            if got in (None, kind):                 # None=読めない・見分けられない（止めない）
                 return
-            self.step(f"シーケンスが {got} のままです。選び直します（{attempt + 1}回目）")
         raise CartoError("screen", f"シーケンスの種類を {'位置決め(Linear)' if kind == 'positioning' else 'ペンジュラム'} にできません"
                                    f"（{'ペンジュラム' if kind == 'positioning' else '位置決め'}のままです）。CARTO の画面で手で選んでください")
 
@@ -214,6 +211,33 @@ class Capture:
         if "linear" in text or "位置決め" in text:
             return "positioning"
         return None
+
+    # --- XR20 のジョグ（アライメント画面。部品名は実機で未確認。見つからなければ None を返し、部品の一覧を残す） ----------
+    def align_jog(self, dump_path=None):
+        """アライメント画面の XR20 ジョグ（＋／－・大）と、画面左の角度のカウンターを探して、xr_jog.follow に渡せる部品を返す。
+        名前に jog／ジョグ・counter／カウンターを含む部品から探す。見つからないときは None（手で合わせてもらう）。
+        dump_path があれば、アライメント画面の部品の名前を全部そこへ書く（次に正しい名前を決める材料）。"""
+        self.step("アライメント")
+        self.sleep(1.0)
+        els = self.w.elements()
+        if dump_path:
+            try:
+                with open(dump_path, "w", encoding="utf-8") as f:
+                    for e in els:
+                        f.write(f"{e.control_type}\t{e.auto_id}\t{e.name}\t{e.rect()}\n")
+            except OSError:
+                pass
+
+        def has(e, *words):
+            t = f"{e.auto_id} {e.name}".lower()
+            return any(w in t for w in words)
+        jogs = [e for e in els if e.control_type == U.BUTTON and has(e, "jog", "ジョグ")]
+        plus = next((e for e in jogs if has(e, "plus", "+", "＋", "cw", "increase")), None)
+        minus = next((e for e in jogs if e is not plus and has(e, "minus", "-", "－", "ccw", "decrease")), None)
+        counter = next((e for e in els if e.control_type == U.TEXT and has(e, "counter", "カウンター")), None)
+        if plus is None or minus is None or counter is None:
+            return None
+        return CaptureJog(self, plus, minus, counter)
 
     def set_targets(self, c: Conditions):
         if not c.uniform:
@@ -324,3 +348,31 @@ class Capture:
                 and self._find(name="テストタイトル", kind=U.TEXT) is None):
             return                       # 保存済み。このあと 0° へ戻る途中の光線遮断は失敗にしない
         self.check()
+
+
+class CaptureJog:
+    """xr_jog.follow に渡す、CARTO のジョグの操作（実機で未確認）。read=カウンター[°]・tap=1回押す(0.5°)・hold=長押し・ok=信号が光線遮断でない。"""
+
+    def __init__(self, capture, plus, minus, counter):
+        self.cap, self.plus, self.minus, self.counter = capture, plus, minus, counter
+
+    def read(self):
+        from . import carto_read
+        try:
+            return carto_read.parse_angle(self.counter.name)
+        except Exception:
+            return None
+
+    def _button(self, sign):
+        return self.plus if sign > 0 else self.minus
+
+    def tap(self, sign):
+        self._button(sign).click()
+
+    def hold(self, sign, seconds):
+        left, top, right, bottom = self._button(sign).rect()
+        U.press_hold((left + right) // 2, (top + bottom) // 2, seconds)
+
+    def ok(self):
+        s = self.cap.status()
+        return s.get("laser") != "光線遮断" and "切断" not in s.get("xr20", "")

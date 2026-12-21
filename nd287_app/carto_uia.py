@@ -349,6 +349,25 @@ def click_at(x, y):
     u.mouse_event(0x0004, 0, 0, 0, 0)
 
 
+def press_hold(x, y, seconds):
+    """画面の (x, y) を seconds 秒だけ押し続けて離す（XR20 のジョグの長押し）。click_at と同じ近づき方。"""
+    u = ctypes.windll.user32
+    if not u.SetCursorPos(x - 40, y - 40):
+        raise UiaError("マウスを動かせません")
+    time.sleep(0.1)
+    vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
+    vw, vh = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+    for px, py in ((x - 20, y - 20), (x - 2, y - 2), (x, y)):
+        u.mouse_event(0x0001 | 0x8000 | 0x4000, int((px - vx) * 65535 / (vw - 1) + 0.5),
+                      int((py - vy) * 65535 / (vh - 1) + 0.5), 0, 0)
+        time.sleep(0.08)
+    u.mouse_event(0x0002, 0, 0, 0, 0)
+    try:
+        time.sleep(max(0.0, float(seconds)))
+    finally:
+        u.mouse_event(0x0004, 0, 0, 0, 0)          # 何があっても離す
+
+
 def _window_at(x, y):
     u = ctypes.windll.user32
     u.WindowFromPoint.argtypes, u.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND

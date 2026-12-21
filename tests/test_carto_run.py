@@ -85,7 +85,6 @@ class TestChooseSequence(unittest.TestCase):
     def test_retry_until_selected(self):
         cap = self._cap(["Pendulum", "Linear"])
         cap.choose_sequence("positioning")
-        self.assertEqual(len(cap.steps), 1)
 
     def test_fail_after_three(self):
         cap = self._cap(["Pendulum"] * 3)

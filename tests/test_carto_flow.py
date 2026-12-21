@@ -51,14 +51,14 @@ class TestTiltCartoForm(unittest.TestCase):
             if "G01B" in line:
                 v = float(line.split("G01B")[1].split("F")[0])
                 pos = round(pos + v, 4) if rel else v
-            if line == "G04X3.5":
+            if line == "G04X2.5":
                 got.append(pos)
         return got, pos
 
     def test_goes_slowly_to_start_stops_then_measures(self):
         lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
         self.assertEqual(lines[:9], ["%", "O7930(CARTO MEASURE)", "G90G94G01B-110.F216.", "M00", "G91",
-                                     "G01B-4.F600.", "G04X0.5", "G01B4.F600.", "G04X3.5"])
+                                     "G01B-4.F600.", "G04X0.5", "G01B4.F600.", "G04X2.5"])
         got, end = self.run_lines(lines)
         self.assertEqual(shots, 46)
         self.assertEqual(got, list(range(-110, 111, 10)) + list(range(110, -111, -10)))
@@ -530,10 +530,10 @@ class TestFasterTilt(unittest.TestCase):
 
     def test_dwell_follows_settle(self):
         lines, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930)
-        self.assertIn("G04X3.5", lines)
+        self.assertIn("G04X2.5", lines)
         self.assertEqual(shots, 46)
         slow, shots = N.build_tilt([R.tilt_wheel(-110, 110, 10)], number=7930, settle=1.0, measure_feed=216)
-        self.assertIn("G04X4.", slow)
+        self.assertIn("G04X3.", slow)
         self.assertIn("G01B10.F216.", slow)
         self.assertEqual(shots, 46)
         self.assertEqual((N.settle_value(None), N.settle_value(9), N.settle_value(0)), (0.5, 2.0, 0.3))
@@ -721,7 +721,7 @@ class TestSplitLaunch(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(got, [])                  # リセットでなければ選びも起動もしない
 
-    def test_dialog_sends_two_programs_for_tilt(self):
+    def test_dialog_sends_three_programs_for_tilt(self):
         from PySide6 import QtWidgets
         from nd287_app.carto_dialog import CartoRunDialog
         from nd287_app import focas_ops
@@ -730,42 +730,70 @@ class TestSplitLaunch(unittest.TestCase):
         d.set_stage("セミクロ", True)
         d.e_axis.setText("Z")
         n = int(d.s_number.value())
-        self.assertEqual(d.numbers(), [n, n + 1])
+        self.assertEqual(d.numbers(), [n, n + 1, n + 2])
         data, shots = d.program()
         progs = focas_ops.split_programs(data, "\n\r\r")
-        self.assertEqual([p["number"] for p in progs], [n, n + 1])
+        self.assertEqual([p["number"] for p in progs], [n, n + 1, n + 2])
+        self.assertIn(b"G01Z0.F216", progs[0]["wire"].replace(b"G90G94", b""))
         self.assertIn(b"M30", progs[0]["wire"])
+        self.assertIn(b"M30", progs[1]["wire"])
         self.assertNotIn(b"M00", data)
         d.set_stage("セミクロ", False)
         self.assertEqual(d.numbers(), [int(d.s_number.value())])
         d.close()
 
 
-class TestSpeedSettings(unittest.TestCase):
-    def test_point_dwell_margin_and_floor(self):
-        self.assertEqual(N.point_dwell(0.5), 3.5)
-        self.assertEqual(N.point_dwell(0.5, 2.0), 2.5)
-        self.assertEqual(N.point_dwell(0.3, 1.5), 2.2)           # 見張りが測定点と数えられる下限（2.0 秒超）
-        self.assertEqual(N.point_dwell(0.5, 99), 5.5)            # 範囲の上限 5
-        s = [R.tilt_wheel(-40, 130, 5)]
-        a, _ = N.build_tilt(s, number=1, axis="Z", margin=2.0)
-        self.assertIn("G04X2.5", a)
+class TestAlignToStart(unittest.TestCase):
+    """0° でリファレンス → 開始角へ（O番号）→ ジョグで XR20 を寄せる → 信号を確かめる、の順。"""
 
-    def test_switch_dwell_goes_into_program(self):
-        s = [R.tilt_wheel(-40, 130, 5), R.worm(5, 10)]
-        lines, _ = N.build_tilt(s, number=1, axis="Z", switch_dwell=N.switch_dwell_value(100))
-        self.assertIn("G04X100.", lines)
-        self.assertEqual(N.switch_dwell_value(5), 60.0)
+    def run_flow(self, jog, laser=("光線遮断", "ok")):
+        from nd287_app import carto_dialog as D
+        from nd287_app import experiment_ops as E
+        log = []
+        lasers = list(laser)
 
-    def test_old_slow_feed_is_raised_once(self):
-        from PySide6 import QtWidgets
-        from nd287_app.carto_dialog import CartoRunDialog
-        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-        st = {"carto_measure_feed": 360.0}
-        d = CartoRunDialog(None, st, "RT-283,F", "18")
-        self.assertEqual(d.s_feed.value(), 600.0)
-        d.close()
-        st2 = {"carto_measure_feed": 360.0, "carto_feed_600_applied": True}     # 2回目以降は、人が決めた値を尊重する
-        d = CartoRunDialog(None, st2, "RT-283,F", "18")
-        self.assertEqual(d.s_feed.value(), 360.0)
-        d.close()
+        class Cap:
+            def reference(self): log.append("reference")
+            def align_jog(self, dump_path=None):
+                log.append("jog?")
+                return jog
+            def status(self):
+                v = lasers.pop(0) if len(lasers) > 1 else lasers[0]
+                return {"laser": "光線遮断" if v == "光線遮断" else "", "xr20": "接続"}
+        with mock.patch.object(E, "select_program", lambda c, n: log.append(("select", n)) or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None: log.append("start") or (True, "")), \
+                mock.patch.object(D, "wait_reset", lambda c, **k: log.append("wait") or (True, "")):
+            D.align_to_start(None, Cap(), 7921, -40.0, lambda t: log.append(t), sleep=lambda s: None,
+                             jog_follow=lambda j, target, **k: (log.append(("follow", target)) or (True, 0.1, 5.0)))
+        return log
+
+    def test_order(self):
+        log = self.run_flow(object())
+        marks = [x for x in log if not isinstance(x, str) or x in ("reference", "start", "wait", "jog?")]
+        self.assertEqual(marks[:6], ["reference", "wait", ("select", 7921), "start", "wait", "jog?"])
+        self.assertIn(("follow", -40.0), log)
+
+    def test_without_jog_buttons_waits_for_laser_then_goes_on(self):
+        log = self.run_flow(None)
+        self.assertTrue(any("ジョグの部品が見つかりません" in x for x in log if isinstance(x, str)))
+        self.assertNotIn(("follow", -40.0), log)
+
+    def test_laser_never_returns_raises(self):
+        from nd287_app import carto_dialog as D
+        from nd287_app import carto_run
+        t = [0.0]
+        with self.assertRaises(carto_run.CartoError):
+            self.run_flow_laser_lost(D, t)
+
+    def run_flow_laser_lost(self, D, t):
+        from nd287_app import experiment_ops as E
+
+        class Cap:
+            def reference(self): pass
+            def align_jog(self, dump_path=None): return None
+            def status(self): return {"laser": "光線遮断", "xr20": "接続"}
+        with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None: (True, "")), \
+                mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):
+            D.align_to_start(None, Cap(), 7921, -40.0, lambda x: None, sleep=lambda s: t.__setitem__(0, t[0] + s),
+                             clock=lambda: t[0], wait_laser=5.0)

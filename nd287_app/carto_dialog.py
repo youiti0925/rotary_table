@@ -175,7 +175,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
-    end = clock() + 30.0
+    end = clock() + float(jog_wait)          # 光が戻るのを待つ（ジョグの待ちの範囲。手で寄せている間も待つ）
     while not stop_requested():
         st = capture.status()
         if st.get("laser") != "光線遮断" and st.get("xr20") and "切断" not in st.get("xr20", ""):

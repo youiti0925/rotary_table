@@ -232,3 +232,20 @@ class TestJogTapDirection(unittest.TestCase):
         j.tap(-1)
         j.tap(1)
         self.assertEqual(clicked, ["sccw", "scw"])
+
+
+class TestJogCounterIsReadLive(unittest.TestCase):
+    def test_read_uses_current_name_not_the_snapshot(self):
+        class Counter:
+            name = "358.58°"                      # 探した時の写し（変わらない）
+
+            def __init__(self):
+                self.now = "358.58°"
+
+            def current_name(self):
+                return self.now
+        j = R.CaptureJog.__new__(R.CaptureJog)
+        j.counter = Counter()
+        self.assertAlmostEqual(j.read(), 358.58)
+        j.counter.now = "392.70°"
+        self.assertAlmostEqual(j.read(), 392.70)

@@ -82,6 +82,10 @@ class Element:
     def __repr__(self):
         return f"<{self.control_type} {self.name!r} {self.auto_id!r}>"
 
+    def current_name(self):
+        """いまの名前を読み直す（self.name は探した時の写しで、変わらない。XR20 のカウンターのように値が動く部品はこちらで読む）。"""
+        return _bstr(self.ptr, 23)
+
     def rect(self):
         r = wintypes.RECT()
         _call(self.ptr, 43, [ctypes.POINTER(wintypes.RECT)], ctypes.byref(r))

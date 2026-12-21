@@ -424,8 +424,9 @@ class CaptureJog:
 
     def read(self):
         from . import carto_read
-        try:
-            return carto_read.parse_angle(self.counter.name)
+        try:                                           # 名前は探した時の写しなので、毎回読み直す（2026-12-21 18号機: 写しのままで
+            live = getattr(self.counter, "current_name", None)      # カウンターが動いても「あと 40°」のまま回し続け、2回一周した）
+            return carto_read.parse_angle(live() if callable(live) else self.counter.name)
         except Exception:
             return None
 

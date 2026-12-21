@@ -21583,11 +21583,27 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "_carto_run", None) is None:
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
             self._carto_run.remember = lambda: save_settings(self.settings)
+            self._carto_run.pull_main = self._carto_pull_main
             if getattr(self, "_carto_stage", None):
                 self._carto_run.set_stage(*self._carto_stage)
+        dlg = self._carto_run
+        if not dlg.b_stop.isEnabled():                 # 主画面で型式・機番を変えていたら、窓にも入れる（入れ直しさせない）
+            for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
+                if text.strip() and edit.text() != text:
+                    edit.setText(text)
         self._carto_preset_from_main()
         self._carto_run.show()
         self._carto_run.raise_()
+
+    def _carto_pull_main(self):
+        """通しの窓が、始める・送る直前に主画面の値を受け取り直す（型式・機番・範囲・刻み・箇所数・回数・ウォーム・再現の位置）。"""
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is None or dlg.b_stop.isEnabled():
+            return
+        for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
+            if text.strip() and edit.text() != text:
+                edit.setText(text)
+        self._carto_preset_from_main()
 
     def _carto_preset_from_main(self):
         """傾斜で範囲が決まっている（登録・人の入力）とき、CARTO の窓の開始・終了・刻み・箇所数・回数を主画面と同じにする。

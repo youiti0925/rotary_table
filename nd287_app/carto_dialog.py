@@ -364,6 +364,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             QtCore.QTimer.singleShot(0, lambda: self.said.emit(
                 f"傾斜の測定中の送りを F{carto_nc.CARTO_MEASURE_FEED:g} に上げました（前の設定は遅い値でした。窓で変えられます）"))
         self.remember = lambda: None          # 設定の保存（主画面が入れる）
+        self.pull_main = lambda: None         # 主画面の測定条件を、いま窓へ受け取る（主画面が入れる。窓で入れ直させない）
         self.c_kind.currentTextChanged.connect(self._kind_changed)
         self.c_loop.currentTextChanged.connect(self._loop_changed)
         self.c_from = QtWidgets.QComboBox()
@@ -403,6 +404,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_pick.setToolTip("手で撮った測定など、題名が違うものを CARTO の一覧から選んで書き出して取り込みます")
         row2.addWidget(self.b_pick)
         self.b_check = QtWidgets.QPushButton("このPCのCARTOで操作できるか確かめる")
+        self.b_start.setStyleSheet("QPushButton { font-weight: bold; padding: 6px 14px; }")
+        self.b_start.setToolTip("これ1つで全部します: プログラムを送る→つなぐ→必要ならリセットして0°へ戻す→リファレンス→起動→測定→書き出して取り込む")
+        for b, tip in ((self.b_send, "プログラムだけを個別に送りたいとき用です（②でも自動で送ります）"),
+                       (self.b_export, "取り込みだけを個別にやりたいとき用です（②の最後でも自動でします）")):
+            b.setFlat(True)
+            b.setToolTip(tip)
         row2.addWidget(self.b_check)
         self.b_check.clicked.connect(self.check_pc)
         self.lbl_hands_off = QtWidgets.QLabel(HANDS_OFF_TEXT)
@@ -430,6 +437,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.pick_titles.connect(self._on_pick)
         self.exported.connect(self._load)
         self.resume_at.connect(self.c_from.setCurrentIndex)
+        self._conditions_restore()               # 前回の条件（範囲・刻み・箇所・回数・番号・軸など）を覚えておく。主画面の条件はこのあと上書きする
         self.ask_user.connect(self._on_ask)
         self.alert.connect(self._on_alert)
         self.said.connect(self.log.appendPlainText)
@@ -466,6 +474,62 @@ class CartoRunDialog(QtWidgets.QDialog):
             out.addLayout(f)
         return out
 
+    # --- 前回の条件を覚える（入れ替え・起動し直しのたびに入れ直さない。2026-12-21 ゆうさん「測定条件入れてるのにまたCARTOで入れるの？」） ---
+    _SPINS = ("s_start", "s_end", "s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number")
+
+    def _conditions_save(self, *_):
+        if getattr(self, "_restoring", False):
+            return
+        d = {n: getattr(self, n).value() for n in self._SPINS}
+        d.update(kind=self.c_kind.currentText(), loop=self.c_loop.currentText(), axis=self.e_axis.text().strip(),
+                 rpos=self.e_rpos.text(), launch=self.x_launch.isChecked(), model=self.e_model.text().strip(),
+                 machine=self.e_machine.text().strip())
+        self.settings["carto_conditions"] = d
+        try:
+            self.remember()
+        except Exception:
+            pass
+
+    def _conditions_restore(self):
+        d = self.settings.get("carto_conditions")
+        if isinstance(d, dict):
+            self._restoring = True
+            try:
+                if d.get("kind") in ("回転", "傾斜"):
+                    self.c_kind.setCurrentText(d["kind"])
+                if d.get("loop"):
+                    self.c_loop.setCurrentText(d["loop"])
+                for n in self._SPINS:
+                    if isinstance(d.get(n), (int, float)):
+                        getattr(self, n).setValue(d[n])
+                if d.get("axis"):
+                    self.e_axis.setText(d["axis"])
+                    self._axis_set = True
+                self.e_rpos.setText(d.get("rpos") or "")
+                self.x_launch.setChecked(bool(d.get("launch")))
+                if self._tilt():
+                    self._from_main = self._worm_from_main = True        # 覚えた刻み・ウォームを、切り替えの既定で上書きしない
+            finally:
+                self._restoring = False
+        for n in self._SPINS:
+            getattr(self, n).valueChanged.connect(self._conditions_save)
+        self.c_kind.currentTextChanged.connect(self._conditions_save)
+        self.c_loop.currentTextChanged.connect(self._conditions_save)
+        self.e_axis.editingFinished.connect(self._conditions_save)
+        self.e_rpos.editingFinished.connect(self._conditions_save)
+        self.x_launch.toggled.connect(self._conditions_save)
+        for n in ("s_feed", "s_settle", "s_margin", "s_switch", "s_jog_wait"):
+            getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
+
+    def _lock_main_fields(self):
+        """主画面から受け取った項目は、窓では直せない表示にする（同じ項目を2か所に入れさせない。2026-12-21 ゆうさん）。"""
+        tip = "主画面の測定条件の値です。直すときは主画面で直してください（CARTO にもアプリがこの値を入れます）"
+        for n in ("s_start", "s_end", "s_wheel", "s_span", "s_div", "s_points", "s_runs", "e_rpos"):
+            w = getattr(self, n)
+            w.setEnabled(False)
+            w.setToolTip(tip)
+        self._main_locked = True
+
     def set_axis(self, letter):
         """機械で決まった軸（回す軸）を入れる。"""
         letter = str(letter or "").strip().upper()[:1]
@@ -489,6 +553,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.s_div.setValue(max(1, int(round(worm_range / worm_pitch))))
         if positions is not None:
             self.e_rpos.setText(", ".join(f"{v:g}" for v in positions))
+        self._lock_main_fields()
 
     def positions(self):
         """窓に入れた再現性の位置（小さい順）。空欄は None（等分）。読めなければ ValueError。"""
@@ -647,6 +712,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         return True
 
     def send(self):
+        self.pull_main()
         if not self._conditions_ok():
             return
         data, shots = self.program()
@@ -831,7 +897,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._run(work, hands_off=True)
 
     def start(self, checked=False, retry=None):
-        """retry: None=通常 / "step"=失敗した段だけ / "all"=最初から（リセット・0°戻し・光合わせまでアプリが通す）。"""
+        """retry: None=通常 / "step"=失敗した段だけ / "all"=最初から（リセット・0°戻し・光合わせまでアプリが通す）。
+        ②1つで、プログラムを送る（被ったら控えを取って自動で入れ替え）→ つなぐ → 0° でなければリセットして戻す → リファレンス → 起動 → 測定 → 書き出して取り込む、まで進める。"""
+        self.pull_main()                                  # 主画面の測定条件を受け取り直す（窓で入れ直させない）
         if retry == "all":
             self.c_from.setCurrentIndex(0)
         if self.x_read.isChecked():
@@ -852,11 +920,10 @@ class CartoRunDialog(QtWidgets.QDialog):
                 return
         elif self._tilt():
             angle = f"{sections[0].first:g}"
-            if not self._confirm(f"機械は 0° にいて、レーザーを 0° で合わせ終わりましたか？\n\n"
-                                 f"まだなら「いいえ」を押して、先に機械で O{self.numbers()[0]} を呼び出して起動し（0° へ行きます）、"
-                                 f"レーザーを合わせてください。\n"
-                                 f"「はい」のあとは、アプリが 0° でリファレンス → プログラムを起動（{angle}° へゆっくり動く）→ "
-                                 f"XR20 を光に合わせる → 測定、まで1本のプログラムで自動で進めます。"):
+            if not self._confirm(f"XR20 とレーザーを、機械の 0° で合わせ終わりましたか？\n\n"
+                                 f"「はい」のあとは、アプリが 測定プログラムを送る（同じ番号は控えを取って入れ替え）→ 機械が 0° でなければリセットして戻す → "
+                                 f"0° でリファレンス → 起動（{angle}° へゆっくり動く）→ XR20 を光に合わせる → 測定 → 書き出して取り込む、"
+                                 f"まで1本のプログラムで自動で進めます。"):
                 return
         launch_on, number = self.x_launch.isChecked(), int(self.s_number.value())
         paused = False
@@ -885,6 +952,12 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
                 if second:
+                    if not retry:                 # ② 1つで済ませる: まず測定プログラムを機械へ送る（同じ番号は控えを取って自動で入れ替え）
+                        say("測定プログラムを機械へ送ります")
+                        ok, msg = send_measure()
+                        say(("送りました: " if ok else "★送れませんでした: ") + msg)
+                        if not ok:
+                            raise carto_run.CartoError("send", "測定プログラムを送れませんでした: " + msg)
                     cap0 = self._capture(settle)
                     try:
                         if retry:           # リセット → 0° 戻し → 送り直し → XR20 を 0° の光へ（失敗が起きた直後の状態から）

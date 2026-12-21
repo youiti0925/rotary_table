@@ -927,3 +927,57 @@ class TestIsOurs(unittest.TestCase):
             self.assertTrue(SP.is_ours(st, "ID1", "//CNC_MEM/USER/PATH1/", 7920))
             self.assertFalse(SP.is_ours(st, "ID1", "//CNC_MEM/USER/PATH1/", 7921))      # 送っていない番号
             self.assertFalse(SP.is_ours(st, "ID2", "//CNC_MEM/USER/PATH1/", 7920))      # 別の機械
+
+
+class TestConditionsRemembered(unittest.TestCase):
+    def test_conditions_survive_a_restart(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        st = {}
+        d = CartoRunDialog(None, st, "RT-283,F", "18")
+        d.set_stage("セミクロ", True)
+        d.apply_tilt_conditions(-40, 130, 5, 5, 1, worm_range=5, worm_pitch=0.5)
+        d.e_axis.setText("Z")
+        d.e_axis.editingFinished.emit()
+        d.s_number.setValue(7930)
+        d.s_margin.setValue(3.0)
+        saved = dict(st)                                       # 設定ファイルに書かれたもの
+        self.assertIn("carto_conditions", saved)
+        d.close()
+        d2 = CartoRunDialog(None, saved, "RT-283,F", "18")     # 入れ替え・起動し直しのあと
+        self.assertEqual((d2.s_start.value(), d2.s_end.value(), d2.s_wheel.value()), (-40, 130, 5))
+        self.assertEqual((d2.c_kind.currentText(), d2.c_loop.currentText(), d2.e_axis.text(), int(d2.s_number.value())),
+                         ("傾斜", "セミクロ", "Z", 7930))
+        self.assertEqual((d2.s_span.value(), int(d2.s_div.value())), (5, 10))
+        d2.close()
+
+
+class TestMainFieldsLocked(unittest.TestCase):
+    def test_values_from_main_are_shown_but_not_editable_and_pulled_at_start(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "RT-283,F", "18")
+        d.apply_tilt_conditions(-40, 130, 5, 5, 1, worm_range=5, worm_pitch=0.5)
+        for n in ("s_start", "s_end", "s_wheel", "s_points", "s_runs", "s_span", "s_div"):
+            self.assertFalse(getattr(d, n).isEnabled(), n)
+        self.assertEqual((d.s_start.value(), d.s_end.value()), (-40, 130))
+        called = []
+        d.pull_main = lambda: called.append(1)
+        d._conditions_ok = lambda: False                      # 始める前の受け取りだけ確かめる（先へは進まない）
+        d.start()                                   # 始める前に主画面の値を受け取り直す
+        self.assertTrue(called)
+        d.close()
+
+
+class TestStartDoesEverything(unittest.TestCase):
+    def test_start_is_the_prominent_button_and_send_export_are_flat(self):
+        from PySide6 import QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "RT-283,F", "18")
+        self.assertIn("bold", d.b_start.styleSheet())
+        self.assertTrue(d.b_send.isFlat() and d.b_export.isFlat())
+        self.assertIn("プログラムを送る", d.b_start.toolTip())
+        d.close()

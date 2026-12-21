@@ -60,6 +60,9 @@ ALLOWED_FUNCS = (
     # プログラムの呼び出し（サーチ）。cmd_prog_select だけが使う。人が画面で押したときだけ・承認つき（2026-12-18 ゆうさん「無人化」）。
     # 引数は cnc_search(FLIBHNDL, short プログラム番号)。FOCAS の説明書の知識で実機は未確認。
     "cnc_search",
+    # NC のリセット（cnc_reset）。cmd_reset だけが使う。機械を止める方向の操作（送りが止まりプログラムの先頭へ戻る）。
+    # 人が画面で押したときと、測定が途中で失敗したときにアプリが自動で止めるときだけ（2026-12-21 ゆうさん「リセットもそっちで押せるように」）。
+    "cnc_reset",
     "cnc_wrparam",
     # ピッチ誤差補正データの読み・書き（FOCAS 関数 cnc_rdpitchinfo / cnc_rdpitchr / cnc_wrpitchr。
     # 出典 https://www.inventcom.net/fanuc-focas-library/ncdata/cnc_wrpitchr 。実機（23号機）では未確認 2026-12-14）
@@ -1434,6 +1437,22 @@ class Helper:
             self.check("cnc_rdprgnum", rc)
         return {"running": running, "main": main, "source": source}
 
+    def cmd_reset(self, a, emit):
+        """NC をリセットする（cnc_reset）。運転中でも通す（止めるための操作）。approved=True だけ。
+        リセット後に状態を読み直して返す（reset_done = 運転が止まり動作が無い）。"""
+        self.need_handle()
+        if a.get("approved") is not True:
+            raise FocasError("bad_args", message="人が押したとき（またはアプリが止めるとき）だけ使えます（approved が必要です）")
+        before = self._stat_values()
+        self.check("cnc_reset", self.read_rc("cnc_reset", self.h))
+        after = before
+        for _ in range(10):
+            self.sleep(0.3)
+            after = self._stat_values()
+            if after["run"] == 0 and after["motion"] == 0:
+                break
+        return {"before": before, "after": after, "reset_done": after["run"] == 0 and after["motion"] == 0}
+
     POSITION_FUNCS = {"absolute": "cnc_absolute", "machine": "cnc_machine"}
     ODBAXIS_SIZES = (4 + 4 * 32, 4 + 4 * 8)            # ODBAXIS（short dummy・short type・long data[MAX_AXIS]）。DLL の MAX_AXIS が 32 か 8 かで長さが違う
 
@@ -1491,7 +1510,7 @@ class Helper:
     COMMANDS = {
         "pmc_read": cmd_pmc_read, "pmc_dump": cmd_pmc_dump, "cycle_start": cmd_cycle_start,
         "pmc_set": cmd_pmc_set, "prog_select": cmd_prog_select,
-        "prog_number": cmd_prog_number, "position": cmd_position,
+        "prog_number": cmd_prog_number, "position": cmd_position, "reset": cmd_reset,
         "connect": cmd_connect, "disconnect": cmd_disconnect, "identify": cmd_identify,
         "status": cmd_status, "alarms": cmd_alarms, "prog_info": cmd_prog_info,
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,

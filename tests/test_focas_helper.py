@@ -26,7 +26,7 @@ from fake_fwlib import FakeFwlib, FakeMachine    # noqa: E402
 # （pmc_wrpmcrng は cycle_start と pmc_set のモード、cnc_search は prog_select のために一覧に入れた）
 FORBIDDEN = ("cnc_start", "cnc_wrmacro", "cnc_delete", "cnc_wrpmcrng",
              "pmc_wrpmcrng2", "cnc_wrtofs", "cnc_pdf_rename",
-             "cnc_setpath", "cnc_cyclestart", "cnc_reset", "cnc_wrpitchdata")
+             "cnc_setpath", "cnc_cyclestart", "cnc_wrpitchdata")
 
 
 def make(scenario=None, **kw):
@@ -76,7 +76,7 @@ class TestApi(unittest.TestCase):
         # 許可一覧に足してよい書込系は cnc_wrparam と、測定プログラム書込（2026-11-22 実機確認済みの手順）だけ
         # （増やすなら、この試験を直す前に利用者へ聞く）
         self.assertEqual(set(H.ALLOWED_FUNCS) - read_funcs,
-                         {"cnc_wrparam", "cnc_wrpitchr", "pmc_wrpmcrng", "cnc_search", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
+                         {"cnc_wrparam", "cnc_wrpitchr", "pmc_wrpmcrng", "cnc_search", "cnc_reset", "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del"})  # cnc_wrpitchr: 2026-12-14 ゆうさん「ピッチエラー補正をFOCASで入れる」
         for bad in FORBIDDEN:
             self.assertNotIn(bad, H.ALLOWED_FUNCS)
         for bad in ("cnc_wrparam2", "cnc_wrpmcrng",
@@ -526,6 +526,17 @@ class TestFamilies(unittest.TestCase):
         self.assertTrue(r["selected"])
         self.assertEqual(r["after"]["main"], 7920)
         self.assertFalse(run("prog_select", number=0, approved=True)["ok"])
+
+    def test_reset_needs_approval_stops_a_running_machine_and_reads_back(self):
+        lib, hp, run = connected({"status": {"run": 3, "motion": 1, "aut": 1}})
+        self.assertFalse(run("reset")["ok"])
+        self.assertEqual(getattr(lib, "resets", 0), 0)
+        r = run.ok("reset", approved=True)
+        self.assertEqual(lib.resets, 1)
+        self.assertTrue(r["reset_done"])
+        self.assertEqual(r["before"]["run"], 3)
+        lib, hp, run = connected({"status": {"run": 3, "motion": 1}, "reset_ignored": True})
+        self.assertFalse(run.ok("reset", approved=True)["reset_done"])
 
     def test_prog_select_uses_exeprgname_and_rereads_when_lagging(self):
         """18号機: cnc_rdprgnum は合わず、cnc_exeprgname が正しい。選んだ直後に読みが前のままでも、読み直して「選べた」とする。"""

@@ -209,7 +209,7 @@ class FakeFwlib:
              # プログラム書込・削除（prog_write だけが使う。2026-11-22 実機で確認した手順）
              "cnc_dwnstart4", "cnc_download4", "cnc_dwnend4", "cnc_pdf_del",
              "cnc_start", "cnc_wrmacro",
-             "cnc_search", "pmc_wrpmcrng")
+             "cnc_search", "pmc_wrpmcrng", "cnc_reset")
 
     def __init__(self, machine=None, scenario=None, calls_log=None):
         self.m = machine or FakeMachine(scenario)
@@ -392,6 +392,12 @@ class FakeFwlib:
         if (area, s) == ("G", 7) and value & 4:
             self.start_polls = int(self.sc.get("start_polls", 2))
         return 0
+
+    def _cnc_reset(self, h):
+        self.resets = getattr(self, "resets", 0) + 1
+        if not self.sc.get("reset_ignored"):
+            self.m.status.update(run=0, motion=0)
+        return int(self.sc.get("reset_rc", 0))
 
     def _cnc_search(self, h, no):
         self.searched = getattr(self, "searched", [])

@@ -182,6 +182,39 @@ class Capture:
             return
         self.save("途中停止_" + time.strftime("%Y%m%d_%H%M%S"))
 
+    def choose_sequence(self, kind):
+        """シーケンスの種類を選び、選べたか読み戻す（2026-12-21 18号機: 選んだつもりが前のテストの「ペンジュラム」のままだった）。
+        読んだ値が別の種類なら選び直し、3回で直らなければ止める。値が読めない・見分けられないときは止めずに記録だけ残す。"""
+        for attempt in range(3):
+            combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
+            combo.expand()
+            self.sleep(0.5)
+            item = self._find(name=SEQUENCE_ITEM[kind], kind=U.LISTITEM)     # 開いた一覧の項目（押して選ぶ。実機で確認）
+            if item is None:
+                raise CartoError("screen", "シーケンスの種類が選べません")
+            item.click()
+            self.sleep(0.8)
+            got = self.sequence_now()
+            if got in (None, kind):
+                if got is None:
+                    self.step("シーケンスの種類は読み戻せませんでした")
+                return
+            self.step(f"シーケンスが {got} のままです。選び直します（{attempt + 1}回目）")
+        raise CartoError("screen", f"シーケンスの種類を {'位置決め(Linear)' if kind == 'positioning' else 'ペンジュラム'} にできません"
+                                   f"（{'ペンジュラム' if kind == 'positioning' else '位置決め'}のままです）。CARTO の画面で手で選んでください")
+
+    def sequence_now(self):
+        """いまの選択を読む。"positioning" / "pendulum"。読めない・見分けられなければ None。"""
+        try:
+            text = (self._need("TestTargetsView_TargetSequenceKindComboBox").value() or "").lower()
+        except Exception:
+            return None
+        if "pendulum" in text or "ペンジュラム" in text or "ペンデュラム" in text:
+            return "pendulum"
+        if "linear" in text or "位置決め" in text:
+            return "positioning"
+        return None
+
     def set_targets(self, c: Conditions):
         if not c.uniform:
             raise CartoError("screen", "再現性の位置が等間隔ではありません。CARTO の窓には「最初・最後・間隔」しか入れていません"
@@ -189,14 +222,7 @@ class Capture:
         self.keep_stopped_data()
         self.step("データ設定")
         self.tab("Targets")
-        combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
-        combo.expand()
-        self.sleep(0.5)
-        item = self._find(name=SEQUENCE_ITEM[c.sequence], kind=U.LISTITEM)     # 開いた一覧の項目（押して選ぶ。実機で確認）
-        if item is None:
-            raise CartoError("screen", "シーケンスの種類が選べません")
-        item.click()
-        self.sleep(0.8)
+        self.choose_sequence(c.sequence)
         left, _t, right, _b = self._need("TestTargetsView_NumberOfRunsTextBox").rect()
         x = (left + right) // 2
         self._put("最初のターゲット", f"{c.first:g}", x)

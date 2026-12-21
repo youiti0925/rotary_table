@@ -60,3 +60,38 @@ class TestReference(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestChooseSequence(unittest.TestCase):
+    def _cap(self, values):
+        cap = R.Capture.__new__(R.Capture)
+        cap.sleep = lambda s: None
+        cap.steps = []
+        cap.step = cap.steps.append
+        it = iter(values)
+        state = {"v": None}
+
+        class Item:
+            def click(self_):
+                state["v"] = next(it)
+
+        class Combo:
+            def expand(self_): pass
+            def value(self_): return state["v"]
+        cap._need = lambda *a, **k: Combo()
+        cap._find = lambda *a, **k: Item()
+        return cap
+
+    def test_retry_until_selected(self):
+        cap = self._cap(["Pendulum", "Linear"])
+        cap.choose_sequence("positioning")
+        self.assertEqual(len(cap.steps), 1)
+
+    def test_fail_after_three(self):
+        cap = self._cap(["Pendulum"] * 3)
+        with self.assertRaises(R.CartoError):
+            cap.choose_sequence("positioning")
+
+    def test_unreadable_does_not_block(self):
+        cap = self._cap(["???"])
+        cap.choose_sequence("pendulum")

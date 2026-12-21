@@ -966,6 +966,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
             self.poller.want_backlash(self._all_ctx().get("ws_axes") or [] if s["id"] == "ws_backlash" else None)
+        if self.poller is not None and hasattr(self.poller, "want_stall"):
+            used = self._axis_gate_used() if s["id"] in ("start1", "start2", "measuring") else []
+            self.poller.want_stall(used[0] if len(used) == 1 else "")
         if self.poller is not None and hasattr(self.poller, "want_read"):
             self.poller.want_read({"prog_select": {"prog"}, "override": {"rapid"}}.get(s["id"], ()))
         if s["id"] == "prog_select":
@@ -3696,6 +3699,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._notice = f"結果を出せませんでした: {e}"
         if sid == "start1" and not c.get("capturing") and not self._notice:
             wl = ("wait", "PC の取込を始めています…")
+        if sid in ("start1", "start2", "measuring") and (st or {}).get("stall") and not (wl and wl[0] == "stop"):
+            wl = ("stop", st["stall"])             # 運転中なのに軸が動かない: 理由（オーバーライド 0% など）を大きく言う
         self._sound_feed(sid, wl, c)
         if wl:
             bg, fg = WATCH_COLORS[wl[0]]

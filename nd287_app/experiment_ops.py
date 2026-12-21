@@ -54,7 +54,12 @@ def set_mode(client, value):
 
 def cycle_start(client):
     """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。"""
-    r = client.call("cycle_start", {"confirm": CYCLE_START_CONFIRM})
+    try:
+        r = client.call("cycle_start", {"confirm": CYCLE_START_CONFIRM})
+    except focas_client.FocasError as e:           # 起動しなかった理由（0%・非常停止・運転中…）は、そのまま画面の文にする
+        if e.kind == "not_ready":
+            return False, e.message
+        raise
     msg = f"{r.get('address')} を立てて戻しました"
     if not r.get("seen_on"):
         msg += "。※立てた信号が読み戻せません（ラダーが上書きしている可能性）"

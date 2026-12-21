@@ -1225,3 +1225,28 @@ class TestCycleStartDiag(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("診断 G7,G8", msg)
         self.assertIn("書いた直後 00 30", msg)
+
+
+class TestCycleStartOverrideZero(unittest.TestCase):
+    def test_refuses_at_zero_override_and_says_so(self):
+        from nd287_app import experiment_ops as E
+        lib, hp, run = connected({"status": {"aut": 1}})
+        lib.m.pmc[("G", 12)] = 0xFF
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertEqual(r["error"]["kind"], "not_ready")
+        self.assertIn("送りオーバーライドが0%です", r["error"]["message"])
+        self.assertEqual(lib.writes_pmc, [])
+
+        class C:
+            def call(self, name, args=None):
+                from nd287_app import focas_client as FC
+                raise FC._from_dict(r["error"])
+        ok, msg = E.cycle_start(C())
+        self.assertFalse(ok)
+        self.assertIn("送りオーバーライドが0%です", msg)
+
+    def test_starts_at_100_percent(self):
+        lib, hp, run = connected({"status": {"aut": 1}})
+        lib.m.pmc[("G", 12)] = 155
+        r = run("cycle_start", confirm=H.CYCLE_START_CONFIRM)
+        self.assertTrue(r.get("ok"), r)

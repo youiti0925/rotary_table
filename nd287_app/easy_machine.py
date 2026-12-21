@@ -29,6 +29,8 @@ class MachinePoller:
         self._want_bl = None             # バックラッシ補正（1851・1852）を読む軸の文字。None=読まない（作業標準の手順にいるときだけ読む）
         self._bl = None
         self._bl_at = 0.0
+        self._stall_axis = ""            # 「運転中なのに動かない」の理由を探すときの軸の文字（自動運転の手順にいる間だけ画面が入れる）
+        self._stall_blk, self._stall_since, self._stall_text, self._stall_at = None, None, "", 0.0
         self._want_read = frozenset()    # 手順に入っているあいだだけ読むもの: "prog"（呼び出し中のプログラム番号）・"rapid"（早送りオーバーライド G0014）
         self.last_error = ""
 
@@ -74,6 +76,29 @@ class MachinePoller:
         axes=軸の文字の並び（空なら、つないだ機械の全部の軸）。None でやめる。"""
         self._want_bl = None if axes is None else [str(a).upper()[:1] for a in axes if a]
         self._bl, self._bl_at = None, 0.0
+
+    def want_stall(self, axis):
+        """運転中なのに軸が動かないときの理由を探すときの軸（文字）。"""
+        self._stall_axis = str(axis or "").upper()[:1]
+
+    def _read_stall(self, status, now=None):
+        """運転中で、動作中の表示でもドウェルでもなく、同じブロックのまま 8 秒経ったら、PMC の信号から理由を探す（読むだけ）。見つからなければ ""。"""
+        now = time.monotonic() if now is None else now
+        vals = (status or {}).get("values") or {}
+        blk = (status or {}).get("blk")
+        if vals.get("run") == 3 and vals.get("motion") != 2 and blk is not None:
+            if blk != self._stall_blk or self._stall_since is None:
+                self._stall_blk, self._stall_since, self._stall_text = blk, now, ""
+            elif now - self._stall_since >= 8.0 and now - self._stall_at >= 5.0:
+                self._stall_at = now
+                from . import stall_check
+                try:
+                    self._stall_text = stall_check.explain(self._client, self._axis_names, self._stall_axis)
+                except Exception:
+                    self._stall_text = ""
+            return self._stall_text
+        self._stall_blk, self._stall_since, self._stall_text = None, None, ""
+        return ""
 
     def want_read(self, kinds):
         """「プログラムを呼び出す」「早送りを合わせる」の手順にいる間だけ、機械から読む（読むだけ。書かない）。kinds={"prog","rapid"} の一部。None で読まない。"""
@@ -150,7 +175,8 @@ class MachinePoller:
             alarms = None                 # 読めなかった（「アラームなし」とは別。推測で空にしない）
         self._set(easy_flow.machine_state(status, alarms, online=True, detached=self._read_detached(),
                                           backlash=self._read_backlash(),
-                                          prog=self._read_prog(), rapid=self._read_rapid()))
+                                          prog=self._read_prog(), rapid=self._read_rapid(),
+                                          stall=self._read_stall(status)))
         return self.state()
 
     def _read_prog(self):

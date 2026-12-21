@@ -110,7 +110,7 @@ def describe(err):
         s = f"{sec:g}秒" if isinstance(sec, (int, float)) else "決まった時間"
         return (f"機械から返事がありません。{s}待って打ち切りました。",
                 "機械の状態と LAN を確認して、もう一度つないでください")
-    if kind == "refused":
+    if kind in ("refused", "not_ready"):
         return (err.get("message") or "この操作は受け付けませんでした。", "")
     if kind == "unsupported":
         return (err.get("message") or "この機種はまだ対応していません。", "")

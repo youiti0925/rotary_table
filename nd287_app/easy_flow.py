@@ -722,7 +722,7 @@ def step(step_id):
 
 # ------------------------------------------------------------------ 機械の状態
 
-def machine_state(status=None, alarms=None, *, online=False, detached=None, backlash=None, prog=None, rapid=None):
+def machine_state(status=None, alarms=None, *, online=False, detached=None, backlash=None, prog=None, rapid=None, stall=""):
     """読んだ値から st を作る。status は cnc_statinfo の {"values":{…}}、alarms は [{"code":…}]。
     読めていないものは None。"""
     vals = (status or {}).get("values") or {}
@@ -741,6 +741,8 @@ def machine_state(status=None, alarms=None, *, online=False, detached=None, back
         # いま呼び出してあるプログラム番号（メイン）と、早送りオーバーライド（%）。None=読めていない／読んでいない
         "prog_main": None if prog is None else prog,
         "rapid": None if rapid is None else rapid,
+        # 運転中なのに軸が動かない理由（PMC の信号から。見つからない・動いているときは ""）
+        "stall": str(stall or ""),
         "codes": codes,
         # None=読めていない（空の一覧=アラームなし とは別）
         "alarms": None if alarms is None else

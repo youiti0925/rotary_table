@@ -153,3 +153,25 @@ class TestExeprgname(unittest.TestCase):
         r = self.run_cmd({"exeprg_name": "O1", "search_ignored": True, "rdprgnum_raw": self.GARBAGE}, "prog_select",
                          {"number": 7920, "approved": True})
         self.assertEqual((r["result"]["selected"], r["result"]["verified"]), (False, True))
+
+
+class TestStallInEasyMode(unittest.TestCase):
+    def test_poller_reports_stall_reason_and_watch_line_shows_it(self):
+        from nd287_app import easy_machine
+        P = easy_machine.MachinePoller({}, client_factory=lambda st: None, port_open=lambda *a, **k: True)
+
+        class C:
+            def call(self, name, args=None):
+                a, s = args["area"], args["start"]
+                return {"bytes": {("G", 7): [0, 0xFF, 0, 0, 0, 0xFF], ("G", 44): [0], ("G", 130): [0xFF], ("G", 124): [0],
+                                  ("F", 0): [0], ("F", 110): [0]}[(a, s)]}
+        P._client, P._axis_names = C(), ["X", "Y", "Z"]
+        st = {"values": {"run": 3, "motion": 1}, "blk": 5}
+        self.assertEqual(P._read_stall(st, now=100.0), "")
+        self.assertEqual(P._read_stall(st, now=104.0), "")                      # まだ 8 秒経っていない
+        self.assertIn("0%", P._read_stall(st, now=109.0))
+        self.assertEqual(P._read_stall({"values": {"run": 3, "motion": 1}, "blk": 6}, now=110.0), "")   # 進んだら消える
+        self.assertEqual(P._read_stall({"values": {"run": 3, "motion": 2}, "blk": 6}, now=130.0), "")   # ドウェルは待ちなので言わない
+        state = F.machine_state({"values": {"aut": 1, "run": 3, "emergency": 0, "alarm": 0}}, [], online=True, stall="運転中なのに…0%")
+        self.assertEqual(F.OFFLINE["stall"], "")
+        self.assertIn("0%", state["stall"])

@@ -152,6 +152,17 @@ d.fold.set_open(False); pump()
 
 world = World(first=-40.0, points=(35, 11, 35))
 wire(d, world, "x")
+def real_like_run(work, hands_off=False):
+    """本物の _run と同じ見た目の状態（測っている間: 赤い帯・欄を押せない・中止だけ押せる・札が緑）を作ってから同じ糸で回す。"""
+    d._stop.clear(); d._busy(True); d.lbl_hands_off.setVisible(bool(hands_off)); d.link.emit(d._chip_text("つながっています"), "ok")
+    try:
+        work()
+    except Exception as e:
+        d.said.emit(f"止まりました: {e}"); d.failed.emit(str(e))
+        raise
+    finally:
+        d.link.emit(d._chip_text(""), "none"); d.done.emit()
+d._run = real_like_run
 d.said.disconnect()                       # wire() の写真撮りは使わない（このスクリプトで場面を決める）
 d.said.connect(d.log.appendPlainText); d.said.connect(d._show_if_start); d.said.connect(d._say_boundary)
 shots = {}
@@ -180,14 +191,14 @@ wire(d, world, "y")
 d.said.disconnect()
 d.said.connect(d.log.appendPlainText); d.said.connect(d._show_if_start); d.said.connect(d._say_boundary)
 # 試験用の _run は同じ糸で動かすので、止まった時の通知（_run の中の except）を同じように出す
-orig = d._run
 def run_with_fail(work, hands_off=False):
+    d._stop.clear(); d._busy(True); d.lbl_hands_off.setVisible(bool(hands_off)); d.link.emit(d._chip_text("つながっています"), "ok")
     try:
         work()
     except Exception as e:
         d.said.emit(f"止まりました: {e}"); d.failed.emit(str(e))
     finally:
-        d.done.emit()
+        d.link.emit(d._chip_text(""), "none"); d.done.emit()
 d._run = run_with_fail
 err = run_start(d, world)
 say(f"失敗の場面: 保存 {world.saved}")

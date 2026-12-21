@@ -31,6 +31,15 @@ def fit_size(dialog, want_w, want_h, margin=40):
     return w, h
 
 
+def plain(widget):
+    """入れ物の widget を、親の色のまま（テーマが plain QWidget に付ける薄い地色を出さない）にする。"""
+    name = widget.objectName() or "wpPlain"
+    widget.setObjectName(name)
+    widget.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    widget.setStyleSheet(f"#{name}{{background:transparent;}}")
+    return widget
+
+
 def heading(text):
     lab = QtWidgets.QLabel(text)
     f = lab.font()
@@ -75,10 +84,11 @@ class FoldBox(QtWidgets.QWidget):
     def __init__(self, title, content: QtWidgets.QWidget):
         super().__init__()
         self._title = title
+        plain(self)
         self.button = QtWidgets.QPushButton()
         self.button.setFlat(True)
         self.button.setCursor(QtCore.Qt.PointingHandCursor)
-        self.button.setStyleSheet(f"QPushButton{{color:{NAVY};font-weight:bold;text-align:left;border:none;padding:2px 0;}}")
+        self.button.setStyleSheet(f"QPushButton{{color:{NAVY};font-weight:bold;text-align:left;border:none;padding:2px 0;background:transparent;}}")
         self.summary = QtWidgets.QLabel("")
         self.summary.setStyleSheet(f"color:{GRAY};")
         self.summary.setWordWrap(True)
@@ -110,22 +120,26 @@ STAGE_STATES = ("wait", "now", "done", "fail")
 
 class StageList(QtWidgets.QWidget):
     """進み具合: 段の一覧。済=緑の✓／今=濃紺（点数の棒つき）／失敗=赤／まだ=灰。
-    行の右端に、その段の操作ボタン（「送る…」など）を置ける（add_action）。"""
+    今・失敗の行は、番号から状態の字まで端から端まで塗る。右端の操作ボタン（「送る…」など）の列は塗らない（add_action）。"""
+
+    ACTION_W = 96
 
     def __init__(self, stages):
         super().__init__()
         self.stages = list(stages)                 # [(key, 名前)]
         self.rows = {}
-        grid = QtWidgets.QGridLayout(self)
-        grid.setContentsMargins(4, 2, 4, 2)
-        grid.setVerticalSpacing(3)
-        grid.setColumnStretch(1, 1)
+        col = QtWidgets.QVBoxLayout(self)
+        col.setContentsMargins(0, 2, 0, 2)
+        col.setSpacing(3)
+        self.setObjectName("stWrap")
+        self.setStyleSheet("#stWrap{background:transparent;}")      # 入れ物はグループの白のまま。塗るのは行（stRow）だけ
         for r, (key, name) in enumerate(self.stages):
             mark = QtWidgets.QLabel()
             mark.setFixedSize(20, 20)
             mark.setAlignment(QtCore.Qt.AlignCenter)
             title = QtWidgets.QLabel(name)
             detail = QtWidgets.QLabel("")
+            detail.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
             bar = QtWidgets.QProgressBar()
             bar.setTextVisible(False)
             bar.setFixedHeight(6)
@@ -135,13 +149,32 @@ class StageList(QtWidgets.QWidget):
             box.setSpacing(1)
             box.addWidget(title)
             box.addWidget(bar)
-            holder = QtWidgets.QWidget()
+            holder = QtWidgets.QWidget()                       # 塗る入れ物（番号・名前・棒・状態の字）。下の行全体の背景
             holder.setObjectName("stRow")
-            holder.setLayout(box)
-            grid.addWidget(mark, r, 0, QtCore.Qt.AlignVCenter)
-            grid.addWidget(holder, r, 1)
-            grid.addWidget(detail, r, 2)
-            self.rows[key] = dict(mark=mark, title=title, detail=detail, bar=bar, holder=holder, action=None, n=r + 1, state="wait", grid=grid, row=r, visible=True)
+            holder.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+            holder.setAutoFillBackground(False)
+            hl = QtWidgets.QHBoxLayout(holder)
+            hl.setContentsMargins(4, 2, 8, 2)
+            hl.setSpacing(6)
+            hl.addWidget(mark, 0, QtCore.Qt.AlignVCenter)
+            hl.addLayout(box, 1)
+            hl.addWidget(detail, 0)
+            slot_w = QtWidgets.QWidget()
+            slot_w.setFixedWidth(self.ACTION_W)
+            sl = QtWidgets.QHBoxLayout(slot_w)
+            sl.setContentsMargins(0, 0, 0, 0)
+            line = QtWidgets.QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(6)
+            line.addWidget(holder, 1)
+            line.addWidget(slot_w, 0)
+            wrap = QtWidgets.QWidget()
+            wrap.setObjectName("stWrap")
+            wrap.setLayout(line)
+            slot_w.setObjectName("stWrap")
+            col.addWidget(wrap)
+            self.rows[key] = dict(mark=mark, title=title, detail=detail, bar=bar, holder=holder, wrap=wrap, slot=sl, slot_w=slot_w,
+                                  action=None, n=r + 1, state="wait", visible=True, detail_text="")
         self.reset()
 
     def show_only(self, keys):
@@ -151,18 +184,16 @@ class StageList(QtWidgets.QWidget):
             row = self.rows[key]
             on = key in keys
             row["visible"] = on
-            for w in (row["mark"], row["holder"], row["detail"], row["action"]):
-                if w is not None:
-                    w.setVisible(on)
+            row["wrap"].setVisible(on)
             if on:
                 n += 1
                 row["n"] = n
-                self.set_state(key, row["state"], row["detail"].text() if row["state"] in ("done", "fail") else "",
+                self.set_state(key, row["state"], row["detail_text"] if row["state"] in ("done", "fail") else "",
                                row["bar"].value(), row["bar"].maximum() if not row["bar"].isHidden() else None)
 
     def add_action(self, key, button):
         row = self.rows[key]
-        row["grid"].addWidget(button, row["row"], 3)
+        row["slot"].addWidget(button)
         row["action"] = button
 
     def reset(self):
@@ -182,10 +213,11 @@ class StageList(QtWidgets.QWidget):
         row["mark"].setStyleSheet(
             f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
             f"border:1px solid {color};border-radius:10px;font-weight:bold;")
-        row["title"].setStyleSheet(f"color:{'#1f2933' if state != 'wait' else GRAY};font-weight:{'bold' if state == 'now' else 'normal'};")
+        row["title"].setStyleSheet(f"background:transparent;color:{'#1f2933' if state != 'wait' else GRAY};font-weight:{'bold' if state == 'now' else 'normal'};")
         text = detail or {"wait": "まだ", "now": "測っています" if total or done else "進めています", "done": "済", "fail": "止まりました"}[state]
+        row["detail_text"] = detail
         row["detail"].setText(text)
-        row["detail"].setStyleSheet(f"color:{color};")
+        row["detail"].setStyleSheet(f"background:transparent;color:{color};")
         bg = SOFT_RED if state == "fail" else SOFT_NAVY if state == "now" else "transparent"
         row["holder"].setStyleSheet(f"#stRow{{background:{bg};border-radius:3px;}}")
         bar = row["bar"]

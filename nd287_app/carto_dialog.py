@@ -11,6 +11,7 @@ from . import sent_cleanup_ui, sent_programs
 from . import carto_reset
 from . import serial_suffix as SS
 from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
+from . import window_parts as WP
 from .window_parts import (Chip, FoldBox, NowBand, StageList, danger_button, fit_size, fix_width, heading, menu_button,
                            pair, primary_button)
 
@@ -528,15 +529,20 @@ class CartoRunDialog(QtWidgets.QDialog):
         f3.addRow("測定中の送り [°/分]", pair((None, field(self.s_feed))))
         f3.addRow("どこから測るか", pair((None, field(self.c_from, "model"))))
         f3.addRow("", self.x_launch)
-        inner = QtWidgets.QWidget()
+        inner = QtWidgets.QGroupBox()                  # 開いた中身も、上の3かたまりと同じ枠・同じ字下げ
         f4 = QtWidgets.QFormLayout(inner)
-        f4.setContentsMargins(0, 0, 0, 0)
         f4.addRow("CARTOの安定時間 [秒]", pair((None, field(self.s_settle)), ("測定点の余裕 [秒]", field(self.s_margin))))
         f4.addRow("切り替えの待ち [秒]", pair((None, field(self.s_switch)), ("ジョグの待ち [秒]", field(self.s_jog_wait))))
         f4.addRow("", self.x_read)
         for f in (f1, f2, f3, f4):
             f.setVerticalSpacing(3)                    # 縦を詰める（折りたたみを開いても 612 に入れる）
-            f.setContentsMargins(8, 4, 8, 2) if f is not f4 else None
+            f.setContentsMargins(8, 4, 8, 2)
+        labels = [f.itemAt(r, QtWidgets.QFormLayout.LabelRole).widget() for f in (f1, f2, f3, f4) for r in range(f.rowCount())
+                  if f.itemAt(r, QtWidgets.QFormLayout.LabelRole) is not None and f.itemAt(r, QtWidgets.QFormLayout.LabelRole).widget() is not None]
+        wide = max(lab.sizeHint().width() for lab in labels)            # ラベルの幅は全かたまりでそろえる（欄の左端がそろう）
+        for lab in labels:
+            lab.setMinimumWidth(wide)
+        self.g_product, self.g_range, self.g_machine = g_product, g_range, g_machine
         self.fold = FoldBox("待ち時間・測り方", inner)
         left = QtWidgets.QVBoxLayout()
         left.setSpacing(2)
@@ -552,7 +558,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_fail_all = QtWidgets.QPushButton("最初から")
         self.b_fail_step.clicked.connect(self.b_retry_step.click)
         self.b_fail_all.clicked.connect(self.b_retry_all.click)
-        self.fail_row = QtWidgets.QWidget()
+        self.fail_row = WP.plain(QtWidgets.QWidget())
         fr = QtWidgets.QHBoxLayout(self.fail_row)
         fr.setContentsMargins(0, 0, 0, 0)
         fr.addWidget(self.b_fail_step)
@@ -675,11 +681,29 @@ class CartoRunDialog(QtWidgets.QDialog):
             self._on_stage("ref", "done", 0, -1)
             self._on_stage("align", "now", 0, -1)
 
+    KIND_SHORT = {"data_loss": "データ途切れ", "failed": "テスト失敗", "laser": "光線遮断", "xr20": "XR20が切れた",
+                  "machine": "機械が止まった", "launch": "起動できない", "send": "送れなかった", "late": "準備が間に合わず",
+                  "short_program": "プログラムが途中で終わった", "not_started": "機械が起動されない", "not_saved": "保存されない",
+                  "screen": "CARTOの画面が読めない", "reference": "リファレンス失敗", "export": "書き出し失敗", "timeout": "時間切れ",
+                  "stopped": "中止した", "points": "点が足りない"}
+
+    def _set_start_primary(self, on):
+        """止まっている間は、濃紺の主ボタンを「失敗した段だけやり直す」に譲る（窓に主ボタンは1つ）。"""
+        self.b_start.setObjectName("primary" if on else "")
+        self.b_start.style().unpolish(self.b_start)
+        self.b_start.style().polish(self.b_start)
+
     def _on_failed(self, text):
+        kind, event = getattr(self, "_fail_info", None) or ("", None)
+        self._fail_info = None
         key = self.stages.current()
+        name = dict(self.STAGES).get(key, "") if key else ""
+        point = f"{event['point']}点目付近" if event and event.get("point") and key in ("wheel", "worm", "repeat") else ""
+        short = self.KIND_SHORT.get(kind, "止まりました") + (f"（{point}）" if point else "")
         if key is not None:
-            self.stages.set_state(key, "fail", detail="止まりました")
-        self.now_band.show_text(f"止まりました: {text}", "fail")
+            self.stages.set_state(key, "fail", detail=short)
+        self.now_band.show_text(f"{name}で止まりました: {text}" + (f"（{point}）" if point else ""), "fail")
+        self._set_start_primary(False)
         self.fail_row.show()
         self._leave_mini()                                              # 止まったら元の大きさへ戻し、次に押す物を見せる
         self._push_mini()
@@ -688,6 +712,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         """始める時の段の初期化。最初から＝全部まだ／途中から＝済んだ段は済のまま。"""
         self.stages.reset()
         self.fail_row.hide()
+        self._set_start_primary(True)
         names = ("wheel", "worm", "repeat")
         if first and retry != "all":
             for i, _ in self.kinds():
@@ -1002,6 +1027,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             act.setEnabled(not on)
         self.b_retry_menu.setEnabled(not on)
         self.b_import_menu.setEnabled(not on)
+        for g in (self.g_product, self.g_range, self.g_machine, self.fold.content):
+            g.setEnabled(not on)                           # 測っている間は左の欄を押せなくする
         self.b_fail_step.setEnabled(not on)
         self.b_fail_all.setEnabled(not on)
         if not on:
@@ -1401,6 +1428,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                             holder["data"] = progs[nk]               # 保存した段は測らない（残りだけのプログラムを送り直す）
                         self.resume_at.emit(nk)
             except Exception as exc:
+                last = events[-1] if events else None
+                self._fail_info = (getattr(exc, "kind", ""), last)              # 止まった時の帯に「何が・何点目付近」を出す材料（新しい判定ではない。今ある種類と CARTO の表示の記録）
                 if tries:
                     self.said.emit("★自動で1回測り直しましたが、まだ失敗しました。これ以上は繰り返さず止めます（原因を確かめてください）")
                 if second and moved:      # 機械が動き出したあとに止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）

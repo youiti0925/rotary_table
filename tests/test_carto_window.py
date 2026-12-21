@@ -56,7 +56,9 @@ class TestWindowFollowsRun(Base):
         self.assertEqual(d.stages.state_of("worm"), "fail")
         self.assertEqual(d.stages.state_of("wheel"), "done")
         self.assertFalse(d.fail_row.isHidden())
-        self.assertTrue(d.now_band.text().startswith("止まりました"))
+        self.assertTrue(d.now_band.text().startswith("ウォームで止まりました"), d.now_band.text())      # どの段で何が起きたか
+        self.assertNotEqual(d.stages.rows["worm"]["detail"].text(), "止まりました")                    # 段の行には短い種類
+        self.assertNotEqual(d.b_start.objectName(), "primary")                                         # 止まっている間の主ボタンは「失敗した段だけやり直す」だけ
         self.assertEqual(d.now_band.kind, "fail")
         # 押すと今までの「失敗した段だけ」「最初から」と同じ物が動く
         called = []
@@ -65,6 +67,22 @@ class TestWindowFollowsRun(Base):
         d.b_retry_step.clicked.connect(lambda: d.start(retry="step"))
         d.b_fail_step.click()
         self.assertEqual(called, ["step"])
+
+
+class TestBusy(Base):
+    def test_left_groups_cannot_be_touched_while_running_and_start_is_primary_again_after_restart(self):
+        w = World()
+        d = self.make(w)
+        d._busy(True)
+        for g in (d.g_product, d.g_range, d.g_machine, d.fold.content):
+            self.assertFalse(g.isEnabled())
+        self.assertTrue(d.b_stop.isEnabled())
+        self.assertFalse(d.b_start.isEnabled())
+        d._busy(False)
+        self.assertTrue(d.g_product.isEnabled())
+        d._set_start_primary(False)
+        d._stage_reset(None, 0)
+        self.assertEqual(d.b_start.objectName(), "primary")
 
 
 class TestLayout(unittest.TestCase):

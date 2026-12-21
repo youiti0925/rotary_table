@@ -63,7 +63,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         lv = QtWidgets.QVBoxLayout(low)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(2)
-        self.lbl_sel = QtWidgets.QLabel("上の一覧から1つ選ぶと、そのときのパラメータが出ます（2つ選ぶと違いが出ます）")
+        self.lbl_sel = QtWidgets.QLabel("左の一覧から1つ選ぶと、そのときのパラメータが出ます（2つ選ぶと違いが出ます）")
         self.lbl_sel.setWordWrap(True)
         lv.addWidget(self.lbl_sel)
         self.e_pfind = QtWidgets.QLineEdit()
@@ -159,15 +159,17 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         elif len(sel) == 1:
             e = sel[0]
             if not e["has_params"]:
-                self.lbl_sel.setText(f"この履歴にはパラメータが入っていません: {e['note'] or '機械から読めませんでした'}　{e['folder']}")
+                self.lbl_sel.setText((f"内容: {e.get('what')}\n" if e.get("what") else "")
+                                     + f"この履歴にはパラメータが入っていません: {e['note'] or '機械から読めませんでした'}　{e['folder']}")
                 heads, rows = ["番号", "軸", "値", ""], []
             else:
                 rows = [(n, lab, v, "") for n, lab, v in H.param_rows(e, q)]
                 heads = ["番号", "軸", "値", ""]
                 extra = f"　書く前の控え: {e['pre_backup']}" if e.get("pre_backup") else ""
-                self.lbl_sel.setText(f"{e['taken_at']} {e['kind']} {e['unit']} {e['serial']}　パラメータ {len(rows)} 件{extra}")
+                what = f"内容: {e.get('what')}\n" if e.get("what") else ""           # 一覧で切れる長い文は、ここに全文を出す
+                self.lbl_sel.setText(f"{what}{e['taken_at']} {e['kind']} {e['unit']} {e['serial']}　パラメータ {len(rows)} 件{extra}")
         else:
-            self.lbl_sel.setText("上の一覧から1つ選ぶと、そのときのパラメータが出ます（2つ選ぶと違いが出ます）")
+            self.lbl_sel.setText("左の一覧から1つ選ぶと、そのときのパラメータが出ます（2つ選ぶと違いが出ます）")
             heads, rows = ["番号", "軸", "値", ""], []
         self.ptbl.setColumnCount(4)
         self.ptbl.setHorizontalHeaderLabels(heads)

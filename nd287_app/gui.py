@@ -14015,11 +14015,9 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.table = QtWidgets.QTableWidget(0, 6)
         self.table.horizontalHeader().setStretchLastSection(False)       # 補正値の列も中身の幅（伸ばさない）
         self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
-        self.table.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Expanding)
-        side = QtWidgets.QHBoxLayout()                                   # グラフと表は左右に並べる
-        side.addWidget(self.plot, 1)
-        side.addWidget(self.table, 0)
-        layout.addLayout(side, 1)
+        self.table.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Expanding)       # 幅は列の合計で固定
+        layout.addWidget(self.plot, 2)                                    # 上にグラフ（窓の幅いっぱい）、下に表（列は中身の幅・右は空いてよい）
+        layout.addWidget(self.table, 3, QtCore.Qt.AlignLeft)
 
         btns = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV保存")
@@ -14055,7 +14053,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.table.resizeColumnsToContents()
         for c in range(self.table.columnCount()):
             self.table.setColumnWidth(c, self.table.columnWidth(c) + 12)        # 見出しが切れない余裕
-        w = sum(self.table.columnWidth(c) for c in range(self.table.columnCount())) + self.table.verticalHeader().width() + 28
+        w = sum(self.table.columnWidth(c) for c in range(self.table.columnCount())) + self.table.verticalHeader().width() + 48
         self.table.setFixedWidth(max(260, w))
 
     def _fill_table(self):

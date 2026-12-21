@@ -279,7 +279,7 @@ def stage3():
     from nd287_app import easy_edit_ui, kind_conditions_ui, model_overview_ui, param_history_ui, serial_suffix_ui, motor_capacity_ui, experiment_dialog
     from nd287_app import work_record_ui, tilt_center_ui, temp_motor_ui
     import nd287_app.gui as G2
-    w = main_win()
+    w = main_win(str(_bs))
     s = st()
     td = _tmp / "s3"; td.mkdir(exist_ok=True)
     try:                                              # 「今」を撮った時と同じ試験用データ（260976K.BS）を主画面に読み込む
@@ -297,8 +297,25 @@ def stage3():
         say(f"登録の用意: {type(e).__name__}: {e}")
     (td / "log.csv").write_text("a,b\n", encoding="utf-8")
     def _hist_root():
-        r = td / "hist"; r.mkdir(exist_ok=True)
+        r = td / "hist"
+        if not r.exists():                            # 測定を保存した履歴を2件つくる（偽の機械から全パラメータを読む）
+            r.mkdir()
+            from nd287_app import param_history as H
+            from tests.fake_client import DirectClient as DC
+            st2 = dict(s); st2["focas_backup_dir"] = str(td / "bk")
+            for k, serial in enumerate(("260976K", "260977K")):
+                H.snapshot_success(st2, {"serial": serial, "model": "RW-250R", "seiban": "50014861", "unit": "23号機", "axis": "回転",
+                                         "kind": "セミクロ", "judge": "合格", "file": f"{serial}.BS",
+                                         "what": "測定を保存（回転・セミクロ・分割・再現性）。測定条件: ホイール10°刻み・ウォーム1°刻み・クランプなし・合格"},
+                                   factory=lambda s_: DC(), hosts=["127.0.0.1"], port_open=lambda *a, **kw: True, root=r,
+                                   expect_cnc_id="3C7B5D01-49C1F435-5E28C389-6592C486", now=_t.localtime(_t.time() - 3600 * k))
         return r
+
+    def _analysis():
+        d = G2.AnalysisDialog(w)
+        d.e_cmp_model.setText("RW")
+        d.show(); d.reload_compare(); _t.sleep(1.5); pump(40)
+        return d
     def _cp(name):                                   # 本物のマスタの写しで開く（本物を書き換えない）
         import shutil
         dst = td / name
@@ -319,7 +336,7 @@ def stage3():
         "43_アラーム検索": lambda: G2.AlarmHelpDialog(w, s),
         "44_ピッチエラー補正": lambda: G2.PitchCorrectionDialog(w),
         "45_生データ": lambda: G2.RawDataDialog(w),
-        "46_分析": lambda: G2.AnalysisDialog(w),
+        "46_分析": lambda: _analysis(),
         "47_作成ログ": lambda: G2.ParamLogDialog(w, str(td / "log.csv")),
         "48_パラメータを見る": lambda: G2.ParamViewerDialog(w, s),
         "49_保存した作業の記録": lambda: work_record_ui.WorkRecordDialog(w, str(td / "rec.csv")),
@@ -330,7 +347,7 @@ def stage3():
     for name, mk in items.items():
         if sel and not any(o in name for o in sel):
             continue
-        snap(name, mk)
+        snap(name, mk, (lambda d: (d.tbl.selectRow(0), d._on_select())) if name.startswith("42_") else None)
     w.close()
 
 

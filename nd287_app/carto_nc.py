@@ -171,7 +171,7 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
         if c.sequence == "pendulum":                 # その位置で連続
             for t in range(c.targets):
                 if t:
-                    move(c.interval, at_point)
+                    move(c.positions[t] - c.positions[t - 1] if c.positions else c.interval, at_point)
                 else:
                     approach(c, +1)
                 approach(c, -1)

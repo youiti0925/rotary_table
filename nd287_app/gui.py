@@ -18856,9 +18856,11 @@ class MainWindow(QtWidgets.QMainWindow):
         """保存した結果をえらぶ（通常の「過去データ」と同じ画面）。"""
         PastDataDialog(self).exec()
 
-    def easy_open_carto_run(self):
-        """はじめてモード「レニショーで測る」から、CARTO の通し測定の窓を開く。"""
+    def easy_open_carto_run(self, axis=""):
+        """はじめてモード「レニショーで測る」から、CARTO の通し測定の窓を開く。axis＝機械で決まった回す軸（あれば窓に入れる）。"""
         self.show_carto_run()
+        if axis:
+            self._carto_run.set_axis(axis)
 
     def easy_load_rta(self):
         """はじめてモード「レニショーで測る」から、CARTO の結果（RTA）を読み込む（ロードと同じ）。"""
@@ -21016,7 +21018,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if dlg is None or not self.is_tilt() or not getattr(self, "_tilt_range_ok", False) or dlg.b_stop.isEnabled():
             return
         dlg.apply_tilt_conditions(self.e_wstart.value(), self.e_wend.value(), self.e_wheel.value(),
-                                  self.e_blocks.value(), self.e_repeats.value())
+                                  self.e_blocks.value(), self.e_repeats.value(),
+                                  worm_range=self.e_range.value(), worm_pitch=self.e_worm.value())
 
     def load_carto(self, paths):
         """レニショー CARTO の RTA を読み込む（結果・検査表はこのアプリの形で出す）"""

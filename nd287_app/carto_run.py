@@ -24,9 +24,18 @@ class Conditions:
     runs: int = 1
     overrun: float = 4.0
     sequence: str = "positioning"      # positioning＝ぐるぐる / pendulum＝その位置で連続
+    positions: tuple = ()              # 再現性の位置を1つずつ決めたとき（等間隔でなくてよい）。空なら first〜last を interval で並べる
+
+    @property
+    def uniform(self):
+        """CARTO の「最初・最後・間隔」で入れられる並びか。"""
+        p = self.positions
+        return not p or all(abs((b - a) - (p[1] - p[0])) < 1e-6 for a, b in zip(p, p[1:]))
 
     @property
     def targets(self):
+        if self.positions:
+            return len(self.positions)
         if not self.interval:
             return 1
         return int(round((self.last - self.first) / self.interval)) + 1
@@ -58,8 +67,13 @@ def tilt_wheel(start, end, pitch):
     return Conditions(float(start), float(end), float(pitch))
 
 
-def tilt_repeat(start, end, points=5, runs=7):
-    """開始〜終了を points 箇所に等分して、その位置で連続。"""
+def tilt_repeat(start, end, points=5, runs=7, positions=None):
+    """開始〜終了を points 箇所に等分して、その位置で連続。positions があればその位置（小さい順・2か所以上）。"""
+    if positions and len(positions) > 1:
+        pos = tuple(float(v) for v in positions)
+        step = pos[1] - pos[0]
+        even = all(abs((b - a) - step) < 1e-6 for a, b in zip(pos, pos[1:]))
+        return Conditions(pos[0], pos[-1], step if even else 0.0, runs=runs, sequence="pendulum", positions=pos)
     interval = (end - start) / (points - 1) if points > 1 else 0.0
     return Conditions(float(start), float(end) if points > 1 else float(start), float(interval),
                       runs=runs, sequence="pendulum")
@@ -169,6 +183,9 @@ class Capture:
         self.save("途中停止_" + time.strftime("%Y%m%d_%H%M%S"))
 
     def set_targets(self, c: Conditions):
+        if not c.uniform:
+            raise CartoError("screen", "再現性の位置が等間隔ではありません。CARTO の窓には「最初・最後・間隔」しか入れていません"
+                                       "（位置を1つずつ入れる画面は未確認）。等間隔にするか、CARTO のターゲットを手で入れてください")
         self.keep_stopped_data()
         self.step("データ設定")
         self.tab("Targets")

@@ -435,6 +435,56 @@ class TestDialog(unittest.TestCase):
         d.close()
 
 
+    def test_axis_worm_positions_from_main(self):
+        """軸・ウォーム・再現の位置を入れられる。位置が等間隔でなければ CARTO の自動測定は始めない（NC は位置どおり）。"""
+        from PySide6 import QtWidgets
+        from nd287_app import carto_nc, carto_run
+        from nd287_app.carto_dialog import CartoRunDialog, program_for
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = CartoRunDialog(None, {}, "RT-283,F", "18")
+        d.set_axis("z")
+        d.apply_tilt_conditions(-40, 130, 5, 5, 7, worm_range=5, worm_pitch=0.5)
+        d.set_stage("セミクロ", True)
+        self.assertEqual(d.e_axis.text(), "Z")
+        self.assertEqual((d.s_span.value(), d.s_div.value()), (5, 10))
+        d.e_rpos.setText("-40, 0 45，90、130")
+        self.assertEqual(d.positions(), [-40, 0, 45, 90, 130])
+        rep = d.sections()[2]
+        self.assertEqual((rep.targets, rep.uniform, rep.first, rep.last), (5, False, -40, 130))
+        text = d.program()[0].decode("ascii", "ignore")
+        self.assertIn("G01Z40.F600.", text)       # -40 → 0
+        self.assertIn("G01Z45.F600.", text)
+        self.assertIn("G01Z40.F600.", text)       # 90 → 130
+        number, data = program_for(d, "セミクロ", True, "Z")
+        self.assertIn("Z", data.decode("ascii", "ignore"))
+        for bad in ("1", "5 3", "a b"):
+            d.e_rpos.setText(bad)
+            with self.assertRaises(ValueError):
+                d.positions()
+        d.e_rpos.setText("")
+        self.assertIsNone(d.positions())
+        self.assertTrue(carto_run.tilt_repeat(-40, 130, 5, 7).uniform)
+        with self.assertRaises(carto_run.CartoError):
+            carto_run.Capture.set_targets(object(), carto_run.tilt_repeat(-40, 130, 5, 7, positions=[-40, 0, 45]))
+        d.close()
+
+    def test_window_fits_1280x672(self):
+        """会社PC 150%（文字 7pt・使える所 1280×672）で、窓の縦が収まる。"""
+        from PySide6 import QtGui, QtWidgets
+        from nd287_app.carto_dialog import CartoRunDialog
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        f = QtGui.QFont(app.font())
+        f.setPointSize(7)
+        app.setFont(f)
+        d = CartoRunDialog(None, {}, "RT-283,F", "18")
+        d.set_stage("セミクロ", True)
+        d.lbl_hands_off.show()
+        hint = d.sizeHint()
+        self.assertLessEqual(hint.height(), 672 - 40, hint)
+        self.assertLessEqual(hint.width(), 1280, hint)
+        d.close()
+
+
 class TestFasterTilt(unittest.TestCase):
     """2026-12-18: 安定時間 0.5 秒・停止 3.5 秒・送り F600。"""
 

@@ -3150,9 +3150,17 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.ctx["prog"] = "manual" if meter == "carto" else "auto"     # CARTO の通し測定が、自分のプログラムを送る
         self._next()
 
+    def _carto_axis(self):
+        """CARTO の窓に入れる回す軸の文字。アプリが決めた軸（ctx["axes"]）の傾斜の軸、傾斜と書いた軸が無く1つだけならその軸。無ければ空。"""
+        axes = [(str(k or ""), str(a or "").upper()[:1]) for k, a in (self.ctx.get("axes") or []) if a]
+        tilt = [a for k, a in axes if k == "傾斜"]
+        if len(tilt) == 1:
+            return tilt[0]
+        return axes[0][1] if len(axes) == 1 else ""
+
     def _open_carto_run(self):
         try:
-            self.host.easy_open_carto_run()
+            self.host.easy_open_carto_run(axis=self._carto_axis())
         except Exception as e:
             self._notice = f"開けませんでした: {e}"
         self._refresh()

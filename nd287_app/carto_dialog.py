@@ -37,6 +37,8 @@ def program_for(dialog, loop_text, tilt, axis=""):
     """開いている画面の条件のまま、段（フルクロ／セミクロ）だけ変えたときの (プログラム番号, 中身)。画面は触らない。"""
     copy = CartoRunDialog(None, dict(dialog.settings), dialog.e_model.text(), dialog.e_machine.text())
     try:
+        copy._from_main, copy._axis_set, copy._worm_from_main = dialog._from_main, dialog._axis_set, dialog._worm_from_main
+        copy.e_rpos.setText(dialog.e_rpos.text())
         copy.set_stage("指定なし", tilt)
         for name in ("s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number", "s_start", "s_end", "s_feed", "s_settle"):
             getattr(copy, name).setValue(getattr(dialog, name).value())
@@ -82,9 +84,14 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_runs = spin(7, 1, 20)
         self.s_number = spin(7920, 1, 9999)
         self.e_axis = QtWidgets.QLineEdit("A")
+        self._axis_set = False             # 主画面・つないだ機械で軸が決まったら True（傾斜にしても B に戻さない）
+        self._worm_from_main = False
+        self._from_main = False            # 主画面の条件を入れたら True（切り替えの既定で上書きしない）
+        self.e_rpos = QtWidgets.QLineEdit()
+        self.e_rpos.setPlaceholderText("空なら等分（例: -40, 0, 45, 90, 130）")
         for label, w in (("ホイールの刻み [°]", self.s_wheel), ("ウォームの範囲 [°]", self.s_span),
                          ("ウォームの分割数", self.s_div), ("再現性の位置の数", self.s_points),
-                         ("再現性の回数", self.s_runs), ("回す軸", self.e_axis), ("プログラム番号", self.s_number)):
+                         ("再現性の回数", self.s_runs), ("再現性の位置 [°]", self.e_rpos), ("回す軸", self.e_axis), ("プログラム番号", self.s_number)):
             form.addRow(label, w)
         self.c_kind = QtWidgets.QComboBox()
         self.c_kind.addItems(["回転", "傾斜"])
@@ -127,7 +134,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_export = QtWidgets.QPushButton("③ 書き出して取り込む")
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setMinimumHeight(140)
+        self.log.setMinimumHeight(70)
         row = QtWidgets.QHBoxLayout()
         for b in (self.b_send, self.b_start, self.b_stop):
             row.addWidget(b)
@@ -145,7 +152,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.lbl_hands_off.hide()
         box = QtWidgets.QVBoxLayout(self)
         box.addWidget(self.lbl_hands_off)
-        box.addLayout(form)
+        box.addLayout(self._two_columns(form))
         box.addLayout(row)
         box.addLayout(row2)
         box.addWidget(self.log)
@@ -171,8 +178,33 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.c_kind.setCurrentText("傾斜" if tilt else "回転")
         self.c_loop.setCurrentText(loop_text)
 
-    def apply_tilt_conditions(self, start, end, pitch, points, runs):
-        """主画面の傾斜の条件を入れる（傾斜にして、刻み・箇所数・回数まで。ウォームは段の既定のまま）。"""
+    @staticmethod
+    def _two_columns(form):
+        """縦に長い入力欄の列を、左右2列に並べ直す（会社PC 150% の使える所 1280×672 に収める。2026-12-21）。"""
+        rows = []
+        for _ in range(form.rowCount()):
+            r = form.takeRow(0)
+            rows.append((r.labelItem.widget() if r.labelItem else None, r.fieldItem.widget() if r.fieldItem else None))
+        half = (len(rows) + 1) // 2
+        left, right = QtWidgets.QFormLayout(), QtWidgets.QFormLayout()
+        for k, (label, field) in enumerate(rows):
+            (left if k < half else right).addRow(label, field)
+        out = QtWidgets.QHBoxLayout()
+        out.addLayout(left)
+        out.addSpacing(16)
+        out.addLayout(right)
+        return out
+
+    def set_axis(self, letter):
+        """機械で決まった軸（回す軸）を入れる。"""
+        letter = str(letter or "").strip().upper()[:1]
+        if letter:
+            self._axis_set = True
+            self.e_axis.setText(letter)
+
+    def apply_tilt_conditions(self, start, end, pitch, points, runs, *, worm_range=None, worm_pitch=None, positions=None):
+        """主画面の傾斜の条件を入れる（傾斜にして、刻み・箇所数・回数・ウォーム・再現の位置まで）。"""
+        self._from_main = True
         if not self._tilt():
             self.c_kind.setCurrentText("傾斜")
         self.s_start.setValue(start)
@@ -180,6 +212,27 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_wheel.setValue(pitch)
         self.s_points.setValue(points)
         self.s_runs.setValue(runs)
+        if worm_range and worm_pitch and worm_pitch > 0:
+            self._worm_from_main = True
+            self.s_span.setValue(worm_range)
+            self.s_div.setValue(max(1, int(round(worm_range / worm_pitch))))
+        if positions is not None:
+            self.e_rpos.setText(", ".join(f"{v:g}" for v in positions))
+
+    def positions(self):
+        """窓に入れた再現性の位置（小さい順）。空欄は None（等分）。読めなければ ValueError。"""
+        text = self.e_rpos.text().replace("，", ",").replace("、", ",").replace("−", "-").replace("ー", "-").strip()
+        if not text:
+            return None
+        try:
+            vals = [float(t) for t in text.replace(",", " ").split()]
+        except ValueError:
+            raise ValueError("再現性の位置は、数字を , か空白で区切って入れてください（例: -40, 0, 45, 90, 130）")
+        if len(vals) < 2:
+            raise ValueError("再現性の位置は2か所以上入れてください")
+        if any(b <= a for a, b in zip(vals, vals[1:])):
+            raise ValueError("再現性の位置は、小さい順に・同じ位置を重ねずに入れてください")
+        return vals
 
     def _tilt(self):
         return self.c_kind.currentText() == "傾斜"
@@ -190,14 +243,16 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_end.setEnabled(tilt)
         self.s_feed.setEnabled(tilt)
         self.s_points.setValue(5 if tilt else 4)
-        self.e_axis.setText("B" if tilt else "A")
+        if not self._axis_set:
+            self.e_axis.setText("B" if tilt else "A")
         self._loop_changed("")
 
     def _loop_changed(self, _text):
         """傾斜の刻みは登録（測定条件_種類別）のとおり: フルクロ 10°・セミクロ 5°。"""
         if self._tilt():
-            self.s_wheel.setValue({"フルクロ": 10, "セミクロ": 5}.get(self.c_loop.currentText(), 5))
-            if self.c_loop.currentText() == "セミクロ":          # ウォーム 0.5°×5°（2026-12-18 利用者）
+            if not self._from_main:                        # 主画面の条件を入れたあとは、その刻みのまま
+                self.s_wheel.setValue({"フルクロ": 10, "セミクロ": 5}.get(self.c_loop.currentText(), 5))
+            if self.c_loop.currentText() == "セミクロ" and not self._worm_from_main:   # ウォーム 0.5°×5°（2026-12-18 利用者）
                 self.s_span.setValue(5)
                 self.s_div.setValue(10)
 
@@ -215,7 +270,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         if self._tilt():
             start, end = self.s_start.value(), self.s_end.value()
             all_ = (carto_run.tilt_wheel(start, end, self.s_wheel.value()), worm,
-                    carto_run.tilt_repeat(start, end, points, runs))
+                    carto_run.tilt_repeat(start, end, points, runs, positions=self.positions()))
         else:
             all_ = (carto_run.wheel(self.s_wheel.value()), worm, carto_run.repeat(points, runs))
         return [all_[i] for i, _ in self.kinds()]
@@ -291,7 +346,18 @@ class CartoRunDialog(QtWidgets.QDialog):
                                 "families": dict(self.settings.get("focas_families") or {})})
         return client
 
+    def _conditions_ok(self):
+        """窓の条件が使えるか。読めない位置の入力は理由を出して False。"""
+        try:
+            self.sections()
+        except ValueError as e:
+            self.said.emit(str(e))
+            return False
+        return True
+
     def send(self):
+        if not self._conditions_ok():
+            return
         data, shots = self.program()
         number = int(self.s_number.value())
         ask = (f"機械（{self.settings.get('focas_host')}）に O{number} を送ります。\n"
@@ -391,8 +457,14 @@ class CartoRunDialog(QtWidgets.QDialog):
     def start(self):
         if self.x_read.isChecked():
             return self.start_read()
+        if not self._conditions_ok():
+            return
         first = self.c_from.currentIndex()
         sections, titles = self.chosen()
+        if not self.x_read.isChecked() and any(not c.uniform for c in sections):
+            self.said.emit("再現性の位置が等間隔ではありません。CARTO の窓には「最初・最後・間隔」しか入れられないので、"
+                           "①でプログラムだけ送り、CARTO のターゲットは手で入れてください（アプリの自動測定は始めません）")
+            return
         settle = self.s_settle.value()
         self.remember()
         if self._tilt():

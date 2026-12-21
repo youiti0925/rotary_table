@@ -98,6 +98,9 @@ def classify(*, message="", state="", xr20="", laser=""):
 RETRY_KINDS = ("data_loss",)           # 人が何も直さなくても測り直せるもの（測り直しは1回まで）
 
 
+FEED_POPUP = "プログラムされた送り速度"
+
+
 class CartoError(RuntimeError):
     def __init__(self, kind, message):
         super().__init__(message)
@@ -132,10 +135,55 @@ class Capture:
         names = {"messageBoxText": "message", "DataCaptureView_TestStateLabel": "state",
                  "XR20StatusView_Status": "xr20", "LaserForRotaryStatusView_StatusTextBox": "laser"}
         out = dict.fromkeys(names.values(), "")
-        for e in self.w.elements():
+        els = self.w.elements()
+        for e in els:
             if e.auto_id in names:
                 out[names[e.auto_id]] = e.name
+        self._popup(els)
         return out
+
+    popup_log = None                # 窓を閉じたときの一言を渡す先（say）。None なら記録だけ
+
+    def _popup(self, els):
+        """測定中に CARTO が出す「プログラムされた送り速度の変更」の窓を、OK で閉じる（測定を止めない。2026-12-21 RT-283,F）。"""
+        if not any(FEED_POPUP in (e.name or "") for e in els):
+            return False
+        for word in ("OK", "はい", "Yes", "続行", "閉じる"):
+            btn = next((e for e in els if e.control_type == U.BUTTON and (e.name or "").strip() == word), None)
+            if btn is not None:
+                btn.invoke()
+                self.sleep(0.5)
+                if self.popup_log:
+                    self.popup_log(f"CARTO の「{FEED_POPUP}」の窓を「{word}」で閉じました")
+                return True
+        if self.popup_log:
+            self.popup_log(f"★CARTO に「{FEED_POPUP}」の窓が出ていますが、閉じるボタンが見つかりません。画面で閉じてください")
+        return False
+
+    def recover_home(self, say=lambda t: None):
+        """通しの始めに、CARTO を始められる画面（データ設定・データ取得・アライメントへ行ける所）へ戻す（前のテストの失敗画面などから）。
+        開いたままの確認窓は OK／閉じるで閉じ、動いている・止めたままの測定はやめる。戻せなければ、いま画面に出ている言葉を理由として止める。"""
+        for _ in range(3):
+            els = self.w.elements()
+            boxes = [e for e in els if (e.auto_id or "").startswith("MessageBoxControl_") and e.control_type == U.BUTTON]
+            closer = next((e for e in boxes if (e.name or "").strip() in ("OK", "閉じる")), None)
+            if closer is not None:
+                closer.invoke()
+                self.sleep(1.0)
+                continue
+            break
+        if self.abort():
+            say("CARTO に前の測定が残っていたので、やめました")
+        s = self.status()
+        if self._find("DataCaptureView_StartButton") is None:
+            try:
+                self.step("データ取得")
+            except CartoError:
+                pass
+        if self._find("DataCaptureView_StartButton") is None and self._find("データ設定") is None and self._find("XR20AlignmentView_ReferenceButton") is None:
+            raise CartoError("screen", "CARTO が始められる画面ではありません"
+                                       f"（今: {s.get('state') or '表示なし'}／{s.get('message') or 'メッセージなし'}）。CARTO の画面を測定の画面（ホーム）へ戻してください")
+        return s
 
     def angle_text(self):
         """右上の角度の表示の文字。"""
@@ -195,15 +243,16 @@ class Capture:
             item.click()
             self.sleep(0.8)
             got = self.sequence_now()
-            if got in (None, kind):                 # None=読めない・見分けられない（止めない）
-                return
+            if got == kind:
+                return                              # 読めない（None）ときも通さない（下で止める）
         raise CartoError("screen", f"シーケンスの種類を {'位置決め(Linear)' if kind == 'positioning' else 'ペンジュラム'} にできません"
                                    f"（{'ペンジュラム' if kind == 'positioning' else '位置決め'}のままです）。CARTO の画面で手で選んでください")
 
     def sequence_now(self):
         """いまの選択を読む。"positioning" / "pendulum"。読めない・見分けられなければ None。"""
         try:
-            text = (self._need("TestTargetsView_TargetSequenceKindComboBox").value() or "").lower()
+            combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
+            text = f"{combo.value() or ''} {getattr(combo, 'name', '') or ''}".lower()      # 値が空でも名前に出ることがある
         except Exception:
             return None
         if "pendulum" in text or "ペンジュラム" in text or "ペンデュラム" in text:
@@ -228,16 +277,16 @@ class Capture:
             except OSError:
                 pass
 
-        def has(e, *words):
-            t = f"{e.auto_id} {e.name}".lower()
-            return any(w in t for w in words)
-        jogs = [e for e in els if e.control_type == U.BUTTON and has(e, "jog", "ジョグ")]
-        plus = next((e for e in jogs if has(e, "plus", "+", "＋", "cw", "increase")), None)
-        minus = next((e for e in jogs if e is not plus and has(e, "minus", "-", "－", "ccw", "decrease")), None)
-        counter = next((e for e in els if e.control_type == U.TEXT and has(e, "counter", "カウンター")), None)
+        # 自動ID の完全一致で探す（名前は空・画面の位置や倍率に頼らない。2026-12-21 会社PCの実機で読んだ名前）。CW と CCW の取り違えを避けるため、部分一致は使わない
+        by_id = {}
+        for e in els:
+            by_id.setdefault(e.auto_id, e)
+        plus, minus = by_id.get(JOG_IDS["plus"]), by_id.get(JOG_IDS["minus"])
+        small_plus, small_minus = by_id.get(JOG_IDS["small_plus"]), by_id.get(JOG_IDS["small_minus"])
+        counter = by_id.get(JOG_IDS["counter"])
         if plus is None or minus is None or counter is None:
             return None
-        return CaptureJog(self, plus, minus, counter)
+        return CaptureJog(self, plus, minus, counter, small_plus, small_minus)
 
     def set_targets(self, c: Conditions):
         if not c.uniform:
@@ -259,6 +308,13 @@ class Capture:
                self._need("TestTargetsView_NumberOfRunsTextBox").value())
         if got != (str(c.targets), str(c.runs)):
             raise CartoError("screen", f"条件が入っていません（点数・回数が {got}。欲しいのは {c.targets}・{c.runs}）")
+        # 入れ終わったあと、もう一度シーケンスの種類を読み戻す（前回の再現＝ペンジュラムが残ったまま測り始めない）。読めないときは止めない
+        now = self.sequence_now()
+        if now is None:
+            raise CartoError("screen", "CARTOのシーケンスの種類を確かめられないので測りません。CARTOの画面で種類を確かめてください")
+        if now != c.sequence:
+            raise CartoError("screen", f"シーケンスの種類が {'位置決め(Linear)' if c.sequence == 'positioning' else 'ペンジュラム'} になっていません"
+                                       f"（{'ペンジュラム' if now == 'pendulum' else '位置決め'}のままです）。測りません")
 
     def set_tolerance(self, c: Conditions):
         self.tab("Instruments")
@@ -350,11 +406,17 @@ class Capture:
         self.check()
 
 
+JOG_IDS = {"plus": "XR20AlignmentView_JogLargeCWButton", "minus": "XR20AlignmentView_JogLargeCCWButton",
+           "small_plus": "XR20AlignmentView_JogSmallCWButton", "small_minus": "XR20AlignmentView_JogSmallCCWButton",
+           "counter": "XR20StatusView_Reading"}     # 大 CCW＝マイナス（手で押した実測 約4.6°/秒）・角度は Reading の名前（例「0.00002°」）
+
+
 class CaptureJog:
     """xr_jog.follow に渡す、CARTO のジョグの操作（実機で未確認）。read=カウンター[°]・tap=1回押す(0.5°)・hold=長押し・ok=信号が光線遮断でない。"""
 
-    def __init__(self, capture, plus, minus, counter):
+    def __init__(self, capture, plus, minus, counter, small_plus=None, small_minus=None):
         self.cap, self.plus, self.minus, self.counter = capture, plus, minus, counter
+        self.small_plus, self.small_minus = small_plus, small_minus
 
     def read(self):
         from . import carto_read
@@ -367,7 +429,7 @@ class CaptureJog:
         return self.plus if sign > 0 else self.minus
 
     def tap(self, sign):
-        self._button(sign).click()
+        (self.small_plus or self.plus if sign > 0 else self.small_minus or self.minus).click()
 
     def hold(self, sign, seconds):
         left, top, right, bottom = self._button(sign).rect()

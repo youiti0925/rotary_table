@@ -139,6 +139,9 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     ① 0° でリファレンス → ② O{number} を起動（開始角へゆっくり → 止まって待つ → 測定）→ ③ 機械が開始角に着くのを位置で見て、
     XR20 をジョグで光に合わせる（最大 jog_wait 秒）→ 信号OK。そのあと呼ぶ側が CARTO の準備をして、測定が始まる。"""
     from . import experiment_ops as E
+    if hasattr(capture, "recover_home"):
+        say("CARTO の画面を確かめています（前の測定が残っていればやめます）")
+        capture.recover_home(say)
     say("0° でリファレンスを取ります（機械が 0°・レーザーが合っている前提）")
     capture.reference()
     ok, why = wait_reset(client)
@@ -175,7 +178,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         say(f"XR20 を {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を寄せきれませんでした。手でジョグを合わせてください")
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
-    end = clock() + 30.0
+    end = clock() + float(jog_wait)          # 光が戻るのを待つ（ジョグの待ちの範囲。手で寄せている間も待つ）
     while not stop_requested():
         st = capture.status()
         if st.get("laser") != "光線遮断" and st.get("xr20") and "切断" not in st.get("xr20", ""):
@@ -333,6 +336,9 @@ class CartoRunDialog(QtWidgets.QDialog):
             row.addWidget(b)
         row2 = QtWidgets.QHBoxLayout()
         row2.addWidget(self.b_export)
+        self.b_pick = QtWidgets.QPushButton("CARTOの一覧から選んで取り込む")
+        self.b_pick.setToolTip("手で撮った測定など、題名が違うものを CARTO の一覧から選んで書き出して取り込みます")
+        row2.addWidget(self.b_pick)
         self.b_check = QtWidgets.QPushButton("このPCのCARTOで操作できるか確かめる")
         row2.addWidget(self.b_check)
         self.b_check.clicked.connect(self.check_pc)
@@ -353,6 +359,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_start.clicked.connect(self.start)
         self.b_stop.clicked.connect(self._stop.set)
         self.b_export.clicked.connect(self.export)
+        self.b_pick.clicked.connect(self.export_pick)
+        self.pick_titles.connect(self._on_pick)
         self.exported.connect(self._load)
         self.resume_at.connect(self.c_from.setCurrentIndex)
         self.ask_user.connect(self._on_ask)
@@ -524,6 +532,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_send.setEnabled(not on)
         self.b_start.setEnabled(not on)
         self.b_export.setEnabled(not on)
+        self.b_pick.setEnabled(not on)
         self.b_check.setEnabled(not on)
         self.c_from.setEnabled(not on)
         self.b_stop.setEnabled(on)
@@ -647,6 +656,7 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _capture(self, settle):
         capture = carto_run.Capture()
         capture.settle = settle
+        capture.popup_log = self.said.emit
         return capture
 
     def start_read(self):
@@ -766,12 +776,54 @@ class CartoRunDialog(QtWidgets.QDialog):
     def export(self):
         self._run(self._export_work, hands_off=True)
 
+    def export_pick(self):
+        """CARTO の一覧を読んで、人が選んだ測定を書き出して取り込む（題名が違う・手で撮った測定用）。"""
+        def work():
+            carto_app.open_explore(say=self.said.emit)
+            explore = carto_export.Explore()
+            titles = explore.titles()
+            if not titles:
+                raise carto_run.CartoError("not_saved", "CARTO の一覧に測定がありません")
+            answer, ready = [], threading.Event()
+            self.pick_titles.emit(titles, (answer, ready))
+            ready.wait()
+            if not answer:
+                self.said.emit("選ばれなかったので、取り込みません")
+                carto_app.close_all(say=self.said.emit)
+                return
+            files = []
+            for title in answer:
+                self.said.emit(f"{title}: 書き出しています")
+                files.append(str(explore.export(title)))
+            self.exported.emit(files)
+            carto_app.close_all(say=self.said.emit)
+        self._run(work, hands_off=True)
+
+    def _on_pick(self, titles, box):
+        answer, ready = box
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("取り込む測定を選ぶ")
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.addWidget(QtWidgets.QLabel("CARTO の一覧です（上が新しい）。取り込むものを選んでください（複数可）"))
+        lst = QtWidgets.QListWidget()
+        lst.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+        lst.addItems(titles)
+        lay.addWidget(lst)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        if dlg.exec() == QtWidgets.QDialog.Accepted:
+            answer.extend(i.text() for i in lst.selectedItems())
+        ready.set()
+
     def _load(self, files):
         self.parent().load_carto(files)
         self.said.emit("取り込みました。元の画面で結果を見てください")
         self._sent_box = sent_cleanup_ui.offer(self, self.settings)        # 送ったプログラムを消すか聞く
 
     # --- 裏の糸から人に聞く ------------------------------------------------------
+    pick_titles = QtCore.Signal(list, object)
     ask_user = QtCore.Signal(str, object)
     alert = QtCore.Signal(str)
 

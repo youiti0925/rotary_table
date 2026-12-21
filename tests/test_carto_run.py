@@ -91,6 +91,130 @@ class TestChooseSequence(unittest.TestCase):
         with self.assertRaises(R.CartoError):
             cap.choose_sequence("positioning")
 
-    def test_unreadable_does_not_block(self):
-        cap = self._cap(["???"])
-        cap.choose_sequence("pendulum")
+    def test_unreadable_stops(self):
+        cap = self._cap(["???"] * 3)               # 種類が読めないときも測らない
+        with self.assertRaises(R.CartoError):
+            cap.choose_sequence("pendulum")
+
+
+class TestAlignJogIds(unittest.TestCase):
+    """CARTO のジョグ部品は自動IDで探す（名前は空。CW と CCW を取り違えない）。"""
+
+    def make(self, ids):
+        from nd287_app import carto_run as R
+
+        class E:
+            def __init__(self, auto_id, name="", kind=50000):
+                self.auto_id, self.name, self.control_type = auto_id, name, kind
+                self.clicked = 0
+
+            def rect(self): return (0, 0, 10, 10)
+            def click(self): self.clicked += 1
+
+        els = [E(i, "0.00002°" if i.endswith("Reading") else "", 50020 if i.endswith("Reading") else 50000) for i in ids]
+
+        class W:
+            def elements(self): return els
+
+        cap = R.Capture.__new__(R.Capture)
+        cap.w = W()
+        cap.step = lambda *a, **k: None
+        cap.sleep = lambda s: None
+        return cap, {e.auto_id: e for e in els}
+
+    IDS = ["XR20AlignmentView_JogLargeCWButton", "XR20AlignmentView_JogLargeCCWButton",
+           "XR20AlignmentView_JogSmallCWButton", "XR20AlignmentView_JogSmallCCWButton",
+           "XR20AlignmentView_FlipButton", "XR20StatusView_Reading"]
+
+    def test_finds_by_auto_id_and_directions(self):
+        cap, by = self.make(self.IDS)
+        jog = cap.align_jog()
+        self.assertIsNotNone(jog)
+        self.assertIs(jog.plus, by["XR20AlignmentView_JogLargeCWButton"])
+        self.assertIs(jog.minus, by["XR20AlignmentView_JogLargeCCWButton"])     # CCW はマイナス（CW に取り違えない）
+        self.assertEqual(jog.read(), 0.00002)
+        jog.tap(1); jog.tap(-1)
+        self.assertEqual((by["XR20AlignmentView_JogSmallCWButton"].clicked, by["XR20AlignmentView_JogSmallCCWButton"].clicked), (1, 1))
+
+    def test_missing_part_gives_none(self):
+        cap, _ = self.make([i for i in self.IDS if "LargeCCW" not in i])
+        self.assertIsNone(cap.align_jog())
+
+
+class TestSequenceRecheck(unittest.TestCase):
+    def test_set_targets_stops_when_sequence_is_still_the_old_one(self):
+        from nd287_app import carto_run as R
+        cap = R.Capture.__new__(R.Capture)
+        for n in ("keep_stopped_data", "step", "tab", "choose_sequence", "_put"):
+            setattr(cap, n, lambda *a, **k: None)
+
+        class Box:
+            def __init__(self, v): self.v = v
+            def rect(self): return (0, 0, 10, 10)
+            def value(self): return self.v
+        cap._need = lambda name=None, **k: Box("5" if "Runs" in str(name) else "3")
+        cap.sequence_now = lambda: "pendulum"          # 前回の再現のまま
+        c = R.Conditions(-40, 40, 5, runs=1, sequence="positioning")
+        c = R.Conditions(0.0, 80.0, 10.0, runs=int(5), sequence="positioning")
+        cap._need = lambda name=None, **k: Box(str(c.targets) if "PerRun" in str(name) else str(c.runs))
+        with self.assertRaises(R.CartoError) as cm:
+            cap.set_targets(c)
+        self.assertIn("位置決め", str(cm.exception))
+        cap.sequence_now = lambda: None                 # 読めないときも止める
+        with self.assertRaises(R.CartoError) as cm2:
+            cap.set_targets(c)
+        self.assertIn("確かめられない", str(cm2.exception))
+        cap.sequence_now = lambda: "positioning"
+        cap.set_targets(c)                              # 合っていれば通る
+
+
+class TestPopupAndHome(unittest.TestCase):
+    def make(self, els):
+        from nd287_app import carto_run as R
+        class W:
+            def __init__(self): self.els = els
+            def elements(self, visible=True): return self.els
+            def front(self): pass
+        cap = R.Capture.__new__(R.Capture)
+        cap.w = W()
+        cap.sleep = lambda s: None
+        cap.popup_log = None
+        return cap
+
+    def el(self, auto_id="", name="", kind=50000):
+        class E:
+            invoked = 0
+            def invoke(s): s.invoked += 1
+            def click(s): s.invoked += 1
+            enabled = True
+        e = E()
+        e.auto_id, e.name, e.control_type = auto_id, name, kind
+        e.rect = lambda: (0, 0, 1, 1)
+        return e
+
+    def test_feed_popup_is_closed_with_ok(self):
+        ok = self.el("", "OK")
+        no = self.el("", "キャンセル")
+        msgs = []
+        cap = self.make([self.el("", "プログラムされた送り速度の変更", 50020), no, ok])
+        cap.popup_log = msgs.append
+        cap.status()
+        self.assertEqual((ok.invoked, no.invoked), (1, 0))
+        self.assertTrue(msgs and "閉じました" in msgs[0])
+
+    def test_no_popup_nothing_pressed(self):
+        ok = self.el("", "OK")
+        cap = self.make([ok])
+        cap.status()
+        self.assertEqual(ok.invoked, 0)
+
+    def test_recover_home_stops_with_reason_when_not_startable(self):
+        cap = self.make([self.el("DataCaptureView_TestStateLabel", "テストが失敗しました", 50020),
+                         self.el("messageBoxText", "光線遮断", 50020)])
+        with self.assertRaises(R.CartoError) as cm:
+            cap.recover_home()
+        self.assertIn("光線遮断", str(cm.exception))
+
+    def test_recover_home_ok_when_start_button_there(self):
+        cap = self.make([self.el("DataCaptureView_StartButton", "開始")])
+        cap.recover_home()

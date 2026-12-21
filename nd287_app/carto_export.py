@@ -58,6 +58,15 @@ class Explore:
         self._wait(self.w, "更新ボタン", auto_id="RefreshCommand").press()
         self.sleep(2.0)
 
+    def titles(self):
+        """CARTO の一覧に出ている測定の題名（上から順）。手で撮った測定もここから選べる。"""
+        self.show_list()
+        out = []
+        for e in self.w.elements():
+            if e.auto_id == "TestNameTextBlock" and e.name and e.name not in out:
+                out.append(e.name)
+        return out
+
     def _close_summary(self):
         """前の「エクスポート概要」が開いたままなら閉じる。"""
         for e in self.w.elements():

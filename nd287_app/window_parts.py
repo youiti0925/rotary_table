@@ -568,6 +568,15 @@ def tidy_dialog(dlg):
         return
     dlg._tidied = True
     big = 16777215
+    for tb in dlg.findChildren(QtWidgets.QTableWidget):          # 空の表に一言
+        if tb.columnCount() > 0 and tb.property("emptyHint") is None and not tb.isHidden():
+            tb.setProperty("emptyHint", True)
+            _EmptyHint(tb)
+    btns = [b for b in dlg.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(dlg) and b.text()]
+    if len(btns) == 1 and btns[0].text() == "閉じる":                  # 閉じるだけの窓は、それが主ボタン
+        btns[0].setObjectName("primary")
+        btns[0].setMinimumWidth(88)
+        btns[0].style().unpolish(btns[0]); btns[0].style().polish(btns[0])
     for form in dlg.findChildren(QtWidgets.QFormLayout):
         for r in range(form.rowCount()):
             it = form.itemAt(r, QtWidgets.QFormLayout.FieldRole)
@@ -583,6 +592,37 @@ def tidy_dialog(dlg):
                 if any(k in hint for k in _PATHY) or len(wd.placeholderText() or "") > 28:
                     continue
                 wd.setMaximumWidth(320)
+
+
+class _EmptyHint(QtCore.QObject):
+    """空の表の真ん中に「まだありません」と薄く出す（規則6）。表に行が入ると消える。"""
+
+    def __init__(self, table, text="まだありません"):
+        super().__init__(table)
+        self.t = table
+        self.lab = QtWidgets.QLabel(text, table.viewport())
+        self.lab.setAlignment(QtCore.Qt.AlignCenter)
+        self.lab.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
+        self.lab.setStyleSheet("background:transparent;color:#94a3b8;")
+        table.viewport().installEventFilter(self)
+        m = table.model()
+        if m is not None:
+            for sig in (m.rowsInserted, m.rowsRemoved, m.modelReset, m.layoutChanged):
+                sig.connect(self.sync)
+        self.sync()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            self.sync()
+        return False
+
+    def sync(self, *_):
+        try:
+            n = self.t.model().rowCount() if self.t.model() is not None else 0
+            self.lab.setGeometry(self.t.viewport().rect())
+            self.lab.setVisible(n == 0)
+        except RuntimeError:
+            pass
 
 
 class _TidyFilter(QtCore.QObject):

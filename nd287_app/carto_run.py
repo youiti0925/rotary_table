@@ -435,7 +435,7 @@ class CaptureJog:
         return self.plus if sign > 0 else self.minus
 
     def tap(self, sign):
-        ((self.small_plus or self.plus) if sign > 0 else (self.small_minus or self.minus)).click()     # かっこが無いと、小さいCWボタンがある時に常にCWを押していた（2026-12-21 18号機で向きの確かめが逆に出て一周した原因）
+        ((self.small_plus or self.plus) if sign > 0 else (self.small_minus or self.minus)).click()     # かっこは読みやすさのため（Python では元の書き方でも同じ動き。2026-12-21 に誤って一周の原因と書いた→訂正）
 
     def hold(self, sign, seconds):
         left, top, right, bottom = self._button(sign).rect()

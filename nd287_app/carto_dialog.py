@@ -232,6 +232,10 @@ def program_for(dialog, loop_text, tilt, axis=""):
 HANDS_OFF_TEXT = "CARTOを起動します。終わるまで、画面・マウス・キーボードに触らないでください（触ると、測定が失敗します）"
 
 
+READ_ONLY_RETRY = ("status", "position", "identify", "alarms", "prog_list", "prog_info", "prog_read")   # 読むだけ: やり直しても機械は何もしない
+RETRY_TIMEOUT = 20.0
+
+
 class _UnitByHostClient:
     """CNC ID が読めない機械（18号機）の取り違え防止。人が「この IP は号機N」と決めた機械（設定 focas_unit_by_host）だけ、
     CNC ID の代わりに「号機N@IP」を使う（2026-12-21 ゆうさん「CNC IDが読めない18号機は、号機を選んでIPが合えば書いていい」）。
@@ -249,10 +253,20 @@ class _UnitByHostClient:
         except focas_client.FocasError as e:
             # 「機械につながっていません」: ヘルパーが作り直された・つなぎが切れた。何も実行されていないので、つなぎ直して1回だけやり直す
             # （新しい版を入れた直後など。2026-12-21 実機でリセットと0°戻しが止まった）
-            if getattr(e, "kind", "") != "not_connected" or name in ("connect", "disconnect"):
+            kind = getattr(e, "kind", "")
+            if name in ("connect", "disconnect"):
                 raise
-            self.reconnect()
-            r = self._c.call(name, *a, **kw)
+            if kind == "not_connected":
+                self.reconnect()
+                r = self._c.call(name, *a, **kw)
+            elif kind in ("timeout", "lost") and name in READ_ONLY_RETRY:
+                # 読むだけの命令が5秒で返事なし（プログラム送信の直後など。2026-12-21 18号機）→ つなぎ直して、長めに待って1回だけ読み直す
+                self.reconnect()
+                kw2 = dict(kw)
+                kw2["timeout"] = max(float(kw.get("timeout") or 0), RETRY_TIMEOUT)
+                r = self._c.call(name, *a, **kw2)
+            else:
+                raise
         if name == "identify" and self._unit and isinstance(r, dict) and not r.get("cnc_id"):
             r = dict(r, cnc_id=f"号機{self._unit}@{self._host}", cnc_id_by_unit=True)
         return r

@@ -85,3 +85,35 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReadRetryAfterTimeout(unittest.TestCase):
+    def test_status_timeout_reconnects_and_reads_again(self):
+        from nd287_app import carto_dialog, focas_client
+        calls = []
+
+        class C:
+            n = 0
+            def call(self, name, *a, **kw):
+                calls.append((name, kw.get("timeout")))
+                if name == "status" and C.n == 0:
+                    C.n += 1
+                    raise focas_client.FocasError("timeout", "機械から返事がありません", {"kind": "timeout"})
+                return {"values": {"run": 0, "motion": 0}} if name == "status" else {}
+        w = carto_dialog._UnitByHostClient.__new__(carto_dialog._UnitByHostClient)
+        w._c, w._unit, w._host, w._settings = C(), None, "", {"focas_host": "192.168.1.1"}
+        r = w.call("status")
+        self.assertEqual(r["values"]["run"], 0)
+        self.assertEqual([c[0] for c in calls], ["status", "connect", "status"])
+        self.assertGreaterEqual(calls[-1][1], 15)
+
+    def test_cycle_start_timeout_is_not_retried(self):
+        from nd287_app import carto_dialog, focas_client
+
+        class C:
+            def call(self, name, *a, **kw):
+                raise focas_client.FocasError("timeout", "x", {"kind": "timeout"})
+        w = carto_dialog._UnitByHostClient.__new__(carto_dialog._UnitByHostClient)
+        w._c, w._unit, w._host, w._settings = C(), None, "", {}
+        with self.assertRaises(focas_client.FocasError):
+            w.call("cycle_start")

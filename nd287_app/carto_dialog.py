@@ -342,6 +342,9 @@ class _UnitByHostClient:
         return getattr(self._c, k)
 
 
+AUTO_RETRY_KINDS = ("data_loss", "failed", "laser", "short_program", "late")     # 人が何も直さなくても測り直せる測定ミス
+
+
 class CartoRunDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
@@ -365,11 +368,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_suffix.clicked.connect(self.pick_suffix)
         mrow = QtWidgets.QHBoxLayout()
         mrow.setContentsMargins(0, 0, 0, 0)
+        self.e_machine.setMinimumWidth(60)          # 狭い列で数字の頭が欠けて見えた（117073 が 17073）
         mrow.addWidget(self.e_machine, 1)
         mrow.addWidget(self.b_suffix)
         self.lbl_suffix = QtWidgets.QLabel("")
-        mrow.addWidget(self.lbl_suffix)
         form.addRow("機番", mrow)
+        form.addRow("", self.lbl_suffix)                  # 横に並べると列が広がり、150% の 1280 に収まらない
 
         def spin(value, low, high, decimals=0):
             w = QtWidgets.QDoubleSpinBox()
@@ -459,6 +463,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_reset.setToolTip("機械をリセットして止めます（動いている途中でも押せます）。0°へ戻すのは下の「やり直し」のボタンです")
         self.b_retry_step = QtWidgets.QPushButton("やり直し: 失敗した段だけ")
         self.b_retry_all = QtWidgets.QPushButton("やり直し: 最初から")
+        self.b_retry_ng = QtWidgets.QPushButton("やり直し: 規格外の段だけ（1回）")
+        self.b_retry_ng.setToolTip("取り込んだ結果が規格から外れていた段だけ、1回だけ測り直します（合格の段・取れた段は測り直しません）")
+        self.only, self.judge, self._ng_done = None, None, set()       # judge: () -> 規格外だった段の名前の一覧（"ホイール" "ウォーム" "再現性"）／判定できなければ None
         for b in (self.b_retry_step, self.b_retry_all):
             b.setToolTip("リセット → 0°へ戻す → 測定プログラムを送り直し → 光合わせ → 測り直し、までアプリがします")
         self.log = QtWidgets.QPlainTextEdit()
@@ -470,6 +477,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         row_retry = QtWidgets.QHBoxLayout()
         row_retry.addWidget(self.b_retry_step)
         row_retry.addWidget(self.b_retry_all)
+        row_retry.addWidget(self.b_retry_ng)
         row2 = QtWidgets.QHBoxLayout()
         row2.addWidget(self.b_export)
         self.b_pick = QtWidgets.QPushButton("CARTOの一覧から選んで取り込む")
@@ -504,6 +512,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_reset.clicked.connect(self.reset_now)
         self.b_retry_step.clicked.connect(lambda: self.start(retry="step"))
         self.b_retry_all.clicked.connect(lambda: self.start(retry="all"))
+        self.b_retry_ng.clicked.connect(self.retry_ng)
         self.b_export.clicked.connect(self.export)
         self.b_pick.clicked.connect(self.export_pick)
         self.pick_titles.connect(self._on_pick)
@@ -533,7 +542,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         rows = []
         for _ in range(form.rowCount()):
             r = form.takeRow(0)
-            rows.append((r.labelItem.widget() if r.labelItem else None, r.fieldItem.widget() if r.fieldItem else None))
+            fld = None
+            if r.fieldItem is not None:
+                fld = r.fieldItem.widget() or r.fieldItem.layout()      # 機番の行は、入力欄＋末尾ボタン＋表示の横並び（layout）。widget だけ見ると消えて、末尾ボタンが出なかった
+            rows.append((r.labelItem.widget() if r.labelItem else None, fld))
         cols = 3 if len(rows) > 14 else 2           # 欄が増えたら3列（縦が 672 を超えないように）
         per = -(-len(rows) // cols)
         forms = [QtWidgets.QFormLayout() for _ in range(cols)]
@@ -696,9 +708,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         return all_
 
     def chosen(self):
-        """「どこから測るか」から後ろの (条件, 題名)。"""
+        """「どこから測るか」から後ろの (条件, 題名)。規格外の段だけ測り直すとき（self.only）は、その段だけ。"""
         first = self.c_from.currentIndex()
-        picked = [(c, t) for (i, _), c, t in zip(self.kinds(), self.sections(), self.titles()) if i >= first]
+        only = getattr(self, "only", None)
+        picked = [(c, t) for (i, _), c, t in zip(self.kinds(), self.sections(), self.titles())
+                  if i >= first and (only is None or i in only)]
         return [c for c, _ in picked], [t for _, t in picked]
 
     def auto_suffix_args(self):
@@ -790,6 +804,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_stop.setEnabled(on)
         self.b_retry_step.setEnabled(not on)
         self.b_retry_all.setEnabled(not on)
+        self.b_retry_ng.setEnabled(not on)
         if not on:
             self.lbl_hands_off.hide()
 
@@ -1038,6 +1053,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         """retry: None=通常 / "step"=失敗した段だけ / "all"=最初から（リセット・0°戻し・光合わせまでアプリが通す）。
         ②1つで、プログラムを送る（被ったら控えを取って自動で入れ替え）→ つなぐ → 0° でなければリセットして戻す → リファレンス → 起動 → 測定 → 書き出して取り込む、まで進める。"""
         self.pull_main()                                  # 主画面の測定条件を受け取り直す（窓で入れ直させない）
+        if retry in (None, "all"):
+            self._ng_done = set()                         # 新しい測定: 規格外の測り直しの数え直し
         if retry == "all":
             self.c_from.setCurrentIndex(0)
         if self.x_read.isChecked():
@@ -1076,6 +1093,17 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.said.emit("始めます。" + ("機械の起動はアプリがします" if launch_on else "機械の起動は、合図が出てから押してください"))
         axis0 = self.e_axis.text().strip().upper()[:1]
         measure_data = self.program()[0] if second else None          # 0° 戻しで上書きされたとき送り直す測定プログラム（画面の値はここで読む）
+        progs = {}                                                    # 自動で測り直すとき、残りの段だけのプログラムを送り直す（画面の値はここで読んでおく）
+        if second:
+            keep = self.c_from.currentIndex()
+            try:
+                for k in [i for i, _ in self.kinds() if i > first]:
+                    self.c_from.setCurrentIndex(k)
+                    if self.chosen()[0]:
+                        progs[k] = self.program()[0]
+            finally:
+                self.c_from.setCurrentIndex(keep)
+        holder = {"data": measure_data}
         nums0 = self.numbers()
 
         def work():
@@ -1084,14 +1112,14 @@ class CartoRunDialog(QtWidgets.QDialog):
             moved = []                            # 機械が動き出したか（動いていなければ、止まってもリセットも 0° 戻しもしない）
             events = []                           # 測っている間に CARTO が出した表示（光線遮断・Data loss・失敗）。出た段とその点
             send0 = lambda data: self._send_data(client, data, {number}, number)
-            send_measure = lambda: self._send_data(client, measure_data, set(nums0), number)
+            send_measure = lambda: self._send_data(client, holder["data"], set(nums0), number)
 
             def say(text):
                 self.said.emit(text)
                 if text.endswith(": 保存しました"):
                     saved.append(text)
 
-            try:
+            def attempt(retry, sections, titles):
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
                 if second:
@@ -1120,7 +1148,33 @@ class CartoRunDialog(QtWidgets.QDialog):
                                    titles, say=say, stop_requested=self._stop.is_set,
                                    launch=(None if second else launcher(client, number, paused)) if launch_on else None,
                                    guard=bool(second), events=events)
+
+            tries = 0
+            try:
+                cur_retry, cur_sections, cur_titles = retry, sections, titles
+                while True:
+                    try:
+                        attempt(cur_retry, cur_sections, cur_titles)
+                        break
+                    except Exception as exc0:
+                        # 測定ミス（光線遮断・Data loss・取得失敗など）は、その段から1回だけ自動で測り直す（2026-12-21 ゆうさん「再測定は外れた/失敗した項目だけ」）。
+                        # 保存済みの段は測り直さない。止めた・機械が動いていない・同じ段で2回目は自動で繰り返さない
+                        if not (second and moved and tries < 1 and getattr(exc0, "kind", "") in AUTO_RETRY_KINDS and not self._stop.is_set()):
+                            raise
+                        tries += 1
+                        self.said.emit(f"★{getattr(exc0, 'kind', '')}: {exc0}")
+                        self.said.emit("測定ミスなので、保存していない段だけ、自動で1回測り直します（保存済みの段は測り直しません）")
+                        cur_retry, cur_sections, cur_titles = True, sections[len(saved):], titles[len(saved):]
+                        if not cur_sections:
+                            raise
+                        order0 = [i for i, _ in self.kinds() if i >= first]
+                        nk = order0[min(len(saved), len(order0) - 1)]
+                        if nk in progs:
+                            holder["data"] = progs[nk]               # 保存した段は測らない（残りだけのプログラムを送り直す）
+                        self.resume_at.emit(nk)
             except Exception as exc:
+                if tries:
+                    self.said.emit("★自動で1回測り直しましたが、まだ失敗しました。これ以上は繰り返さず止めます（原因を確かめてください）")
                 if second and moved:      # 機械が動き出したあとに止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
                     self.said.emit("止まったので、機械をリセットして 0° へ戻します")
                     carto_reset.recover(client, axis0, number, say, send0, send_measure)
@@ -1207,6 +1261,43 @@ class CartoRunDialog(QtWidgets.QDialog):
             answer.extend(i.text() for i in lst.selectedItems())
         ready.set()
 
+    def ng_kinds(self):
+        """取り込んだ結果で規格から外れた段（kinds() の番号）。判定の手段が無い・読めないときは None。"""
+        if self.judge is None:
+            return None
+        try:
+            names = self.judge()
+        except Exception:
+            return None
+        if names is None:
+            return None
+        return [i for i, n in self.kinds() if n in names]
+
+    def retry_ng(self, checked=False):
+        """規格から外れた段だけ、1回だけ測り直す（2026-12-21 ゆうさん「再測定は外れたやつや失敗した項目だけ・一回だけ」）。"""
+        ng = self.ng_kinds()
+        if ng is None:
+            self.said.emit("規格から外れた段を、まだ判定できません（先に結果を取り込んでください）")
+            return
+        if not ng:
+            self.said.emit("規格から外れた段はありません。測り直しは要りません")
+            return
+        again = [i for i in ng if i in self._ng_done]
+        if again:
+            names = "・".join(n for i, n in self.kinds() if i in again)
+            self.said.emit(f"★{names} は、すでに1回測り直しました。まだ規格から外れています。これ以上は自動で繰り返しません（原因を確かめてください）")
+            ng = [i for i in ng if i not in self._ng_done]
+            if not ng:
+                return
+        self._ng_done.update(ng)
+        self.said.emit("規格から外れた段だけ測り直します: " + "・".join(n for i, n in self.kinds() if i in ng) + "（合格の段は測り直しません）")
+        self.only = set(ng)
+        self.c_from.setCurrentIndex(min(ng))
+        try:
+            self.start(retry="step")
+        finally:
+            self.only = None
+
     def _load(self, files):
         try:
             from . import carto_check
@@ -1216,6 +1307,10 @@ class CartoRunDialog(QtWidgets.QDialog):
             pass
         self.parent().load_carto(files)
         self.said.emit("取り込みました。元の画面で結果を見てください")
+        ng = self.ng_kinds()
+        if ng:
+            self.said.emit("★規格から外れた段: " + "・".join(n for i, n in self.kinds() if i in ng)
+                           + "。測り直すなら「やり直し: 規格外の段だけ（1回）」を押してください（合格の段は測り直しません）")
         self._sent_box = sent_cleanup_ui.offer(self, self.settings)        # 送ったプログラムを消すか聞く
 
     # --- 裏の糸から人に聞く ------------------------------------------------------

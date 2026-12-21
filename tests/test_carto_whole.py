@@ -42,6 +42,8 @@ class World:
     def __init__(self, first=-40.0, points=(3, 3, 3)):
         self.clk = Clock()
         self.first, self.points = first, points
+        self.all_points = points
+        self.fail_if = None                     # 関数(世界)→真のとき CARTO が失敗画面になる
         self.start_t, self.kind = None, None
         self.pos0 = 0.0
         self.counter = 360.0                    # XR20 のカウンターは1周を超えている（機械 0° ＝ カウンター 360°）
@@ -138,7 +140,7 @@ class World:
     def cap_status(self):
         laser = "OK" if self.light_ok() else "光線遮断"
         st = self.state
-        if self.fail_state_at_section is not None and self.section == self.fail_state_at_section and self.phase() not in (None, "end") \
+        if (self.fail_if and self.fail_if(self) and self.phase() not in (None, "end") and self.phase()[0] >= 4) or self.fail_state_at_section is not None and self.section in (self.fail_state_at_section if isinstance(self.fail_state_at_section, tuple) else (self.fail_state_at_section,)) and self.phase() not in (None, "end") \
                 and self.phase()[0] >= 4 + 2 * 0:
             st = "テストが失敗しました"
         return {"message": "", "state": st, "xr20": self.xr20, "laser": laser}
@@ -247,7 +249,17 @@ class Base(unittest.TestCase):
         d._connect = lambda: FakeClient(w)
         d._capture = lambda settle: FakeCap(w)
         d._export_work = lambda: None
-        d._send_data = lambda client, data, nums, number: (w.sent.__setitem__(number, data) or w.sent_log.append(b"RETURN ZERO" in data and "zero" or "measure") or True, "ok")
+        def fake_send(client, data, nums, number):
+            kind = "zero" if b"RETURN ZERO" in data else "measure"
+            if kind == "measure" and "measure" in w.sent_log:       # 送り直し: 残りの段だけのプログラム（c_from が画面で選んだ段）
+                k = d.c_from.currentIndex()
+                w.points = tuple(w.all_points[i] for i, _ in d.kinds() if i >= k and (getattr(d, "only", None) is None or i in d.only))
+                w.first = d.chosen()[0][0].first
+                w.section, w.state = -1, ""
+            w.sent[number] = data
+            w.sent_log.append(kind)
+            return True, "ok"
+        d._send_data = fake_send
 
         def watch(client, say):
             wt = F.MachineWatch(client, clock=w.clk.monotonic, sleep=w.clk.sleep, say=say)
@@ -314,20 +326,17 @@ class TestWhole(Base):
         self.assertEqual(len(w.saved), len(d.titles()))
 
     def test_failure_in_second_section_recovers_to_zero_and_retry_step_measures_only_the_rest(self):
+        """ウォームで2回続けて失敗（自動の1回でも直らない）→止まって 0° へ戻る→人が「失敗した段だけ」を押すと残りだけ測る。"""
         w = World()
-        w.fail_state_at_section = 1
+        w.fail_if = lambda x: (x.sent_log.count("measure") == 1 and x.section == 1) or (x.sent_log.count("measure") == 2 and x.section == 0)
         d = self.make(w)
         self.start(d, w)
         self.assertEqual(w.saved, [d.titles()[0]])                        # ホイールは保存済み
         self.assertIn("reset", w.calls)                                   # 動き出した後の失敗は止めて 0° へ戻す
-        self.assertEqual(w.sent_log[-2:], ["zero", "measure"])            # 0° 戻しをアプリが自分でやり、測定プログラムを送り直した
+        self.assertEqual(w.sent_log[-1], "measure")                       # 止めたあと、測定プログラムを送り直した（やり直せる状態）
         self.assertAlmostEqual(w.angle(), 0.0, places=1)
         self.assertEqual(d.c_from.currentIndex(), 1)                      # 次は止まった段から
-        w.fail_state_at_section = None
-        w.section = -1
-        w.state = ""
-        w.points = w.points[1:]                                          # 残りの区切りだけ測るので、機械の時間割も残りだけ
-        w.first = d.chosen()[0][0].first
+        w.fail_if = None
         err = self.start(d, w, retry="step")
         self.assertIsNone(err, d.said_log[-5:])
         self.assertEqual(w.saved, d.titles())                             # ホイールは測り直さず、残りだけ増えた

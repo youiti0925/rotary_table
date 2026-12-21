@@ -320,23 +320,6 @@ class T10LongDwell(Scenario):
 
 
 # ---- 途中で止めて失敗段だけ / 0° 戻しをアプリが自分で -----------------------------------------------
-class TStopAndRetry(Scenario):
-    def test_stop_midway_app_returns_to_zero_and_retry_measures_only_the_rest(self):
-        w = World()
-        w.fail_state_at_section = 1
-        d = self.make(w)
-        self.start(d, w)
-        self.assertEqual(w.saved, [d.titles()[0]])
-        self.assertEqual(w.sent_log[-2:], ["zero", "measure"])
-        self.assertAlmostEqual(w.angle(), 0.0, places=1)
-        w.fail_state_at_section, w.section, w.state = None, -1, ""
-        w.points = w.points[1:]
-        w.first = d.chosen()[0][0].first
-        err = self.start(d, w, retry="step")
-        self.assertIsNone(err)
-        self.assertEqual(w.saved, d.titles())
-
-
 class TestAngleOnlyJudgement(unittest.TestCase):
     """ゆうさん 2026-12-21「角度さえ見てればいい・リファレンスしたら0になる」。"""
 
@@ -416,3 +399,112 @@ class TestPreparedSkip(Scenario):
         w, d, err = self.run_with({7920: "app_old"})
         self.assertIsNone(err, d.said_log[-5:])
         self.assertEqual(w.sent_log.count("measure"), 1)
+
+
+class TestAutoRetryOnce(Scenario):
+    """測定ミス（CARTO の失敗）はその段だけ自動で1回測り直す。保存済みの段は測り直さない。2回目も失敗なら止めて知らせる（2026-12-21 ゆうさん「再測定は1回だけ・失敗した項目だけ」）。"""
+
+    def test_one_failure_is_remeasured_once_and_only_that_section(self):
+        w = World()
+        w.fail_state_at_section = 1                      # ウォームで失敗（最初の1回だけ起きる）
+        d = self.make(w)
+        err = self.start(d, w)
+        self.assertIsNone(err, d.said_log[-5:])
+        self.assertEqual(w.saved, d.titles())              # 全部保存。ホイールは1回だけ（測り直していない）
+        self.assertEqual(len(w.saved), len(set(w.saved)))
+        self.assertTrue(any("自動で1回測り直します" in t for t in d.said_log))
+        self.assertEqual(w.sent_log.count("measure"), 2)    # 残りだけのプログラムを送り直した（全部ではない）
+        self.assertEqual(sum(1 for t in d.said_log if "自動で1回測り直します" in t), 1)
+
+    def test_second_failure_stops_and_does_not_repeat(self):
+        w = World()
+        w.fail_if = lambda x: (x.sent_log.count("measure") == 1 and x.section == 1) or (x.sent_log.count("measure") == 2 and x.section == 0)
+        d = self.make(w)
+        err = self.start(d, w)
+        self.assertIsNotNone(err)
+        self.assertEqual(w.saved, [d.titles()[0]])
+        self.assertEqual(sum(1 for t in d.said_log if "自動で1回測り直します" in t), 1)     # 3回目はしない
+        self.assertTrue(any("これ以上は繰り返さず止めます" in t for t in d.said_log))
+
+    def test_stopped_by_person_is_not_retried(self):
+        w = World()
+        w.fail_state_at_section = 1
+        d = self.make(w)
+        d._stop.set()
+        err = self.start(d, w)
+        self.assertFalse(any("自動で1回測り直します" in t for t in d.said_log))
+
+
+class TestRemeasureOnlyOutOfSpec(Scenario):
+    """規格から外れた段だけ、1回だけ測り直す。合格の段は測り直さない（2026-12-21 ゆうさん）。"""
+
+    def full_run(self):
+        w = World()
+        d = self.make(w)
+        self.assertIsNone(self.start(d, w), d.said_log[-4:])
+        self.assertEqual(len(w.saved), 3)
+        return w, d
+
+    def retry(self, w, d):
+        restore = R_patch(w)
+        try:
+            import os, tempfile
+            cwd = os.getcwd(); os.chdir(tempfile.mkdtemp())
+            from unittest import mock
+            from nd287_app import carto_app
+            with mock.patch.object(carto_app, "open_explore", lambda **k: None), mock.patch.object(carto_app, "open_capture", lambda **k: None), \
+                    mock.patch.object(carto_app, "close_all", lambda **k: None):
+                d.retry_ng()
+            os.chdir(cwd)
+        finally:
+            restore()
+
+    def test_only_the_out_of_spec_section_is_remeasured_once(self):
+        w, d = self.full_run()
+        d.judge = lambda: {"ウォーム"}
+        self.retry(w, d)
+        self.assertEqual(w.saved[3:], [d.titles()[1]])             # ウォームだけ増えた（ホイール・再現性は測り直さない）
+        self.assertTrue(any("規格から外れた段だけ測り直します: ウォーム" in t for t in d.said_log))
+        n = len(w.saved)
+        self.retry(w, d)                                           # まだ外れている: 2回目は繰り返さず知らせる
+        self.assertEqual(len(w.saved), n)
+        self.assertTrue(any("すでに1回測り直しました" in t for t in d.said_log))
+
+    def test_nothing_out_of_spec_measures_nothing(self):
+        w, d = self.full_run()
+        d.judge = lambda: set()
+        self.retry(w, d)
+        self.assertEqual(len(w.saved), 3)
+        self.assertTrue(any("測り直しは要りません" in t for t in d.said_log))
+
+    def test_not_judged_yet_measures_nothing(self):
+        w, d = self.full_run()
+        d.judge = None
+        self.retry(w, d)
+        self.assertEqual(len(w.saved), 3)
+        self.assertTrue(any("まだ判定できません" in t for t in d.said_log))
+
+
+def R_patch(w):
+    from tests.test_carto_whole import patch_time
+    return patch_time(w.clk)
+
+
+class TestWindowShowsMachineRow(unittest.TestCase):
+    """窓を開いたとき、機番の入力欄と「末尾…」ボタンが本当に見える（2026-12-21: 2列に並べ直す処理が、横並びの行を落として、機番も末尾ボタンも出ていなかった）。"""
+
+    def test_machine_field_and_suffix_button_are_visible(self):
+        from PySide6 import QtWidgets
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = D.CartoRunDialog(None, {}, "RT-283,F", "117073")
+        try:
+            d.resize(1120, 560)
+            d.show()
+            QtWidgets.QApplication.instance().processEvents()
+            for name in ("e_machine", "b_suffix", "lbl_suffix"):
+                w = getattr(d, name)
+                self.assertTrue(w.isVisible(), name)
+                self.assertGreater(w.width(), 4, name)
+        finally:
+            d.close()
+            d.deleteLater()

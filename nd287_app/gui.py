@@ -21585,6 +21585,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._carto_run.remember = lambda: save_settings(self.settings)
             self._carto_run.pull_main = self._carto_pull_main
             self._carto_run.suffix_args = lambda: self.suffix_auto_args()
+            self._carto_run.judge = self._carto_ng_sections
             if getattr(self, "_carto_stage", None):
                 self._carto_run.set_stage(*self._carto_stage)
         dlg = self._carto_run
@@ -21592,9 +21593,39 @@ class MainWindow(QtWidgets.QMainWindow):
             for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
                 if text.strip() and edit.text() != text:
                     edit.setText(text)
+        self._carto_loop_from_main()
         self._carto_preset_from_main()
         self._carto_run.show()
         self._carto_run.raise_()
+
+    def _carto_ng_sections(self):
+        """取り込んだ結果で規格から外れた段（"ホイール" "ウォーム" "再現性"）。右の表の赤い字（_flow_ng_items）の名前から分ける。
+        分けられない赤い字（段が分からない）はホイールとして扱う（未確認: 実際の表の名前で確かめていない）。結果が無ければ None。"""
+        if not self.has_view_data():
+            return None
+        names = set()
+        for name, _v in self._flow_ng_items():
+            if "再現" in name:
+                names.add("再現性")
+            elif "ウォーム" in name:
+                names.add("ウォーム")
+            else:
+                names.add("ホイール")
+        return names
+
+    def _carto_loop_from_main(self):
+        """通しの窓のフルクロ/セミクロが「指定なし」のままで、主画面（はじめてモードの選択も含む）で種類が決まっていれば、それを入れる。
+        2026-12-21: はじめてモード「レニショーで測る」から開くと「指定なし」のままで、始めるときに断られた。測っている最中は触らない。"""
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is None or dlg.b_stop.isEnabled() or dlg.c_loop.currentIndex() != 0:
+            return
+        try:
+            kind = self.chosen_kind()
+        except Exception:
+            return
+        text = "フルクロ" if kind == "フル・スケール付き" else "セミクロ" if kind.startswith("セミ") else ""
+        if text:
+            dlg.c_loop.setCurrentText(text)
 
     def _carto_pull_main(self):
         """通しの窓が、始める・送る直前に主画面の値を受け取り直す（型式・機番・範囲・刻み・箇所数・回数・ウォーム・再現の位置）。"""
@@ -21604,6 +21635,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
             if text.strip() and edit.text() != text:
                 edit.setText(text)
+        self._carto_loop_from_main()
         self._carto_preset_from_main()
 
     def _carto_preset_from_main(self):

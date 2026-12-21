@@ -24,7 +24,13 @@ class TestCartoFromEasy(Base):
         self.assertEqual(d.e_axis.text(), "Z")
         self.assertEqual((d.s_start.value(), d.s_end.value(), d.s_wheel.value()), (-40, 130, 5))
         self.assertEqual((d.s_points.value(), d.s_runs.value()), (5, 7))
-        d.c_loop.setCurrentText("セミクロ")
+        self.assertEqual(d.c_loop.currentText(), "指定なし")      # 種類がまだ決まっていなければ指定なしのまま（勝手に決めない）
+        d.close()
+        w._carto_run = None
+        w.kind_by_axis[True] = "セミ・モーター"
+        w.easy_open_carto_run(axis="Z")
+        d = w._carto_run
+        self.assertEqual(d.c_loop.currentText(), "セミクロ")        # 主画面で決まった種類を窓に入れる
         self.assertEqual(d.current_suffix(), "TY")
         self.assertEqual(d.titles()[0], "RT-283,F_117073TY_傾斜_セミクロ_ホイール")
         self.assertEqual(len(d.titles()), 3)

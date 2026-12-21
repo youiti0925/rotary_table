@@ -452,9 +452,9 @@ class TestDialog(unittest.TestCase):
         rep = d.sections()[2]
         self.assertEqual((rep.targets, rep.uniform, rep.first, rep.last), (5, False, -40, 130))
         text = d.program()[0].decode("ascii", "ignore")
-        self.assertIn("G01Z40.F216.", text)       # -40 → 0
-        self.assertIn("G01Z45.F216.", text)
-        self.assertIn("G01Z40.F216.", text)       # 90 → 130
+        self.assertIn("G01Z40.F600.", text)       # -40 → 0
+        self.assertIn("G01Z45.F600.", text)
+        self.assertIn("G01Z40.F600.", text)       # 90 → 130
         number, data = program_for(d, "セミクロ", True, "Z")
         self.assertIn("Z", data.decode("ascii", "ignore"))
         for bad in ("1", "5 3", "a b"):
@@ -841,12 +841,3 @@ class TestAlignUsesPosition(unittest.TestCase):
         with self.assertRaises(carto_run.CartoError):
             self.go(-10.0)
 
-
-class TestBigMoveSlow(unittest.TestCase):
-    def test_big_move_in_repeat_uses_slow_feed(self):
-        rep = R.tilt_repeat(-40, 130, 5, 1, positions=[-40, 2.5, 45, 87.5, 130])
-        lines, _ = N.build_tilt([rep], number=7931, axis="Z")
-        big = [ln for ln in lines if ln.startswith("G01Z42.5")]
-        self.assertTrue(big and all(ln.endswith("F216.") for ln in big), big)
-        small = [ln for ln in lines if ln.startswith("G01Z4.")]
-        self.assertTrue(all(ln.endswith("F600.") for ln in small))

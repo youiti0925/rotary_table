@@ -33,12 +33,13 @@ class Better(QtCore.QObject):
         self.pre = precheck_ui.PreWatch(win)           # 測る前の点検（同じ場所。まだ測っていないときだけ）
         menu = win.b_tools.menu() if getattr(win, "b_tools", None) is not None else None
         if menu is not None:                           # 登録の育ち具合（数えて見せるだけ）
-            self.act_growth = menu.addAction("登録の状況…")
+            more = getattr(win, "more_menu", None)         # 「その他 ▾」の「そのほか ▸」の中（古い物・試し用。2026-12-21 メニューの見直し）
+            self.act_growth = (menu if more is None else menu).addAction("登録の状況…")
             self.act_growth.setToolTip("何が何件登録されていて、何が自動になっているか、次に何を登録すると楽になるかを表示します")
             self.act_growth.triggered.connect(self.open_growth)
             from . import practice
             if not practice.active():                  # 練習モード（本番を汚さない別の窓）を開く
-                self.act_practice = menu.addAction("練習モードで開く…")
+                self.act_practice = (more if more is not None else menu).addAction("練習モードで開く…")
                 self.act_practice.setToolTip("本番の設定・マスタ・測定データ・機械に触れない練習用の窓を、別に開きます")
                 self.act_practice.triggered.connect(lambda _c=False: practice.launch(None))
         self._mark_practice()

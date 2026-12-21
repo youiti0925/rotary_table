@@ -388,8 +388,6 @@ class SettingsDialog(QtWidgets.QDialog):
     def __init__(self, parent, settings):
         super().__init__(parent)
         self.setWindowTitle("設定")
-        # 縦に長くなりすぎないよう、左右2列に分ける（左=通信/保存先、右=SwitchBot）
-        form = QtWidgets.QFormLayout()
 
         self.e_port = QtWidgets.QLineEdit(str(settings.get("port", "auto")))
         self.e_port.setToolTip("auto = 自動で探します。COM3 のように直接指定もできます")
@@ -537,60 +535,70 @@ class SettingsDialog(QtWidgets.QDialog):
         roles_note.setStyleSheet("color:#475569;")
         roles_form.addRow(roles_note)
 
-        form.addRow("ポート", self.e_port)
-        form.addRow("ボーレート", self.e_baud)
-        form.addRow("パリティ", self.e_parity)
-        form.addRow("画面テーマ", self.e_theme)
-        form.addRow("文字サイズ", self.e_font)
-        form.addRow(self.c_comp_bl)
-        form.addRow("測定データ保存先", root_row)
-        form.addRow(".BS/.KS保存先（旧形式）", bs_row)
-        _cond_note = QtWidgets.QLabel("測定条件を探す順: ①種類別の登録（測定条件_種類別.xlsx。登録は「測定条件の登録」で）"
-                                      " → ②今までのユーザー条件CSV（古い） → ③会社の一覧（測定条件CSV・読むだけ）")
-        _cond_note.setWordWrap(True)
+        # タブで分ける（2026-12-21 設計 型B）: 表示・通信／保存先・一覧／自動測定のボット／電源のボット。
+        # 欄は中身の幅（伸ばさない）、OK は主ボタン1つ・キャンセルは普通のボタン
+        from . import window_parts as WP
+        for _e in (self.e_port, self.e_baud, self.e_parity, self.e_theme, self.e_font):
+            _e.setMaximumWidth(140)
+        form_fields = QtWidgets.QFormLayout()
+        form_fields.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldsStayAtSizeHint)
+        for lab, wdg in (("ポート", self.e_port), ("ボーレート", self.e_baud), ("パリティ", self.e_parity),
+                         ("画面テーマ", self.e_theme), ("文字サイズ", self.e_font)):
+            form_fields.addRow(lab, wdg)
+        form_fields.addRow(self.c_comp_bl)
+        tab_view = QtWidgets.QWidget()
+        tab_view.setLayout(form_fields)
+
+        form_paths = QtWidgets.QFormLayout()
+        form_paths.addRow("測定データ保存先", root_row)
+        form_paths.addRow(".BS/.KS保存先（旧形式）", bs_row)
+        _cond_note = QtWidgets.QLabel("測定条件を探す順: ①種類別の登録 → ②ユーザー条件CSV（古い） → ③会社の一覧（読むだけ）")
         _cond_note.setStyleSheet("color:#475569;")
-        form.addRow(_cond_note)
-        form.addRow("会社の一覧（測定条件CSV）", self.e_conditions.row)
-        form.addRow("合否判定CSV", self.e_judgement.row)
-        form.addRow("ユーザー回転条件CSV（古い）", self.e_user_rotary.row)
-        form.addRow("ユーザー傾斜条件CSV（古い）", self.e_user_tilt.row)
+        _cond_note.setToolTip("①は測定条件_種類別.xlsx（登録は「測定条件の登録」で）。相対パスはアプリのフォルダが基準です。"
+                              "温度別の合否規格は settings.json の judgement_spec で編集します。")
+        form_paths.addRow(_cond_note)
+        form_paths.addRow("会社の一覧（測定条件CSV）", self.e_conditions.row)
+        form_paths.addRow("合否判定CSV", self.e_judgement.row)
+        form_paths.addRow("ユーザー回転条件CSV（古い）", self.e_user_rotary.row)
+        form_paths.addRow("ユーザー傾斜条件CSV（古い）", self.e_user_tilt.row)
+        tab_paths = QtWidgets.QWidget()
+        tab_paths.setLayout(form_paths)
 
-        note = QtWidgets.QLabel(
-            "相対パスはアプリのフォルダが基準です。温度別の合否規格（ホイール/ウォーム/総合）は"
-            " settings.json の judgement_spec で編集します"
-        )
-        note.setStyleSheet("color:#666;")
-        note.setWordWrap(True)
+        sb_group.setTitle("")
+        sb_group.setFlat(True)
+        sb_group.setStyleSheet("QGroupBox{border:none; margin:0; padding:0;}")
+        roles_group.setTitle("")
+        roles_group.setFlat(True)
+        roles_group.setStyleSheet("QGroupBox{border:none; margin:0; padding:0;}")
+        roles_group.layout().setContentsMargins(10, 10, 10, 10)
+        sb_group.layout().setContentsMargins(10, 10, 10, 10)
+        self.tabs = QtWidgets.QTabWidget()
+        self.tabs.addTab(tab_view, "表示・通信")
+        self.tabs.addTab(tab_paths, "保存先・一覧")
+        self.tabs.addTab(sb_group, "自動測定のボット")
+        self.tabs.addTab(roles_group, "電源のボット")
 
-        # 左列=通信・表示・保存先、右列=SwitchBot。横に並べて縦の長さを抑える
-        left = QtWidgets.QWidget()
-        left.setLayout(form)
-        right = QtWidgets.QVBoxLayout()
-        right.addWidget(sb_group)
-        right.addWidget(roles_group)
-        right.addWidget(note)
-        right.addStretch(1)
-        right_w = QtWidgets.QWidget()
-        right_w.setLayout(right)
-        columns = QtWidgets.QHBoxLayout()
-        columns.addWidget(left)
-        columns.addWidget(right_w)
-
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
+        buttons = QtWidgets.QHBoxLayout()
+        b_ok = WP.primary_button("OK")
+        b_cancel = QtWidgets.QPushButton("キャンセル")
+        b_cancel.setMinimumWidth(88)
+        b_ok.setDefault(True)
+        b_ok.clicked.connect(self.accept)
+        b_cancel.clicked.connect(self.reject)
+        self.b_ok, self.b_cancel = b_ok, b_cancel
+        buttons.addStretch(1)
+        buttons.addWidget(b_cancel)
+        buttons.addWidget(b_ok)
 
         outer = QtWidgets.QVBoxLayout(self)
-        outer.addLayout(columns)
-        outer.addWidget(buttons)
+        outer.addWidget(self.tabs, 1)
+        outer.addLayout(buttons)
         # 文字サイズを大きくすると画面からはみ出し、OK/キャンセルが押せなくなる。
         # ★この画面で文字サイズを変えるので、押せなくなると元に戻せなくなる。
         # 中身をスクロールへ入れ、ボタン列だけ外に残す。
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
-        fit_to_screen(self, 900, 640)
+        fit_to_screen(self, 640, 400)
 
     def _make_file_row(self, value, title):
         """CSVファイルパス用の「入力欄＋参照...」行を作る。
@@ -2557,14 +2565,12 @@ class FocasDialog(QtWidgets.QDialog):
         self._state_err = False          # lbl_state が赤いエラーの文になっている
         self._state_err_poll = False     # その赤い文は、2秒ごとの読み直しの失敗によるもの
         self.setWindowTitle("機械と直接つなぐ（FOCAS）")
-        fit_to_screen(self, 760, 720)
+        fit_to_screen(self, 800, 520)
         v = QtWidgets.QVBoxLayout(self)
 
-        lead = QtWidgets.QLabel(
-            "<b>FOCAS</b>（フォーカス）は、PC から機械（制御装置）をネットワークで直接読む FANUC の仕組みです。"
-            "この画面は<b>読むだけ</b>で、機械には何も書きません。<br>"
-            "<b>上から ① → ② → ③ の順に進めてください。</b>"
-            "社内LAN・機械と1対1の配線での利用を想定しています。")
+        lead = QtWidgets.QLabel("<b>読むだけ</b>で、機械には何も書きません。上でつないで、左の ① → ② → ③ の順に進めます。")
+        lead.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読む FANUC の仕組みです。"
+                        "社内LAN・機械と1対1の配線での利用を想定しています。")
         lead.setWordWrap(True)
         lead.setTextFormat(QtCore.Qt.RichText)
         v.addWidget(lead)
@@ -2580,9 +2586,12 @@ class FocasDialog(QtWidgets.QDialog):
         self.sp_port.setToolTip("FOCAS の決まりの番号は 8193 です")
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.e_host, 1)
+        self.e_host.setMaximumWidth(180)
+        self.sp_port.setMaximumWidth(84)
+        row.addWidget(self.e_host)
         row.addWidget(QtWidgets.QLabel("ポート番号"))
         row.addWidget(self.sp_port)
+        row.addStretch(1)
         f.addRow("機械の IP アドレス", row)
         btns = QtWidgets.QHBoxLayout()
         self.b_connect = QtWidgets.QPushButton("つなぐ")
@@ -2601,6 +2610,14 @@ class FocasDialog(QtWidgets.QDialog):
         btns.addWidget(self.lbl_state, 1)
         f.addRow(hscroll_buttons(btns))
         v.addWidget(box)
+        stack = QtWidgets.QStackedWidget()          # 左に段の一覧、右に選んだ段だけ（縦1本をやめる。2026-12-21）
+        self.steps = QtWidgets.QListWidget()
+        self.steps.setFixedWidth(150)
+        self.steps.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        mid = QtWidgets.QHBoxLayout()
+        mid.addWidget(self.steps, 0)
+        mid.addWidget(stack, 1)
+        v.addLayout(mid, 1)
 
         # 機械の今
         now = QtWidgets.QGroupBox("機械のいまの状態")
@@ -2631,7 +2648,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.lbl_writable.setWordWrap(True)
         self.lbl_writable.setToolTip("この画面は読むだけです。判定だけ出しています。パラメータを書くのは、パラメータ作成画面の『機械へ直接書く…』からです")
         nv.addWidget(self.lbl_writable)
-        v.addWidget(now)
+        stack.addWidget(now); self.steps.addItem("機械のいまの状態")
 
         # ② 控えを取る
         bk = QtWidgets.QGroupBox("② 控え（バックアップ）を取る")
@@ -2673,7 +2690,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.lbl_check.setWordWrap(True)
         bf.addRow(self.lbl_last)
         bf.addRow(self.lbl_check)
-        v.addWidget(bk)
+        stack.addWidget(bk); self.steps.addItem("② 控えを取る")
 
         # ③ すること
         st = QtWidgets.QGroupBox("③ 控えを見る")
@@ -2691,7 +2708,7 @@ class FocasDialog(QtWidgets.QDialog):
             sh.addWidget(b)
         st_l = QtWidgets.QVBoxLayout(st)
         st_l.addWidget(hscroll_buttons(sh))
-        v.addWidget(st)
+        stack.addWidget(st); self.steps.addItem("③ 控えを見る")
 
         # 診断
         dg = QtWidgets.QGroupBox("自己診断（読むだけ）")
@@ -2715,27 +2732,29 @@ class FocasDialog(QtWidgets.QDialog):
         self.diag.setMinimumHeight(110)
         self.diag.setPlaceholderText("自己診断の結果がここに出ます")
         dl.addWidget(self.diag)
-        v.addWidget(dg)
+        stack.addWidget(dg); self.steps.addItem("自己診断")
 
         # やり取りの記録（折りたたみ）
         lg = QtWidgets.QGroupBox("やり取りの記録（命令の名前と結果の番号だけ）")
-        lg.setCheckable(True)
-        lg.setChecked(False)
+        lg.setCheckable(False)
         ll = QtWidgets.QVBoxLayout(lg)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(400)
         self.log.setMinimumHeight(90)
-        self.log.setVisible(False)
-        lg.toggled.connect(self.log.setVisible)
         ll.addWidget(self.log)
-        v.addWidget(lg)
+        stack.addWidget(lg); self.steps.addItem("やり取りの記録")
+        self.steps.currentRowChanged.connect(stack.setCurrentIndex)
+        self.steps.setCurrentRow(0)
         self.log_line.connect(self.log.appendPlainText)
 
-        bbx = QtWidgets.QDialogButtonBox()
-        bbx.addButton("閉じる", QtWidgets.QDialogButtonBox.RejectRole)
-        bbx.rejected.connect(self.reject)
-        v.addWidget(bbx)
+        bbx = QtWidgets.QHBoxLayout()
+        b_close = QtWidgets.QPushButton("閉じる")
+        b_close.setMinimumWidth(88)
+        b_close.clicked.connect(self.reject)
+        bbx.addStretch(1)
+        bbx.addWidget(b_close)
+        v.addLayout(bbx)
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
 
@@ -13136,7 +13155,7 @@ class PastDataDialog(QtWidgets.QDialog):
         super().__init__(win)
         self.win = win
         self.setWindowTitle("過去データ検索（.BS/.KS）")
-        fit_to_screen(self, 1180, 560)
+        fit_to_screen(self, 900, 316)
         layout = QtWidgets.QVBoxLayout(self)
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
@@ -13175,12 +13194,19 @@ class PastDataDialog(QtWidgets.QDialog):
         self.table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
         self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
         self.table.cellDoubleClicked.connect(self.load_selected)
+        self.lbl_empty = QtWidgets.QLabel("まだありません。型式や機番を入れて［検索］を押してください。")   # 空の時の一言
+        self.lbl_empty.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_empty.setStyleSheet("color:#64748b;")
+        layout.addWidget(self.lbl_empty, 1)
         layout.addWidget(self.table, 1)
+        self.table.setVisible(False)
 
         buttons = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV出力")
         b_csv.setToolTip("検索結果の一覧表をCSV(Excelで開ける)で保存します")
         b_load = QtWidgets.QPushButton("選択をロード")
+        b_load.setObjectName("primary")             # 主ボタンは窓に1つ
+        b_load.setMinimumWidth(88)
         b_close = QtWidgets.QPushButton("閉じる")
         b_csv.clicked.connect(self.export_csv)
         b_load.clicked.connect(self.load_selected)
@@ -13245,6 +13271,12 @@ class PastDataDialog(QtWidgets.QDialog):
             for j, text in enumerate(cells):
                 self.table.setItem(i, j, QtWidgets.QTableWidgetItem(str(text)))
         self.table.resizeColumnsToContents()
+        self.table.setVisible(bool(records))
+        self.lbl_empty.setVisible(not records)
+        self.lbl_empty.setText("見つかりませんでした。" if self._search_gen else "まだありません。")
+        if records:                                  # 行数に合わせて窓の高さを決める（空きを作らない）
+            want = 150 + self.table.horizontalHeader().height() + 24 * len(records)
+            fit_to_screen(self, 900, max(316, want))
         self.win.statusBar().showMessage(f"過去データ検索: {len(records)}件")
 
     @classmethod
@@ -15609,39 +15641,58 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda: [a.setEnabled(b.isEnabled()) for b, a in self._top_overflow])
         self._top_overflow_sep = tools_menu.addSeparator()
         self._top_overflow_sep.setVisible(False)
+        # 見出しで分ける（2026-12-21 設計 メニュー）: 登録／機械・プログラム／測る・補正／記録・案内。
+        # 古い物・試し用は「そのほか ▸」の中。右上のボタンと同じ「はじめてモード」はメニューから外した
+        MENU = (
+            ("登録", (
+                ("測定条件の登録（種類別）…", self.show_kind_conditions,
+                 "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録します（測定条件_種類別.xlsx。登録はここで行います）"),
+                ("型式ごとの登録を1枚で見る…", self.show_model_overview,
+                 "型式を1つ入れると、回転・傾斜 × モーター・駆動装置・フルクロの登録の有無と、測る予定を1枚で見られます（「まだ」を押すと登録へ）"))),
+            ("機械・プログラム", (
+                ("機械と直接つなぐ（FOCAS）…", self.show_focas,
+                 "PCから機械を直接読み、控え（バックアップ）を取ります。読むだけで、機械には何も書きません"),
+                ("CARTOで通し測定…", self.show_carto_run,
+                 "レーザー（CARTO）でホイール・ウォーム・再現性を、「通し測定を始める」1つで続けて測ります（機械の起動もアプリがします）"),
+                ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
+                 "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
+                ("型式ごとに一括作成…", self.show_batch_dialog,
+                 "測定条件マスタの型式ぶんの測定プログラムをまとめて作ります（フォルダ分け／1つのフォルダに並べる を選べます）"),
+                ("FTPサーバー…", self.show_ftp_server,
+                 "このPCをFTPサーバーにして、カードを使わずに、制御装置からこのPCのファイルを読めるようにします"))),
+            ("測る・補正", (
+                ("一般精度: ±90°へ送る（センタハイト用）…", self.show_tilt_center,
+                 "保存済みの傾斜分割の結果から、+90°/-90°にきれいに止まる送り量とプログラムを出し、機械へ送って1つずつ動かします"),
+                ("ピッチエラー補正…", self.show_pitch_correction,
+                 "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"))),
+            ("記録・案内", (
+                ("保存した作業の記録を見る…", self.show_work_record,
+                 "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
+                ("パラメータの履歴（書く前の控え・測定保存時）…", self.show_param_history,
+                 "FOCASで書く前に吸い出したパラメータと、測定を保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
+                ("はじめての手順を見る…", lambda: HelpDialog(self, start_title="はじめての手順").exec(), ""))),
+        )
+        for head, items in MENU:
+            _h = tools_menu.addAction(head)                   # 見出し（押せない・太字）
+            _h.setEnabled(False)
+            _hf = _h.font(); _hf.setBold(True); _h.setFont(_hf)
+            for text, slot, tip in items:
+                # FTP は既定で隠す（settings の show_ftp=true で出る）。機能は残してある。
+                if slot == self.show_ftp_server and not self.settings.get("show_ftp", False):
+                    continue
+                act = tools_menu.addAction(text)
+                if tip:
+                    act.setToolTip(tip)
+                act.triggered.connect(slot)
+        self.act_flow = tools_menu.addAction("作業の案内を出す（上の帯）")
+        self.more_menu = tools_menu.addMenu("そのほか ▸")           # 古い物・試し用
         for text, slot, tip in (
-            ("測定条件の登録（種類別）…", self.show_kind_conditions,
-             "1つの型式に、モーター・駆動装置・フルクロの測定条件をまとめて登録します（測定条件_種類別.xlsx。登録はここで行います）"),
-            ("型式ごとの登録を1枚で見る…", self.show_model_overview,
-             "型式を1つ入れると、回転・傾斜 × モーター・駆動装置・フルクロの登録の有無と、測る予定を1枚で見られます（「まだ」を押すと登録へ）"),
             ("今までの登録（ユーザー条件CSV・古い）…", self.show_condition_editor,
              "前のやり方の登録（ユーザー回転／傾斜条件CSV）を見たり直したりします。種類別の登録が無い型式だけ、こちらの値が入ります"),
-            ("一般精度: ±90°へ送る（センタハイト用）…", self.show_tilt_center,
-             "保存済みの傾斜分割の結果から、+90°/-90°にきれいに止まる送り量とプログラムを出し、機械へ送って1つずつ動かします"),
-            ("ピッチエラー補正…", self.show_pitch_correction,
-             "提出用のピッチエラー補正表＋補正後グラフを表示・CSV保存・印刷します"),
-            ("保存した作業の記録を見る…", self.show_work_record,
-             "保存したCSVに残してある、受注伝票番号・モーター・駆動装置・書いたパラメータ・コメントなどを見ます（読むだけ）"),
-            ("パラメータの履歴（書く前の控え・測定保存時）…", self.show_param_history,
-             "FOCASで書く前に吸い出したパラメータと、測定を保存したときの機械のパラメータを一覧にして、探す・見る・比べます（読むだけ）"),
-            ("測定プログラムを作る（ファイル・細かい設定）…", self.show_program_dialog,
-             "現在の測定条件からFANUC測定プログラム(Gコード)を作ります"),
-            ("型式ごとに一括作成…", self.show_batch_dialog,
-             "測定条件マスタの型式ぶんの測定プログラムをまとめて作ります"
-             "（フォルダ分け／1つのフォルダに並べる を選べます）"),
-            ("FTPサーバー…", self.show_ftp_server,
-             "このPCをFTPサーバーにして、カードを使わずに、制御装置からこのPCのファイルを読めるようにします"),
-            ("CARTOで通し測定…", self.show_carto_run,
-             "レーザー（CARTO）でホイール・ウォーム・再現性を、「通し測定を始める」1つで続けて測ります（機械の起動もアプリがします）"),
             ("電源・モード・起動の実験…", self.show_experiment,
              "読むだけの確認と、人が押したときだけ動くモード切替・起動・ボット押し・電源入れ直し（実験用）"),
-            ("機械と直接つなぐ（FOCAS）…", self.show_focas,
-             "PCから機械を直接読み、控え（バックアップ）を取ります。読むだけで、機械には何も書きません"),
         ):
-            # FTP は既定で隠す（settings の show_ftp=true で出る）。機能は残してある。
-            if slot == self.show_ftp_server and not self.settings.get("show_ftp", False):
-                continue
-            act = tools_menu.addAction(text)
+            act = self.more_menu.addAction(text)
             act.setToolTip(tip)
             act.triggered.connect(slot)
         self.b_tools.setMenu(tools_menu)
@@ -18979,12 +19030,7 @@ class MainWindow(QtWidgets.QMainWindow):
         row.addLayout(chips)
         bar.addWidget(box)
         self.addToolBar(QtCore.Qt.TopToolBarArea, bar)
-        tools_menu.addSeparator()
-        tools_menu.addAction("はじめての手順を見る…",
-                             lambda: HelpDialog(self, start_title="はじめての手順").exec())
-        tools_menu.addAction("はじめてモード（初心者用）…", self.show_easy_mode)
-        tools_menu.addAction("検査アプリ（社内サーバー）にログイン…", self.login_inspection_server)
-        self.act_flow = tools_menu.addAction("作業の案内を出す（上の帯）")
+        self.more_menu.addAction("検査アプリ（社内サーバー）にログイン…", self.login_inspection_server)
         self.act_flow.setCheckable(True)
         self.act_flow.setChecked(bool(self.settings.get("show_flow_guide", True)))
         self.act_flow.toggled.connect(self._flow_toggled)

@@ -17,6 +17,15 @@ PARAMS = dict(rotary=True, include_division=True, include_repeat=False,
               blocks=[], repeats=1, title="TEST", machine="")
 
 
+def _flat_texts(menu):
+    out = []
+    for a in menu.actions():
+        out.append(a.text())
+        if a.menu() is not None:
+            out += _flat_texts(a.menu())
+    return out
+
+
 class TestFtpHidden(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -89,7 +98,7 @@ class TestFtpHidden(unittest.TestCase):
         from nd287_app.nd287 import DummyDevice
         win = G.MainWindow(DummyDevice(), 10.0, 1.0, 10.0, 0.0, s)
         try:
-            return [a.text() for a in win.b_tools.menu().actions()]
+            return _flat_texts(win.b_tools.menu())
         finally:
             win.close()
             win.deleteLater()

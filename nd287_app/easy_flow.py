@@ -1341,3 +1341,36 @@ def axes_left_on(names, detached, used):
     used = {str(a).upper() for a in (used or [])}
     off = {str(a).upper() for a in detached}
     return [str(n).upper() for n in (names or []) if str(n).upper() not in used and str(n).upper() not in off]
+
+
+# ----- 検査アプリ（製品検査）の工程との対応（2026-12-20 ゆうさん「中途半端なもの作らないで 完璧にして」） -----
+# はじめてモードの頁が、製品検査のどの段の工程に当たるか（スレッドに出した対応表どおり）。
+#   controller=制御装置用意 / jig=治具設置・測定準備 / program=測定プログラムと測定アプリ用意
+#   measure=自動測定 / result=測定結果を確認 / center=平均高さ・通りの差・軸心平行・センターハイト
+# 頁に入ったら、その段を製品検査へ知らせる（製品検査はその段の工程の時間取りを始め、前の段は一時停止／完了にする）。
+# ここに無い頁（ホーム・用意するもの・片付け・アラームなど）は知らせない。
+LINK_STAGES = ("controller", "jig", "program", "measure", "result", "center")
+_LINK_STAGE_IDS = {
+    "controller": ("power", "estop", "dial_mdi", "estop_press", "params_manual", "axis_on", "cycle_power", "estop_release"),
+    "program": ("prog_intro", "meter", "cond_check", "rz_plan", "machine_in", "prog_manual", "dial_ref", "jog_origin", "prog_done",
+                "fields", "dial_mem", "prog_select", "override", "axis_off", "rn_settings", "rn_prepare", "rn_prepare_r"),
+    "jig": ("placement", "ws_tools", "ws_check", "ws_plate", "ws_base", "ws_runout", "ws_height", "ws_air", "ws_lever",
+            "ws_parallel", "ws_counter", "ws_backlash", "rn_intro", "rn_jig", "rn_xr20", "rn_mount_t", "rn_layout_t", "rn_layout_r",
+            "rn_tripod", "rn_laser", "rn_shutter_t", "rn_shutter_r", "rn_knobs", "rn_interf_t", "rn_interf_r", "rn_face_t",
+            "rn_face_r", "rn_flip_t", "rn_flip_r", "rn_pc", "rn_signal", "rn_status", "rn_start_angle", "rn_rot_start"),
+    "measure": ("start1", "counter0", "start2", "measuring", "rn_hands_off", "rn_run"),
+    "result": ("summary", "ws_record", "result", "rz_return", "rn_done"),
+}
+_LINK_STAGE_OF = {sid: st for st, ids in _LINK_STAGE_IDS.items() for sid in ids}
+
+
+def link_stage_of(sid):
+    """頁の id → 製品検査の段（無ければ ""）。センターハイトの流れ（ch_ で始まる頁）は center。"""
+    sid = str(sid or "")
+    if sid.startswith("ch_"):
+        return "center"
+    return _LINK_STAGE_OF.get(sid, "")
+
+
+LINK_STAGE_LABEL = {"controller": "制御装置用意", "jig": "治具設置・測定準備", "program": "測定プログラムと測定アプリ用意",
+                    "measure": "自動測定", "result": "測定結果を確認", "center": "平均高さ・通りの差・軸心平行・センターハイト"}

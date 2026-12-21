@@ -73,7 +73,10 @@ from .masters import (
 from . import fanuc
 from . import easy_flow
 from .fanuc import FanucConfig, generate as generate_fanuc
-from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement
+from .firestore_sync import FirestoreSync, build_measurement_doc, overall_judgement, ng_items
+from . import accuracy_spec
+from .pb_sync import make_web_sync
+from .link_panel import LinkPanel
 from . import controller_import
 from . import motor_rules
 from . import servo_req
@@ -283,6 +286,15 @@ def graph_y_ranges(devs, tilt):
         return both, both
     return (common_y_range(devs, ("wheel_cw", "wheel_ccw")),
             common_y_range(devs, ("worm_cw", "worm_ccw")))
+
+
+def _adjacent_spec_of(win):
+    """隣接誤差の規格[秒]（型式の精度規格があればその値。無ければ統一規格）。窓が無い・読めない時は None＝統一規格。
+    2026-12-21 家PCの試し: 型式の隣接規格8秒でも、隣接最大の印が統一規格(10秒)で色を決めていた。"""
+    try:
+        return win.adjacent_limit()
+    except Exception:
+        return None
 
 
 def mark_adjacent_peak(plot, t, d, spec=None, with_label=True):
@@ -6251,11 +6263,7 @@ class WebControllerImportDialog(QtWidgets.QDialog):
         fit_to_screen(self, 760, 620)
         v = QtWidgets.QVBoxLayout(self)
 
-        self.sync = FirestoreSync(
-            api_key=str(self.settings.get("webapp_api_key") or ""),
-            project_id=str(self.settings.get("webapp_project_id") or ""),
-            app_data_id=str(self.settings.get("webapp_data_id") or ""),
-        )
+        self.sync = make_web_sync(self.settings)     # 社内サーバー or Firebase（webapp_backend）
         if not self.sync.configured():
             v.addWidget(QtWidgets.QLabel(
                 "Web連携が未設定です。設定（webapp_api_key / webapp_project_id /\n"
@@ -13680,7 +13688,7 @@ class AnalysisDialog(QtWidgets.QDialog):
                     target = (self.single_plot_wheel if key.startswith("wheel")
                               else self.single_plot_worm)
                     target.plot(ser[0], ser[1], **style)
-                    mark_adjacent_peak(target, ser[0], ser[1])  # 隣接最大の位置を表示
+                    mark_adjacent_peak(target, ser[0], ser[1], spec=_adjacent_spec_of(win))  # 隣接最大の位置を表示（型式の隣接規格があればその値で赤）
                     pair = (SERIES_LABELS.get(key, key), colors.get(key, "#333"))
                     (wheel_leg if key.startswith("wheel") else worm_leg).append(pair)
             self.single_legend_wheel.setText(_legend_html(wheel_leg))
@@ -14500,7 +14508,7 @@ class GraphZoomDialog(QtWidgets.QDialog):
             if ser and ser[0]:
                 c.setData(ser[0], ser[1])
                 self._marks += mark_adjacent_peak(self.wheel if key.startswith("wheel") else self.worm,
-                                                  ser[0], ser[1])          # 隣接最大の位置を表示
+                                                  ser[0], ser[1], spec=_adjacent_spec_of(win))  # 隣接最大の位置を表示
             else:
                 c.setData([], [])
         self.worm_box.setVisible(not win.is_tilt() or any(devs.get(k) and devs[k][0]
@@ -16005,23 +16013,37 @@ class MainWindow(QtWidgets.QMainWindow):
         # Webアプリ連動（時間取り→測定→時間取り終了）の指令監視
         self.active_work_id = None     # 現在処理中の作業ID（相関ID）
         self.cmd_bus = None
+        self.link_panel = None         # 検査アプリ連動の小さな窓（指令を受ける時だけ作る）
         self._handled_commands = set()
         self._cmd_poll_busy = False    # 指令ポーリングの多重起動防止（二重実行対策）
+        self._cmd_first_poll = True    # 起動して最初に読めた指令＝アプリを閉じていた間に来た物（古い指令は人に聞いてから動かす）
+        self._link_stage = ""          # この PC が今いる段（製品検査へ知らせた物）。controller/jig/program/measure/result/center
+        self._link_stage_wid = ""
+        self._link_stage_at = 0.0
         if (self.settings.get("webapp_commands_enabled")
                 and str(self.settings.get("webapp_station") or "").strip()):
-            self.cmd_bus = FirestoreSync(
-                api_key=str(self.settings.get("webapp_api_key") or ""),
-                project_id=str(self.settings.get("webapp_project_id") or ""),
-                app_data_id=str(self.settings.get("webapp_data_id") or ""),
-                collection=str(self.settings.get("webapp_command_collection")
-                               or "rotaryCommands"),
-            )
+            self.cmd_bus = make_web_sync(           # 社内サーバー or Firebase（webapp_backend）
+                self.settings,
+                str(self.settings.get("webapp_command_collection") or "rotaryCommands"))
             self.cmd_timer = QtCore.QTimer(self)
             self.cmd_timer.timeout.connect(self.poll_commands)
             interval = int(float(self.settings.get("webapp_command_poll_sec") or 3.0) * 1000)
             self.cmd_timer.start(max(interval, 1000))
             self.statusBar().showMessage(
                 f"Webアプリ連動 監視中（ステーション {self.settings.get('webapp_station')}）")
+            # 検査アプリ連動の小さな窓（YouTube の小さい画面のように右下に浮かぶ。指令が来た時だけ出る。2026-12-20）
+            self._link_options = []
+            self.link_panel = LinkPanel(self)
+            self.link_panel.picked.connect(self._on_link_reason_picked)
+            self.link_panel.ui_command.connect(self._on_link_ui_command)
+            self.link_panel.align.connect(self._on_link_align)
+            self.link_panel.abort_req.connect(self.cancel)
+            self.link_panel.stale_answer.connect(self._on_link_stale_answer)
+            self._link_insp = None             # 製品検査の rotaryStatus（後ろで読んだ物）
+            self._link_insp_busy = False
+            self.link_timer = QtCore.QTimer(self)
+            self.link_timer.timeout.connect(self._poll_link_status)
+            self.link_timer.start(2000)
         from . import better_app
         better_app.attach(self)         # 結果を読む など（読むだけ。測定・保存・機械には触らない）
 
@@ -16042,16 +16064,20 @@ class MainWindow(QtWidgets.QMainWindow):
         def work():
             try:
                 try:
-                    docs = self.cmd_bus.list_documents()
+                    # 自分のPC宛て・まだの指令だけを読む（社内サーバーはサーバーで絞る。Firebase は全部読んで下で絞る）
+                    docs = self.cmd_bus.list_documents(where={"station": station, "status": "pending"})
                 except Exception:
                     return
+                stale = self._cmd_first_poll
+                self._cmd_first_poll = False
                 for doc_id, fields in docs:
                     if (str(fields.get("station") or "") == station
                             and str(fields.get("status") or "") == "pending"
                             and doc_id not in self._handled_commands):
                         # 判定と同時に処理済みへ（判定→後で追加、の隙間を無くす）
                         self._handled_commands.add(doc_id)
-                        self._command_signal.emit({"id": doc_id, **fields})
+                        # アプリを閉じていた間に来た指令は印を付ける（すぐ動かさず、窓で「動かす／動かさない」を聞く。2026-12-20）
+                        self._command_signal.emit({"id": doc_id, **fields, **({"_stale": True} if stale else {})})
                 # 肥大化防止（statusはdoneに更新されるので古いIDは再実行されない）
                 if len(self._handled_commands) > 2000:
                     self._handled_commands.clear()
@@ -16064,16 +16090,134 @@ class MainWindow(QtWidgets.QMainWindow):
         """指令をGUIスレッドで実行する"""
         ctype = command.get("type")
         work_id = command.get("workId") or command.get("work_id")
+        if command.get("_stale") and ctype in ("prepare", "start_capture") and self.link_panel is not None:
+            # アプリを閉じていた間に来た準備・測定開始: 古いまま機械を動かさない。窓で人に聞く（_on_link_stale_answer）
+            self.link_panel.on_stale(command)
+            self.statusBar().showMessage("Webアプリ連動: アプリを開く前に来た指令があります。右下の窓で、動かすか決めてください")
+            return
         if ctype == "prepare":
             self.handle_prepare(command, work_id)
         elif ctype == "start_capture":
             self.handle_start_capture(command, work_id)
+        elif ctype == "stage":
+            self.handle_stage(command, work_id)
         # 処理済みにする＋必要なイベントを返す
         self._finish_command(command, work_id, ctype)
+
+    def _on_link_stale_answer(self, command, run):
+        """古い指令を「動かす」なら今動かす。「動かさない」なら済にする（skipped）。"""
+        cmd = {k: v for k, v in dict(command).items() if k != "_stale"}
+        if run:
+            if cmd.get("type") == "start_capture" and self.link_panel is not None:
+                # 同じ台の古い「準備」がまだ残っていれば先に入れる（型式・機番が無いまま測定を始めない。2026-12-20 家PCの試し）
+                prep = next((c for c in self.link_panel._stale if c.get("type") == "prepare"
+                             and (c.get("workId") or c.get("work_id")) == (cmd.get("workId") or cmd.get("work_id"))), None)
+                if prep is not None:
+                    self.link_panel.drop_stale(prep)
+                    self.on_command({k: v for k, v in dict(prep).items() if k != "_stale"})
+            self.on_command(cmd)
+            return
+        bus = self.cmd_bus
+        if bus is not None and cmd.get("id"):
+            threading.Thread(target=lambda: bus.update_fields(cmd["id"], {"status": "skipped"}), daemon=True).start()
+
+    def handle_stage(self, command, work_id):
+        """製品検査で、制御装置用意・治具設置・結果確認などの工程が始まった（2026-12-20）。窓と、はじめてモードの帯に出す。
+        はじめてモードは頁を勝手に飛ばさない（先にその段の頁があれば「その頁へ」を出し、人が押す）。"""
+        stage = str(command.get("stage") or "")
+        title = str(command.get("stepTitle") or "")
+        if self.link_panel is not None:
+            self.link_panel.on_product_stage(command)
+            if not self._link_options:
+                self._load_link_options()
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None:
+            try:
+                dlg.link_product_stage(stage, title)
+            except Exception:
+                pass
+        self.statusBar().showMessage(f"Webアプリ連動: 製品検査で「{title or easy_flow.LINK_STAGE_LABEL.get(stage, stage)}」が始まりました")
+
+    # ----- この PC の段を製品検査へ知らせる（はじめてモードの頁・通常画面の操作。2026-12-20） -----
+    def _link_wid(self):
+        p = self.link_panel
+        return self.active_work_id or (p.state.work_id if p is not None else None) or ""
+
+    def _link_local_stage_for(self, wid, stage):
+        """測り終わった台(wid)の段を知らせる（active_work_id は測り終わりで外れているので台を渡す）。"""
+        if self.cmd_bus is None or self.link_panel is None or not wid or not stage:
+            return
+        import time as _t
+        if stage == self._link_stage and wid == self._link_stage_wid:
+            return
+        self._link_stage, self._link_stage_wid, self._link_stage_at = stage, wid, _t.time()
+        self.push_event(wid, "stage", stage=stage)
+        self._write_link_state(wid, stage)
+        self.link_panel.on_local_stage(stage)
+
+    def _link_local_stage(self, stage):
+        """この PC が段に入った: 製品検査へ知らせる（製品検査はその段の工程を始める）。同じ段は2回送らない。"""
+        if self.cmd_bus is None or self.link_panel is None or not stage:
+            return
+        wid = self._link_wid()
+        if not wid:
+            return                                  # 検査アプリから指令が来ていない（連動していない測定）
+        if stage == self._link_stage and wid == self._link_stage_wid:
+            return
+        import time as _t
+        self._link_stage, self._link_stage_wid, self._link_stage_at = stage, wid, _t.time()
+        self.push_event(wid, "stage", stage=stage)
+        self._write_link_state(wid, stage)
+        self.link_panel.on_local_stage(stage)
+        if not self._link_options:
+            self._load_link_options()
+
+    def _write_link_state(self, wid, stage):
+        """この PC の今の段（rotaryState/<ステーション>）。製品検査を開き直した時に、こちらが先なら合わせるのに使う。"""
+        bus = self.cmd_bus
+        station = str(self.settings.get("webapp_station") or "").strip()
+        if bus is None or not station:
+            return
+        import time as _t
+        doc = dict(station=station, workId=wid, stage=stage, updatedAtEpoch=int(_t.time() * 1000))
+
+        def work():
+            try:
+                bus.push_document(station, doc, collection="rotaryState")
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def easy_link_stage(self, stage):
+        """はじめてモードの頁に入った（easy_mode が呼ぶ）。"""
+        self._link_local_stage(stage)
+
+    def _on_link_align(self, which):
+        """窓の「合わせる」: 'product' = 製品検査をこちらの段に合わせる（もう一度知らせる）。'here' = こちらを製品検査の段へ（はじめてモードの「その頁へ」）。"""
+        p = self.link_panel
+        if p is None:
+            return
+        if which == "product":
+            wid = self._link_wid()
+            if wid and self._link_stage:
+                self.push_event(wid, "stage", stage=self._link_stage)
+                self._write_link_state(wid, self._link_stage)
+            return
+        dlg = getattr(self, "_easy_dlg", None)
+        st = (p.state.insp or {}).get("stage") or ""
+        if dlg is not None and st:
+            try:
+                dlg.link_product_stage(st, (p.state.insp or {}).get("current") or "")
+                dlg.raise_()
+            except Exception:
+                pass
 
     def handle_prepare(self, command, work_id):
         """準備: 前面化＋型式・機番・モードをセットしてマスタ自動適用、取込待ち"""
         self.active_work_id = work_id
+        self._link_round = 0
+        self._link_last_judgement = ""
         mode = command.get("mode")
         if mode in MODES:
             self.mode_combo.setCurrentText(mode)
@@ -16082,23 +16226,62 @@ class MainWindow(QtWidgets.QMainWindow):
         if command.get("machine"):
             self.e_machine.setText(str(command["machine"]))
         self.on_model_entered()  # マスタ自動適用
-        self.raise_()
-        self.activateWindow()
-        self.statusBar().showMessage(
-            f"Webアプリ連動: 準備（{command.get('machine', '')} / {command.get('model', '')}）")
+        label = f"{command.get('machine', '')} / {command.get('model', '')}"
+        if command.get("mode"):
+            label += f" / {command.get('mode')}"
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None:                      # はじめてモードを開いている: 本体の欄に入れたので、帯で知らせるだけ（本体を前に出さない）
+            try:
+                dlg.link_note(f"準備が来ました（{label}）。型式・機番・測り方は入っています。")
+                dlg.raise_()
+                dlg.activateWindow()
+            except Exception:
+                pass
+        else:
+            self.raise_()
+            self.activateWindow()
+        self.statusBar().showMessage(f"Webアプリ連動: 準備（{label}）")
+        if self.link_panel is not None:
+            self.link_panel.on_prepare(command)
+            self._load_link_options()
 
     def handle_start_capture(self, command, work_id):
-        """測定開始: 自動測定を起動（SwitchBot ON ならNCスタートも）"""
+        """測定開始: 自動測定を起動（SwitchBot ON ならNCスタートも）
+        remeasure=True は製品検査で修正作業（測り直し）を始めた時（2026-12-20）。何回目かは製品検査の数を続けて使う。"""
         self.active_work_id = work_id
+        self._link_round = int(command.get("round") or 0) if command.get("remeasure") else 0
+        self._link_last_judgement = ""
+        if command.get("remeasure") and self.link_panel is not None:
+            self.link_panel.on_product_remeasure(work_id, self._link_round)
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None:
+            # はじめてモード: 取込は「緑の起動ボタンを押す」の頁で始まる。手前の頁なら待つ。機械の起動は人が押す
+            #   （書く段・つなぐ段の途中で測定を始めない。2026-12-20）
+            try:
+                state = dlg.link_start_requested()
+            except Exception as e:
+                state = "waiting"
+                self.statusBar().showMessage(f"Webアプリ連動: はじめてモードに伝えられませんでした: {e}")
+            if state == "capturing":
+                self.push_event(work_id, "capturing")
+                if self.link_panel is not None:
+                    self.link_panel.on_capturing(work_id, command)
+            self.statusBar().showMessage("Webアプリ連動: 測定開始（はじめてモード: "
+                                         + ("取込中" if state == "capturing" else "測る頁まで進めると始まります") + "）")
+            return
         missing = self.missing_required_fields()
         if missing:
             self.push_event(work_id, "error",
                             message="入っていない必須項目: " + "、".join(missing))
+            if self.link_panel is not None:
+                self.link_panel.show_msg("測定を始められませんでした（" + "、".join(missing) + " が入っていません）。準備の指令を入れるか、欄に入れてから取込開始を押してください")
             self.statusBar().showMessage(
                 "Webアプリ連動: 測定を開始できません（" + "、".join(missing) + "）")
             return
         self.auto_start()
         self.push_event(work_id, "capturing")
+        if self.link_panel is not None:
+            self.link_panel.on_capturing(work_id, command)
         self.statusBar().showMessage("Webアプリ連動: 測定開始（自動測定）")
 
     def _finish_command(self, command, work_id, ctype):
@@ -16142,14 +16325,65 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+    def _push_link_graph(self, work_id, rnd):
+        """測ったグラフ（ホイール・ウォーム）を画像にして rotaryGraphs/<workId> へ。失敗しても測定には影響させない。"""
+        if self.cmd_bus is None or not work_id:
+            return
+        import base64
+        import time as _t
+
+        def shot(plot, width):
+            image = plot.grab().toImage()
+            if image.width() > width:
+                image = image.scaledToWidth(width, QtCore.Qt.SmoothTransformation)
+            buf = QtCore.QBuffer()
+            buf.open(QtCore.QIODevice.WriteOnly)
+            image.save(buf, "PNG")
+            return "data:image/png;base64," + base64.b64encode(bytes(buf.data())).decode("ascii")
+
+        try:
+            doc = dict(workId=work_id, round=int(rnd), createdAtEpoch=int(_t.time() * 1000),
+                       wheel=shot(self.plot_wheel, 1100))
+            if self.plot_worm.isVisible():
+                doc["worm"] = shot(self.plot_worm, 600)
+        except Exception:
+            return
+        bus = self.cmd_bus
+
+        def send():
+            try:
+                bus.push_document(work_id, doc, collection="rotaryGraphs")
+            except Exception:
+                pass
+
+        threading.Thread(target=send, daemon=True).start()
+
     def notify_measurement_done(self):
         """測定完了をWebへ通知（時間取り終了のトリガ）。active_work_idがある時だけ"""
         if self.cmd_bus is None or not self.active_work_id:
             return
-        judgement = overall_judgement(self.collect_result_rows())
+        rows = self.collect_result_rows()
+        judgement = overall_judgement(rows, self.adjacent_limit())
+        rnd = int(getattr(self, "_link_round", 0) or 0)   # 何回目の測り終わりか（0=1回目・測り直しは1,2…。自動でも手でも数える）
+        # 値（画面の結果の表と同じ行）も送る。製品検査はその工程の検査記録に入れる（2026-12-20 「結果を検査アプリへ」）
+        values = [[str(a), str(b)] for a, b in (rows or [])]
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip())
+                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows, self.adjacent_limit()))
+        wid_done = self.active_work_id
+        # グラフの画像は、描き直しが済んでから送る（製品検査の「工程詳細」に出す）
+        QtCore.QTimer.singleShot(300, lambda w=wid_done, r=rnd: self._push_link_graph(w, r))
+        self._link_last_judgement = judgement           # 次に手で取込を始めた時、測り直しかどうかを決める（_link_manual_remeasure_reason）
+        self._link_last_machine = self.e_machine.text().strip()
+        if self.link_panel is not None:
+            self.link_panel.on_done(judgement, rnd)
+        self.last_work_id = self.active_work_id     # このあとのセーブで、結果にどの台かを付ける（_link_extras）
         self.active_work_id = None
+        if wid_done and wid_done == self._link_stage_wid and not getattr(self, "_easy_dlg", None):
+            # 通常画面: 測り終わったら「測定結果を確認」の段（はじめてモードは結果の頁に入った時に知らせる）。
+            #   ⚠自動の測り直しが続く時は知らせない（このすぐ後の auto_after_complete が測り直しを始める）。
+            #   2026-12-20 家PCの試し: 自動の測り直し中に製品検査の「測定結果を確認」の時間も数えていた。
+            r0 = self._link_round
+            QtCore.QTimer.singleShot(0, lambda: (self._link_round == r0 and not self.active_work_id) and self._link_local_stage_for(wid_done, "result"))
 
     # ----- 型式マスタ -----
 
@@ -17872,6 +18106,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.auto_mode = False
         taken = self.seq.idx
+        self._link_abort()                  # 検査アプリと連動中なら「中止」を知らせる（製品検査はやり直しを修正作業にする）
         self.discard_measurement()
         self.statusBar().showMessage(f"取込を中止しました（{taken}点を捨てました）")
 
@@ -17902,6 +18137,10 @@ class MainWindow(QtWidgets.QMainWindow):
             results += self.slope_judgement_rows(summary, 2)
             if self.is_tilt():
                 results += self.tilt_accuracy_rows()
+            # 型式の精度規格（割出精度・傾斜角精度・再現精度）で見た行。「NG」の行は判定NGになる
+            results += accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary,
+                                               rsum=(repeatability_summary(self.rep_points, self.rep_data)
+                                                     if self.is_combined() and self.rep_data else None))
             if self.is_combined() and self.rep_data:
                 results.append(("― 再現性 ―", ""))
                 results += repeat_result_rows(
@@ -18128,7 +18367,7 @@ class MainWindow(QtWidgets.QMainWindow):
         summary, _ = summarize(self.data, self.applied_blcorr)
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             s = summary.get(key)
-            if s and s["adjacent"] > ADJACENT_SPEC:
+            if s and s["adjacent"] > self.adjacent_limit():
                 return False
         return True
 
@@ -18163,7 +18402,138 @@ class MainWindow(QtWidgets.QMainWindow):
             self.auto_mode = False
             return
         self.auto_mode = True  # start()はauto_modeに触らないが明示
+        self._link_remeasure(reason)
         self.trigger_bot()
+
+    def _link_remeasure(self, reason):
+        """検査アプリ連動中の自動再測定を知らせる（2026-12-20）。
+        1回目の「終わった」で検査アプリの時間取りは止まっている。測り直しの時間も検査アプリの
+        「追加測定」に入るよう、同じ台の印（workId）で remeasure を送り、測り終わりにもう一度 done を送る。
+        取込を始められた後だけ送る（始められずに送ると、検査アプリの時間取りが止まらなくなる）。"""
+        wid = getattr(self, "active_work_id", None) or getattr(self, "last_work_id", None)
+        if self.cmd_bus is None or not wid:
+            return
+        self.active_work_id = wid                 # 測り終わりの notify_measurement_done で done をもう一度送る
+        kind = "tilt" if str(reason or "").startswith("傾き") else ("precision" if str(reason or "").startswith("精度") else "")
+        self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
+        rnd = self._link_round
+        self.push_event(wid, "remeasure", reason=str(reason or ""), kind=kind, round=rnd)
+        if self.link_panel is not None:
+            self.link_panel.on_remeasure(rnd, kind, list(self._link_options or []))
+
+    def _link_abort(self):
+        """取込を中止した（通常画面の中止・はじめてモードで止めた・窓の測定中止は、どれもここを通る。2026-12-20）。
+        製品検査はその回を修正作業にし、なぜ中止したかを一覧から選ぶ（窓でも選べる）。測り終わりはまた同じ台へ返す。"""
+        wid = self.active_work_id
+        if self.cmd_bus is None or not wid:
+            return
+        self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
+        rnd = self._link_round
+        self.push_event(wid, "abort", round=rnd)
+        if self.link_panel is not None:
+            self.link_panel.on_abort(rnd, list(self._link_options or []))
+        self.statusBar().showMessage(f"検査アプリへ「測定中止」を送りました（{rnd}回目。やり直しは修正作業になります）")
+
+    def _link_own_measure_start(self):
+        """取込を始めた: 連動中の台（窓に出ている台・同じ機番）なら、測り終わりを返す相手にして「自動測定」の段を知らせる。"""
+        p = self.link_panel
+        if self.cmd_bus is None or p is None or not p.state.work_id:
+            return
+        if not self.active_work_id:
+            mach = self.e_machine.text().strip()
+            if p.state.machine and mach and mach != p.state.machine:
+                return                              # 別の台を測っている（連動していない測定）
+            self.active_work_id = p.state.work_id
+        if p.state.phase != "測定中":
+            p.on_capturing(self.active_work_id)     # 窓を「測定中」にする（測定中止が出る。測り直し・中止の後の取込開始も）
+        self._link_local_stage("measure")
+
+    def _link_manual_remeasure_reason(self):
+        """手で取込を始める時、それが検査アプリ連動の「測り直し」かを決める（2026-12-20）。
+        自動測定の測り直しは auto_after_complete が知らせるので、ここでは扱わない。
+        測り直しとするのは: 検査アプリ連動中・前の測り終わりがNG・同じ機番・まだ次の台の指令が来ていない時だけ。"""
+        if self.cmd_bus is None or getattr(self, "auto_mode", False) or getattr(self, "active_work_id", None):
+            return ""
+        if not getattr(self, "last_work_id", None) or getattr(self, "_link_last_judgement", "") != "NG":
+            return ""
+        if self.e_machine.text().strip() != getattr(self, "_link_last_machine", ""):
+            return ""                                   # 別の台を測る（測り直しではない）
+        try:
+            if not self.auto_tilt_ok():
+                return "傾きNG → 測り直し"
+            if not self.auto_precision_ok():
+                return "精度NG → 測り直し"
+        except Exception:
+            pass
+        return "NG → 測り直し"
+
+    def _load_link_options(self):
+        """製品検査の不良内容の一覧（settings/config の complaintOptions）を後ろで読む。読めなければ空のまま（作らない）。"""
+        bus = self.cmd_bus
+        getter = getattr(bus, "get_document", None)
+        if getter is None:
+            return
+
+        def work():
+            try:
+                cfg = getter("config", collection="settings") or {}
+                opts = [str(o) for o in (cfg.get("complaintOptions") or []) if str(o or "").strip()]
+                if opts:
+                    self._link_options = opts
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _poll_link_status(self):
+        """窓が出ている時だけ、製品検査の今の作業・次の作業（rotaryStatus/<ステーション>）を後ろで読む。"""
+        p = self.link_panel
+        if p is None:
+            return
+        if self._link_insp is not None:
+            p.set_options(self._link_options)
+            p.on_inspection(self._link_insp)
+        if not p.isVisible() or self._link_insp_busy or self.cmd_bus is None:
+            return
+        getter = getattr(self.cmd_bus, "get_document", None)
+        station = str(self.settings.get("webapp_station") or "").strip()
+        if getter is None or not station:
+            return
+        self._link_insp_busy = True
+
+        def work():
+            try:
+                doc = getter(station, collection="rotaryStatus")
+                if doc:
+                    self._link_insp = doc
+            except Exception:
+                pass
+            finally:
+                self._link_insp_busy = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_link_ui_command(self, action):
+        """小さな窓の「測定完了」「次へ」: 製品検査へ送る（製品検査が画面と同じ決まりで動かし、結果を窓へ返す）。"""
+        wid = (self.link_panel.state.work_id if self.link_panel is not None else None) or self.active_work_id or getattr(self, "last_work_id", None)
+        if wid:
+            insp = (self.link_panel.state.insp if self.link_panel is not None else None) or {}
+            # 窓に出ている「今の作業」も送る。表示が遅れている間に押されても、別の工程を終わらせないため
+            self.push_event(wid, "ui_command", action=str(action), expect=str(insp.get("current") or ""))
+
+    def _on_link_reason_picked(self, rnd, reason):
+        """小さな窓で不良内容を選んだ: 検査アプリへ返す（検査アプリはその回の修正に入れる）。"""
+        wid = (self.link_panel.state.work_id if self.link_panel is not None else None) or self.active_work_id or getattr(self, "last_work_id", None)
+        if wid:
+            self.push_event(wid, "remeasure_reason", reason=str(reason), round=int(rnd))
+            self.statusBar().showMessage(f"検査アプリへ不良内容を送りました: {reason}（測り直し{rnd}回目）")
+        dlg = getattr(self, "_easy_dlg", None)
+        if dlg is not None and "置き方" in str(reason or ""):
+            # 置き方・プログラムの間違いで中止: はじめてモードでは準備（測定アプリ用意）の頁へ戻れるようにする（押すかは人が決める）
+            try:
+                dlg.link_product_stage("program", "準備からやり直す", allow_back=True)
+            except Exception:
+                pass
 
     def update_legends(self):
         """凡例ラベルの内容をモードに合わせて更新（色はカーブと一致）。"""
@@ -18459,6 +18829,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tools_menu.addAction("はじめての手順を見る…",
                              lambda: HelpDialog(self, start_title="はじめての手順").exec())
         tools_menu.addAction("はじめてモード（初心者用）…", self.show_easy_mode)
+        tools_menu.addAction("検査アプリ（社内サーバー）にログイン…", self.login_inspection_server)
         self.act_flow = tools_menu.addAction("作業の案内を出す（上の帯）")
         self.act_flow.setCheckable(True)
         self.act_flow.setChecked(bool(self.settings.get("show_flow_guide", True)))
@@ -18716,12 +19087,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return ""
 
     def _flow_skip(self):
+        self._link_local_stage("program")
         self._flow_machine_done = True
         self._refresh_flow()
 
     def _flow_do(self):
         """帯のボタン。今ある機能を呼ぶだけ（新しい処理は作らない）。"""
         act = self._flow_action
+        if act in ("open_wizard", "focus"):
+            self._link_local_stage("program")       # 通常画面の①②（機械の準備・測定の準備）＝測定プログラムと測定アプリ用意
         if act == "open_wizard":
             self.show_param_dialog()
         elif act == "reconnect":
@@ -18781,11 +19155,51 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----- はじめてモード（初心者用。今の機能を呼ぶだけ。easy_mode.py） -----
 
+    def login_inspection_server(self):
+        """検査アプリ（社内サーバー CR0230）にこのPCでログインする。
+        社内サーバーの管理の道具が作る device-login.json を選ぶだけ。合言葉は覚えず、札だけ残す（pb_sync.py）。"""
+        from .pb_sync import PbSync, NotLoggedIn, PbError
+        sync = make_web_sync(self.settings)
+        if not isinstance(sync, PbSync):
+            QtWidgets.QMessageBox.information(self, "検査アプリにログイン",
+                                              "今の送り先は Firebase です（設定 webapp_backend）。ログインは要りません。")
+            return
+        state = "ログインしています" if sync.logged_in() else "まだログインしていません"
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, f"端末のログインのファイル（device-login.json）を選ぶ — 今は{state}",
+            "", "端末のログイン (*.json)")
+        if not path:
+            return
+        try:
+            sync.login_with_file(path)
+        except (PbError, NotLoggedIn, ValueError, OSError) as e:
+            QtWidgets.QMessageBox.warning(self, "検査アプリにログイン", f"ログインできませんでした。\n{e}")
+            return
+        except Exception as e:                       # 網の切れ・証明書
+            QtWidgets.QMessageBox.warning(self, "検査アプリにログイン",
+                                          f"社内サーバーにつながりませんでした（{sync.url}）。\n{e}")
+            return
+        QtWidgets.QMessageBox.information(self, "検査アプリにログイン",
+                                          "ログインしました。合言葉はこのPCに残していません。\n"
+                                          "選んだファイルは、もう要らなければ消してかまいません。")
+
     def show_easy_mode(self):
         from . import easy_mode, easy_machine
         poller = easy_machine.MachinePoller(self.settings)
         poller.start()
-        easy_mode.EasyModeDialog(self, poller).exec()
+        dlg = easy_mode.EasyModeDialog(self, poller)
+        self._easy_dlg = dlg                      # 検査アプリからの準備・開始を、はじめてモードへ回す（handle_prepare / handle_start_capture）
+        panel = getattr(self, "link_panel", None)
+        if panel is not None:
+            # はじめてモードは他の窓を押せなくする(exec)。小さな窓を本体の子のままにすると、測定完了・次へ・不良内容が押せない。
+            #   開いている間だけはじめてモードの子にする（閉じたら本体へ戻す）。2026-12-20
+            panel.reparent(dlg)
+        try:
+            dlg.exec()
+        finally:
+            self._easy_dlg = None
+            if panel is not None:
+                panel.reparent(self)
         self._refresh_flow()
 
     def easy_ctx(self):
@@ -18929,6 +19343,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.seq is None:
             raise RuntimeError(getattr(self, "_start_refused", "") or
                                "理由が分かりません。主画面の下の帯に出ている文を見てください")
+        if getattr(self, "active_work_id", None):          # 検査アプリから開始が来ていた: 取込が始まったと返す
+            self.push_event(self.active_work_id, "capturing")
 
     def easy_recent_state(self):
         """最近の作業に残す、いまの設定（型式・測り方・種類・軸）。"""
@@ -19664,8 +20080,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度やり直してください"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
+        link_re = self._link_manual_remeasure_reason()   # 前の測定がNGのまま、同じ台を手で測り直すか（はじめてモード・通常の取込開始）
         self._data_kind = None                  # これから測るデータは、いま選んでいる種類
         self.seq = self.build_sequence()
+        if link_re:
+            self._link_remeasure(link_re)       # 検査アプリへ「測り直し」を知らせる（修正作業に入る・不良内容を選ぶ窓が出る）
+        self._link_own_measure_start()          # 検査アプリの指令なしに、この PC で測り始めた時も「自動測定」の段を知らせる
         if self.is_repeat():
             self.rep_points = self.seq.points
             self.rep_data = self.seq.data
@@ -19938,7 +20358,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if not ser or len(ser[0]) < 3:
                 continue
             plot = self.plot_wheel if key.startswith("wheel") else self.plot_worm
-            for it in mark_adjacent_peak(plot, ser[0], ser[1], with_label=False):
+            for it in mark_adjacent_peak(plot, ser[0], ser[1], spec=_adjacent_spec_of(self), with_label=False):
                 self._adj_items.append((plot, it))
 
     def _update_main_markers(self, devs):
@@ -20020,15 +20440,41 @@ class MainWindow(QtWidgets.QMainWindow):
             self.finish_indexing()
         self._frame_plots()   # ロード/測定完了時に表示範囲をきれいに合わせ直す
 
-    def _spec_limit(self, grp, kind):
-        """規格の上限[秒]。単一/隣接は統一規格、傾きは合否判定.csv。無ければ None。
+    def accuracy_spec(self):
+        """型式ごとの精度規格（マスタ/精度規格.csv）。今の型式・測り方の {項目: 行}。無ければ {}（統一規格のまま）。
+        ファイルが変わったら読み直す。2026-12-20 ゆうさん「途中データからでも精度規格を入れるところまで」。"""
+        path = str(self.settings.get("accuracy_spec_csv") or accuracy_spec.default_path())
+        try:
+            mtime = Path(path).stat().st_mtime
+        except OSError:
+            mtime = None
+        cache = getattr(self, "_acc_spec_cache", None)
+        if not cache or cache[0] != (path, mtime):
+            cache = ((path, mtime), accuracy_spec.load(path) if mtime else {})
+            self._acc_spec_cache = cache
+        try:
+            tilt = bool(self.is_tilt())
+        except Exception:
+            tilt = False
+        return accuracy_spec.lookup(cache[1], self.e_model.text(), tilt)
 
-        精度PPの規格は型式.csv（規格値）を取り込んだら入れる（今は未設定）。
+    def adjacent_limit(self):
+        """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。"""
+        return accuracy_spec.adjacent_limit(self.accuracy_spec(), ADJACENT_SPEC)
+
+    def _spec_limit(self, grp, kind):
+        """規格の上限[秒]。単一は統一規格（参考）、隣接は型式の精度規格か統一規格、傾きは合否判定.csv。
+        精度PPはホイールだけ、型式の精度規格（割出精度／傾斜角精度）があればその値。無ければ None。
         """
         if kind == "single":
             return SINGLE_SPEC
         if kind == "adjacent":
-            return ADJACENT_SPEC
+            return self.adjacent_limit()
+        if kind == "pp":
+            if grp != "wheel":
+                return None
+            r = self.accuracy_spec().get("傾斜角精度" if self.is_tilt() else "割出精度")
+            return r["limit"] if r and not r["check"] else None
         if kind == "slope":
             return (self.master_judge or {}).get(
                 "slope_h" if grp == "wheel" else "slope_w")
@@ -20070,6 +20516,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 table.setItem(i, 0, lab)
                 val = QtWidgets.QTableWidgetItem(cells[1])
                 val.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignVCenter)
+                if str(cells[1]).startswith("NG"):        # 型式の精度規格で外れた行は赤（外れた所の数・NG の一覧にも入る）
+                    val.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
+                elif str(cells[1]).startswith("参考"):    # 要確認の型式の値: 判定には使わない
+                    val.setForeground(QtGui.QBrush(QtGui.QColor("#b45309")))
+                    val.setToolTip("品質規格の値が要確認なので、判定には使っていません（参考）")
                 table.setItem(i, 1, val)
                 table.setSpan(i, 1, 1, ncol - 1)
                 continue
@@ -20123,18 +20574,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 d = np.asarray(devs[key][1], dtype=float)
                 series.append((_tn(SERIES_LABELS[key]), f'{pp(d):.1f}"', f'{single(d):.1f}"',
                                f'{adjacent(d):.1f}"', f'{slope(d):+.1f}"'))
-            groups.append((glabel, slope_limit, specs, series))
+            groups.append((glabel, slope_limit, specs, series, self._spec_limit(grp, "pp")))
 
         # 指標の並び: 0=精度PP, 1=単一, 2=隣接, 3=傾き。規格の上限（傾きはグループ毎）
-        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: ADJACENT_SPEC, 3: None}   # 単一は参考（NG にしない）
+        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
 
         def build(idx_a, idx_b, extra=None):
             rows = []
-            for glabel, slope_limit, specs, series in groups:
+            for glabel, slope_limit, specs, series, pp_limit in groups:
                 rows.append(([f"規格（{glabel}）", specs[idx_a], specs[idx_b]],
                              True, None, [None, None, None]))
-                lim_a = slope_limit if idx_a == 3 else fixed_limit[idx_a]
-                lim_b = slope_limit if idx_b == 3 else fixed_limit[idx_b]
+                # 精度PPは型式の精度規格（ホイールの割出精度／傾斜角精度）があればその値で赤（2026-12-21 家PCの試し）
+                lims = {**fixed_limit, 0: pp_limit, 3: slope_limit}
+                lim_a, lim_b = lims[idx_a], lims[idx_b]
                 for s in series:
                     rows.append(([s[0], s[1 + idx_a], s[1 + idx_b]],
                                  False, None, [None, lim_a, lim_b]))
@@ -20185,6 +20637,12 @@ class MainWindow(QtWidgets.QMainWindow):
             extra.append(("― 任意誤差（精度=H+W・保存と同じ）―", self.tilt_accuracy_rows()))
             # センタハイト（テコ式）用: 0°をCWで寄せた所からの、±90°の量（CWの行だけ）
             extra.append(("― センタハイト用 ±90° ―", tilt_center.result_rows(self.data)))
+        # 分割+再現は再現の結果も渡す（検査アプリへ送る行と同じにする。2026-12-21 家PCの試し: 画面にだけ再現精度が出なかった）
+        rsum = (repeatability_summary(self.rep_points, self.rep_data)
+                if self.is_combined() and self.rep_data else None)
+        srows = accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary, rsum=rsum)
+        if srows:
+            extra.append(("― 型式の精度規格 ―", srows))
         self._render_accuracy_tables(devs, extra=extra)
 
         # バックラッシ表（主点精度・任意誤差は上の精度表へ）
@@ -20802,16 +21260,41 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+    def _link_extras(self):
+        """検査アプリへ送る結果に足す欄（2026-12-20）。アプリが持っている値だけ。無い欄は入れない（作らない）。"""
+        out = {}
+        try:
+            seiban = str(getattr(getattr(self, "now", None), "seiban", "") or "").strip()
+            if seiban:
+                out["seiban"] = seiban                     # 受注伝票番号
+        except Exception:
+            pass
+        try:
+            for _s, item, value in list(self.work_rec.rows() or []):
+                if item in ("書いた号機", "号機（台帳で当たったもの）") and value:
+                    out["unit"] = str(value)                # 号機（つないだ制御装置）
+        except Exception:
+            pass
+        try:
+            out["axisKind"] = "傾斜" if self.is_tilt() else "回転"
+        except Exception:
+            pass
+        try:
+            kind = self.chosen_kind()
+            if kind:
+                out["kind"] = KR.label(kind)                # セミクロ・モーター／駆動装置／フルクロ
+        except Exception:
+            pass
+        wid = getattr(self, "active_work_id", None) or getattr(self, "last_work_id", None)
+        if wid:
+            out["workId"] = str(wid)                        # 検査アプリの「どのロットのどの台か」（準備の指令で受け取った印）
+        return out
+
     def sync_to_webapp(self, machine_no, saved_files=None):
         """product-inspection（Firestore）へ測定結果を送信する（セーブ時）"""
         if not self.settings.get("webapp_sync_enabled"):
             return
-        sync = FirestoreSync(
-            api_key=str(self.settings.get("webapp_api_key") or ""),
-            project_id=str(self.settings.get("webapp_project_id") or ""),
-            app_data_id=str(self.settings.get("webapp_data_id") or ""),
-            collection=str(self.settings.get("webapp_collection") or "rotaryMeasurements"),
-        )
+        sync = make_web_sync(self.settings)          # 社内サーバー or Firebase（webapp_backend）
         if not sync.configured():
             self.statusBar().showMessage("Web連携が未設定です（settings.jsonのwebapp_*）")
             return
@@ -20833,7 +21316,9 @@ class MainWindow(QtWidgets.QMainWindow):
             comment=self.e_comment.text().strip(),
             plot_png=plot_png,
             saved_files=saved_files,
+            adjacent_limit=self.adjacent_limit(),
         )
+        document.update(self._link_extras())     # 受注伝票番号・号機・回転/傾斜・測定の種類・どの台か（あるものだけ）
         doc_id = (f"{sanitize_filename(machine_no)}_"
                   f"{QtCore.QDateTime.currentDateTime().toString('yyyyMMdd-HHmmss')}")
 
@@ -21423,6 +21908,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_tilt_center(self, data=None):
         """data: 使う傾斜分割の結果を渡すとき（はじめてモードの連続測定で、直前に測ったセミの結果）。無ければ画面の今の結果。"""
         from .tilt_center_ui import TiltCenterDialog
+        self._link_local_stage("center")            # 傾斜の中心の画面＝平均高さ・通りの差・軸心平行・センターハイト
         if data is None:
             data = self.data if (self.is_tilt() and self.data.get("wheel_cw")) else None
         # 傾斜の軸: 機械につないで決まっているときだけ初期値にする（決まっていなければ空）

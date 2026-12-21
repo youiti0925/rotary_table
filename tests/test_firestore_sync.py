@@ -117,3 +117,21 @@ class TestSyncClient(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNgItems(unittest.TestCase):
+    """画面で規格外の物は、送る判定も NG にする（2026-12-20）。"""
+
+    def test_backlash_and_adjacent(self):
+        from nd287_app.firestore_sync import ng_items
+        rows = [("ホイールCW 傾き 判定", 'OK（|+0.00"| ≦ 3"）'),
+                ("総合バックラッシ MIN", '1.5"　規格 ≧5.0"　NG'),
+                ("ホイールCW 隣接誤差", '10.01"'),
+                ("ホイールCCW 隣接誤差", '10.00"'),
+                ("ホイールCW 単一誤差", '9.00"')]
+        self.assertEqual(ng_items(rows), ["総合バックラッシ MIN", "ホイールCW 隣接誤差"])
+        self.assertEqual(overall_judgement(rows), "NG")
+
+    def test_all_ok(self):
+        rows = [("総合バックラッシ MIN", '6.0"　規格 ≧5.0"　OK'), ("ホイールCW 隣接誤差", '0.8"')]
+        self.assertEqual(overall_judgement(rows), "OK")

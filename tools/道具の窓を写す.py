@@ -199,6 +199,64 @@ snap("12_測定プログラムを作る_送信の設定を開いた", prog_dialo
 snap("23_機械に入れる_かんたん作成", wizard)
 
 
+def wizard_stages():
+    """かんたん作成を ①探す → ②制御装置 → ③機械につないで送る（偽の機械）→ ④測定プログラム と進めて写す。場所は設定済み（畳まれる）。"""
+    if DirectClient is None or (ONLY and not any(o in "23_かんたん作成_段" for o in ONLY)):
+        return
+    import shutil
+    from test_wizard_machine_write import PRODUCT, HERE as TH
+    work = Path(tempfile.mkdtemp(dir=_tmp))
+    prod = work / "data"; prod.mkdir()
+    (prod / "R50014984.prm").write_text(PRODUCT, encoding="cp932")
+    basic = work / "BASIC"; basic.mkdir()
+    shutil.copy(TH / "fixtures" / "focas_param_31i.DAT", basic / "F23BASIC.dat")
+    sett = st()
+    sett.update(param_product_dir=str(prod), param_basic_dir=str(basic), controller_master_csv=str(ROOT / "マスタ" / "制御装置マスタ.csv"),
+                param_change_csv=str(work / "db.csv"), param_custom_index_csv=str(work / "idx.csv"), model_standard_csv=str(work / "型式の標準.csv"),
+                motor_capacity_csv=str(TH / "fixtures" / "モーター容量_試験用.csv"), focas_host="127.0.0.1",
+                focas_backup_dir=str(work / "控え"), focas_write_log_csv=str(work / "書込ログ.csv"), focas_registry_csv=str(work / "台帳.csv"))
+    w = G.ParamWizardDialog(None, sett)
+    w.warnings = []
+    w.show(); pump()
+
+    def shot(name):
+        pump(12); w.grab().save(str(OUT / f"{name}.png"))
+        bars = [sa for sa in w.findChildren(QtWidgets.QScrollArea) if sa.verticalScrollBar().isVisible() or sa.horizontalScrollBar().isVisible()]
+        say(f"{name}: {w.width()}x{w.height()} 動かし棒 {len(bars)}か所")
+    shot("23_かんたん作成_段1a_入れる前")
+    w.e_seiban.setText("50014984"); w.search()
+    for f in w._files:
+        f["chk"].setChecked(True)
+    w._update_candidates(); pump()
+    shot("23_かんたん作成_段1b_探した後")
+    i = next((k for k, (c, _a) in enumerate(w._cand) if str(c.unit) == "23"), None)
+    if i is not None:
+        w.cmb_ctrl.setCurrentIndex(w.cmb_ctrl.findData(i))
+    pump(); w._on_next(); pump(); w._step = 2; w._apply_mode(); pump()
+    shot("23_かんたん作成_段2_制御装置")
+    client = DirectClient({"alarms": [[100, 0, 0, "ﾊﾟﾗﾒｰﾀ書き込み可能です"]]})
+    values = {"20": "4", "21": "1"}
+
+    def plan_fn(raw, zero_scope="product", keep_motor=False, axis=None):
+        return _PB.prepare(raw, values, axis=axis or 4, reference="", zero_params=("1850", "1851", "1852"), zero_scope=zero_scope)
+    try:
+        w._step = 3
+        w._open_writer(sett, plan_fn, dict(client_factory=lambda s_: client, subtitle="RT-283,F 傾斜"))
+        w._apply_mode(); pump()
+        d = w._writer
+        d._timer.setInterval(600000); d._warn = lambda *a: None; d._info = lambda *a: None
+        d.b_connect.click(); _wait(d); d.b_backup.click(); _wait(d); pump()
+        shot("23_かんたん作成_段3_機械につないで送る")
+        w._step = 4; w._apply_mode(); pump()
+        shot("23_かんたん作成_段4_測定プログラムを送る")
+    except Exception as e:
+        say(f"23 段3・4: 写せませんでした {type(e).__name__}: {e}")
+    w.close()
+
+
+wizard_stages()
+
+
 def menu_shot():
     if ONLY and not any(o in "00_その他メニュー" for o in ONLY):
         return

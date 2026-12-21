@@ -238,6 +238,56 @@ class StageList(QtWidgets.QWidget):
         return None
 
 
+class CircleSteps(QtWidgets.QWidget):
+    """① ─ ② ─ ③ の横並び。丸の印は段の一覧（StageList）と同じ（済=緑の✓／今=濃紺／まだ=灰）。"""
+
+    def __init__(self):
+        super().__init__()
+        self._text = ""
+        self._h = QtWidgets.QHBoxLayout(self)
+        self._h.setContentsMargins(0, 3, 0, 3)
+        self._h.setSpacing(6)
+        self.setMinimumHeight(28)
+        plain(self)
+
+    def text(self):
+        return self._text
+
+    def minimumSizeHint(self):                 # 字が大きい時は右が切れてよい（窓の最低幅を押し上げない）
+        return QtCore.QSize(200, 28)
+
+    def set_steps(self, items):
+        """items: [(番号, 名前, 'done'|'now'|'wait'|'skip', 補足)]"""
+        while self._h.count():
+            it = self._h.takeAt(0)
+            wd = it.widget()
+            if wd is not None:
+                wd.hide()
+                wd.setParent(None)
+                wd.deleteLater()
+        out = []
+        for i, (n, name, state, note) in enumerate(items):
+            color = {"done": GREEN, "now": NAVY}.get(state, GRAY)
+            filled = state in ("done", "now")
+            mark = QtWidgets.QLabel("✓" if state == "done" else str(n))
+            mark.setFixedSize(20, 20)
+            mark.setAlignment(QtCore.Qt.AlignCenter)
+            mark.setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
+                               f"border:1px solid {color};border-radius:10px;font-weight:bold;")
+            lab = QtWidgets.QLabel(name + (f"（{note}）" if note else ""))
+            lab.setStyleSheet(f"background:transparent;color:{'#1f2933' if state in ('done', 'now') else GRAY};"
+                              f"font-weight:{'bold' if state == 'now' else 'normal'};")
+            self._h.addWidget(mark)
+            self._h.addWidget(lab)
+            if i < len(items) - 1:
+                line = QtWidgets.QLabel("─")
+                line.setStyleSheet(f"background:transparent;color:{GRAY};")
+                self._h.addWidget(line)
+            out.append(name + (f"（{note}）" if note else ""))
+        self._h.addStretch(1)
+        self._text = "　─　".join(out)
+
+
 class NowBand(QtWidgets.QLabel):
     """「いま: …」の帯。濃紺＝今／赤＝止まった／緑＝全部済／灰＝まだ。"""
 

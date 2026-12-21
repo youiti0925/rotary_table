@@ -1486,7 +1486,10 @@ class ProgramDialog(QtWidgets.QDialog):
         h = max(420, min(560, avail.height() - 80))
         self.setMaximumHeight(avail.height())
         self.resize(w, h)
-        self.split.setSizes([max(440, int(w * 0.44)), w - max(440, int(w * 0.44))])
+        need = min(560, max(440, self.left_scroll.widget().sizeHint().width() + 6))     # 左の中身がそのまま見える幅
+        self.left_scroll.setMinimumWidth(need)
+        lw = max(need, int(w * 0.44))
+        self.split.setSizes([lw, max(300, w - lw)])
 
     def _check(self):
         """機械が読めない書き方が残っていないか点検して、赤帯で知らせる。"""
@@ -3652,7 +3655,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.txt_result.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)      # 結果欄は伸び縮みする最後の部品（大きさの見当で窓を押し広げない）
         self.txt_result.setMinimumHeight(50)
         self.txt_result.setPlaceholderText("書いた結果・照合・増えたアラームがここに出ます")
-        rl.addWidget(self.txt_result)
+        rl.addWidget(self.txt_result, 1)
         rr = QtWidgets.QHBoxLayout()
         self.b_undo = QtWidgets.QPushButton("書いた分を元に戻す")
         self.b_undo.clicked.connect(self.start_undo)
@@ -4045,6 +4048,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
     def _goto(self, i):
         """段の一覧の選びを移す（控えが取れたら②、書き始めたら③）。"""
         try:
+            for k in range(min(i, self.steps.count())):          # 済んだ段には緑の ✓（通しの窓の段と同じ印）
+                it = self.steps.item(k)
+                if it is not None and not it.text().startswith("✓"):
+                    it.setText("✓ " + it.text())
+                    it.setForeground(QtGui.QColor("#15803d"))
             self.steps.setCurrentRow(i)
         except (AttributeError, RuntimeError):
             pass
@@ -6879,8 +6887,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_mode.clicked.connect(self._toggle_mode)
         hrow.addWidget(self.b_mode)
         v.addLayout(hrow)
-        self.lbl_steps = QtWidgets.QLabel("")
-        self.lbl_steps.setTextFormat(QtCore.Qt.RichText)
+        from . import window_parts as _WPs
+        self.lbl_steps = _WPs.CircleSteps()            # ①〜④ の丸の印（通しの窓の段と同じ）
         v.addWidget(self.lbl_steps)
         self.lbl_conn = QtWidgets.QLabel("")
         v.addWidget(self.lbl_conn)
@@ -7059,7 +7067,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         b_scan = QtWidgets.QPushButton("制御装置マスタ（登録/編集）…")
         b_scan.setToolTip("号機の一覧を管理します。手入力で追加・編集・削除ができます。BASICから自動で取り込むこともできます")
         b_scan.clicked.connect(self._scan_basics)
-        f2.addRow("", b_scan)
+        f2.addRow("", _WP.btn_row(b_scan))
         col_right.addWidget(box2)
 
         # --- 台帳に無い機械の登録（機械から BASIC を取る。人が押したときだけ） ---
@@ -7252,19 +7260,19 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_file.clicked.connect(self._make_file_simple)
         self.b_next = QtWidgets.QPushButton("次へ ▶")
         self.b_next.setObjectName("primary")
-        self.b_next.setMinimumHeight(36)
+        self.b_next.setMinimumWidth(88)
         self.b_next.clicked.connect(self._on_next)
         self.b_prog = QtWidgets.QPushButton("続けてプログラムを送る ▶")   # 段④への案内（段③の成功後／段②）
         self.b_prog.setObjectName("primary")
-        self.b_prog.setMinimumHeight(36)
+        self.b_prog.setMinimumWidth(88)
         self.b_prog.setVisible(False)
         self.b_prog.clicked.connect(self._on_prog)
         row.addWidget(b_adv); row.addWidget(b_view); row.addWidget(self.b_back)
-        row.addStretch(1); row.addWidget(self.b_file); row.addWidget(self.b_prog); row.addWidget(self.b_next)
-        row.addWidget(b_make); row.addWidget(self.b_machine); row.addWidget(b_close)
+        row.addStretch(1); row.addWidget(b_close); row.addWidget(self.b_file); row.addWidget(self.b_prog); row.addWidget(self.b_next)
+        row.addWidget(self.b_machine); row.addWidget(b_make)
         self.b_measure = QtWidgets.QPushButton("測定へ進む ▶")      # 段④で機械に入れ終えたら出す
         self.b_measure.setObjectName("primary")
-        self.b_measure.setMinimumHeight(36)
+        self.b_measure.setMinimumWidth(88)
         self.b_measure.setVisible(False)
         self.b_measure.setToolTip("この画面を閉じて、測定の画面に戻ります。型式と測り方は自動で入ります")
         self.b_measure.clicked.connect(self.accept)
@@ -7272,7 +7280,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         # 駆動装置で測るとき（社内の号機を使わない）: ①から、そのまま測定の画面へ
         self.b_go_driver = QtWidgets.QPushButton("測定へ進む ▶（号機は使いません）")
         self.b_go_driver.setObjectName("primary")
-        self.b_go_driver.setMinimumHeight(36)
+        self.b_go_driver.setMinimumWidth(88)
         self.b_go_driver.setVisible(False)
         self.b_go_driver.setToolTip("駆動装置（モーターと制御装置のセット）で測るので、社内の号機を選ばず、"
                                     "パラメータも測定プログラムも書きません。型式と測り方を測定の画面に入れて閉じます")
@@ -8730,6 +8738,26 @@ class ParamWizardDialog(QtWidgets.QDialog):
             pass
         return items, models
 
+    def _fit_height(self):
+        """かんたん表示の①②は、中身の高さに窓を合わせる（下に大きな空白を作らない）。候補が出たら伸びる。"""
+        if getattr(self, "embedded", False) or self._mode != "simple" or not self.isVisible():
+            return
+        screen = self.screen() or QtWidgets.QApplication.primaryScreen()
+        avail = screen.availableGeometry().height() if screen else 672
+        if self._step not in (1, 2):                    # ③④は中に別の窓が入るので、いつもの高さ
+            h = max(300, min(612, avail - 40))
+            if self.height() < h:
+                self.resize(self.width(), h)
+            return
+        want = self.layout().sizeHint().height() + 24
+        sas = [a for a in self.findChildren(QtWidgets.QScrollArea) if a.parent() is self and a.widget() is not None]
+        sa = max(sas, key=lambda a: a.viewport().height()) if sas else None
+        if sa is not None:                              # 中身は外側の動かし棒の中にある: 中身の高さ + 窓の枠・下の帯
+            want = sa.widget().sizeHint().height() + (self.height() - sa.viewport().height()) + 14
+        h = max(300, min(want, 612, avail - 40))
+        if abs(self.height() - h) > 6:
+            self.resize(self.width(), h)
+
     def _fit_found(self, simple=None):
         """かんたん表示の一覧は高さ150まで。モーターの注意が出ているときは広げる（150だと注意が2行しか見えなかった）。"""
         if simple is not None:
@@ -8741,6 +8769,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
     def _show_items(self, items, note):
         self.lbl_found.setText(note)
+        QtCore.QTimer.singleShot(0, self._fit_height)
         try:                                        # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
             cs = cautions.cautions_for(items)
             if cs:
@@ -9896,6 +9925,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._f1.setStretchFactor(self.found_scroll, 1)          # 一覧は伸ばす（かんたん表示は高さ150まで。残りは下の空き）
             self._f1.setStretch(self._f1.count() - 1, 1 if simple else 0)
         self._fit_found(simple)
+        QtCore.QTimer.singleShot(0, self._fit_height)
         for wd in (self.lbl_steps, self.lbl_decided, self.b_back, self.b_next):
             wd.setVisible(simple)
         for wd in (self.b_adv, self.b_view, self.b_make, self.b_machine):
@@ -9912,6 +9942,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_prog.setVisible(offer)
         if offer:
             self.b_prog.setText(offer_text)
+            want = "" if (simple and step < 3) else "primary"      # 「次へ」が出ている間は、こちらは主ボタンにしない（窓に主ボタンは1つ）
+            if self.b_prog.objectName() != want:
+                self.b_prog.setObjectName(want)
+                self.b_prog.style().unpolish(self.b_prog); self.b_prog.style().polish(self.b_prog)
         if not simple:
             self.lbl_flow.setVisible(True)
             for wd in (self.box0, self.box1, self.box2, self.box3, self.lbl_basic_dir):
@@ -9948,19 +9982,20 @@ class ParamWizardDialog(QtWidgets.QDialog):
         names = []
         for n in W.STEPS:
             t = W.STEP_TITLES[n]
+            name = t.split(" ", 1)[1] if len(t) > 1 and t[0] in "①②③④" and t[1] == " " else t
             if n > 1 and step == 1 and self.is_driver():
-                names.append(f"<span style='color:#94a3b8;'>{t}（駆動装置なので使いません）</span>")
+                names.append((n, name, "wait", "駆動装置なので使いません"))
             elif n == 3 and step == 4 and not (self._params_ok or self._params_same):
-                names.append(f"<span style='color:#94a3b8;'>{t}（送らない）</span>")
+                names.append((n, name, "wait", "送らない"))
             elif n < step:
-                names.append(f"<span style='color:#166534;'>✓ {t}</span>")
+                names.append((n, name, "done", ""))
             elif n == step:
                 if n == 1 and self.is_driver():
-                    t = "① 型式（受注番号か型式で探す）"
-                names.append(f"<b style='color:#1d4ed8;'>▶ {t}</b>")
+                    name = "型式（受注番号か型式で探す）"
+                names.append((n, name, "now", ""))
             else:
-                names.append(f"<span style='color:#94a3b8;'>{t}</span>")
-        self.lbl_steps.setText("　─　".join(names))
+                names.append((n, name, "wait", ""))
+        self.lbl_steps.set_steps(names)
         ctl = ""
         i = self.cmb_ctrl.currentData()
         if i is not None and 0 <= i < len(self._cand):
@@ -10209,7 +10244,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_p_detail = QtWidgets.QPushButton("くわしく見る（Gコード）")
         self.b_p_detail.setCheckable(True)
         self.b_p_detail.toggled.connect(lambda on: self.txt_p_code.setVisible(bool(on)))
-        lay.addWidget(self.b_p_detail)
+        lay.addWidget(self.b_p_detail, 0, QtCore.Qt.AlignLeft)
         self.txt_p_code = QtWidgets.QPlainTextEdit()
         self.txt_p_code.setReadOnly(True)
         self.txt_p_code.setMaximumHeight(160)

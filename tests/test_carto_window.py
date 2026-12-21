@@ -123,6 +123,17 @@ class TestLayout(unittest.TestCase):
         self.assertFalse(d.stages.rows["send"]["visible"])
         self.assertTrue(d.stages.rows["wheel"]["visible"])
 
+    def test_left_column_width_is_the_same_open_or_closed(self):
+        d = self.make()
+        d.show()
+        QtWidgets.QApplication.processEvents()
+        closed = d.g_product.width()
+        right_closed = d.stages.mapTo(d, d.stages.rect().topLeft()).x()
+        d.fold.set_open(True)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(d.g_product.width(), closed)
+        self.assertEqual(d.stages.mapTo(d, d.stages.rect().topLeft()).x(), right_closed)
+
     def test_header_shows_model_machine_and_tail(self):
         d = self.make()
         self.assertIn("RT-283,F", d.lbl_title.text())

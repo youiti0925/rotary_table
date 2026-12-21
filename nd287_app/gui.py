@@ -220,6 +220,29 @@ def _plot_box(legend, plot):
     return box
 
 
+class _CenterHint(QtCore.QObject):
+    """グラフの真ん中に一言を置く（まだ測っていないとき。グラフの大きさが変わっても真ん中のまま）。"""
+
+    def __init__(self, plot, text):
+        super().__init__(plot)
+        self.plot = plot
+        self.label = QtWidgets.QLabel(text, plot)
+        self.label.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
+        self.label.setStyleSheet("color:#8a97a8; font-weight:bold; background:transparent;")
+        self.label.setAlignment(QtCore.Qt.AlignCenter)
+        plot.installEventFilter(self)
+        self.place()
+
+    def place(self):
+        self.label.adjustSize()
+        self.label.move((self.plot.width() - self.label.width()) // 2, (self.plot.height() - self.label.height()) // 2)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            self.place()
+        return False
+
+
 def _legend_html(pairs):
     """[(名前, 色)] → 色つき●つきの凡例HTML。"""
     return "　".join(
@@ -14999,14 +15022,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_temp.setPlaceholderText("23.5")
         self.e_temp.setValidator(QtGui.QDoubleValidator(-20.0, 60.0, 2))
         # 入力欄は短く（枠が無駄に伸びないように上限を付ける）
-        self.e_model.setMaximumWidth(120)
+        self.e_model.setMaximumWidth(190)
         self.e_machine.setMaximumWidth(120)
         self.e_date.setMaximumWidth(120)
         self.e_date.setMinimumWidth(self.e_date.fontMetrics().horizontalAdvance("2026-11-25") + 40)     # 150% の画面で「2026-11-2」と切れた
         self.e_operator.setMaximumWidth(96)
         self.e_temp.setMaximumWidth(58)
 
-        self.info_group = info_group = QtWidgets.QGroupBox("測定情報")
+        self.info_group = info_group = QtWidgets.QGroupBox("製品")
         info_grid = QtWidgets.QGridLayout(info_group)
         info_grid.setContentsMargins(6, 4, 6, 4)
         info_grid.setHorizontalSpacing(6)
@@ -15023,13 +15046,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_suffix_form.clicked.connect(lambda: self._open_suffix_dialog(True))
         info_grid.addWidget(QtWidgets.QLabel("末尾"), 2, 0)
         info_grid.addWidget(self.b_suffix_form, 2, 1)
-        info_grid.addWidget(QtWidgets.QLabel("日付"), 3, 0)
-        info_grid.addWidget(self.e_date, 3, 1)
-        # 名前の下に測定温度（測定情報を縦に積んで横幅を詰める）
-        info_grid.addWidget(QtWidgets.QLabel("名前"), 4, 0)
-        info_grid.addWidget(self.e_operator, 4, 1)
-        info_grid.addWidget(QtWidgets.QLabel("温度℃"), 5, 0)
-        info_grid.addWidget(self.e_temp, 5, 1)
+        # 「測る人」（日付・名前・温度）は別の枠（2026-12-21 初期画面の設計 7-2: 左の列 = 製品 / 測る人 / 測定条件）
+        self.who_group = QtWidgets.QGroupBox("測る人")
+        who_grid = QtWidgets.QGridLayout(self.who_group)
+        who_grid.setContentsMargins(6, 4, 6, 4)
+        who_grid.setHorizontalSpacing(6)
+        who_grid.setVerticalSpacing(4)
+        who_grid.addWidget(QtWidgets.QLabel("日付"), 0, 0)
+        who_grid.addWidget(self.e_date, 0, 1)
+        who_grid.addWidget(QtWidgets.QLabel("名前"), 1, 0)
+        who_grid.addWidget(self.e_operator, 1, 1)
+        who_grid.addWidget(QtWidgets.QLabel("温度℃"), 1, 2)
+        who_grid.addWidget(self.e_temp, 1, 3)
+        who_grid.setColumnStretch(4, 1)
         # 測定の種類（モーター／駆動装置／フルクロ）。型式に種類の登録があるときだけ出す
         self.l_kind = QtWidgets.QLabel("測定の種類")
         self.cmb_kind = QtWidgets.QComboBox()
@@ -15195,9 +15224,9 @@ class MainWindow(QtWidgets.QMainWindow):
             spin.setMaximumWidth(wdt + 24)
         # 狭いサイドに収まるよう、チェック行→開始/終了行 で2段に折り返す
         self.box_ranges = QtWidgets.QWidget()
-        ranges_h = QtWidgets.QHBoxLayout(self.box_ranges)
+        ranges_h = QtWidgets.QVBoxLayout(self.box_ranges)      # 細い左の列では、評価範囲1・2を縦に（2026-12-21 初期画面）
         ranges_h.setContentsMargins(0, 0, 0, 0)
-        ranges_h.setSpacing(18)
+        ranges_h.setSpacing(3)
 
         def range_block(check, e_start, e_end):
             # チェックと開始・終了を1行に並べる（2段にすると1段ぶん高さを取った。2026-12-05）
@@ -15254,10 +15283,13 @@ class MainWindow(QtWidgets.QMainWindow):
         mode_row.addSpacing(6)
         mode_row.addWidget(self.cmb_variant, 0)
         lbl_comment = QtWidgets.QLabel("コメント")
-        mode_row.addSpacing(8)
-        mode_row.addWidget(lbl_comment)
-        mode_row.addWidget(self.e_comment, 3)
         cond_v.addLayout(mode_row)
+        comment_row = QtWidgets.QHBoxLayout()          # 左の列は細いので、コメントは次の行
+        comment_row.setContentsMargins(0, 0, 0, 0)
+        lbl_comment.setMinimumWidth(52)
+        comment_row.addWidget(lbl_comment)
+        comment_row.addWidget(self.e_comment, 1)
+        cond_v.addLayout(comment_row)
         # ホイール／ウォーム／再現 を見出しで分けて並べる（混在させない）
         def cond_header(text):
             h = QtWidgets.QLabel(text)
@@ -15295,10 +15327,10 @@ class MainWindow(QtWidgets.QMainWindow):
         wmg.addWidget(cond_header("ウォーム"), 0, 0, 1, 4)
         wmg.addWidget(QtWidgets.QLabel("刻み"), 1, 0)
         wmg.addWidget(self.e_worm, 1, 1)
-        wmg.addWidget(QtWidgets.QLabel("範囲"), 1, 2)
-        wmg.addWidget(self.e_range, 1, 3)
-        wmg.addWidget(QtWidgets.QLabel("開始"), 2, 0)
-        wmg.addWidget(self.e_start, 2, 1)
+        wmg.addWidget(QtWidgets.QLabel("範囲"), 2, 0)
+        wmg.addWidget(self.e_range, 2, 1)
+        wmg.addWidget(QtWidgets.QLabel("開始"), 2, 2)
+        wmg.addWidget(self.e_start, 2, 3)
         wmg.setColumnStretch(4, 1)
 
         # 再現群（再現性・合体のみ）
@@ -15367,11 +15399,11 @@ class MainWindow(QtWidgets.QMainWindow):
         _wec.setContentsMargins(0, 0, 0, 0)
         _wec.setSpacing(3)
         _wec.addWidget(self.worm_group)
-        groups_grid.addWidget(self.worm_eval_col, 0, 1, _tl)
+        groups_grid.addWidget(self.worm_eval_col, 1, 0, _tl)           # 細い左の列では、ホイール→ウォーム→再現→測定順を縦に並べる
         # 測定順は4行ぶん縦に高いので2段にまたがらせる（上段に空白を作らない）
-        groups_grid.addWidget(self.order_group, 0, 2, 2, 1, _tl)
-        groups_grid.addWidget(self.repeat_group, 1, 0, _tl)
-        groups_grid.setColumnStretch(3, 1)
+        groups_grid.addWidget(self.repeat_group, 2, 0, _tl)
+        groups_grid.addWidget(self.order_group, 3, 0, _tl)
+        groups_grid.setColumnStretch(1, 1)
         cond_v.addLayout(groups_grid)
 
         # 主点評価・バックラッシ補正（分割系のみ）
@@ -15384,7 +15416,7 @@ class MainWindow(QtWidgets.QMainWindow):
         eg.addWidget(self.e_evald, 0, 1)
         eg.addWidget(QtWidgets.QLabel("バックラッシ補正"), 1, 0)
         eg.addWidget(self.e_blcorr, 1, 1)
-        eg.addWidget(self.b_corr, 1, 2)
+        eg.addWidget(self.b_corr, 2, 0, 1, 2)
         eg.setColumnStretch(3, 1)
         # 主点評価・バックラッシ補正はウォームの真下（分割系のみ表示）。
         _wec.addWidget(self.eval_group)
@@ -15668,12 +15700,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.curves = {}
         self.main_markers = {}  # 主点（1/N）グリッドの強調マーカー
         plots_widget = QtWidgets.QWidget()
-        plots = QtWidgets.QHBoxLayout(plots_widget)
+        plots = QtWidgets.QVBoxLayout(plots_widget)           # グラフは縦2枚（ホイール上・ウォーム下）。幅を使い切って見やすくする（2026-12-21 初期画面）
         plots.setContentsMargins(0, 0, 0, 0)
-        plots.addWidget(_plot_box(self.legend_wheel, self.plot_wheel), 7)
-        plots.addWidget(_plot_box(self.legend_worm, self.plot_worm), 3)
+        plots.setSpacing(2)
+
+        def _leg_row(leg, *extra):
+            row_w = QtWidgets.QWidget()
+            hl = QtWidgets.QHBoxLayout(row_w)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.addWidget(leg, 0)
+            hl.addStretch(1)
+            for e in extra:
+                e.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)     # 入る幅に合わせて、件数は自分で縮む（切れない）
+                e.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+                hl.addWidget(e, 1)
+            return row_w
+        plots.addWidget(_plot_box(_leg_row(self.legend_wheel, self.counts), self.plot_wheel), 3)     # 件数は凡例の行の右に
+        plots.addWidget(_plot_box(_leg_row(self.legend_worm, self.live), self.plot_worm), 2)
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
-        plots.addWidget(self.rep_box, 3)
+        plots.addWidget(self.rep_box, 2)
+        self._plot_hints = []
+        for _plot, _text in ((self.plot_wheel, "測ると、ここにホイールのグラフが出ます"), (self.plot_worm, "測ると、ここにウォームのグラフが出ます")):
+            _hint = _CenterHint(_plot, _text)
+            _hint.label.hide()
+            self._plot_hints.append(_hint.label)
+            setattr(_plot, "_hint", _hint)
         self.rep_box.setVisible(False)
         self.update_legends()
 
@@ -15751,7 +15802,7 @@ class MainWindow(QtWidgets.QMainWindow):
         #   さらに下にグラフ（左下で縦に大きく取る。右に表が無いぶん縦長・やや横狭）。
         # 右カラム（縦長）: 精度結果(系列)を上、バックラッシ(項目/値)を下に積む。
         #   窓の高さをいっぱい使うので、縦に長い精度表もグラフに被らず全部出る。
-        info_group.setMaximumWidth(210)  # 温度を名前の下にして横幅を詰めた
+        info_group.setMaximumWidth(16777215)
 
         # 左上: 測定情報＋測定条件。測定条件は中身ぶんの幅だけ取り（無駄に伸ばさない）、
         # 余った横は右側のあき（クリーンな余白）にする。短い行の横に大きな空白が
@@ -15779,11 +15830,6 @@ class MainWindow(QtWidgets.QMainWindow):
             _w.setFocusPolicy(QtCore.Qt.StrongFocus)
             _w.installEventFilter(self._nowheel)
 
-        top_left = QtWidgets.QHBoxLayout()
-        top_left.setSpacing(8)
-        top_left.addWidget(info_group, 0, QtCore.Qt.AlignTop)
-        top_left.addWidget(self.cond_scroll, 1)
-
         # グラフのすぐ上に「取込中の操作・補正前/後・グラフ拡大・データ数」を常時表示。
         # データ数はグラフ拡大ボタンのすぐ右に小さめで置く（左カラム内なので精度結果に被らない）。
         self.counts.setWordWrap(False)
@@ -15804,9 +15850,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(self.b_detail)
         bar.addWidget(self.b_jis)           # JIS B 6190-2 評価（再現データがあるとき）
         bar.addWidget(self.b_adjmark)       # 隣接位置マークの表示トグル
-        bar.addWidget(self.counts)          # データ数（グラフ拡大の右・小さめ）
-        bar.addWidget(self.live)
-        bar.addStretch(1)
+        bar.addStretch(1)                   # データ数・受信は、グラフの凡例の行の右へ移した
         # 操作バーもスクロール領域に入れる。ボタンが並ぶこの帯の最小幅がそのまま
         # 左カラムの最小幅になり、大きいフォント・狭い画面で右の測定結果を画面外へ
         # 押し出してしまうため。入りきらないときは横スクロールで出す（潰さない）。
@@ -15831,7 +15875,6 @@ class MainWindow(QtWidgets.QMainWindow):
         lv = QtWidgets.QVBoxLayout(left_col)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(4)
-        lv.addLayout(top_left, 0)
         lv.addWidget(self.axis_box, 0)      # 2軸テーブルの赤い帯（測定条件の真下・スクロールの外）
         # 機番の末尾（社内の表）。保存する名前を、いつも見える所で選べる（機番の欄の下）
         self.lbl_save_name = QtWidgets.QLabel("")
@@ -15847,7 +15890,6 @@ class MainWindow(QtWidgets.QMainWindow):
         save_row.addWidget(self.lbl_save_name, 0)
         save_row.addWidget(self.b_suffix, 0)
         save_row.addStretch(1)
-        lv.addLayout(save_row, 0)
         self.suffix_panel = self.make_suffix_panel(left_col, tight=True)
         lv.addWidget(self.suffix_panel, 0)
         self._suffix_fit_pending = True      # 開いたままで画面に収まらないときだけ、最初に畳む（_fit_suffix_panel）
@@ -15872,6 +15914,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_no_result.setWordWrap(True)
         self.lbl_no_result.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
         # 登録との違い・保存のあとの知らせ（出るときだけ）。左に段を足すと低い画面(150%)で窓が下へはみ出すので右の列の上に置く
+        self.lbl_verdict = QtWidgets.QLabel("")             # 規格から外れた所 N か所（右の表の赤い字を数えるだけ。新しい合否の決め方は足さない）
+        self.lbl_verdict.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_verdict.setWordWrap(True)
+        self.lbl_verdict.setVisible(False)
+        rv.addWidget(self.lbl_verdict, 0)
         rv.addWidget(self._build_note_band(), 0)
         rv.addWidget(self.lbl_no_result, 0)  # まだ結果が無いとき（空の表の枠は出さない）
         self.lbl_type_banner = QtWidgets.QLabel("")       # 傾斜: フルクロ/セミクロ・モーター（2026-12-18 利用者）
@@ -15903,6 +15950,19 @@ class MainWindow(QtWidgets.QMainWindow):
         ph = QtWidgets.QHBoxLayout(page)
         ph.setContentsMargins(6, 4, 6, 6)
         ph.setSpacing(8)
+        # 左=入れる所（製品・測る人・測定条件）／中=グラフ縦2枚／右=結果（2026-12-21 初期画面 7-2）
+        side_col = QtWidgets.QWidget()
+        side_col.setFixedWidth(330)
+        sv = QtWidgets.QVBoxLayout(side_col)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.setSpacing(6)
+        sv.addWidget(info_group, 0)
+        sv.addWidget(self.who_group, 0)
+        sv.addWidget(self.cond_scroll, 1)
+        sv.addLayout(save_row, 0)
+        self.side_col = side_col
+        self._three_col = True
+        ph.addWidget(side_col, 0)
         ph.addWidget(left_col, 1)           # グラフ側が残り幅をすべて使う
         ph.addWidget(self.right_scroll, 0)  # 右は精度結果（スクロール付き縦長列）
         self.setCentralWidget(page)
@@ -16533,7 +16593,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if scr is None:
                 return
             avail = scr.availableGeometry().height()
-            if self.minimumSizeHint().height() > avail:
+            if self.minimumSizeHint().height() > avail or getattr(self, "_three_col", False):      # 3列の初期画面は、末尾の表をグラフの上に広げない（グラフの高さを守る。機番の下の「末尾」から別の窓で選ぶ）
                 self.suffix_panel.setChecked(False)
                 self.suffix_panel.as_dialog = True               # これ以後は、押しても表をここには広げない
                 self.suffix_panel.setTitle("機番の末尾（ここを押すと表が別の窓で開きます）")
@@ -16841,7 +16901,7 @@ class MainWindow(QtWidgets.QMainWindow):
             b = QtWidgets.QPushButton(text)
             b.setCheckable(True)
             b.setStyleSheet("QPushButton{padding:2px 4px;}"
-                            "QPushButton:checked{background:#16864C; color:white; font-weight:bold; border:1px solid #0E5A32;}")
+                            "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold; border:1px solid #14296b;}")
             b.setMinimumWidth(b.fontMetrics().horizontalAdvance(text) + 16)     # 文字が切れない幅（狭い枠では2段に並ぶ）
             b.setChecked(key == self.measure_kind)
             tip = KR.HINT.get(key) or "種類を選ばず、今までの登録で測ります。"
@@ -18025,6 +18085,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _arrange_repeat(self, stacked, force=False):
         """再現の入力欄の並べ方。横2×縦2（ふつう）／縦4（分割+再現のとき。横が足りない画面で測定条件の枠が
         左の列より広くなり、右が切れた。会社PC 150%）。"""
+        stacked = True                       # 左の列は細いので、再現の欄はいつも縦4（2026-12-21 初期画面）
         if stacked == self._rg_stacked and not force:
             return
         self._rg_stacked = stacked
@@ -19065,7 +19126,32 @@ class MainWindow(QtWidgets.QMainWindow):
             next_mode=nxt, mode=mode, model_unknown=unknown,
             more=self._flow_more(), driver=self.chosen_kind() == "セミ・駆動装置")
 
+    def _refresh_verdict(self):
+        """右の列の上の札「規格から外れた所 N か所」と、始める前のグラフの一言（2026-12-21 初期画面の案）。
+        N は右の表の赤い字を数えるだけ（_flow_verdict）。規格が画面に無い・測り終わっていないときは札を出さない。"""
+        try:
+            capturing = self.seq is not None and not self.seq.done()
+            finished = ((not capturing) and getattr(self, "_flow_measured", False)
+                        and self.has_view_data() and self.b_save.isEnabled())
+            ng, spec = self._flow_verdict() if finished else (0, False)
+            card = getattr(self, "lbl_verdict", None)
+            if card is not None:
+                card.setVisible(bool(finished and spec))
+                if finished and spec:
+                    ok = ng == 0
+                    card.setText(f"規格から外れた所 {ng} か所")
+                    card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:10px; border-radius:8px; %s"
+                                       % (self.font().pointSize() + 4 if self.font().pointSize() > 0 else 12,
+                                          "background:#e8f5ec; color:#15803d; border:1px solid #bbe3c8;" if ok
+                                          else "background:#fdecec; color:#b91c1c; border:1px solid #f3bcbc;"))
+            empty = not self.has_view_data() and not capturing
+            for lab in getattr(self, "_plot_hints", ()):
+                lab.setVisible(empty and lab.parent() is not None and lab.parent().isVisible())
+        except Exception:
+            pass
+
     def _refresh_flow(self):
+        self._refresh_verdict()
         if not self.flow_bar.isVisible():
             return
         self._refresh_chips()
@@ -20909,6 +20995,21 @@ class MainWindow(QtWidgets.QMainWindow):
         """
         sc = getattr(self, "cond_scroll", None)
         if sc is None:
+            return
+        if getattr(self, "_three_col", False):
+            # 左=入れる所の列は、窓の高さの残りを測定条件が全部使う（高さを固定しない）。グラフは中の列で縦2枚。
+            if getattr(self, "_suffix_fit_pending", False):
+                QtCore.QTimer.singleShot(30, self._fit_cond_box)       # 機番の末尾の表を畳むかどうかが決まってから詰める
+            elif hasattr(self, "plots_widget"):
+                if self.plots_widget.minimumHeight() != 220:
+                    self.plots_widget.setMinimumHeight(220)
+                QtCore.QTimer.singleShot(0, self._fit_window_height)
+            sc.setMinimumHeight(60)
+            sc.setMaximumHeight(16777215)
+            bs = getattr(self, "bar_scroll", None)
+            if bs is not None:
+                # 中の列が狭いとき（傾斜は右の表が広い）は横の動かし棒が出る。出ても、ボタンの下が切れない高さをいつも取っておく
+                bs.setFixedHeight(bs.widget().sizeHint().height() + bs.horizontalScrollBar().sizeHint().height() + 2)
             return
         need = self.cond_group.sizeHint().height() + 4
         if sc.horizontalScrollBar().isVisible():

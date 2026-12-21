@@ -573,7 +573,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         pv.addWidget(QtWidgets.QLabel("記録"))
         pv.addWidget(self.log, 1)
         body = QtWidgets.QHBoxLayout()
-        body.addLayout(left, 0)
+        left_w = WP.plain(QtWidgets.QWidget())
+        left_w.setLayout(left)
+        left.setContentsMargins(0, 0, 0, 0)
+        # 左の列の幅は、折りたたみを開いても閉じても同じ（開いた中身の幅も数えて決める。右の「進み具合」が動かない）
+        left_w.setFixedWidth(max(w.sizeHint().width() for w in (g_product, g_range, g_machine, inner, self.fold.button)) + 2)
+        body.addWidget(left_w, 0)
         body.addWidget(g_prog, 1)
         # 下の帯: 左=危ない操作／中=ふだん使わない物は ▾／右=中止と主ボタン
         for b in (self.b_retry_step, self.b_retry_all, self.b_retry_ng, self.b_pick):

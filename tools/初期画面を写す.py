@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""主画面（初期画面。2026-12-21 設計 7-2: 左=入れる所・中=グラフ縦2枚・右=結果）を本物のアプリで開き、1280×672・字7pt で写す。
+偽の機械・偽のCARTOだけ。会社PC・機械には触らない。使い方: QT_QPA_PLATFORM=offscreen python tools/初期画面を写す.py 出力フォルダ"""
+import copy, os, sys, tempfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6 import QtWidgets, QtCore
+from nd287_app import settings as S, nd287
+_tmp = Path(tempfile.mkdtemp())
+S.settings_path = lambda: _tmp / "settings.json"
+nd287.time.sleep = lambda s: None
+from nd287_app import gui as G, easy_mode, easy_flow, carto_app, carto_dialog as D, carto_flow as F
+from nd287_app.settings import DEFAULTS
+from tests.test_carto_whole import World, FakeClient, FakeCap, patch_time, wrap
+
+D.fit_size = lambda dlg, w, h, margin=40: (dlg.resize(w, min(h, 612)), (w, h))[1]      # 書き出し用の仮の画面は 800×600 なので、会社PCの使える所 1280×672 のつもりで大きさを決める
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "模擬_画面"
+OUT.mkdir(parents=True, exist_ok=True)
+lines = []
+
+
+def say(s):
+    lines.append(str(s)); print(s)
+
+
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+G.apply_font(app, 7)
+G.apply_theme(app, "ネイビー・コーポレート")
+
+
+def pump(n=6):
+    for _ in range(n):
+        app.processEvents(); QtCore.QThread.msleep(20)
+
+
+def shot(widget, name):
+    pump()
+    f = OUT / f"{name}.png"
+    widget.grab().save(str(f))
+    say(f"{f.name}: {widget.width()}x{widget.height()}")
+
+
+def make_main():
+    st = copy.deepcopy(DEFAULTS)
+    st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=7,
+              carto_jog_wait=300.0)
+    w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+    w.flow_timer.stop()
+    w.resize(1280, 672)
+    w.show(); pump()
+    w.e_model.setText("RT-283,F"); w.e_machine.setText("117073")
+    w.easy_cond_mode("division", True)
+    for k, v in (("wstart", -40), ("wend", 130), ("wheel", 5), ("blocks", 5), ("repeats", 7)):
+        w.easy_cond_set(k, v)
+    return w
+
+
+def wire(d, world, tag):
+    """窓を偽の機械・偽のCARTOにつなぐ（試験と同じ）。送る所は偽の送り。"""
+    d._run = lambda work, hands_off=False: work()
+    d._confirm = lambda text: True
+    d._connect = lambda: FakeClient(world)
+    d._capture = lambda settle: FakeCap(world)
+    d._export_work = lambda: None
+    world.all_points = world.points
+    world.sent_log = []
+
+    def fake_send(client, data, nums, number):
+        kind = "zero" if b"RETURN ZERO" in data else "measure"
+        if kind == "measure" and "measure" in world.sent_log:       # 送り直し: 残りの段だけの時間割
+            k = d.c_from.currentIndex()
+            world.points = tuple(world.all_points[i] for i, _ in d.kinds() if i >= k and (d.only is None or i in d.only))
+            world.first = d.chosen()[0][0].first
+            world.section, world.state = -1, ""
+        world.sent[number] = data
+        world.sent_log.append(kind)
+        return True, "ok"
+    d._send_data = fake_send
+    d.x_launch.setChecked(True)
+
+    def watch(client, say_):
+        wt = F.MachineWatch(client, clock=world.clk.monotonic, sleep=world.clk.sleep, say=say_)
+        wt.axis = "Z"
+        return wt
+    d._watch = watch
+    d._xr20_to_zero = lambda cap, say_: setattr(world, "counter", world.counter if abs(wrap(world.counter - world.base0)) < 1 else world.base0)
+    KEY = [("0° でリファレンス", "リファレンス"), ("に着きました（読み取り）", "開始角に着いた"), ("寄せました", "XR20を寄せた"),
+           ("CARTO が測定待ちになりました", "測定待ち"), ("ホイール: 保存しました", "ホイール保存"), ("ウォーム: 保存しました", "ウォーム保存"),
+           ("再現性: 保存しました", "再現性保存"), ("書き出して取り込みます", "全部保存"),
+           ("自動で1回測り直します", "自動で測り直し"), ("まだ失敗しました", "2回目も失敗"), ("規格から外れた段だけ測り直します", "規格外だけ測り直し"),
+           ("すでに1回測り直しました", "規格外2回目は断る")]
+    seen = set()
+
+    def on_said(t):
+        for key, name in KEY:
+            if key in t and name not in seen:
+                seen.add(name)
+                shot(d, f"{tag}_{len(seen) + 2}_{name}")
+    d.said.connect(on_said)
+
+
+def run_start(d, world):
+    restore = patch_time(world.clk)
+    cwd = os.getcwd(); os.chdir(tempfile.mkdtemp())
+    try:
+        with mock.patch.object(carto_app, "open_explore", lambda **k: None), mock.patch.object(carto_app, "open_capture", lambda **k: None), \
+                mock.patch.object(carto_app, "close_all", lambda **k: None):
+            try:
+                d.start(); return None
+            except Exception as e:
+                return e
+    finally:
+        restore(); os.chdir(cwd)
+
+
+
+
+from nd287_app import gui as GG
+fx = ROOT / "tests" / "fixtures"
+w = make_main_plain = None
+
+
+def plain_main():
+    st = copy.deepcopy(DEFAULTS)
+    st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=7)
+    win = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+    win.flow_timer.stop()
+    win.fit_before_show()
+    win.resize(1280, 672)
+    win.show(); pump(10)
+    return win
+
+
+win = plain_main()
+win._refresh_verdict(); pump()
+shot(win, "7b_始める前")
+cg = win.cond_group
+say(f"  測定条件の必要幅 {cg.sizeHint().width()} 最低 {cg.minimumSizeHint().width()} 見える幅 {win.cond_scroll.viewport().width()}")
+for n in ("wheel_group","worm_group","repeat_group","order_group","eval_group","worm_eval_col","box_ranges"):
+    g=getattr(win,n); say(f"    {n}: 最低幅 {g.minimumSizeHint().width()} 高さ {g.sizeHint().height()} 見える={g.isVisibleTo(win)}")
+say(f"    mode_combo {win.mode_combo.sizeHint().width()} comment {win.e_comment.minimumSizeHint().width()} e_worm {win.e_worm.sizeHint().width()} e_range {win.e_range.sizeHint().width()} e_start {win.e_start.sizeHint().width()}"); say(f"始める前: 窓 {win.width()}x{win.height()} 最低 {win.minimumSizeHint().width()}x{win.minimumSizeHint().height()}")
+for name in ("side_col", "cond_scroll", "plots_widget", "right_scroll"):
+    wd = getattr(win, name); say(f"  {name}: {wd.width()}x{wd.height()}")
+win.e_model.setText("RW-250R"); win.e_machine.setText("260976K")
+win.load_bs_file(str(fx / "260976K_fragment.bs")); pump(10)
+win._flow_measured = True
+win.b_save.setEnabled(True)
+win._refresh_verdict(); pump()
+shot(win, "7a_測り終わり"); say(f"測り終わり: 窓 {win.width()}x{win.height()}")
+for name in ("side_col", "cond_scroll", "plots_widget", "right_scroll"):
+    wd = getattr(win, name); say(f"  {name}: {wd.width()}x{wd.height()}")
+say(f"  測定条件の縦スクロール: 必要 {win.cond_group.sizeHint().height()} / 見える {win.cond_scroll.viewport().height()}")
+# 傾斜
+win.close()
+win = plain_main()
+win.e_model.setText("RT-283,F"); win.e_machine.setText("117073")
+win.easy_cond_mode("division", True)
+for k, v in (("wstart", -40), ("wend", 130), ("wheel", 5), ("blocks", 5), ("repeats", 7)):
+    win.easy_cond_set(k, v)
+pump(10)
+shot(win, "7c_傾斜の条件_始める前")
+say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_group.sizeHint().height()} 見える {win.cond_scroll.viewport().width()}x{win.cond_scroll.viewport().height()} 横バー={win.cond_scroll.horizontalScrollBar().isVisible()}")
+win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
+win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
+shot(win, "7d_傾斜_測り終わり")
+(OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
+os._exit(0)

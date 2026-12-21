@@ -219,7 +219,7 @@ class TestLowScreen(TestTopRows):
     def test_tall_screen_keeps_the_usual_sizes(self):
         w = self._low(1000)
         self.assertFalse(w._flow_tight)
-        self.assertEqual(w.plots_widget.minimumHeight(), 240)
+        self.assertEqual(w.plots_widget.minimumHeight(), 220)          # 3列の初期画面（2026-12-21）: グラフ縦2枚で合わせて 220
         self.assertIn("まだつないでいません", w.chip_machine.text())
 
     def test_empty_result_tables_do_not_leave_small_boxes(self):
@@ -253,13 +253,13 @@ class TestLowScreen(TestTopRows):
         w = G.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
         w.flow_timer.stop()
         self.addCleanup(self._close, w)
-        w._screen_room = lambda: 640
+        w._screen_room = lambda: 560
         before = w.minimumSizeHint().height()
-        self.assertGreater(before, 640)
+        self.assertGreater(before, 560)           # 3列の初期画面（2026-12-21）は最低の高さが 600 前後に下がった
         w.fit_before_show()
         self.assertFalse(w.isVisible())
-        self.assertLessEqual(w.minimumSizeHint().height(), 640)
-        self.assertLessEqual(w.minimumHeight(), 640)
+        self.assertLessEqual(w.minimumSizeHint().height(), 560)
+        self.assertLessEqual(w.minimumHeight(), 560)
         self.assertFalse(w.suffix_panel.isChecked())
         src = inspect.getsource(G.run)
         self.assertLess(src.index("fit_before_show()"), src.index("showMaximized()"))
@@ -283,7 +283,7 @@ class TestLowScreen(TestTopRows):
             self.assertLessEqual(w.cond_group.minimumSizeHint().width(), rot + 60, mode)
         w.mode_combo.setCurrentText("回転再現性")
         self.app.processEvents()
-        self.assertFalse(w._rg_stacked)                       # 再現性だけのときは今までの横並び
+        self.assertTrue(w._rg_stacked)                        # 左の列は細いので、再現の欄はいつも縦（2026-12-21 初期画面）
         w.mode_combo.setCurrentText("傾斜分割+再現")
         self.app.processEvents()
         self.assertTrue(w._rg_stacked)

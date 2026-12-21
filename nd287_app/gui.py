@@ -6269,37 +6269,22 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         self.lbl.setWordWrap(True)
         v.addWidget(self.lbl)
 
-        row = QtWidgets.QHBoxLayout()
-        for label, slot, tip in (
-            ("手入力で追加…", self.add, "号機・電圧・各軸容量を入れて登録します"),
-            ("編集…", self.edit, "選択した号機を編集します"),
-            ("削除", self.delete, "選択した号機を削除します"),
-        ):
-            b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
+        from . import window_parts as _WPm
+        self.lbl_empty = _WPm.AutoHideLabel("")
+        self.lbl_empty.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_empty.setStyleSheet("color:#94a3b8;")
+        v.insertWidget(v.indexOf(self.tbl) + 1, self.lbl_empty)
+        row = QtWidgets.QHBoxLayout()            # 下の帯: 左=ふだんの編集と危ない操作、中=▾ にまとめた取り込み・ほかの表、右=閉じる
+        b_add = QtWidgets.QPushButton("手入力で追加…"); b_add.setToolTip("号機・電圧・各軸容量を入れて登録します"); b_add.clicked.connect(self.add)
+        b_edit = QtWidgets.QPushButton("編集…"); b_edit.setToolTip("選択した号機を編集します"); b_edit.clicked.connect(self.edit)
+        b_del = _WPm.danger_button("削除"); b_del.setToolTip("選択した号機を削除します"); b_del.clicked.connect(self.delete)
+        for b in (b_add, b_edit, b_del):
             row.addWidget(b)
+        b_imp, _a1 = _WPm.menu_button("取り込み", [("BASICから取り込む…", self.import_basic), ("Webから取り込む…", self.import_web)])
+        b_tbl, _a2 = _WPm.menu_button("ほかの表", [("モーターのアンプ容量…", self.edit_motor_caps), ("モーター末尾の規則…", self.edit_rules)])
+        row.addWidget(b_imp); row.addWidget(b_tbl)
         row.addStretch(1)
-        v.addLayout(row)
-        row = QtWidgets.QHBoxLayout()            # 字を大きくしても窓に収まるよう段を分ける
-        for label, slot, tip in (
-            ("BASICから取り込む…", self.import_basic, "BASICフォルダから軸数・容量を自動で登録します"),
-            ("Webから取り込む…", self.import_web,
-             "product-inspection（Webアプリ/Firestore）の制御装置データを取り込みます"),
-        ):
-            b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
-            row.addWidget(b)
-        row.addStretch(1)
-        v.addLayout(row)
-        row = QtWidgets.QHBoxLayout()            # 2段目: モーターの表（号機の表とは別のファイル）
-        for label, slot, tip in (
-            ("モーターのアンプ容量…", self.edit_motor_caps,
-             "モーターの番号(2020)ごとのアンプ容量の表（根拠つき）を見たり、直したり、足したりできます"),
-            ("モーター末尾の規則…", self.edit_rules,
-             "モーター型式の末尾（-D・-B など）と、使える制御装置の対応を編集します"),
-        ):
-            b = QtWidgets.QPushButton(label); b.setToolTip(tip); b.clicked.connect(slot)
-            row.addWidget(b)
-        row.addStretch(1)
-        b_close = QtWidgets.QPushButton("閉じる"); b_close.clicked.connect(self.accept)
+        b_close = QtWidgets.QPushButton("閉じる"); b_close.setMinimumWidth(88); b_close.clicked.connect(self.accept)
         row.addWidget(b_close)
         v.addLayout(row)
         self.reload()
@@ -6316,6 +6301,8 @@ class ControllerMasterDialog(QtWidgets.QDialog):
         self.tbl.resizeColumnsToContents()
         self.tbl.horizontalHeader().setStretchLastSection(True)
         self.lbl.setText(f"{len(self._ctls)} 号機　{self.master_path}")
+        self.lbl_empty.setText("" if self._ctls else "まだ号機がありません（「手入力で追加」か「取り込み」で登録します）")
+        self.tbl.setVisible(bool(self._ctls))
 
     def _selected(self):
         r = self.tbl.currentRow()
@@ -11302,7 +11289,12 @@ class ParamDialog(QtWidgets.QDialog):
         for b in (b_reload, b_view, b_db):
             row.addWidget(b)
         row.addStretch(1)
-        for b in (b_check, b_file, b_both, b_focas, b_prm, b_close):
+        from . import window_parts as _WP3
+        b_more, _acts = _WP3.menu_button("そのほかの出力", [("確認表を保存", self.save_checklist),
+                                                     ("差分ファイルを保存", self.save_param_file),
+                                                     ("出力先へ両方出す", self.export_both)])   # ふだん使わない出力は ▾ の中へ
+        row.addWidget(b_more)
+        for b in (b_close, b_focas, b_prm):                  # 右は 閉じる → 機械へ → 主ボタン(作成)
             row.addWidget(b)
         # ボタンはスクロール外＝常に見える位置に固定。ただしボタンが8個あるので、
         # 文字を大きくすると横に並びきらずダイアログごと画面をはみ出す。

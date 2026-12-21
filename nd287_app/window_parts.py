@@ -333,6 +333,7 @@ def menu_button(text, items):
         act.triggered.connect(lambda _=False, f=fn: f())
         actions.append(act)
     b.setMenu(menu)
+    b.setStyleSheet("QPushButton::menu-indicator{image:none; width:0px;}")      # 字の ▾ だけにする（矢印が二重に出ない）
     return b, actions
 
 

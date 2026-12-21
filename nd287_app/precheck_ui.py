@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -136,34 +137,58 @@ class PreWatch(QtCore.QObject):
                                                                  "user_tilt_repeat"))
 
     def _want_saved(self, model, machine):
+        """同じ型式・機番の保存した結果があるかを、ファイル検索で調べる。
+        2026-12-21 会社PCで通しの入力中にアプリが落ちた（Windows fatal exception: access violation。画面のタイマー poll_serial の最中に、
+        別の糸で search_inspection が走っていた）。型式・機番を1文字打つたびに糸を起こして共有フォルダを歩いていたので、
+        ①検索は同時に1本だけ ②入力が1秒止まってから ③存在の確認も糸の中 にした。"""
         key = (model.upper(), machine.upper())
-        if key == self._saved_key:
+        if key != getattr(self, "_want_key", None):
+            self._want_key = key
+            self._want_args = (model, machine)
+            self._want_time = time.monotonic()
+            self._saved = (None, "")
+        self._pump()
+
+    def _pump(self):
+        key = getattr(self, "_want_key", None)
+        from .settings import background_search_on
+        if key is None or key == self._saved_key or getattr(self, "_busy", False) or not background_search_on(self.win.settings):
             return
+        if self.threaded and time.monotonic() - self._want_time < 1.0:       # 入力の途中は調べない（次の tick で、また見る）
+            return
+        model, machine = self._want_args
         self._saved_key = key
         self._saved = (None, "")
+        if not model or not machine:
+            return
         root = str(self.win.settings.get("bs_save_root") or "").strip()
-        if not model or not machine or not root or not Path(root).exists():
+        if not root:
             return
 
         def work():
             from . import report, result_guide as RG
             from .result_guide_ui import _same_model
+            res = (None, "")
             try:
-                recs = (self.search or report.search_inspection)(root, model, "", 400)
-                hit = [r for r in recs if _same_model(r.get("型式"), model) and RG._same_machine(r.get("機番"), machine)]
-                res = (len(hit), str(hit[0].get("日付") or "") if hit else "")
+                if Path(root).exists():
+                    recs = (self.search or report.search_inspection)(root, model, "", 400)
+                    hit = [r for r in recs if _same_model(r.get("型式"), model) and RG._same_machine(r.get("機番"), machine)]
+                    res = (len(hit), str(hit[0].get("日付") or "") if hit else "")
             except Exception:
                 res = (None, "")
             self._saved_ready.emit(key, res)
 
+        self._busy = True
         if self.threaded:
             threading.Thread(target=work, daemon=True).start()
         else:
             work()
 
     def _on_saved(self, key, res):
+        self._busy = False
         if key == self._saved_key:
             self._saved = res
+        self._pump()                  # 調べている間に型式・機番が変わっていたら、最新のものを調べ直す
 
     def tick(self):
         w = self.win

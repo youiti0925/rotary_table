@@ -228,7 +228,8 @@ def _scan(folder, index_path, cancel, progress, prefixes, workers):
 
 def warm(folder, index_path):
     """画面を開いたときに、裏で索引を作っておく（読むだけ）。型式で探すときには、もうできているか、続きから待つだけになる。"""
-    if not folder or not index_path or _scan_lock.locked():
+    from .settings import background_search_on
+    if not background_search_on() or not folder or not index_path or _scan_lock.locked():
         return None
 
     def run():

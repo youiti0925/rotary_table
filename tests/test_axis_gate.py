@@ -88,6 +88,37 @@ class TestMainWindowGate(unittest.TestCase):
         self.w.e_model.setText("")
         self.assertTrue(self.w.axis_box.isHidden())
 
+    def test_auto_read_after_connection_replaces_the_red_warning(self):
+        """2026-12-21 18号機: つないだ直後、機械を読む前から「測らない軸を外してください」が赤く出ていた。
+        機械が見えていれば、読んでいる旨を灰色で出し、読めたらその結果（Z だけ有効なら緑）を出す。見えない・駆動装置は赤のまま。"""
+        import time
+        w = self.w
+        w.show()
+        QtWidgets.QApplication.processEvents()
+        w.e_model.setText("RT-283,F")
+        w._sync_axis_caution(reset=True)
+        self.assertIn("#b91c1c", w.lbl_axis_caution.styleSheet())        # 機械が見えない: 目で確かめる（赤）
+        w._focas_watch_host = "192.168.1.1"
+        w._axis_reader = lambda: AG.gate(["Z"], ["Z"])
+        w._sync_axis_caution(reset=True)
+        self.assertNotIn("#b91c1c", w.lbl_axis_caution.styleSheet())
+        self.assertIn("読んで", w.lbl_axis_caution.text())
+        w._axis_autoread()
+        deadline = time.monotonic() + 3
+        while w._axis_auto_busy and time.monotonic() < deadline:
+            QtWidgets.QApplication.processEvents()
+            time.sleep(0.02)
+        QtWidgets.QApplication.processEvents()
+        self.assertIn("取り外されています", w.lbl_axis_caution.text())
+        self.assertIn("#166534", w.lbl_axis_caution.styleSheet())
+        # 取込中・はじめてモードを開いている間は読みに行かない
+        w._axis_shown = None
+        w._axis_auto_busy = False
+        w._easy_dlg = object()
+        w._axis_autoread()
+        self.assertFalse(w._axis_auto_busy)
+        w._easy_dlg = None
+
     def test_two_axis_without_tilt_registration(self):
         """2026-12-08: 傾斜の登録が無い型式を回転分割にしても、製品が傾斜と回転の2つなら赤い帯を出す。"""
         from unittest import mock

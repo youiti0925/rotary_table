@@ -17872,9 +17872,55 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._axis_shown = None
             if getattr(self, "_axis_shown", None) is None:   # まだ機械を読んでいないときの文（駆動装置は機械を読まない）
                 self.lbl_axis_state.setText(self._axis_state_first())
-                self.lbl_axis_caution.setText(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
-                self.lbl_axis_caution.setStyleSheet("color:#b91c1c; background:transparent; border:none;")
+                try:
+                    readable = bool(getattr(self, "_focas_watch_host", "")) and self._axis_read_fn() is not None
+                except Exception:
+                    readable = False
+                if not readable:      # 読めない（機械が見えない・駆動装置）: 目で確かめてもらう（赤）
+                    self.lbl_axis_caution.setText(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
+                    self.lbl_axis_caution.setStyleSheet("color:#b91c1c; background:transparent; border:none;")
+                else:                                       # 機械が見えていて、まだ読んでいない: 赤い警告にしない（2026-12-21 18号機で Z だけ有効なのに赤が出た）
+                    self.lbl_axis_caution.setText("機械を読んで、測らない軸を確かめています…")
+                    self.lbl_axis_caution.setStyleSheet("color:#475569; background:transparent; border:none;")
             QtCore.QTimer.singleShot(0, self._fit_cond_box)
+
+    def _axis_autoread(self):
+        """機械が見えていて、2軸扱いで、取込中でないとき、測らない軸の様子を読んで帯に出す（読むだけ。15秒ごと・読んでいる間は重ねない）。
+        はじめてモード・CARTO 窓が機械を読んでいる間は読まない（同じ機械へ何本もつながない）。2026-12-21 18号機: つないだ直後に赤い警告のまま止まっていた。"""
+        if not hasattr(self, "axis_box") or not self.axis_box.isVisible() or self.is_capturing():
+            return
+        if getattr(self, "_easy_dlg", None) is not None or getattr(self, "_axis_auto_busy", False):
+            return
+        carto = getattr(self, "_carto_run", None)
+        if carto is not None and carto.isVisible():
+            return
+        read = self._axis_read_fn()
+        if read is None or not getattr(self, "_focas_watch_host", ""):      # 機械が見えていないときは読みに行かない
+            return
+        now = time.monotonic()
+        if getattr(self, "_axis_auto_at", 0.0) and now - self._axis_auto_at < 15.0 and getattr(self, "_axis_shown", None) is not None:
+            return
+        self._axis_auto_at = now
+        self._axis_auto_busy = True
+        rd = axis_gate._Reader()
+
+        def got(res):
+            self._axis_auto_busy = False
+            try:
+                if not self.is_capturing():
+                    self._show_axis_state(res)
+            except RuntimeError:             # 窓が閉じたあと
+                pass
+        rd.done.connect(got)
+        self._axis_auto_rd = rd
+
+        def work():
+            try:
+                res = read()
+            except Exception:
+                res = {"state": axis_gate.UNKNOWN, "left": [], "enabled": []}
+            rd.done.emit(res)
+        threading.Thread(target=work, daemon=True).start()
 
     def _axis_state_first(self):
         if self.chosen_kind() == "セミ・駆動装置":
@@ -17897,6 +17943,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return lambda: axis_gate.gate(*axis_gate.read_machine(settings, host))
 
     _axis_shown = None
+    _axis_auto_busy = False
+    _axis_auto_at = 0.0
 
     def _show_axis_state(self, g):
         self._axis_shown = g
@@ -19022,6 +19070,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._refresh_chips()
         self._sync_stall_poller()
+        try:
+            self._axis_autoread()
+        except Exception:
+            pass
         if self.isVisible() and not getattr(self, "_flow_polished", False):
             self._flow_polished = True      # 窓が出る前に付けた「今やる所」の色は効かないので、出たあと1回付け直す
             self._flow_key = None

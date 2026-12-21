@@ -133,7 +133,8 @@ class SharedPanel(QtCore.QObject):
         QtCore.QTimer.singleShot(SS.STABLE_SEC * 1000 + 500, lambda: self.tick(data=True))
 
     def tick(self, data=None):
-        if self._busy:
+        from .settings import background_search_on
+        if self._busy or not background_search_on(self.settings):
             return
         self._n += 1
         if data is None:

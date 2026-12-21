@@ -126,7 +126,10 @@ class GrowthDialog(QtWidgets.QDialog):
         self.state = gather(host)
         self.fill()
         model = self.state["model"]
-        if model:
+        from .settings import background_search_on
+        if model and not background_search_on(host.settings):
+            self._saved = "wait"
+        elif model:
             if threaded:
                 threading.Thread(target=lambda: self._saved_ready.emit(count_saved(host.settings, model, self.search)),
                                  daemon=True).start()

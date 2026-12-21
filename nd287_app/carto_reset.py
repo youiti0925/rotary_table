@@ -21,7 +21,17 @@ class ResetError(RuntimeError):
 
 
 def reset(client, say=lambda text: None):
-    """機械をリセットする。戻り (リセット状態になったか, 一言)。失敗は例外にせず False で返す。"""
+    """機械をリセットする。戻り (リセット状態になったか, 一言)。失敗は例外にせず False で返す。
+    もうリセット状態（運転0・動作0）なら cnc_reset は送らない（2026-12-21 18号機: FOCAS のリセットのあと
+    起動の信号が受け付けられなかった。今朝リセットなしで起動できた時と同じ形にする）。"""
+    try:
+        v = client.call("status")["values"]
+        if v.get("run") == 0 and v.get("motion") == 0:
+            msg = "リセット状態です（運転 0・動作 0）。リセットは送りません"
+            say(msg)
+            return True, msg
+    except Exception:
+        pass
     try:
         r = client.call("reset", {"approved": True})
     except Exception as e:

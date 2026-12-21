@@ -16,7 +16,7 @@ class FakeClient:
         if name == "position":
             return {"value": {"B": self.pos}}
         if name == "status":
-            return {"values": {"run": 0, "motion": 0}}
+            return {"values": {"run": 3 if self.running else 0, "motion": 1 if self.running else 0}}
         raise AssertionError(name)
 
 
@@ -34,6 +34,13 @@ def patch_ops(test, client, started):
 
 
 class T(unittest.TestCase):
+    def test_already_reset_does_not_send_cnc_reset(self):
+        c, said = FakeClient(pos=0.0), []
+        ok, msg = carto_reset.reset(c, said.append)
+        self.assertTrue(ok)
+        self.assertNotIn("reset", c.calls)
+        self.assertIn("リセットは送りません", msg)
+
     def test_zero_program_is_absolute_slow_move(self):
         lines = carto_reset.zero_lines(7930, "B")
         self.assertIn("G90", lines)
@@ -47,10 +54,11 @@ class T(unittest.TestCase):
 
     def test_not_zero_resets_returns_and_resends_measure(self):
         c, sent, started, measured = FakeClient(pos=-40.0), [], [], []
+        c.running = True
         patch_ops(self, c, started)
         self.assertTrue(carto_reset.ensure_zero(c, "B", 7930, lambda t: None,
                                                 lambda d: (sent.append(d) or True, ""), lambda: (measured.append(1) or True, "")))
-        self.assertEqual(c.calls[0] if c.calls[0] != "position" else c.calls[1], "reset")
+        self.assertIn("reset", c.calls)
         self.assertEqual((len(sent), len(started), len(measured)), (1, 1, 1))
         self.assertIn(b"G01B0.", sent[0])
 
@@ -64,6 +72,7 @@ class T(unittest.TestCase):
 
     def test_recover_reports_failure_without_raising(self):
         c = FakeClient(pos=10.0, reset_ok=False)
+        c.running = True
         ok, why = carto_reset.recover(c, "B", 7930, lambda t: None, lambda d: (True, ""), lambda: (True, ""))
         self.assertFalse(ok)
         self.assertIn("リセット", why)

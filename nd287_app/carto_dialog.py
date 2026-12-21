@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from . import sent_cleanup_ui, sent_programs
+from . import carto_reset
 from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
 
 
@@ -359,12 +360,21 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_stop = QtWidgets.QPushButton("中止")
         self.b_stop.setEnabled(False)
         self.b_export = QtWidgets.QPushButton("③ 書き出して取り込む")
+        self.b_reset = QtWidgets.QPushButton("リセット（機械を止める）")
+        self.b_reset.setToolTip("機械をリセットして止めます（動いている途中でも押せます）。0°へ戻すのは下の「やり直し」のボタンです")
+        self.b_retry_step = QtWidgets.QPushButton("やり直し: 失敗した段だけ")
+        self.b_retry_all = QtWidgets.QPushButton("やり直し: 最初から")
+        for b in (self.b_retry_step, self.b_retry_all):
+            b.setToolTip("リセット → 0°へ戻す → 測定プログラムを送り直し → 光合わせ → 測り直し、までアプリがします")
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(70)
         row = QtWidgets.QHBoxLayout()
-        for b in (self.b_send, self.b_start, self.b_stop):
+        for b in (self.b_send, self.b_start, self.b_stop, self.b_reset):
             row.addWidget(b)
+        row_retry = QtWidgets.QHBoxLayout()
+        row_retry.addWidget(self.b_retry_step)
+        row_retry.addWidget(self.b_retry_all)
         row2 = QtWidgets.QHBoxLayout()
         row2.addWidget(self.b_export)
         self.b_pick = QtWidgets.QPushButton("CARTOの一覧から選んで取り込む")
@@ -384,11 +394,15 @@ class CartoRunDialog(QtWidgets.QDialog):
         box.addWidget(self.lbl_hands_off)
         box.addLayout(self._two_columns(form))
         box.addLayout(row)
+        box.addLayout(row_retry)
         box.addLayout(row2)
         box.addWidget(self.log)
         self.b_send.clicked.connect(self.send)
         self.b_start.clicked.connect(self.start)
         self.b_stop.clicked.connect(self._stop.set)
+        self.b_reset.clicked.connect(self.reset_now)
+        self.b_retry_step.clicked.connect(lambda: self.start(retry="step"))
+        self.b_retry_all.clicked.connect(lambda: self.start(retry="all"))
         self.b_export.clicked.connect(self.export)
         self.b_pick.clicked.connect(self.export_pick)
         self.pick_titles.connect(self._on_pick)
@@ -567,6 +581,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_check.setEnabled(not on)
         self.c_from.setEnabled(not on)
         self.b_stop.setEnabled(on)
+        self.b_retry_step.setEnabled(not on)
+        self.b_retry_all.setEnabled(not on)
         if not on:
             self.lbl_hands_off.hide()
 
@@ -659,6 +675,62 @@ class CartoRunDialog(QtWidgets.QDialog):
 
         self._run(work)
 
+    def _send_data(self, client, data, nums, number):
+        """控えを取って1本送る（①と同じ手順。確認の窓は出さない: このアプリが前に送った番号は自動で入れ替え、他は人に聞く）。戻り (成功か, 一言)。"""
+        ident = client.call("identify")
+        self.said.emit("機械の控えを取っています")
+        root = focas_backup.resolve_root({"focas_backup_dir": self.settings.get("focas_backup_dir", "")})
+        res = focas_backup.take_backup(client, root, self.settings, purpose="書込前",
+                                       host=self.settings.get("focas_host"), only_programs=set(nums))
+        common = dict(folder=self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER,
+                      cnc_id=ident.get("cnc_id"), backup_info=focas_backup.load_info(Path(res.folder)),
+                      allowed=focas_ops.DEFAULT_ALLOWED_ALARMS)
+        plan = focas_ops.check_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB, **common)
+        if plan.get("reasons"):
+            return False, " / ".join(str(r) for r in plan["reasons"])
+        overwrite = False
+        if plan.get("overwrite_needed"):
+            existing = [p["number"] for p in plan["programs"] if p["exists"]]
+            overwrite = bool(existing) and all(sent_programs.is_ours(self.settings, common["cnc_id"], common["folder"], n) for n in existing)
+            if not overwrite:
+                overwrite = self._confirm(f"機械にはもう O{number} があります（このアプリが送ったものではありません）。入れ替えますか？")
+            if not overwrite:
+                return False, "送るのをやめました"
+        result = focas_ops.run_program_send(client, data, carto_nc.fanuc.DEFAULT_EOB,
+                                            approved=True, overwrite=overwrite, **common)
+        sent_programs.record(self.settings, result, cnc_id=ident.get("cnc_id"), folder=common["folder"],
+                             machine=self.e_machine.text(), host=self.settings.get("focas_host"),
+                             port=int(self.settings.get("focas_port", 8193) or 8193))
+        msg = send_message(result, number)
+        return bool(result.get("ok")), msg
+
+    def reset_now(self):
+        """リセットボタン。測定の最中でも押せる（別につないで機械をリセットする。止めるだけで、0°へは戻さない）。"""
+        def run():
+            try:
+                client = self._connect()
+                try:
+                    carto_reset.reset(client, self.said.emit)
+                finally:
+                    client.close()
+            except Exception as e:
+                self.said.emit(f"★リセットできませんでした: {e}")
+        self.said.emit("機械をリセットします")
+        threading.Thread(target=run, daemon=True).start()
+
+    def _xr20_to_zero(self, capture, say):
+        """やり直しのとき: XR20 を CARTO のジョグで 0° へ寄せる（そのあと 0° でリファレンスが取れる）。部品が無ければ手で。"""
+        if hasattr(capture, "recover_home"):
+            capture.recover_home(say)
+        jog = capture.align_jog(dump_path="CARTOジョグの部品.txt")
+        if jog is None:
+            say("★ジョグの部品が見つかりません。CARTO のジョグで XR20 を 0° の光に合わせてください")
+            return
+        from . import xr_jog
+        done, err, sec = xr_jog.follow(jog, 0.0, say=say, stop_requested=self._stop.is_set,
+                                       max_seconds=float(self.settings.get("carto_jog_wait") or 300.0))
+        say(f"XR20 を 0° へ {sec:.0f} 秒で寄せました（差 {err:+.2f}°）" if done else "XR20 を 0° へ寄せきれませんでした。手でジョグを合わせてください")
+
     def check_pc(self):
         """新しいPC・違う画面で最初に押す。条件を入れて読み戻すだけ（測定は始めない・機械も XR20 も要らない）。"""
         c = self.sections()[0]
@@ -731,7 +803,10 @@ class CartoRunDialog(QtWidgets.QDialog):
 
         self._run(work, hands_off=True)
 
-    def start(self):
+    def start(self, checked=False, retry=None):
+        """retry: None=通常 / "step"=失敗した段だけ / "all"=最初から（リセット・0°戻し・光合わせまでアプリが通す）。"""
+        if retry == "all":
+            self.c_from.setCurrentIndex(0)
         if self.x_read.isChecked():
             return self.start_read()
         if not self._conditions_ok():
@@ -744,7 +819,11 @@ class CartoRunDialog(QtWidgets.QDialog):
             return
         settle = self.s_settle.value()
         self.remember()
-        if self._tilt():
+        if self._tilt() and retry:
+            if not self._confirm("やり直します。アプリが 機械をリセット → 0° へ戻す → プログラムを送り直す → XR20 を 0° の光に寄せる "
+                                 "→ 0° でリファレンス → 測定、まで進めます。\n（レーザー本体が 0° の位置に合ったままであること）\nよいですか？"):
+                return
+        elif self._tilt():
             angle = f"{sections[0].first:g}"
             if not self._confirm(f"機械は 0° にいて、レーザーを 0° で合わせ終わりましたか？\n\n"
                                  f"まだなら「いいえ」を押して、先に機械で O{self.numbers()[0]} を呼び出して起動し（0° へ行きます）、"
@@ -759,10 +838,15 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.said.emit("傾斜は、アプリが機械を起動する設定（起動のチェック）で使います")
             return
         self.said.emit("始めます。" + ("機械の起動はアプリがします" if launch_on else "機械の起動は、合図が出てから押してください"))
+        axis0 = self.e_axis.text().strip().upper()[:1]
+        measure_data = self.program()[0] if second else None          # 0° 戻しで上書きされたとき送り直す測定プログラム（画面の値はここで読む）
+        nums0 = self.numbers()
 
         def work():
             client = self._connect()              # 読むだけ
             saved = []
+            send0 = lambda data: self._send_data(client, data, {number}, number)
+            send_measure = lambda: self._send_data(client, measure_data, set(nums0), number)
 
             def say(text):
                 self.said.emit(text)
@@ -775,6 +859,13 @@ class CartoRunDialog(QtWidgets.QDialog):
                 if second:
                     cap0 = self._capture(settle)
                     try:
+                        if retry:           # リセット → 0° 戻し → 送り直し → XR20 を 0° の光へ（失敗が起きた直後の状態から）
+                            ok, why = carto_reset.recover(client, axis0, number, say, send0, send_measure)
+                            if not ok:
+                                raise carto_run.CartoError("machine", why)
+                            self._xr20_to_zero(cap0, say)
+                        else:               # 0° でなければ、リセット → 0° 戻し → 測定プログラムの送り直し
+                            carto_reset.ensure_zero(client, axis0, number, say, send0, send_measure)
                         align_single(client, cap0, number, sections[0].first, say,
                                        axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt",
                                        jog_wait=float(self.settings.get("carto_jog_wait") or 300.0))
@@ -785,6 +876,9 @@ class CartoRunDialog(QtWidgets.QDialog):
                                    launch=(None if second else launcher(client, number, paused)) if launch_on else None,
                                    guard=bool(second))
             except Exception as exc:
+                if second:                # 途中で止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
+                    self.said.emit("止まったので、機械をリセットして 0° へ戻します")
+                    carto_reset.recover(client, axis0, number, say, send0, send_measure)
                 if getattr(exc, "kind", "") in ("data_loss", "failed", "short_program", "points"):
                     nxt = next_margin(self.s_margin.value())          # 点が欠けたかもしれない: 余裕を 2.0 → 2.5 → 3.0 の順に戻す（①で送り直すと効く）
                     if nxt is not None:
@@ -792,8 +886,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                         self.said.emit(f"測定点の余裕を {nxt:g} 秒に戻しました。①で送り直してから測り直してください")
                 order = [i for i, _ in self.kinds() if i >= first]
                 self.resume_at.emit(order[min(len(saved), len(order) - 1)])
-                self.said.emit("原因を直してから②を押すと、失敗した所から測り直します"
-                               "（機械が動いたあとなら、先に機械をリセットして①で送り直してください）")
+                self.said.emit("原因を直してから「やり直し: 失敗した段だけ」か「やり直し: 最初から」を押してください"
+                               "（リセット・0° 戻し・光合わせ・測り直しまでアプリがします）")
                 raise
             finally:
                 client.close()

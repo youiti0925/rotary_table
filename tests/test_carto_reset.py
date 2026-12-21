@@ -1,0 +1,65 @@
+"""リセットと 0° 戻し（carto_reset）。"""
+import unittest
+
+from nd287_app import carto_reset
+
+
+class FakeClient:
+    def __init__(self, pos=45.0, reset_ok=True):
+        self.pos, self.reset_ok, self.calls, self.running = pos, reset_ok, [], False
+
+    def call(self, name, args=None):
+        self.calls.append(name)
+        if name == "reset":
+            self.running = False
+            return {"before": {"run": 3, "motion": 1}, "after": {"run": 0, "motion": 0}, "reset_done": self.reset_ok}
+        if name == "position":
+            return {"value": {"B": self.pos}}
+        if name == "status":
+            return {"values": {"run": 0, "motion": 0}}
+        raise AssertionError(name)
+
+
+def patch_ops(test, client, started):
+    from nd287_app import experiment_ops as E
+    old = (E.select_program, E.cycle_start)
+    E.select_program = lambda c, n: (True, "ok")
+
+    def start(c):
+        started.append(1)
+        c.pos = 0.0
+        return True, "ok"
+    E.cycle_start = start
+    test.addCleanup(lambda: (setattr(E, "select_program", old[0]), setattr(E, "cycle_start", old[1])))
+
+
+class T(unittest.TestCase):
+    def test_zero_program_is_absolute_slow_move(self):
+        lines = carto_reset.zero_lines(7930, "B")
+        self.assertIn("G90", lines)
+        self.assertIn("G01B0.F1000.", lines)
+        self.assertNotIn("G00B0.", lines)
+
+    def test_already_zero_does_nothing(self):
+        c, said = FakeClient(pos=0.01), []
+        self.assertFalse(carto_reset.ensure_zero(c, "B", 7930, said.append, lambda d: (True, ""), lambda: (True, "")))
+        self.assertNotIn("reset", c.calls)
+
+    def test_not_zero_resets_returns_and_resends_measure(self):
+        c, sent, started, measured = FakeClient(pos=-40.0), [], [], []
+        patch_ops(self, c, started)
+        self.assertTrue(carto_reset.ensure_zero(c, "B", 7930, lambda t: None,
+                                                lambda d: (sent.append(d) or True, ""), lambda: (measured.append(1) or True, "")))
+        self.assertEqual(c.calls[0] if c.calls[0] != "position" else c.calls[1], "reset")
+        self.assertEqual((len(sent), len(started), len(measured)), (1, 1, 1))
+        self.assertIn(b"G01B0.", sent[0])
+
+    def test_recover_reports_failure_without_raising(self):
+        c = FakeClient(pos=10.0, reset_ok=False)
+        ok, why = carto_reset.recover(c, "B", 7930, lambda t: None, lambda d: (True, ""), lambda: (True, ""))
+        self.assertFalse(ok)
+        self.assertIn("リセット", why)
+
+
+if __name__ == "__main__":
+    unittest.main()

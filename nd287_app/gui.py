@@ -15417,7 +15417,9 @@ class MainWindow(QtWidgets.QMainWindow):
         groups_grid.addWidget(self.repeat_group, 2, 0, _tl)
         groups_grid.addWidget(self.order_group, 3, 0, _tl)
         groups_grid.setColumnStretch(1, 1)
-        cond_v.addLayout(groups_grid)
+        groups_grid.addItem(QtWidgets.QSpacerItem(0, 0, QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Expanding), 4, 0)
+        groups_grid.setRowStretch(4, 1)           # 余った高さは下へ（行の間に隙間を作らない）
+        cond_v.addLayout(groups_grid, 1)
 
         # 主点評価・バックラッシ補正（分割系のみ）。補正適用は行の右に小さく
         self.eval_group = QtWidgets.QWidget()
@@ -15435,6 +15437,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         cond_v.addWidget(self.box_ranges)  # 評価範囲（傾斜のみ）は全幅
         cond_v.addLayout(comment_row)       # コメントは最後（任意の欄）
+        cond_v.addStretch(0)
         # 2軸テーブルの安全（2026-12-05 利用者: 傾斜と回転を取り違えて動かすとケガになる）
         # 測らない軸が有効のままなら取込開始で止める（axis_gate）。やむを得ないときはチェックで通す
         self.axis_box = QtWidgets.QFrame()

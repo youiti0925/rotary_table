@@ -15377,6 +15377,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.order_list.setWrapping(True)
         self.order_list.setResizeMode(QtWidgets.QListView.Fixed)
         self.order_list.setSpacing(0)
+        self.order_list.setStyleSheet("QListWidget{background:transparent; border:none;}")      # 他の行と同じ地（灰色の箱をやめる）
         og.addWidget(self.order_list, 0, 1, 3, 2)
         b_up = QtWidgets.QToolButton(); b_up.setText("↑")
         b_up.setToolTip("選んだ系列を前へ動かします（先に測ります）")

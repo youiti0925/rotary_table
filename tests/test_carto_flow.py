@@ -884,3 +884,16 @@ class TestArmedBeforeMotion(unittest.TestCase):
         POS[0] = -40.05
         w._check_first(-40.0)
         self.assertIn("合っています", said[-1])
+
+
+class TestIsOurs(unittest.TestCase):
+    def test_only_recorded_numbers_are_ours(self):
+        import tempfile
+        from pathlib import Path
+        from nd287_app import sent_programs as SP
+        with tempfile.TemporaryDirectory() as d:
+            st = {"focas_backup_dir": d}
+            SP.record(st, {"items": [{"number": 7920, "written": True, "match": True}]}, cnc_id="ID1", folder="//CNC_MEM/USER/PATH1/")
+            self.assertTrue(SP.is_ours(st, "ID1", "//CNC_MEM/USER/PATH1/", 7920))
+            self.assertFalse(SP.is_ours(st, "ID1", "//CNC_MEM/USER/PATH1/", 7921))      # 送っていない番号
+            self.assertFalse(SP.is_ours(st, "ID2", "//CNC_MEM/USER/PATH1/", 7920))      # 別の機械

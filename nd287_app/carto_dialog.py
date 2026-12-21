@@ -584,7 +584,14 @@ class CartoRunDialog(QtWidgets.QDialog):
                     return
                 overwrite = False
                 if plan.get("overwrite_needed") and not plan.get("reasons"):
-                    overwrite = self._confirm(f"機械にはもう O{number} があります。入れ替えますか？")
+                    existing = [p["number"] for p in plan["programs"] if p["exists"]]
+                    ident_id = common["cnc_id"]
+                    if existing and all(sent_programs.is_ours(self.settings, ident_id, common["folder"], n) for n in existing):
+                        overwrite = True                 # このアプリが前に送ったものだけは、確認なしで入れ替える（控えは上で取り済み。2026-12-21 ゆうさん）
+                        self.said.emit("機械にある " + "・".join(f"O{n}" for n in existing)
+                                       + " は、このアプリが前に送ったものなので、控えを取ったうえで自動で入れ替えます")
+                    else:
+                        overwrite = self._confirm(f"機械にはもう O{number} があります（このアプリが送ったものではありません）。入れ替えますか？")
                     if not overwrite:
                         self.said.emit("送るのをやめました")
                         return

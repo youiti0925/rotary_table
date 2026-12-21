@@ -19,8 +19,8 @@ TAP_STEP = 0.5            # 1回押したときの角度[°]
 HOLD_MAX = 3.0            # 長押しの上限[秒]（これ以上の動きは未測定）
 HOLD_MIN = 0.8
 K_START = 13.84 / 3.0 ** 2   # 動いた量[°] ≒ k × 秒²（2026-12-21 実測: 3秒で 13.84°）
-MARGIN = 2.0              # 目標の手前で止めるつもりの余裕[°]（実測の行き過ぎが約 2°）
-FINE_BAND = 3.0           # この角度以内は 0.5° ずつ
+MARGIN = 5.0              # 目標の手前で止めるつもりの余裕[°]（惰性は 6〜9°・実測の行き過ぎ約 2°。2026-12-21 光が通る所を行き過ぎたので広げた）
+FINE_BAND = 6.0           # この角度以内は長押しせず 0.5° ずつ
 TOLERANCE = 0.5
 OK_WAIT = 3.0             # 着いてから信号が戻るのを待つ秒数
 
@@ -127,5 +127,7 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
             for _ in range(n):
                 jog.tap(direction)
                 sleep(0.25)
+                if jog.ok():                                  # 1回ごとに光を見る
+                    break
             sleep(0.4)
     return False, last_err, clock() - t0

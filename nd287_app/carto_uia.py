@@ -349,7 +349,7 @@ def click_at(x, y):
     u.mouse_event(0x0004, 0, 0, 0, 0)
 
 
-def press_hold(x, y, seconds):
+def press_hold(x, y, seconds, until=None):
     """画面の (x, y) を seconds 秒だけ押し続けて離す（XR20 のジョグの長押し）。click_at と同じ近づき方。"""
     u = ctypes.windll.user32
     if not u.SetCursorPos(x - 40, y - 40):
@@ -363,7 +363,15 @@ def press_hold(x, y, seconds):
         time.sleep(0.08)
     u.mouse_event(0x0002, 0, 0, 0, 0)
     try:
-        time.sleep(max(0.0, float(seconds)))
+        end = time.monotonic() + max(0.0, float(seconds))
+        while time.monotonic() < end:
+            if until is not None:
+                try:
+                    if until():                    # 条件が満たされたら、すぐ離す（光が戻ったら止める）
+                        break
+                except Exception:
+                    pass
+            time.sleep(min(0.1, max(0.0, end - time.monotonic())))
     finally:
         u.mouse_event(0x0004, 0, 0, 0, 0)          # 何があっても離す
 

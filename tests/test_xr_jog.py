@@ -89,7 +89,7 @@ class TestFollow(unittest.TestCase):
     def test_counter_reversed_against_machine_flips_target(self):
         """カウンターが機械の角度と逆向き: 目標（機械 -40°）へ寄せても信号が戻らない → 目標の符号を反転して寄せ直す。"""
         p = Plant(0.0, machine=-40.0, flip_counter=True)       # 信号が戻るのは、カウンターが +40° のとき
-        ok, err, sec = run(p, -40.0)
+        ok, err, sec = run(p, -40.0, max_seconds=120)
         self.assertTrue(ok, (err, sec))
         self.assertGreater(p.read(), 30)
 
@@ -152,3 +152,21 @@ def test_follow_relative_to_base_and_flip_to_other_side():
     jog = _WrapJog(360.0, 320.0)
     done, err, sec = xr_jog.follow(jog, 40.0, base=360.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0], max_seconds=300)
     assert done and abs(jog.pos - 320.0) <= 1.0
+
+
+class TestHoldReleasesAtLight(unittest.TestCase):
+    def test_long_hold_stops_at_light_and_no_overshoot(self):
+        class P:
+            def __init__(s): s.c, s.holds = 0.0, 0
+            def read(s): return s.c
+            def ok(s): return abs(s.c - (-33.0)) < 1.0
+            def tap(s, sign): s.c += sign * 0.5
+            def hold(s, sign, sec):                      # press_hold の until と同じ: 光が戻ったら離す
+                dist = 1.5 * sec * sec
+                while dist > 0 and not s.ok():
+                    step = min(0.2, dist); s.c += sign * step; dist -= step
+                s.holds += 1
+        p, t = P(), [0.0]
+        ok, err, sec = J.follow(p, -40.0, sleep=lambda x: t.__setitem__(0, t[0] + x), clock=lambda: t[0], max_seconds=120)
+        self.assertTrue(ok)
+        self.assertLess(abs(p.c + 33.0), 1.0)

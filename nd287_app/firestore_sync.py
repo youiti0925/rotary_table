@@ -202,21 +202,67 @@ class FirestoreSync:
         return payload.get("collectionIds", [])
 
     def list_documents(self, collection: str = None, timeout: float = 20.0, where=None):
-        """コレクション内の全ドキュメントを [(doc_id, fields_dict), …] で返す。
-        where は社内サーバー（pb_sync）と同じ口にするための引数で、ここでは使わない（呼ぶ側で絞る）。"""
+        """コレクション内のドキュメントを [(doc_id, fields_dict), …] で返す。
+        where={欄: 値} は社内サーバー（pb_sync）と同じ口。Firebase では runQuery の等しい条件で絞る（読めなければ全部読んで手元で絞る）。
+        2026-12-21 点検: 前は先頭300件しか読まず where も使わなかったので、指令が300件を超えると新しい指令を見落とした。"""
         if not self.configured():
             return []
         self._ensure_token()
-        url = self._collection_url(collection) + "?pageSize=300"
-        request = urllib.request.Request(
-            url, headers={"Authorization": f"Bearer {self._id_token}"})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8") or "{}")
-        out = []
-        for doc in payload.get("documents", []):
-            doc_id = doc["name"].rsplit("/", 1)[1]
-            out.append((doc_id, from_firestore_fields(doc.get("fields", {}))))
+        where = {k: v for k, v in (where or {}).items() if v not in (None, "")}
+        if where:
+            try:
+                return self._run_query(collection, where, timeout)
+            except Exception:
+                pass
+        out, token = [], ""
+        for _ in range(30):                              # 300件×30頁まで
+            url = self._collection_url(collection) + "?pageSize=300" + (f"&pageToken={urllib.parse.quote(token)}" if token else "")
+            request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._id_token}"})
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8") or "{}")
+            for doc in payload.get("documents", []):
+                fields = from_firestore_fields(doc.get("fields", {}))
+                if all(str(fields.get(k)) == str(v) for k, v in where.items()):
+                    out.append((doc["name"].rsplit("/", 1)[1], fields))
+            token = payload.get("nextPageToken") or ""
+            if not token:
+                break
         return out
+
+    def _run_query(self, collection, where, timeout):
+        col = collection or self.collection
+        filters = [{"fieldFilter": {"field": {"fieldPath": k}, "op": "EQUAL",
+                                    "value": to_firestore_fields({"v": v})["v"]}} for k, v in where.items()]
+        where_q = filters[0] if len(filters) == 1 else {"compositeFilter": {"op": "AND", "filters": filters}}
+        body = json.dumps({"structuredQuery": {"from": [{"collectionId": col}], "where": where_q, "limit": 1000}}).encode("utf-8")
+        request = urllib.request.Request(
+            self._data_document_url() + ":runQuery", data=body, method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._id_token}"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            rows = json.loads(response.read().decode("utf-8") or "[]")
+        out = []
+        for r in rows or []:
+            doc = r.get("document")
+            if doc:
+                out.append((doc["name"].rsplit("/", 1)[1], from_firestore_fields(doc.get("fields", {}))))
+        return out
+
+    def get_document(self, doc_id: str, collection: str = None, timeout: float = 20.0):
+        """1件読む。無ければ None。社内サーバー（pb_sync）と同じ口（製品検査の今の作業・不良内容の一覧を読む窓が使う）。
+        2026-12-21 点検: Firebase の時はこれが無く、小さな窓に製品検査の今の作業も不良内容の一覧も出なかった。"""
+        if not self.configured():
+            return None
+        self._ensure_token()
+        request = urllib.request.Request(self._document_url(doc_id, collection),
+                                         headers={"Authorization": f"Bearer {self._id_token}"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                doc = json.loads(response.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        return from_firestore_fields(doc.get("fields", {}))
 
     def update_fields(self, doc_id: str, fields: dict, collection: str = None,
                       timeout: float = 20.0):

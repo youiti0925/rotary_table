@@ -23,8 +23,29 @@ class MachineWatch:
         self.client, self.clock, self.sleep = client, clock, sleep
         self.stall, self.say = stall, say        # stall: 「運転中なのに動かない」の理由を返す関数 () -> 文（無ければ ""）。say: 画面に出す
 
+    axis = ""                       # 傾斜・回転の軸の文字。あれば最初の測定点で機械の位置を読んで確かめる
+    first_tolerance = 0.3           # 最初の測定点で、機械の位置と CARTO の最初のターゲットの差がこれより大きければ知らせる[°]
+
+    def in_dwell(self):
+        """機械が運転中でドウェル（G04）の最中か。(運転中か, ドウェルか)。読めなければ (None, None)。"""
+        try:
+            s = self.client.call("status").get("text", {})
+        except Exception:
+            return None, None
+        running = s.get("run") == "運転中"
+        return running, running and s.get("motion") in ("ドウェル", "ドゥエル")
+
+    def machine_position(self):
+        if not self.axis:
+            return None
+        try:
+            v = (self.client.call("position", {"axis": self.axis, "kind": "absolute"}) or {}).get("value", {}).get(self.axis)
+            return None if v is None else float(v)
+        except Exception:
+            return None
+
     def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
-             on_points=None):
+             on_points=None, first=None):
         """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
         began = self.clock()
         dwell_from, ran = None, False
@@ -70,6 +91,8 @@ class MachineWatch:
                         dwell_from = dwell_from if dwell_from is not None else now
                         if on_points and not counted and now - dwell_from >= POINT_DWELL:
                             points, counted = points + 1, True
+                            if points == 1 and first is not None:
+                                self._check_first(first)
                             if points == CHECK_AFTER:
                                 on_points()
                         if now - dwell_from >= LONG_STOP:
@@ -83,6 +106,18 @@ class MachineWatch:
             self.sleep(0.5)
 
 
+    def _check_first(self, first):
+        """最初の測定点の停止で、機械の位置が CARTO の最初のターゲットと合っているかを見る（0.5° ずれたまま始まった件。2026-12-21 RT-283,F）。"""
+        pos = self.machine_position()
+        if pos is None or self.say is None:
+            return
+        if abs(pos - float(first)) > self.first_tolerance:
+            self.say(f"★最初の測定点で、機械は {pos:g}° です（CARTO の最初のターゲットは {first:g}°）。"
+                     f"{abs(pos - float(first)):.2f}° ずれています。CARTO の最初の点を確かめてください")
+        else:
+            self.say(f"最初の測定点: 機械 {pos:g}°（ターゲット {first:g}°）で合っています")
+
+
 def _trouble(s):
     """止めるべき状態を言葉で返す。無ければ ""。「電池低下」は警告なので止めない。"""
     bad = [v for v, ok in ((s.get("alarm"), ("なし", "電池低下")), (s.get("emergency"), ("なし",)))
@@ -91,7 +126,7 @@ def _trouble(s):
 
 
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
-            launch=None):
+            launch=None, guard=False):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
@@ -107,6 +142,8 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             say("XR20 の電池が少なくなっています。途中で切れると測り直しです")
         empty = _table(capture)                          # 値が入る前の CARTO の表
         capture.release()
+        if guard:
+            _guard_armed_before_motion(watch, title, say)
         if t_done is not None:                           # 前の区切りが終わってから、次の準備ができるまで（切り替えの待ち 150 秒を詰める材料）
             say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
         try:
@@ -135,6 +172,21 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
     return saved
 
 
+def _guard_armed_before_motion(watch, title, say):
+    """CARTO が「オーバーランを待っています」になった時点で、機械はまだ待ちのドウェルの中にいること。
+    すでに動き出していたら、最初の点を CARTO が取りそこなう（ウォーム往路の最初の6点が 0.5° ずれた件）ので、測り直しにする。
+    機械がまだ起動前（リセット）なら何もしない（人／アプリが CARTO の準備のあとに起動する）。"""
+    check = getattr(watch, "in_dwell", None)
+    if check is None:
+        return
+    running, dwell = check()
+    if running and not dwell:
+        raise CartoError("late", f"{title}: CARTO の準備が間に合わず、機械が先に動き出しました。"
+                                 "測り直してください（切り替えの待ちを長くすると間に合います）")
+    if running:
+        say(f"{title}: CARTO が測定待ちになりました（機械はまだ待っています）")
+
+
 def _table(capture):
     try:
         return capture.table()
@@ -158,6 +210,7 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
         if empty and _table(capture) == empty:
             say(f"★{title}: CARTO の表に点が入っていないようです。公差（今 {c.tolerance:g}°）とレーザーを CARTO の画面で確かめてください")
 
-    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0, on_points=on_points)
+    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0, on_points=on_points,
+                     first=(c.first if c is not None and c.sequence != "pendulum" else None))
     capture.wait_state(DONE_TEXT, timeout=30)            # 点が取れていなければここで失敗が分かる
     return got

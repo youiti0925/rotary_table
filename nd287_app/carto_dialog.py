@@ -631,7 +631,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         except Exception:
             names = []
         axis = self.e_axis.text().strip().upper()
-        return carto_flow.MachineWatch(client, stall=lambda: stall_check.explain(client, names, axis), say=say)
+        watch = carto_flow.MachineWatch(client, stall=lambda: stall_check.explain(client, names, axis), say=say)
+        watch.axis = axis[:1]
+        return watch
 
     def _capture(self, settle):
         capture = carto_run.Capture()
@@ -722,7 +724,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                         cap0.release()
                 carto_flow.run_all(self._capture(settle), self._watch(client, say), sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
-                                   launch=(None if second else launcher(client, number, paused)) if launch_on else None)
+                                   launch=(None if second else launcher(client, number, paused)) if launch_on else None,
+                                   guard=bool(second))
             except Exception as exc:
                 if getattr(exc, "kind", "") in ("data_loss", "failed", "short_program", "points"):
                     nxt = next_margin(self.s_margin.value())          # 点が欠けたかもしれない: 余裕を 2.0 → 2.5 → 3.0 の順に戻す（①で送り直すと効く）

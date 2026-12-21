@@ -1,0 +1,341 @@
+# -*- coding: utf-8 -*-
+"""2026-12-21 に18号機で出た不具合を、偽の機械の通し（tests/test_carto_whole.py の World）で1件ずつ起こす。
+各件: 「直す前の動き」に戻すと落ちる（再現した）→ 直した版では通る。直す前に戻すのは、その直しだけを元の動きにする差し替え。"""
+import contextlib
+import subprocess
+import types
+import unittest
+from unittest import mock
+
+from nd287_app import carto_dialog as D, carto_flow as F, carto_reset, carto_run as R, experiment_ops as E, focas_client, xr_jog
+from tests.test_carto_whole import Base, Err, FakeCap, FakeClient, World, wrap
+
+
+class Scenario(Base):
+    def run_case(self, world, broken=None, setup=None, **kw):
+        d = self.make(world)
+        if setup:
+            setup(d, world)
+        ctx = broken() if broken else contextlib.nullcontext()
+        with ctx:
+            err = self.start(d, world, **kw)
+        return d, err
+
+    def complete(self, d, w):
+        return w.saved == d.titles()
+
+
+# ---- 1 起動の待ち5秒で切れる ----------------------------------------------------------------
+class TimeoutClient(FakeClient):
+    """本物のクライアントと同じに、命令の所要時間が打ち切り（DEFAULT_TIMEOUTS）を超えたら時間切れにする。"""
+    def call(self, cmd, args=None, **kw):
+        w = self.w
+        r = w.call(cmd, args)
+        if cmd == "cycle_start":
+            hold = float((args or {}).get("hold", 0.5))
+            took = hold + (0.3 if r.get("started") else 5.0)         # ヘルパーは動き出さなければ最大5秒見る
+            limit = focas_client.DEFAULT_TIMEOUTS.get(cmd, focas_client.DEFAULT_TIMEOUTS["default"])
+            if took > limit:
+                raise Err("timeout", f"{cmd} が {limit} 秒で切れました")
+        return r
+
+
+class T1StartTimeout(Scenario):
+    def go(self, broken):
+        w = World()
+        w.st_refused = 1                                      # 1回目は受け付けられない（5秒待つ）
+        d = self.make(w)
+        d._connect = lambda: TimeoutClient(w)
+        ctx = mock.patch.dict(focas_client.DEFAULT_TIMEOUTS, {"cycle_start": 5}) if broken else contextlib.nullcontext()
+        with ctx:
+            self.start(d, w)
+        return d, w
+
+    def test_before_fix_times_out(self):
+        d, w = self.go(True)
+        self.assertFalse(self.complete(d, w))
+
+    def test_after_fix_goes_through(self):
+        d, w = self.go(False)
+        self.assertTrue(self.complete(d, w), d.said_log[-4:])
+
+
+# ---- 2 シングルブロック等が入ったまま起動 -------------------------------------------------
+class T2SingleBlock(Scenario):
+    def go(self, broken):
+        w = World()
+        w.sbk = True
+        orig = World.call
+
+        def call(cmd, args=None, **kw):
+            if cmd == "cycle_start" and w.sbk:
+                w.started_with_sbk = True
+            return orig(w, cmd, args, **kw)
+        w.call = call
+        w.started_with_sbk = False
+        ctx = mock.patch.object(E, "run_flags", lambda client: ([], False, {})) if broken else contextlib.nullcontext()
+        d = self.make(w)
+        with ctx:
+            err = self.start(d, w)
+        return d, w, err
+
+    def test_before_fix_starts_in_single_block(self):
+        d, w, err = self.go(True)
+        self.assertTrue(w.started_with_sbk)
+
+    def test_after_fix_does_not_start_and_says_why(self):
+        d, w, err = self.go(False)
+        self.assertFalse(w.started_with_sbk)
+        self.assertIn("シングルブロック", str(err))
+
+
+# ---- 3 普通に始める時のリセット（と準備の止まりでのリセット） -------------------------------
+class T3NoResetOnNormalStart(Scenario):
+    def test_before_fix_reset_and_moved_machine(self):
+        w = World()
+        w.pos0 = -40.0
+        d = self.make(w)
+
+        def old_require_zero(client, axis, say):
+            carto_reset.ensure_zero(client, axis, 7920, say, lambda data: (w.sent.__setitem__(7920, data) or True, "ok"), lambda: (True, "ok"))
+        def old_reset(client, say=lambda t: None):                  # 直す前: リセット状態でも必ず cnc_reset を送っていた
+            client.call("reset", {"approved": True})
+            return True, "リセットしました"
+        with mock.patch.object(carto_reset, "require_zero", old_require_zero), mock.patch.object(carto_reset, "reset", old_reset):
+            self.start(d, w)
+        self.assertIn("reset", w.calls)
+
+    def test_after_fix_no_reset_no_start_when_not_at_zero(self):
+        w = World()
+        w.pos0 = -40.0
+        d = self.make(w)
+        self.start(d, w)
+        self.assertNotIn("reset", w.calls)
+        self.assertNotIn("cycle_start", w.calls)
+
+    def test_after_fix_no_reset_when_stopped_during_preparation(self):
+        w = World()
+        d = self.make(w)
+        with mock.patch.object(FakeCap, "recover_home", side_effect=R.CartoError("screen", "CARTO が始められる画面ではありません")):
+            self.start(d, w)
+        self.assertNotIn("reset", w.calls)
+        self.assertNotIn("cycle_start", w.calls)
+
+    def test_after_fix_normal_run_never_resets(self):
+        w = World()
+        d = self.make(w)
+        self.start(d, w)
+        self.assertTrue(self.complete(d, w))
+        self.assertNotIn("reset", w.calls)
+
+
+# ---- 5 XR20 カウンターの古い値でジョグが一周 / 6 光量低下を光OKと読む --------------------------
+class JogWorld(World):
+    """本物の CaptureJog（ボタンの押し分け・カウンターの読み方）をつなぐ。光は 1.5° 以内で OK・4° 以内は光量低下。"""
+    stale_counter = False
+
+    def cap_status(self):
+        e = abs(wrap(self.counter - self.base0 - self.angle()))
+        laser = "OK" if e < 1.5 else "光量低下" if e < 4.0 else "光線遮断"
+        return {"message": "", "state": self.state, "xr20": self.xr20, "laser": laser}
+
+
+class JogCap(FakeCap):
+    def start(self, timeout=180):
+        super().start(timeout)
+        if not self.w.light_ok():
+            self.w.bad_start = True                          # 光が弱いまま測り始めた
+
+    def align_jog(self, dump_path=None):
+        w = self.w
+        stale = w.stale_counter
+        frozen = f"{w.counter:.2f}°"
+
+        class Counter:
+            name = frozen                                  # 探した時の写し
+            def current_name(s):
+                return f"{w.counter:.2f}°"
+        if stale:
+            Counter.current_name = None                     # 直す前: 写しの名前を読む
+
+        class Btn:
+            def __init__(s, sign, ident):
+                s.sign, s.auto_id = sign, ident
+            def click(s):
+                w.counter += 0.5 * s.sign
+                w.clk.sleep(0.25)
+            def rect(s):
+                return (0, 0, 10, 10) if s.sign > 0 else (20, 0, 30, 10)
+        cj = R.CaptureJog(self, Btn(1, "CW"), Btn(-1, "CCW"), Counter(), Btn(1, "sCW"), Btn(-1, "sCCW"))
+        if stale:
+            cj.counter = types.SimpleNamespace(name=frozen)
+        return cj
+
+
+class T5T6Jog(Scenario):
+    def go(self, stale=False, weak_ok=False):
+        w = JogWorld()
+        w.stale_counter = stale
+        w.bad_start = False
+        d = self.make(w)
+        d._capture = lambda settle: JogCap(w)
+
+        def press_hold(x, y, seconds, until=None, **kw):
+            sign = 1 if x < 15 else -1
+            amount, cur = 0.5 * xr_jog.K_START * seconds * seconds, 0.0         # 実機は思ったより回らない（読みが古いと追い切れない）
+            while cur < amount:
+                step = min(0.3, amount - cur)
+                w.counter += sign * step
+                cur += step
+                if until and until():
+                    break
+            w.clk.sleep(seconds)
+        patches = [mock.patch.object(R.U, "press_hold", press_hold)]
+        if weak_ok:                                          # 直す前: 光量低下を光 OK と読む
+            patches.append(mock.patch.object(R, "light_good", lambda laser: "遮断" not in str(laser or "")))
+        restore = [p.start() for p in patches]
+        self.addCleanup(lambda: [p.stop() for p in patches])
+        w.counter = w.base0 + 0.0                           # 0° で光が合っている。ここから開始角（-40°）の分だけ動かす
+        self.start(d, w)
+        for p in patches:
+            p.stop()
+        return d, w
+
+    def test_5_before_fix_stale_counter_keeps_turning_or_stops_without_finishing(self):
+        d, w = self.go(stale=True)
+        self.assertFalse(self.complete(d, w))
+        self.assertLess(abs(w.counter - w.base0), 360.0)       # 一周はしない（止まる）
+
+    def test_5_after_fix_follows_the_live_counter_and_finishes(self):
+        d, w = self.go()
+        self.assertTrue(self.complete(d, w), d.said_log[-5:])
+        self.assertFalse(w.bad_start)
+
+    def test_6_before_fix_weak_light_counts_as_ok_and_starts_weak(self):
+        d, w = self.go(weak_ok=True)
+        self.assertTrue(w.bad_start)
+
+    def test_6_after_fix_waits_for_real_light(self):
+        d, w = self.go()
+        self.assertFalse(w.bad_start)
+
+
+# ---- 8 条件が足りないまま始める・窓に機番と末尾 ------------------------------------------------
+class T8Names(Scenario):
+    def test_before_fix_goes_on_to_carto_without_names(self):
+        w = World()
+        d = self.make(w)
+        d.c_loop.setCurrentIndex(0)                           # 指定なし
+        d.missing_names = lambda: []                          # 直す前: 点検が無い
+        self.start(d, w)
+        self.assertGreaterEqual(w.section, 0)                 # CARTO に条件を入れ始めた
+
+    def test_after_fix_does_not_touch_carto_or_machine(self):
+        w = World()
+        d = self.make(w)
+        d.c_loop.setCurrentIndex(0)
+        self.start(d, w)
+        self.assertEqual(w.section, -1)
+        self.assertNotIn("cycle_start", w.calls)
+        self.assertTrue(any("始めません" in s for s in d.said_log))
+
+    def test_window_shows_machine_and_tail(self):
+        w = World()
+        d = self.make(w)
+        self.assertEqual(d.e_machine.text(), "266492")
+        self.assertIn("TY", d.lbl_suffix.text())
+        self.assertTrue(d.titles()[0].startswith("RT-283,F_266492TY"))
+
+
+# ---- 9 XR20 の表示が Ok でもリファレンスを必ず取る ----------------------------------------------
+class T9Reference(Scenario):
+    def go(self, broken):
+        w = World()
+        d = self.make(w)
+        if broken:                                            # 直す前: force を渡さない＝表示が Ok ならリファレンスを飛ばす
+            orig = FakeCap.reference
+
+            def old(self_, force=False, **kw):
+                if not force and "リファレンス" not in self_.w.cap_status().get("xr20", ""):
+                    return False
+                return orig(self_, **kw)
+            ctx = mock.patch.object(FakeCap, "reference", lambda self_, **kw: old(self_, force=False))
+        else:
+            ctx = contextlib.nullcontext()
+        with ctx:
+            self.start(d, w)
+        return d, w
+
+    def test_before_fix_skips_reference_when_display_is_ok(self):
+        d, w = self.go(True)
+        self.assertEqual(w.referenced, 0)
+
+    def test_after_fix_reference_is_always_taken(self):
+        d, w = self.go(False)
+        self.assertGreaterEqual(w.referenced, 1)
+
+
+# ---- 10 開始角の長い待ちを切り替えと読み違える ---------------------------------------------------
+class T10LongDwell(Scenario):
+    def go(self, old_watch):
+        w = World()
+        w.arm_times = []
+        d = self.make(w)
+        orig_set = FakeCap.set_targets
+
+        def set_targets(self_, c):
+            w.arm_times.append((w.clk.t, w.start_t))
+            return orig_set(self_, c)
+        FakeCap.set_targets = set_targets
+        self.addCleanup(lambda: setattr(FakeCap, "set_targets", orig_set))
+        if old_watch:
+            src = subprocess.run(["git", "show", "005934c^:nd287_app/carto_flow.py"], capture_output=True, text=True,
+                                 cwd=__file__.rsplit("/tests/", 1)[0]).stdout
+            mod = types.ModuleType("nd287_app.carto_flow_old")
+            mod.__package__ = "nd287_app"
+            exec(compile(src, "carto_flow_old", "exec"), mod.__dict__)
+
+            def watch(client, say):
+                wt = mod.MachineWatch(client, clock=w.clk.monotonic, sleep=w.clk.sleep, say=say)
+                wt.axis = "Z"
+                return wt
+            d._watch = watch
+        self.start(d, w)
+        return d, w
+
+    def second_armed_after_hold(self, w):
+        if len(w.arm_times) < 2 or w.arm_times[1][1] is None:
+            return False
+        t, t0 = w.arm_times[1]
+        return t - t0 >= World.HOLD
+
+    def test_before_fix_treats_the_start_angle_wait_as_a_switch(self):
+        d, w = self.go(True)
+        self.assertFalse(self.second_armed_after_hold(w) and self.complete(d, w))
+
+    def test_after_fix_waits_for_the_points(self):
+        d, w = self.go(False)
+        self.assertTrue(self.second_armed_after_hold(w))
+        self.assertTrue(self.complete(d, w), d.said_log[-4:])
+
+
+# ---- 途中で止めて失敗段だけ / 0° 戻しをアプリが自分で -----------------------------------------------
+class TStopAndRetry(Scenario):
+    def test_stop_midway_app_returns_to_zero_and_retry_measures_only_the_rest(self):
+        w = World()
+        w.fail_state_at_section = 1
+        d = self.make(w)
+        self.start(d, w)
+        self.assertEqual(w.saved, [d.titles()[0]])
+        self.assertEqual(w.sent_log[-2:], ["zero", "measure"])
+        self.assertAlmostEqual(w.angle(), 0.0, places=1)
+        w.fail_state_at_section, w.section, w.state = None, -1, ""
+        w.points = w.points[1:]
+        w.first = d.chosen()[0][0].first
+        err = self.start(d, w, retry="step")
+        self.assertIsNone(err)
+        self.assertEqual(w.saved, d.titles())
+
+
+if __name__ == "__main__":
+    unittest.main()

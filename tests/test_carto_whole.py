@@ -47,6 +47,7 @@ class World:
         self.counter = 360.0                    # XR20 のカウンターは1周を超えている（機械 0° ＝ カウンター 360°）
         self.base0 = 360.0
         self.sent, self.saved, self.calls = {}, [], []
+        self.sent_log = []                      # 送ったプログラムの順（0° 戻しの短い物・測定プログラムの送り直しが見える）
         self.selected = 2
         self.xr20 = "接続"
         self.state = ""
@@ -160,7 +161,10 @@ class FakeCap:
 
     def release(self): pass
     def status(self): return self.w.cap_status()
-    def reference(self, **kw): self.w.referenced += 1; self.w.base0 = self.w.counter
+    def reference(self, **kw):
+        self.w.referenced += 1
+        self.w.base0 = self.w.counter
+        return True
     def set_targets(self, c): self.w.section += 1
     def set_tolerance(self, c): pass
     def table(self): return None
@@ -243,7 +247,7 @@ class Base(unittest.TestCase):
         d._connect = lambda: FakeClient(w)
         d._capture = lambda settle: FakeCap(w)
         d._export_work = lambda: None
-        d._send_data = lambda client, data, nums, number: (w.sent.__setitem__(number, data) or True, "ok")
+        d._send_data = lambda client, data, nums, number: (w.sent.__setitem__(number, data) or w.sent_log.append(b"RETURN ZERO" in data and "zero" or "measure") or True, "ok")
 
         def watch(client, say):
             wt = F.MachineWatch(client, clock=w.clk.monotonic, sleep=w.clk.sleep, say=say)
@@ -312,6 +316,7 @@ class TestWhole(Base):
         self.start(d, w)
         self.assertEqual(w.saved, [d.titles()[0]])                        # ホイールは保存済み
         self.assertIn("reset", w.calls)                                   # 動き出した後の失敗は止めて 0° へ戻す
+        self.assertEqual(w.sent_log[-2:], ["zero", "measure"])            # 0° 戻しをアプリが自分でやり、測定プログラムを送り直した
         self.assertAlmostEqual(w.angle(), 0.0, places=1)
         self.assertEqual(d.c_from.currentIndex(), 1)                      # 次は止まった段から
         w.fail_state_at_section = None

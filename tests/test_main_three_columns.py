@@ -122,6 +122,72 @@ class TestThreeColumns(unittest.TestCase):
         self.assertIn("#1e3a8a", src)
         self.assertNotIn("#16864C", src)
 
+    def _tilt_division(self):
+        w = self.w
+        w.e_model.setText("RT-283,F")
+        w.e_machine.setText("117073")
+        w.easy_cond_mode("division", True)
+        for _ in range(8):
+            QApp.processEvents()
+
+    def test_conditions_fit_without_vertical_scrollbar_rotary_division(self):
+        w = self.w
+        w.mode_combo.setCurrentText(w.mode_combo.itemText(0))
+        for _ in range(6):
+            QApp.processEvents()
+        self.assertFalse(w.is_tilt())
+        need, room = w.cond_group.sizeHint().height(), w.cond_scroll.viewport().height()
+        self.assertLessEqual(need, room, f"回転の分割: 測定条件が {need - room}px 足りない")
+        self.assertFalse(w.cond_scroll.verticalScrollBar().isVisible())
+        self.assertFalse(w.cond_scroll.horizontalScrollBar().isVisible())
+
+    def test_conditions_fit_without_vertical_scrollbar_tilt_division(self):
+        self._tilt_division()
+        w = self.w
+        self.assertTrue(w.is_tilt())
+        need, room = w.cond_group.sizeHint().height(), w.cond_scroll.viewport().height()
+        self.assertLessEqual(need, room, f"傾斜の分割: 測定条件が {need - room}px 足りない")
+        self.assertFalse(w.cond_scroll.verticalScrollBar().isVisible())
+        self.assertFalse(w.cond_scroll.horizontalScrollBar().isVisible())
+
+    def test_kind_is_one_row_segmented_switch_navy_when_selected(self):
+        w = self.w
+        w.e_model.setText("TWA-200")
+        from nd287_app import gui as G
+        w._rebuild_kind_buttons(list(G.KR.K.KINDS), registered=[])
+        for _ in range(4):
+            QApp.processEvents()
+        ks = [k for k in w._kind_btns if k]
+        ys = {w._kind_btns[k].mapTo(w, w._kind_btns[k].rect().topLeft()).y() for k in ks}
+        self.assertEqual(len(ys), 1, "種類のボタンが1行に並んでいない")
+        self.assertIn("", w._kind_btns)                       # 「今の値のまま」は小さな札として残る（機能は消さない）
+
+    def test_toolbar_has_no_horizontal_scrollbar_and_short_labels(self):
+        self._tilt_division()
+        w = self.w
+        self.assertFalse(w.bar_scroll.horizontalScrollBar().isVisible())
+        self.assertLessEqual(w.bar_scroll.widget().minimumSizeHint().width(), w.bar_scroll.viewport().width())
+        self.assertEqual((w.b_zoom.text(), w.b_detail.text()), ("拡大", "詳細"))
+        for b in (w.b_zoom, w.b_detail, w.b_jis, w.b_adjmark, w.b_before, w.b_after):
+            self.assertGreaterEqual(b.width(), 56)
+
+    def test_right_column_is_at_most_300_and_counts_use_short_form_for_tilt(self):
+        from nd287_app import gui as G
+        w = self.w
+        w.load_ks_file(str(self.fx / "261166ITY.ks"))
+        for _ in range(8):
+            QApp.processEvents()
+        self.assertLessEqual(w.right_scroll.width(), 300)
+        forms = G._counts_short_forms("データ数:  傾斜 CW 73/73　傾斜 CCW 73/73　ウォーム CW 11/11　ウォーム CCW 11/11")
+        self.assertEqual(forms[-1], "傾CW73 傾CCW73 ウCW11 ウCCW11")
+        self.assertFalse(w.counts.text() and "…" in w.counts.text())
+
+    def test_save_name_row_does_not_overlap_conditions_frame(self):
+        w = self.w
+        bottom = w.cond_scroll.mapTo(w, w.cond_scroll.rect().bottomLeft()).y()
+        top = w.lbl_save_name.mapTo(w, w.lbl_save_name.rect().topLeft()).y()
+        self.assertGreater(top, bottom)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,6 +39,8 @@ def pump(n=6):
 
 def shot(widget, name):
     pump()
+    if hasattr(widget, '_refresh_flow'):
+        widget._flow_key = None; widget._refresh_flow(); pump()
     f = OUT / f"{name}.png"
     widget.grab().save(str(f))
     say(f"{f.name}: {widget.width()}x{widget.height()}")
@@ -129,6 +131,7 @@ def plain_main():
     st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=7)
     win = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
     win.flow_timer.stop()
+    win.statusBar().setSizeGripEnabled(False)          # 最大にしない写真用の窓だけに出る右下の白い四角（最大の窓には出ない）
     win.fit_before_show()
     win.resize(1280, 672)
     win.show(); pump(10)

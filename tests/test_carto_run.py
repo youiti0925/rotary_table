@@ -94,3 +94,70 @@ class TestChooseSequence(unittest.TestCase):
     def test_unreadable_does_not_block(self):
         cap = self._cap(["???"])
         cap.choose_sequence("pendulum")
+
+
+class TestAlignJogIds(unittest.TestCase):
+    """CARTO のジョグ部品は自動IDで探す（名前は空。CW と CCW を取り違えない）。"""
+
+    def make(self, ids):
+        from nd287_app import carto_run as R
+
+        class E:
+            def __init__(self, auto_id, name="", kind=50000):
+                self.auto_id, self.name, self.control_type = auto_id, name, kind
+                self.clicked = 0
+
+            def rect(self): return (0, 0, 10, 10)
+            def click(self): self.clicked += 1
+
+        els = [E(i, "0.00002°" if i.endswith("Reading") else "", 50020 if i.endswith("Reading") else 50000) for i in ids]
+
+        class W:
+            def elements(self): return els
+
+        cap = R.Capture.__new__(R.Capture)
+        cap.w = W()
+        cap.step = lambda *a, **k: None
+        cap.sleep = lambda s: None
+        return cap, {e.auto_id: e for e in els}
+
+    IDS = ["XR20AlignmentView_JogLargeCWButton", "XR20AlignmentView_JogLargeCCWButton",
+           "XR20AlignmentView_JogSmallCWButton", "XR20AlignmentView_JogSmallCCWButton",
+           "XR20AlignmentView_FlipButton", "XR20StatusView_Reading"]
+
+    def test_finds_by_auto_id_and_directions(self):
+        cap, by = self.make(self.IDS)
+        jog = cap.align_jog()
+        self.assertIsNotNone(jog)
+        self.assertIs(jog.plus, by["XR20AlignmentView_JogLargeCWButton"])
+        self.assertIs(jog.minus, by["XR20AlignmentView_JogLargeCCWButton"])     # CCW はマイナス（CW に取り違えない）
+        self.assertEqual(jog.read(), 0.00002)
+        jog.tap(1); jog.tap(-1)
+        self.assertEqual((by["XR20AlignmentView_JogSmallCWButton"].clicked, by["XR20AlignmentView_JogSmallCCWButton"].clicked), (1, 1))
+
+    def test_missing_part_gives_none(self):
+        cap, _ = self.make([i for i in self.IDS if "LargeCCW" not in i])
+        self.assertIsNone(cap.align_jog())
+
+
+class TestSequenceRecheck(unittest.TestCase):
+    def test_set_targets_stops_when_sequence_is_still_the_old_one(self):
+        from nd287_app import carto_run as R
+        cap = R.Capture.__new__(R.Capture)
+        for n in ("keep_stopped_data", "step", "tab", "choose_sequence", "_put"):
+            setattr(cap, n, lambda *a, **k: None)
+
+        class Box:
+            def __init__(self, v): self.v = v
+            def rect(self): return (0, 0, 10, 10)
+            def value(self): return self.v
+        cap._need = lambda name=None, **k: Box("5" if "Runs" in str(name) else "3")
+        cap.sequence_now = lambda: "pendulum"          # 前回の再現のまま
+        c = R.Conditions(-40, 40, 5, runs=1, sequence="positioning")
+        c = R.Conditions(0.0, 80.0, 10.0, runs=int(5), sequence="positioning")
+        cap._need = lambda name=None, **k: Box(str(c.targets) if "PerRun" in str(name) else str(c.runs))
+        with self.assertRaises(R.CartoError) as cm:
+            cap.set_targets(c)
+        self.assertIn("位置決め", str(cm.exception))
+        cap.sequence_now = lambda: "positioning"
+        cap.set_targets(c)                              # 合っていれば通る

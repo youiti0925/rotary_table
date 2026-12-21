@@ -203,7 +203,8 @@ class Capture:
     def sequence_now(self):
         """いまの選択を読む。"positioning" / "pendulum"。読めない・見分けられなければ None。"""
         try:
-            text = (self._need("TestTargetsView_TargetSequenceKindComboBox").value() or "").lower()
+            combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
+            text = f"{combo.value() or ''} {getattr(combo, 'name', '') or ''}".lower()      # 値が空でも名前に出ることがある
         except Exception:
             return None
         if "pendulum" in text or "ペンジュラム" in text or "ペンデュラム" in text:
@@ -228,16 +229,16 @@ class Capture:
             except OSError:
                 pass
 
-        def has(e, *words):
-            t = f"{e.auto_id} {e.name}".lower()
-            return any(w in t for w in words)
-        jogs = [e for e in els if e.control_type == U.BUTTON and has(e, "jog", "ジョグ")]
-        plus = next((e for e in jogs if has(e, "plus", "+", "＋", "cw", "increase")), None)
-        minus = next((e for e in jogs if e is not plus and has(e, "minus", "-", "－", "ccw", "decrease")), None)
-        counter = next((e for e in els if e.control_type == U.TEXT and has(e, "counter", "カウンター")), None)
+        # 自動ID の完全一致で探す（名前は空・画面の位置や倍率に頼らない。2026-12-21 会社PCの実機で読んだ名前）。CW と CCW の取り違えを避けるため、部分一致は使わない
+        by_id = {}
+        for e in els:
+            by_id.setdefault(e.auto_id, e)
+        plus, minus = by_id.get(JOG_IDS["plus"]), by_id.get(JOG_IDS["minus"])
+        small_plus, small_minus = by_id.get(JOG_IDS["small_plus"]), by_id.get(JOG_IDS["small_minus"])
+        counter = by_id.get(JOG_IDS["counter"])
         if plus is None or minus is None or counter is None:
             return None
-        return CaptureJog(self, plus, minus, counter)
+        return CaptureJog(self, plus, minus, counter, small_plus, small_minus)
 
     def set_targets(self, c: Conditions):
         if not c.uniform:
@@ -259,6 +260,11 @@ class Capture:
                self._need("TestTargetsView_NumberOfRunsTextBox").value())
         if got != (str(c.targets), str(c.runs)):
             raise CartoError("screen", f"条件が入っていません（点数・回数が {got}。欲しいのは {c.targets}・{c.runs}）")
+        # 入れ終わったあと、もう一度シーケンスの種類を読み戻す（前回の再現＝ペンジュラムが残ったまま測り始めない）。読めないときは止めない
+        now = self.sequence_now()
+        if now not in (None, c.sequence):
+            raise CartoError("screen", f"シーケンスの種類が {'位置決め(Linear)' if c.sequence == 'positioning' else 'ペンジュラム'} になっていません"
+                                       f"（{'ペンジュラム' if now == 'pendulum' else '位置決め'}のままです）。測りません")
 
     def set_tolerance(self, c: Conditions):
         self.tab("Instruments")
@@ -350,11 +356,17 @@ class Capture:
         self.check()
 
 
+JOG_IDS = {"plus": "XR20AlignmentView_JogLargeCWButton", "minus": "XR20AlignmentView_JogLargeCCWButton",
+           "small_plus": "XR20AlignmentView_JogSmallCWButton", "small_minus": "XR20AlignmentView_JogSmallCCWButton",
+           "counter": "XR20StatusView_Reading"}     # 大 CCW＝マイナス（手で押した実測 約4.6°/秒）・角度は Reading の名前（例「0.00002°」）
+
+
 class CaptureJog:
     """xr_jog.follow に渡す、CARTO のジョグの操作（実機で未確認）。read=カウンター[°]・tap=1回押す(0.5°)・hold=長押し・ok=信号が光線遮断でない。"""
 
-    def __init__(self, capture, plus, minus, counter):
+    def __init__(self, capture, plus, minus, counter, small_plus=None, small_minus=None):
         self.cap, self.plus, self.minus, self.counter = capture, plus, minus, counter
+        self.small_plus, self.small_minus = small_plus, small_minus
 
     def read(self):
         from . import carto_read
@@ -367,7 +379,7 @@ class CaptureJog:
         return self.plus if sign > 0 else self.minus
 
     def tap(self, sign):
-        self._button(sign).click()
+        (self.small_plus or self.plus if sign > 0 else self.small_minus or self.minus).click()
 
     def hold(self, sign, seconds):
         left, top, right, bottom = self._button(sign).rect()

@@ -662,3 +662,20 @@ class TestStallCheck(unittest.TestCase):
             def call(self, name, args=None):
                 raise RuntimeError("x")
         self.assertEqual(S.explain(Bad()), "")
+
+
+class TestSplitAtStartM00(unittest.TestCase):
+    def test_split(self):
+        sec = [R.tilt_wheel(-40, 130, 5), R.worm(5, 10), R.tilt_repeat(-40, 130, 5, 7)]
+        lines, shots = N.build_tilt(sec, number=7920, axis="Z", return_to=0.0)
+        a, b = N.split_at_start_m00(lines, 7921)
+        self.assertEqual(a.count("M00"), 1 - 1)
+        self.assertEqual(a[-2:], ["M30", "%"])
+        self.assertTrue(a[-3].startswith("G90G94G01Z-40"))          # 前半は開始角へ行って終わる
+        self.assertNotIn("M00", b)
+        self.assertEqual(b[:3], ["%", "O7921(CARTO MEASURE 2)", "G94"])
+        self.assertEqual(b[3], "G91")
+        self.assertEqual(b[-2:], ["M30", "%"])
+        self.assertEqual(lines[len(a) - 2 + 1:], b[3:])             # M00 より後ろは1行も変えない
+        with self.assertRaises(ValueError):
+            N.split_at_start_m00(["%", "M30"], 1)

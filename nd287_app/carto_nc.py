@@ -196,6 +196,20 @@ READ_DWELL = 7.0              # 画面の数値を読むときの停止（待ち
 READ_OVERRUN = 1.0            # テストを走らせないので XR20 は追わない。レーザーが届く範囲に小さくする
 
 
+def split_at_start_m00(lines, number2, comment="CARTO MEASURE 2"):
+    """傾斜のプログラム（build_tilt。M00 は最初の区切りの前の1つだけ）をその M00 で2本に分ける（2026-12-21 18号機）。
+    18号機は M00 で止まると *SP（送り停止）が 0 になり、FOCAS の ST を入れても再開しなかった。リセットの状態からの ST は通った
+    ので、前半は M30 で終わらせ、後半を別番号にして、CARTO の準備のあとにアプリが呼び出して起動する。*SP などは書かない。
+    後半は開始角にいる前提（前半が開始角で終わる）で、G94 のあと元の G91 から続ける。戻り (前半, 後半)。M00 が無ければ ValueError。"""
+    idx = [i for i, ln in enumerate(lines) if ln == "M00"]
+    if not idx:
+        raise ValueError("測定を始める M00 がありません")
+    cut = idx[0]
+    first = lines[:cut] + ["M30", "%"]
+    second = ["%", f"O{number2}({comment})", "G94"] + lines[cut + 1:]
+    return first, second
+
+
 def build_read(c, *, number, axis="A", comment="CARTO READ", overrun=READ_OVERRUN):
     """画面の数値を読む用（行き全部 → 帰り全部）。(行, 読む回数)。停止は1点ごとに別のブロック。"""
     lines = ["%", f"O{number}({comment})", "G91"]

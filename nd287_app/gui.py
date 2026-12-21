@@ -825,7 +825,7 @@ class RawDataDialog(QtWidgets.QDialog):
         self.admin = False
         self.entries = []  # 行 → データ書き戻し先
         self.setWindowTitle("生データ")
-        fit_to_screen(self, 780, 560)
+        fit_to_screen(self, 440, 560)
         layout = QtWidgets.QVBoxLayout(self)
         self.table = QtWidgets.QTableWidget()
         self.table.verticalHeader().setVisible(False)
@@ -883,6 +883,8 @@ class RawDataDialog(QtWidgets.QDialog):
                     item.setFlags(item.flags() & ~QtCore.Qt.ItemIsEditable)
                 self.table.setItem(i, j, item)
         self.table.resizeColumnsToContents()
+        wcols = sum(self.table.columnWidth(c) for c in range(self.table.columnCount())) + 60       # 窓を列の幅に合わせる（右に白を残さない）
+        self.resize(max(420, min(780, wcols + 40)), self.height())
 
     def enter_admin(self):
         password, ok = QtWidgets.QInputDialog.getText(
@@ -13973,7 +13975,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         super().__init__(win)
         self.win = win
         self.setWindowTitle("ピッチエラー補正（提出用）")
-        fit_to_screen(self, 920, 720)
+        fit_to_screen(self, 780, 600)
         self._rows = []
         layout = QtWidgets.QVBoxLayout(self)
 
@@ -14010,12 +14012,14 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         for axis in ("left", "bottom"):
             self.plot.getAxis(axis).enableAutoSIPrefix(False)
-        layout.addWidget(self.plot, 2)
-
         self.table = QtWidgets.QTableWidget(0, 6)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setStretchLastSection(False)       # 補正値の列も中身の幅（伸ばさない）
         self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
-        layout.addWidget(self.table, 3)
+        self.table.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Expanding)
+        side = QtWidgets.QHBoxLayout()                                   # グラフと表は左右に並べる
+        side.addWidget(self.plot, 1)
+        side.addWidget(self.table, 0)
+        layout.addLayout(side, 1)
 
         btns = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV保存")
@@ -14047,6 +14051,13 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self._fill_table()
         self._draw()
 
+    def _fit_table_width(self):
+        self.table.resizeColumnsToContents()
+        for c in range(self.table.columnCount()):
+            self.table.setColumnWidth(c, self.table.columnWidth(c) + 12)        # 見出しが切れない余裕
+        w = sum(self.table.columnWidth(c) for c in range(self.table.columnCount())) + self.table.verticalHeader().width() + 28
+        self.table.setFixedWidth(max(260, w))
+
     def _fill_table(self):
         headers = ["No", "角度[°]", "CW偏差[\"]", "CCW偏差[\"]", "平均[\"]", self._unit_header()]
         self.table.setColumnCount(len(headers))
@@ -14058,7 +14069,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
                      f'{row["mean"]:.2f}', row["units"]]
             for j, text in enumerate(cells):
                 self.table.setItem(i, j, QtWidgets.QTableWidgetItem(str(text)))
-        self.table.resizeColumnsToContents()
+        self._fit_table_width()
 
     def _draw(self):
         self.plot.clear()

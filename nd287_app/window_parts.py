@@ -625,8 +625,25 @@ class _EmptyHint(QtCore.QObject):
             pass
 
 
+def tight_rows(tb):
+    """表の行の高さを22〜24に（既定の約30だと、見える行が少ない）。行ごとに高さが決まる表（折り返し）には触らない。"""
+    if tb.property("rowsTight") is not None:
+        return
+    tb.setProperty("rowsTight", True)
+    vh = tb.verticalHeader()
+    if vh.sectionResizeMode(0) in (QtWidgets.QHeaderView.Fixed, QtWidgets.QHeaderView.Interactive) and vh.defaultSectionSize() > 24:
+        vh.setMinimumSectionSize(20)
+        vh.setDefaultSectionSize(24)
+
+
 class _TidyFilter(QtCore.QObject):
     def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QTableView):
+            try:
+                if type(obj).__module__ != "pyqtgraph" and obj.window() is not None:
+                    tight_rows(obj)
+            except Exception:
+                pass
         if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QDialog):
             if type(obj).__name__ not in _TIDY_SKIP and type(obj).__module__.startswith("nd287_app"):
                 try:

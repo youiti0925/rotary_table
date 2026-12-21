@@ -21,9 +21,9 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         self.setWindowTitle("パラメータの履歴（書く前の控え・測定保存時）")
         try:
             from .gui import fit_to_screen
-            fit_to_screen(self, 1040, 600)
+            fit_to_screen(self, 1040, 560)
         except Exception:
-            self.resize(1040, 600)
+            self.resize(1040, 560)
         self.all, self.shown = [], []
         self._carried = ""                    # 上の欄から下の欄へ自動で入れた番号
         v = QtWidgets.QVBoxLayout(self)
@@ -46,7 +46,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         b.clicked.connect(self.reload)
         top.addWidget(b)
         v.addLayout(top)
-        split = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         self.tbl = QtWidgets.QTableWidget(0, len(COLS))
         self.tbl.setHorizontalHeaderLabels(list(COLS))
         self.tbl.verticalHeader().setVisible(False)
@@ -81,7 +81,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
             ph.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeToContents)
         lv.addWidget(self.ptbl, 1)
         split.addWidget(low)
-        split.setSizes([300, 300])
+        split.setSizes([560, 460])
         v.addWidget(split, 1)
         row = QtWidgets.QHBoxLayout()
         for text, slot in (("場所を開く", self._open_folder), ("マスタとの食い違い…", self._master_notes), ("一覧をCSVに書き出す…", self._export),

@@ -16640,6 +16640,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """測定完了をWebへ通知（時間取り終了のトリガ）。active_work_idがある時だけ"""
         if self.cmd_bus is None or not self.active_work_id:
             return
+        if self._link_rz_side_stage():
+            # 連続測定のセミ（先にセミを測る順でも）: 製品検査には返さず、台の印は残してフルの測り終わりで返す
+            self.statusBar().showMessage("連続測定のセミクロの測り終わりです。検査アプリには、フルクロの測り終わりを送ります")
+            return
         rows = self.collect_result_rows()
         judgement = overall_judgement(rows, self.adjacent_limit())
         rnd = int(getattr(self, "_link_round", 0) or 0)   # 何回目の測り終わりか（0=1回目・測り直しは1,2…。自動でも手でも数える）
@@ -18781,11 +18785,29 @@ class MainWindow(QtWidgets.QMainWindow):
             self.link_panel.on_abort(rnd, list(self._link_options or []))
         self.statusBar().showMessage(f"検査アプリへ「測定中止」を送りました（{rnd}回目。やり直しは修正作業になります）")
 
+    def _link_rz_side_stage(self):
+        """はじめてモードの連続測定（フルクロ→セミクロ）で、いまフルでない方（セミ）を測っているか。
+        2026-12-21 点検: セミの測り終わりも同じ台の done として送っていたので、製品検査の検査記録がセミの値で上書きされ、
+        フルがNGの時はセミの取込開始が「測り直し」（修正作業）になっていた。製品検査に返すのはフル（製品どおり）の測定だけにする。"""
+        dlg = getattr(self, "_easy_dlg", None)
+        rz = getattr(dlg, "rz", None) if dlg is not None else None
+        if rz is None:
+            return False
+        try:
+            from . import renzoku as RZ
+            has_full = any(st.get("stage") == RZ.STAGE_FULL for st in (rz.stages or []))
+            target = RZ.STAGE_FULL if dlg.ctx.get("rz_return_mode") else rz.current.get("stage")
+            return bool(has_full and target != RZ.STAGE_FULL)
+        except Exception:
+            return False
+
     def _link_own_measure_start(self):
         """取込を始めた: 連動中の台（窓に出ている台・同じ機番）なら、測り終わりを返す相手にして「自動測定」の段を知らせる。"""
         p = self.link_panel
         if self.cmd_bus is None or p is None or not p.state.work_id:
             return
+        if not self.active_work_id and self._link_rz_side_stage():
+            return                                  # 連続測定のセミ: 製品検査には返さない（フルの結果がその台の結果）
         if not self.active_work_id:
             mach = self.e_machine.text().strip()
             if p.state.machine and mach and mach != p.state.machine:
@@ -18801,6 +18823,8 @@ class MainWindow(QtWidgets.QMainWindow):
         測り直しとするのは: 検査アプリ連動中・前の測り終わりがNG・同じ機番・まだ次の台の指令が来ていない時だけ。"""
         if self.cmd_bus is None or getattr(self, "auto_mode", False) or getattr(self, "active_work_id", None):
             return ""
+        if self._link_rz_side_stage():
+            return ""                                   # 連続測定のセミを測り始めた（フルの測り直しではない）
         if not getattr(self, "last_work_id", None) or getattr(self, "_link_last_judgement", "") != "NG":
             return ""
         if self.e_machine.text().strip() != getattr(self, "_link_last_machine", ""):

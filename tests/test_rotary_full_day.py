@@ -62,6 +62,7 @@ class Day:
         def capture(settle):
             c = R.Capture(window=self.carto, sleep=self.clk.sleep)
             c.settle = settle
+            c.popup_log = d.said.emit
             return c
         d._capture = capture
 
@@ -171,6 +172,18 @@ class TestMorning(unittest.TestCase):
             day.d.close()
             day.main.close()
 
+
+    def test_feed_notice_in_repeat_does_not_stop_the_test(self):
+        """2026-12-22 266492CRY: 再現性の動き出しで出た表示を「閉じる」「はい」で消そうとして、CARTO のテストを止めた。"""
+        with tempfile.TemporaryDirectory() as t:
+            day = Day(t, leftover=False)
+            day.carto.feed_notice = True
+            self.assertIsNone(day.press(), day.said[-6:])
+            self.assertEqual(day.carto.saved, [STEM + "ホイール", STEM + "再現性"])
+            self.assertNotIn("中止", day.carto.log)
+            self.assertEqual(sum("触らずに測定を続けます" in s for s in day.said), 1)
+            day.d.close()
+            day.main.close()
 
     def test_restart_button_returns_to_zero_first(self):
         with tempfile.TemporaryDirectory() as t:

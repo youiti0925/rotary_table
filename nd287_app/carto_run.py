@@ -173,19 +173,25 @@ class Capture:
     popup_log = None                # 窓を閉じたときの一言を渡す先（say）。None なら記録だけ
 
     def _popup(self, els):
-        """測定中に CARTO が出す「プログラムされた送り速度の変更」の窓を、OK で閉じる（測定を止めない。2026-12-21 RT-283,F）。"""
+        """測定中に CARTO が出す「プログラムされた送り速度の変更」の表示。確認窓の「OK」がある時だけ押す。
+        「閉じる」「はい」などは押さない（2026-12-22 266492CRY 再現性: OK が無い表示で「閉じる」→「はい」と押し、CARTO のテストを自分で止めた。
+        「閉じる」は CARTO の窓そのものを閉じるボタンの名前でもある）。OK が無ければ触らず、出ている部品の名前を記録に出す。"""
         if not any(FEED_POPUP in (e.name or "") for e in els):
+            self._popup_told = False
             return False
-        for word in ("OK", "はい", "Yes", "続行", "閉じる"):
-            btn = next((e for e in els if e.control_type == U.BUTTON and (e.name or "").strip() == word), None)
-            if btn is not None:
-                btn.invoke()
-                self.sleep(0.5)
-                if self.popup_log:
-                    self.popup_log(f"CARTO の「{FEED_POPUP}」の窓を「{word}」で閉じました")
-                return True
-        if self.popup_log:
-            self.popup_log(f"★CARTO に「{FEED_POPUP}」の窓が出ていますが、閉じるボタンが見つかりません。画面で閉じてください")
+        btn = next((e for e in els if e.control_type == U.BUTTON
+                    and ((e.auto_id or "") == "MessageBoxControl_OkButton" or (e.name or "").strip() == "OK")), None)
+        if btn is not None:
+            btn.invoke()
+            self.sleep(0.5)
+            if self.popup_log:
+                self.popup_log(f"CARTO の「{FEED_POPUP}」の窓を「OK」で閉じました")
+            return True
+        if self.popup_log and not getattr(self, "_popup_told", False):
+            self._popup_told = True
+            words = "・".join(f"{(e.name or '').strip()}[{e.auto_id or ''}]" for e in els
+                             if FEED_POPUP in (e.name or "") or (e.control_type == U.BUTTON and "MessageBox" in (e.auto_id or "")))
+            self.popup_log(f"CARTO に「{FEED_POPUP}」の表示が出ています。触らずに測定を続けます（{words}）")
         return False
 
     def recover_home(self, say=lambda t: None):

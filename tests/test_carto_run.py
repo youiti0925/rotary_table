@@ -200,6 +200,17 @@ class TestPopupAndHome(unittest.TestCase):
         self.assertEqual((ok.invoked, no.invoked), (1, 0))
         self.assertTrue(msgs and "閉じました" in msgs[0])
 
+    def test_feed_notice_without_ok_is_never_answered(self):
+        """2026-12-22 再現性: OK の無い「プログラムされた送り速度」の表示で「閉じる」「はい」を押し、テストを止めた。"""
+        others = [self.el("", n) for n in ("閉じる", "はい", "Yes", "続行", "キャンセル")]
+        msgs = []
+        cap = self.make([self.el("", "プログラムされた送り速度の変更", 50020)] + others)
+        cap.popup_log = msgs.append
+        cap.status()
+        cap.status()
+        self.assertEqual([e.invoked for e in others], [0] * 5)
+        self.assertEqual(len(msgs), 1)                       # 同じ表示は1回だけ言う
+
     def test_no_popup_nothing_pressed(self):
         ok = self.el("", "OK")
         cap = self.make([ok])

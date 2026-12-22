@@ -109,6 +109,8 @@ FIELDS = ("最初のターゲット", "最後のターゲット", "間隔", "実
 class SimCarto:
     """部品は (auto_id, 名前)。欄は縦の位置で見分ける（type_at の y）。"""
 
+    feed_notice = False              # 再現性の途中で「プログラムされた送り速度の変更」（OK 無し）を出すか
+
     def __init__(self, machine, leftover=False):
         self.m = machine
         self.running, self.unsaved, self.asking = leftover, False, False
@@ -195,6 +197,9 @@ class SimCarto:
                 E("TestTargetsView_TargetsPerRunTextBox", val=str(self._points())), E("", "自動", U.TEXT)]
         els += [E("", n, U.LISTITEM, act=lambda k=k: pick(k)) for k, n in R.SEQUENCE_ITEM.items()]
         els += [E("", n, U.TEXT, y=100 * (i + 1)) for i, n in enumerate(FIELDS) if n != "テストタイトル" or self.asking]
+        if self.feed_notice and self.running and self.kind == "pendulum" and self.state.startswith("データを取得"):
+            # 2026-12-22 実機: 再現性の動き出しで出た表示。「閉じる」は CARTO の窓を閉じるボタン（確認に「はい」でテストが止まる）
+            els += [E("", "プログラムされた送り速度の変更", U.TEXT), E("", "閉じる", U.BUTTON, act=abort), E("", "はい", U.BUTTON, act=abort)]
         if self.asking:
             els += [E("", "機械オペレータ", U.TEXT), E("", "OK", U.BUTTON, act=ok)]
         return els

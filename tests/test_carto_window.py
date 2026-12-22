@@ -2,7 +2,7 @@
 中の処理は変えていない（通しの試験は test_carto_whole）。ここでは、流れから窓へ段の進みが届くこと・段の一覧と帯の出方・大きさ・小さい画面を見る。"""
 import unittest
 
-from PySide6 import QtWidgets
+from PySide6 import QtGui, QtWidgets
 
 from nd287_app import carto_dialog as D
 from nd287_app import carto_flow as F
@@ -129,6 +129,21 @@ class TestLayout(unittest.TestCase):
         d.x_launch.setChecked(False)
         self.assertTrue(d.stages.rows["send"]["visible"])          # 人が起動する時は「送る…」を見せる
         self.assertTrue(d.stages.rows["wheel"]["visible"])
+
+    def test_open_fold_does_not_push_the_buttons_off_the_screen(self):
+        """12-22 会社PC 150%: 開くと窓が 666 に伸び、題の帯を足すと使える高さ 672 を超えた。"""
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        before = app.font()
+        self.addCleanup(app.setFont, before)
+        big = QtGui.QFont(before)
+        big.setPointSize(11)                       # 欄が高くなる字でも、開いた時に窓が伸びないこと
+        app.setFont(big)
+        d = self.make()
+        d.show()
+        d.fold.set_open(True)
+        QtWidgets.QApplication.processEvents()
+        self.assertLessEqual(d.minimumSizeHint().height(), WP.MAX_H)
+        self.assertLessEqual(d.height(), WP.MAX_H)
 
     def test_left_column_width_is_the_same_open_or_closed(self):
         d = self.make()

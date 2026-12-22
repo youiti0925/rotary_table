@@ -695,7 +695,16 @@ class CartoRunDialog(QtWidgets.QDialog):
         left.setContentsMargins(0, 0, 0, 0)
         # 左の列の幅は、折りたたみを開いても閉じても同じ（開いた中身の幅も数えて決める。右の「進み具合」が動かない）
         left_w.setFixedWidth(max(w.sizeHint().width() for w in (g_product, g_range, g_machine, inner, self.fold.button)) + 2)
-        body.addWidget(left_w, 0)
+        # 左の列だけ縦に送れるようにする。折りたたみを開いても窓は伸びず、下のボタン列が画面の外へ出ない（12-22 会社PC 150%: 開くと 666＋題の帯で 672 を超えた）
+        self.left_scroll = WP.plain(QtWidgets.QScrollArea())
+        self.left_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.left_scroll.setWidgetResizable(True)
+        self.left_scroll.setWidget(left_w)
+        WP.plain(self.left_scroll.viewport())
+        bar = self.left_scroll.style().pixelMetric(QtWidgets.QStyle.PM_ScrollBarExtent)
+        self.left_scroll.setFixedWidth(left_w.width() + bar + 2)      # 送りの棒の分も先に空ける（開閉で右の「進み具合」が動かない）
+        body.addWidget(self.left_scroll, 0)
         body.addWidget(g_prog, 1)
         # 下の帯: 左=危ない操作／中=ふだん使わない物は ▾／右=中止と主ボタン
         for b in (self.b_retry_step, self.b_retry_all, self.b_retry_ng, self.b_pick):
@@ -736,9 +745,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         return f"{base} {tail}".strip()
 
     def _fold_toggled(self, on):
-        """開くと左の列が長くなる。窓の高さは上限(612)まで。"""
+        """開くと左の列が長くなる。窓の高さは上限(612)まで。入りきらない分は左の列を送って、開いた中身を見せる。"""
         want = 640 if on else 579
         fit_size(self, 820, want)
+        if on:
+            bar = self.left_scroll.verticalScrollBar()
+            QtCore.QTimer.singleShot(0, lambda: bar.setValue(bar.maximum()))
 
     def _wire_header(self):
         for w in (self.e_model, self.e_machine, self.e_axis):

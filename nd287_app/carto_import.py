@@ -68,7 +68,7 @@ def read_rta(path):
         raise ValueError("回転軸（角度）の RTA ではありません")
 
     name = name_parts(path)
-    repeat = "再現性" in name["title"]
+    repeat = "再現" in name["title"]            # 手で付けた題名は「再現」だけのこともある（2026-12-22 266493CRY）
     if repeat:
         name["kind"] = "repeat"
     name["tilt"] = "傾斜" in name["title"]      # 傾斜軸の結果（ファイル名に「傾斜」。中身の形は回転と同じ）

@@ -79,6 +79,14 @@ class TestReadRta(unittest.TestCase):
         rsum = analysis.repeatability_summary(points, values)
         self.assertLess(rsum["overall"], 2.0)      # ファイルの偏差は全部 0.0095mrad（約2秒）以内
 
+    def test_hand_typed_title_with_short_repeat_word(self):
+        """2026-12-22 266493CRY: 手で付けた題名「…_再現」が「ホイールかウォームがありません」で断られた。"""
+        with tempfile.TemporaryDirectory() as d:
+            short = Path(d) / "機械_-_RTT-457,WB_266493CRY_フルクロ_再現_20261222_104135CTC.rta"
+            shutil.copy(REPEAT, short)
+            info, _ = carto_import.load_files([short])
+            self.assertEqual((info["machine"], info["repeat"][0]), ("266493CRY", [0.0, 90.0, 180.0, 270.0]))
+
     def test_refuses_what_it_cannot_read(self):
         with self.assertRaisesRegex(ValueError, "同じ種類"):
             carto_import.load_files([WHEEL, WHEEL])

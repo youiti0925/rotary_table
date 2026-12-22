@@ -18,6 +18,17 @@ WORM_OLD = DIR / "RTT-465_246740_回転分割_ウォーム_10等分.rta"
 REPEAT = DIR / "RTT-465_246740_再現性.rta"
 
 
+class TestServerNote(unittest.TestCase):
+    def test_empty_server_folder_is_told(self):
+        """2026-12-22: 保存先が空のまま PC だけに保存して、黙っていた。"""
+        import types
+        from nd287_app import gui
+        win = next(c for c in vars(gui).values() if isinstance(c, type) and "no_server_note" in vars(c))
+        note = lambda root: win.no_server_note(types.SimpleNamespace(settings={"bs_save_root": root}))
+        self.assertIn("サーバーには入っていません", note(""))
+        self.assertEqual(note("K:/x"), "")
+
+
 class TestReadRta(unittest.TestCase):
     def test_values_match_carto_screen(self):
         # 2026-12-16 の CARTO Explore（JIS B 6192）の画面の値

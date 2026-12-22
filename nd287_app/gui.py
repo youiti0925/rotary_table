@@ -21664,6 +21664,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.view_kind == "repeat" or (
                 self.view_kind == "combined" and self.has_repeat_data()):
             self.save_rs_file(file_no)
+        note = self.no_server_note()
+        if note:
+            self.statusBar().showMessage(f"{self.statusBar().currentMessage()} ／ {note}")
         self.sync_to_webapp(file_no, saved_files=[str(path)])            # Web の名前も、末尾つき
         self.suffix_sel.ng = 0                                           # 次の測定は、-X なしから
         self._suffix_sync_panels()
@@ -21771,6 +21774,14 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.information(self, "セーブ", t)
         if getattr(self, "_shared_panel", None) is not None:
             self._shared_panel.soon()
+
+    def no_server_note(self):
+        """検査表のサーバーの保存先が空なら、入っていない事を知らせる文。入れてあれば ""（練習モードは出さない）。
+        2026-12-22: 空のまま黙って PC だけに保存し、「いつものサーバーには保存したの？」と言われるまで気づけなかった。"""
+        from . import practice
+        if str(self.settings.get("bs_save_root") or "").strip() or practice.active():
+            return ""
+        return "★検査表のサーバーには入っていません（設定の「.BS/.KS保存先」が空です）"
 
     def save_bs_file(self, machine_no, summary):
         """旧形式(.BS)を併せて保存する（検査表システム互換、分割測定のみ）"""

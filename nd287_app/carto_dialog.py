@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtWidgets
 from . import sent_cleanup_ui, sent_programs
 from . import carto_reset
 from . import serial_suffix as SS
-from . import carto_app, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
+from . import carto_app, carto_unit, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
 from . import window_parts as WP
 from .window_parts import (Chip, FoldBox, NowBand, StageList, danger_button, fit_size, fix_width, heading, menu_button,
                            pair, primary_button)
@@ -375,11 +375,17 @@ class _UnitByHostClient:
     CNC ID の代わりに「号機N@IP」を使う（2026-12-21 ゆうさん「CNC IDが読めない18号機は、号機を選んでIPが合えば書いていい」）。
     CNC ID が読める機械には何もしない。IP が決めた物と違う・決めていないときは今までどおり書かない。"""
 
-    def __init__(self, client, settings):
+    def __init__(self, client, settings, unit=None, units=None):
         self._c = client
         self._settings = settings
-        self._unit = (settings.get("focas_unit_by_host") or {}).get(str(settings.get("focas_host") or "").strip())
         self._host = str(settings.get("focas_host") or "").strip()
+        by_host = (settings.get("focas_unit_by_host") or {}).get(self._host)
+        if unit is None:                                  # 機械を読んでいない呼び方（今までどおり）
+            self._unit = by_host
+        elif unit:                                        # 機械を読んで1台に決まった: IP の設定ではなくこちら
+            self._unit = unit
+        else:                                             # 決まらない: 読んで候補に入っている時だけ、人が決めた号機を使う（IP だけでは決めない）
+            self._unit = by_host if by_host and str(by_host) in [str(u) for u in (units or [])] else None
 
     def call(self, name, *a, **kw):
         try:
@@ -683,8 +689,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.fit_size()
 
     def _chip_text(self, tail):
+        """右上の表示。号機は「つないだ時に機械を読んで決めた物」だけ。IP からは決めない（2026-12-22）。"""
         host = str(self.settings.get("focas_host") or "").strip()
-        unit = (self.settings.get("focas_unit_by_host") or {}).get(host)
+        unit = getattr(self, "_machine_unit", "")
         base = f"{unit}号機 {host}" if unit and host else host or "機械が決まっていません"
         return f"{base} {tail}".strip()
 
@@ -1163,11 +1170,20 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _connect(self):
         client = focas_client.make_client(self.settings)
         client.start()
+        self._machine_unit = ""
         self.link.emit(self._chip_text("つながっています"), "ok")
         client.call("connect", {"host": self.settings.get("focas_host"),
                                 "port": int(self.settings.get("focas_port", 8193) or 8193),
                                 "families": dict(self.settings.get("focas_families") or {})})
-        return _UnitByHostClient(client, self.settings)
+        got = carto_unit.read_unit(client, self.settings)           # 機械を読んで号機を決める（IP からは決めない）
+        self._machine_unit = got["unit"]
+        self._read_units = got["units"]
+        if got["unit"]:
+            self.said.emit(f"つないだ機械は {got['unit']}号機 です（各軸のアンプ容量 2165 をマスタと照らして決めました）")
+        else:
+            self.said.emit("つないだ機械が何号機かは、機械を読んでも決まりませんでした（号機は表示しません）")
+        self.link.emit(self._chip_text("つながっています"), "ok")
+        return _UnitByHostClient(client, self.settings, unit=got["unit"], units=got["units"])
 
     def missing_names(self):
         """通しを始める前に入っていなければならない名前の条件。足りない物の名前のリスト（2026-12-21 18号機:

@@ -50,7 +50,7 @@ def comp_rows(data, interval, unit, params, maker="fanuc"):
 def page_data(data, interval, unit, *, model="", machine="", date="", tilt=False, params=None, maker="fanuc",
               spec=None, repeat=None, repeats=0, customer=True, badge=False):
     """描く中身。params=機械用のパラメータ（無ければ番号は初めの値で作る）。spec=accuracy_spec の {項目: 行}。
-    badge: 判定の札を刷るか（CW・CCW それぞれで見る。刷るかは 2026-12-22 時点でゆうさんの返事待ちなので、初めは刷らない）。"""
+    badge: 判定の札を刷るか（CW・CCW それぞれで見る。2026-12-22 ゆうさん「客先の紙に「合格」の札を刷らない」）。"""
     table = compensation_table(data, interval, unit)
     if not table:
         return None

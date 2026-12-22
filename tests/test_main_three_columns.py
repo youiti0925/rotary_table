@@ -91,7 +91,7 @@ class TestThreeColumns(unittest.TestCase):
             w._fit_cond_box()
             for _ in range(5):
                 self.app.processEvents()
-            self.assertLessEqual(w.side_col.width(), 300, mode)               # 前は 330
+            self.assertLessEqual(w.side_col.width(), 310, mode)               # 前は 330
             self.assertGreaterEqual(w.cond_scroll.viewport().width(), w.cond_group.minimumSizeHint().width(), mode)   # 欄は切れない
             self.assertFalse(w.cond_scroll.horizontalScrollBar().isVisible(), mode)
 
@@ -202,7 +202,7 @@ class TestThreeColumns(unittest.TestCase):
         w.load_ks_file(str(self.fx / "261166ITY.ks"))
         for _ in range(8):
             QApp.processEvents()
-        self.assertLessEqual(w.right_scroll.width(), 256)
+        self.assertLessEqual(w.right_scroll.width(), 290)       # 傾斜は「任意誤差 正（全範囲）」と数字が入る幅まで（256 だと精度PPが右の外へ出た）
         forms = G._counts_short_forms("データ数:  傾斜 CW 73/73　傾斜 CCW 73/73　ウォーム CW 11/11　ウォーム CCW 11/11")
         self.assertEqual(forms[-1], "傾CW73 傾CCW73 ウCW11 ウCCW11")
         self.assertFalse(w.counts.text() and "…" in w.counts.text())

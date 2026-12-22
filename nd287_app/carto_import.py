@@ -141,9 +141,28 @@ def read_rta(path):
             "equipment": serials, "path": str(path)}
 
 
+def zero_at_0(data):
+    """ホイール・ウォームそれぞれで、CW の 0°（無ければ 0° にいちばん近い点）の偏差を 0 にする。CCW は同じ量だけずらす
+    （CW と CCW の差＝バックラッシは残る。精度・単一・隣接も変わらない）。
+    CARTO は測り始めの点を 0 とするので、-40° から始める傾斜のホイールと 0° から始めるウォームでは基準が違う。
+    1つにする前に両方の 0° をそろえる（2026-12-22 ゆうさん「あらかじめ両方ゼロにして統一して合体した方がいい」）。"""
+    out = dict(data)
+    for grp in ("wheel", "worm"):
+        t, m = data.get(f"{grp}_cw") or ([], [])
+        if not t:
+            continue
+        i = min(range(len(t)), key=lambda k: abs(t[k]))
+        shift = m[i] - t[i]
+        for key in (f"{grp}_cw", f"{grp}_ccw"):
+            tt, mm = data.get(key) or ([], [])
+            out[key] = (list(tt), [v - shift for v in mm])
+    return out
+
+
 def load_files(paths):
     """ホイール・ウォーム・再現性の RTA（1〜3本）→ (info, data)。
 
+    ホイールとウォームは、それぞれ 0° を 0 にそろえてから1つにする（zero_at_0）。
     data は gui の self.data と同じ形 {"wheel_cw": (指令角度, 測定値), ...}。
     再現性があれば info["repeat"] = (位置, {("cw"|"ccw", 位置の番号): [測定値, …]})、無ければ None。
     """
@@ -165,6 +184,7 @@ def load_files(paths):
             rep = (list(r["targets"]), r["repeat"])
         for direction, (t, m) in r["series"].items():
             data[f'{r["name"]["kind"]}_{direction}'] = (list(t), list(m))
+    data = zero_at_0(data)
 
     first = results[0]
     note = ["CARTO", first["name"]["loop"]]

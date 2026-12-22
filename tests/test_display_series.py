@@ -72,6 +72,57 @@ class TestDisplaySeries(unittest.TestCase):
         self._zero_ok(cor)
 
 
+    def test_pitch_view_on_main_screen(self):
+        """［P補正後］: ホイールが補正表どおりの見込みになり、CWの0°は0・ウォームは補正後と同じ。
+        測った値は変わらず、成績書を作ると補正前へ戻る（見込みを混ぜない）。"""
+        from nd287_app import gui as G, pcorr as P
+        w = self.w
+        w.load_ks_file(str(self.fx / "261166ITY.ks"))
+        keep = {k: (list(v[0]), list(v[1])) for k, v in w.data.items()}
+        w._pitch_now = None
+        w.set_corrected(True); cor = w.display_series_devs()
+        w.b_pitch.click()
+        self.assertTrue(w.show_pitch and w.b_pitch.isChecked() and not w.b_after.isChecked())
+        got = w.display_series_devs()
+        want = P.apply_compensation(w.data, P.compensation_table(w.data, *w.pitch_interval_unit()))
+        for k in ("wheel_cw", "wheel_ccw"):
+            np.testing.assert_allclose(got[k][1], want[k][1], atol=1e-9)
+        self._zero_ok(got)
+        np.testing.assert_allclose(got["worm_cw"][1], cor["worm_cw"][1], atol=1e-9)
+        self.assertIn("ピッチエラー補正後", w.plot_wheel.getPlotItem().titleLabel.text)
+        self.assertEqual({k: (list(v[0]), list(v[1])) for k, v in w.data.items()}, keep)
+        d = G.PitchCorrectionDialog(w)                       # 窓で間隔を変えて閉じると、主画面も同じ間隔になる
+        d.sp_interval.setValue(30.0); d.reject()
+        self.assertEqual(w.pitch_interval_unit()[0], 30.0)
+        self.assertIn("30°ごと", w.plot_wheel.getPlotItem().titleLabel.text)
+        w.build_report_document()
+        self.assertFalse(w.show_pitch)
+        self.assertEqual(w.plot_wheel.getPlotItem().titleLabel.text, "ホイール")
+        w._pitch_now = None
+
+    def test_tilt_values_fit_in_right_column_and_bar_does_not_overflow(self):
+        """1280 の画面で、傾斜の精度PP・傾きが右の列の中に入り、グラフの上の帯が横にあふれない。
+        測っている間は 中止・手動取込・1点戻る が出る。"""
+        from PySide6 import QtWidgets
+        w = self.w
+        w.load_ks_file(str(self.fx / "261166ITY.ks"))
+        w.resize(1280, 672); w.show()
+        for _ in range(10):
+            QtWidgets.QApplication.processEvents()
+        w._fit_right_col_width(); QtWidgets.QApplication.processEvents()
+        t = w.table_series
+        self.assertLessEqual(sum(t.columnWidth(c) for c in range(t.columnCount())), t.viewport().width() + 1)
+        self.assertLessEqual(t.width(), w.right_scroll.viewport().width())
+        self.assertLessEqual(w.bar_scroll.widget().minimumSizeHint().width(), w.bar_scroll.viewport().width())
+        self.assertFalse(w.ops_group.isVisible()); self.assertTrue(w.b_pitch.isVisible())
+        for b in (w.b_take, w.b_cancel):
+            b.setEnabled(True)
+        self.assertTrue(w.ops_group.isVisible()); self.assertFalse(w.b_pitch.isVisible())
+        for b in (w.b_take, w.b_cancel):
+            b.setEnabled(False)
+        self.assertFalse(w.ops_group.isVisible())
+        w.hide()
+
     def test_pitch_param_rotary_default_follows_mode(self):
         """ピッチエラー補正パラメータ: 回転は「1回転で閉じる」ON、傾斜はOFF（傾斜は一周しない）。"""
         from PySide6 import QtWidgets

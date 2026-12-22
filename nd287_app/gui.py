@@ -13977,6 +13977,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.setWindowTitle("ピッチエラー補正（提出用）")
         fit_to_screen(self, 780, 600)
         self._rows = []
+        start_interval, start_unit = win.pitch_interval_unit()
         layout = QtWidgets.QVBoxLayout(self)
 
         top = QtWidgets.QHBoxLayout()
@@ -13985,14 +13986,14 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.sp_interval.setRange(0.001, 360.0)
         self.sp_interval.setDecimals(4)
         self.sp_interval.setSuffix(" °")
-        self.sp_interval.setValue(float(win.settings.get("p_interval") or 100000) * 1e-4)
+        self.sp_interval.setValue(start_interval)
         top.addWidget(self.sp_interval)
         top.addWidget(QtWidgets.QLabel("補正単位"))
         self.sp_unit = QtWidgets.QDoubleSpinBox()
         self.sp_unit.setRange(0.0001, 1.0)
         self.sp_unit.setDecimals(4)
         self.sp_unit.setSuffix(" °")
-        self.sp_unit.setValue(float(win.settings.get("p_unit") or 0.001))
+        self.sp_unit.setValue(start_unit)
         top.addWidget(self.sp_unit)
         self.c_default = QtWidgets.QCheckBox("この間隔/単位を既定にする")
         top.addWidget(self.c_default)
@@ -14171,6 +14172,13 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
             self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
             return
         FanucPitchParamDialog(self, self._rows, self.sp_interval.value()).exec()
+
+    def done(self, result):
+        """閉じ方によらず、この窓で見ていた補正間隔・単位を主画面の［P補正後］にも使う。"""
+        self.win._pitch_now = (self.sp_interval.value(), self.sp_unit.value())
+        super().done(result)
+        if self.win.show_pitch:
+            self.win.set_corrected(True, pitch=True)
 
     def _close(self):
         if self.c_default.isChecked():
@@ -15722,6 +15730,8 @@ class MainWindow(QtWidgets.QMainWindow):
         sub_row.setSpacing(4)
         for b in (self.b_cancel, self.b_take, self.b_undo):
             sub_row.addWidget(b, 1)
+            b.installEventFilter(self)       # 押せる物がある間だけ、この3つを出す（_update_bar_buttons）
+        self.ops_group = ops_group
 
         # ===== 上部ツールバー（ファイル/データ操作）=====
         self.b_save = QtWidgets.QPushButton("セーブ")
@@ -16022,26 +16032,36 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_after.setToolTip("補正後＝①傾きを直す（始点と終点の偏差を一致させ、傾き成分を除く。傾斜のホイールとクローズ（フルクロ）は直しません）＋"
                                 "②ゼロに戻す（CWの0°の点が0になるよう、CWとCCWを同じ量だけずらし、ウォームCCWの0°をホイールCCWの0°にそろえる）。"
                                 "ピッチエラー補正は含みません")
-        for b in (self.b_before, self.b_after):
+        # ピッチエラー補正を入れた後の見込み（2026-12-22 利用者「この補正効いた状態の画面は初期画面で表示されないの？」）。見るだけで、保存・成績書には入れない
+        self.show_pitch = False
+        self.b_pitch = QtWidgets.QPushButton("P補正後")
+        self.b_pitch.setToolTip("ピッチエラー補正を入れた後の見込みを、グラフと精度の表に出します（補正間隔・単位は「ピッチエラー補正…」の窓と同じ）。"
+                                "見るだけで、保存する値・成績書は変わりません")
+        for b in (self.b_before, self.b_after, self.b_pitch):
             b.setCheckable(True)
         self.b_before.setChecked(True)
         corr_group = QtWidgets.QButtonGroup(self)
         corr_group.setExclusive(True)
         corr_group.addButton(self.b_before)
         corr_group.addButton(self.b_after)
+        corr_group.addButton(self.b_pitch)
         self.b_before.clicked.connect(lambda: self.set_corrected(False))
         self.b_after.clicked.connect(lambda: self.set_corrected(True))
+        self.b_pitch.clicked.connect(lambda: self.set_corrected(True, pitch=True))
         self.corr_bar = QtWidgets.QWidget()
         corr_row = QtWidgets.QHBoxLayout(self.corr_bar)
         corr_row.setContentsMargins(0, 0, 0, 0)
         corr_row.setSpacing(0)
-        self.corr_bar.setToolTip("傾き補正（ピッチエラー補正ではありません）の前後を切り替えます")
+        self.corr_bar.setToolTip("補正前／補正後（傾き補正と0°合わせ）／P補正後（ピッチエラー補正を入れた後の見込み）を切り替えます")
         self.b_before.setStyleSheet("QPushButton{border-top-right-radius:0; border-bottom-right-radius:0;}"
                                     "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold;}")
-        self.b_after.setStyleSheet("QPushButton{border-top-left-radius:0; border-bottom-left-radius:0; margin-left:-1px;}"
+        self.b_after.setStyleSheet("QPushButton{border-radius:0; margin-left:-1px;}"
+                                   "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold;}")
+        self.b_pitch.setStyleSheet("QPushButton{border-top-left-radius:0; border-bottom-left-radius:0; margin-left:-1px;}"
                                    "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold;}")
         corr_row.addWidget(self.b_before)        # 補正前｜補正後（傾き補正の切り替え。2つで1つの札）
         corr_row.addWidget(self.b_after)
+        corr_row.addWidget(self.b_pitch)
         corr_row.addStretch(1)
         self.b_zoom = QtWidgets.QPushButton("拡大")
         self.b_zoom.setToolTip("グラフを画面いっぱいに拡大表示します")
@@ -16119,6 +16139,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar_widget.setStyleSheet("QPushButton{padding:2px 6px; min-width:44px;}")      # 薄い道具の帯（枠ぶんを足して幅56以上）（字は短く、幅は56以上）
         self.bar_scroll = QtWidgets.QScrollArea()
         self.bar_scroll.setWidget(bar_widget)
+        self._update_bar_buttons()
         self.bar_scroll.setWidgetResizable(True)
         self.bar_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.bar_scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
@@ -16232,8 +16253,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(page)
         self._fit_spin_widths(page)
         for _sp in cond_group.findChildren(QtWidgets.QAbstractSpinBox):      # 左の細い列では、数字の欄を値が読める幅まで詰める（+22 の余白は他の画面のため）
-            _sp.setMinimumWidth(74)
-            _sp.setMaximumWidth(82)
+            _sp.setMinimumWidth(88)
+            _sp.setMaximumWidth(92)
         for _sp in (self.e_range, self.e_start):         # 「範囲・開始」は1行に2つ並ぶ。単位が ° だけで短いので、もう少し詰める
             _sp.setMinimumWidth(68)
             _sp.setMaximumWidth(76)
@@ -18426,9 +18447,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.c_iso_offset.setVisible(self.is_iso())
         if self.is_iso():
             self._apply_iso_defaults()
-        self.plot_wheel.setTitle(
-            ("位置決め精度（ISO 230-2 / JIS B 6190-2）" if self.is_iso()
-             else "再現性（ブロックごとのばらつき）") if is_repeat else "ホイール")
+        self._wheel_title = (("位置決め精度（ISO 230-2 / JIS B 6190-2）" if self.is_iso()
+                              else "再現性（ブロックごとのばらつき）") if is_repeat else "ホイール")
+        self.plot_wheel.setTitle(self._wheel_title)
         # モードを変えたら取込中の測定はキャンセル
         self.view_kind = "repeat" if is_repeat else ("combined" if is_combined else "indexing")
         self.discard_measurement()
@@ -18444,8 +18465,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._live_shown = ()   # 逐次表示した完了系列の記録をリセット
         # 表示は補正前に戻す（再描画は下流で行うのでフラグのみ）
         self.show_corrected = False
+        self.show_pitch = False
         self.b_before.setChecked(True)
         self.b_after.setChecked(False)
+        self._update_wheel_title()
         if self.view_kind == "repeat":
             self.rep_points = None
             self.rep_data = None
@@ -18946,8 +18969,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 (SERIES_LABELS["wheel_cw"], "#1f77b4"),
                 (SERIES_LABELS["wheel_ccw"], "#d62728")]))
             self.legend_worm.setText(_legend_html([
-                (SERIES_LABELS["worm_cw"], "#2ca02c"),
-                (SERIES_LABELS["worm_ccw"], "#ff7f0e")]))
+                ("CW", "#2ca02c"),       # すぐ下のグラフの題が「ウォーム」。幅が狭いので系列名だけ
+                ("CCW", "#ff7f0e")]))
 
     def rebuild_curves(self):
         for plot in (self.plot_wheel, self.plot_worm):
@@ -20682,14 +20705,45 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----- 表示 -----
 
-    def set_corrected(self, corrected):
-        """補正前(生)／補正後(傾き補正)の表示を切り替えて、グラフと精度表を更新する。ピッチエラー補正(P補正)ではない。"""
+    def set_corrected(self, corrected, pitch=False):
+        """補正前(生)／補正後(傾き補正＋0°合わせ)／P補正後の見込み(pitch=True)の表示を切り替えて、グラフと精度表を更新する。"""
         self.show_corrected = bool(corrected)
+        self.show_pitch = bool(corrected and pitch)
         self.b_before.setChecked(not self.show_corrected)
-        self.b_after.setChecked(self.show_corrected)
+        self.b_after.setChecked(self.show_corrected and not self.show_pitch)
+        self.b_pitch.setChecked(self.show_pitch)
+        self._update_wheel_title()
         if self.view_kind in ("indexing", "combined") and self.has_view_data():
             self.redraw()
             self.finish_indexing()
+
+    def eventFilter(self, obj, event):
+        if (event.type() == QtCore.QEvent.EnabledChange
+                and obj in (getattr(self, "b_cancel", None), getattr(self, "b_take", None), getattr(self, "b_undo", None))):
+            self._update_bar_buttons()
+        return super().eventFilter(obj, event)
+
+    def _update_bar_buttons(self):
+        """グラフの上の帯: 測っている間は［中止・手動取込・1点戻る］、それ以外は［P補正後・JIS評価］を出す。
+        全部並べると 1280 の画面で帯が横にあふれ、送りの棒が出てグラフの高さを取っていた（2026-12-22）。"""
+        if not hasattr(self, "bar_scroll"):
+            return
+        ops = any(b.isEnabled() for b in (self.b_cancel, self.b_take, self.b_undo))
+        measuring = self.b_cancel.isEnabled()
+        self.ops_group.setVisible(ops)
+        self.b_pitch.setVisible(not measuring)
+        self.b_jis.setVisible(not measuring)
+
+    def pitch_interval_unit(self):
+        """ピッチエラー補正の（補正間隔[°], 補正単位[°]）。補正の窓で変えた値があればそれ、無ければ設定の既定。"""
+        return getattr(self, "_pitch_now", None) or (
+            float(self.settings.get("p_interval") or 100000) * 1e-4, float(self.settings.get("p_unit") or 0.001))
+
+    def _update_wheel_title(self):
+        title = getattr(self, "_wheel_title", "ホイール")
+        if self.show_pitch and self.view_kind != "repeat":
+            title += f"（ピッチエラー補正後の見込み・{self.pitch_interval_unit()[0]:g}°ごと）"
+        self.plot_wheel.setTitle(title)
 
     def display_series_devs(self):
         """現在の表示モードでの {系列: (指令角度list, 偏差list)}。
@@ -20697,7 +20751,7 @@ class MainWindow(QtWidgets.QMainWindow):
         補正後 = 「傾きを直す」＋「ゼロに戻す」（CWの0°を0に・ウォームCCWの0°をホイールCCWにそろえる）。補正前は生の偏差。
         傾きを直すのは、回転(セミクロ)は4系列、傾斜(セミクロ)はウォームだけ（ホイールは直さない。12/5の決まり）、
         クローズ（フルクロ）は直さない。ゼロに戻すのはクローズも行う（見やすいため。2026-12-14 利用者）。
-        ※ピッチエラー補正(P補正)はここには入れない（明示操作のときだけ）。
+        ※ピッチエラー補正(P補正)は［P補正後］を押したときだけ（ホイールに入れる。ウォームは補正後と同じ）。
         """
         devs = {}
         data = self.data or {}                 # 測定前(None)に呼ばれても落ちない
@@ -20711,6 +20765,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.show_corrected and not closed and not (tilt and key.startswith("wheel")):
                 dev = self._detrend(dev)               # 傾きを直す
             devs[key] = (list(targets), dev)
+        if self.show_pitch:
+            interval, unit = self.pitch_interval_unit()
+            wheel = apply_compensation(data, compensation_table(data, interval, unit))
+            devs.update({k: v for k, v in wheel.items() if k in devs})
         if self.show_corrected:
             devs = zero_to_cw0(devs)                   # ゼロに戻す（旧アプリの「原点」）
         return devs
@@ -21451,6 +21509,26 @@ class MainWindow(QtWidgets.QMainWindow):
             _hf.setBold(True)
             _hh.setMinimumSectionSize(QtGui.QFontMetrics(_hf).horizontalAdvance("傾き") + 30)
             t.resizeColumnsToContents()  # 全列を中身ぶんに確定させてから合計
+            # 列をまたぐ行（任意誤差・センタハイト用など）の長い文は、1列の幅に数えない。数えると精度PPの列が
+            # 230 に広がり、傾斜の結果で数字が右の外へ出て見えなかった（2026-12-22）
+            spanned = [r for r in range(t.rowCount()) if t.columnSpan(r, 0) > 1 or t.columnSpan(r, 1) > 1]
+            if spanned:
+                pad = 14
+                for c in range(1, t.columnCount()):
+                    w = _hh.sectionSizeFromContents(c).width()
+                    for r in range(t.rowCount()):
+                        it = t.item(r, c)
+                        if r not in spanned and it is not None:
+                            w = max(w, QtGui.QFontMetrics(it.font()).horizontalAdvance(it.text()) + pad)
+                    _hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
+                    t.setColumnWidth(c, max(w, _hh.minimumSectionSize()))
+                w0 = [QtGui.QFontMetrics(t.item(r, 0).font()).horizontalAdvance(t.item(r, 0).text()) + pad
+                      for r in range(t.rowCount()) if t.item(r, 0) is not None and t.columnSpan(r, 0) == 1]
+                _hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Fixed)
+                t.setColumnWidth(0, max(w0, default=60))
+            else:
+                for c in range(1, t.columnCount()):
+                    _hh.setSectionResizeMode(c, QtWidgets.QHeaderView.ResizeToContents)
             s = 2 * t.frameWidth() + 10
             for c in range(t.columnCount()):
                 s += t.columnWidth(c)
@@ -21460,11 +21538,14 @@ class MainWindow(QtWidgets.QMainWindow):
             want = max(220, min(need, 480)) + sbw + 2
             # 画面幅の一定割合で頭打ちにする。大きいフォント・狭い画面で右カラムが
             # 画面外へはみ出して「結果が見えない」状態になるのを防ぐ。
-            sc.setFixedWidth(min(want, 256, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
+            cap = 290 if self.is_tilt() else 256      # 傾斜は「任意誤差 正（全範囲）」が入る幅まで（256 だと数字が切れる）
+            sc.setFixedWidth(min(want, cap, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
         # 幅を決めたあと、左の「系列」の列だけ残りの幅まで伸ばす（表の右に白い空き欄を作らない。数値の列は中身ぶんのまま）
         for t in (self.table_series, self.table_series2):
             if t.isVisible():
                 t.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+                if any(t.columnSpan(r, 1) > 1 for r in range(t.rowCount())):
+                    self._fit_table_height(t)        # 長い文が折り返した分の高さ
 
     def fill_misc_table(self, rows):
         # バックラッシ表は「項目＋値」を1行まるごと（全列結合）で表示する。
@@ -22767,6 +22848,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.view_kind == "combined" and self.has_repeat_data()
 
     def build_report_document(self, printer=None):
+        if self.show_pitch:
+            self.set_corrected(False)      # 成績書は測った値で出す（P補正後の見込みのグラフを混ぜない）
         document = QtGui.QTextDocument()
 
         ww, wh = self.REPORT_COMBINED_WHEEL_SIZE if self._combined_on_one_page() else self.REPORT_WHEEL_SIZE

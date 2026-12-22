@@ -343,7 +343,8 @@ def collect(host, extra=()):
     add(S_FIX, "バックラッシ補正 入力欄[秒]", _call(lambda: host.e_blcorr.value()))
     add(S_FIX, "バックラッシ補正 適用したシフト量[秒]", getattr(host, "applied_blcorr", None))
     sc = getattr(host, "show_corrected", None)
-    add(S_FIX, "保存したときの表示", None if sc is None else ("補正後（傾きを直す＋0°合わせ）" if sc else "補正前（生の値）"))
+    add(S_FIX, "保存したときの表示", None if sc is None else ("P補正後（ピッチエラー補正の見込み）" if getattr(host, "show_pitch", False) is True
+                                              else "補正後（傾きを直す＋0°合わせ）" if sc else "補正前（生の値）"))
     # アプリ・PC
     out.extend(env_rows())
     return sort_rows(_dedup(out))

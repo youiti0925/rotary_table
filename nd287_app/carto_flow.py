@@ -141,16 +141,30 @@ def point_total(c):
 
 
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
-            launch=None, guard=False, events=None, progress=None):
+            launch=None, guard=False, events=None, progress=None, read_section=None):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
+    read_section(i, c, title, on_count, start): 条件の read が立っている段（0.002°のウォーム）を、CARTO の取得を使わず画面の角度を
+    読んで測り、保存する関数。start() は、最初の段のときに機械を起動する（後の段では何もしない）。
     """
     saved = []
     t_done = None
     note = progress or (lambda *a: None)          # 窓へ段の進みを知らせる口: note(段の番号, "start"|"points"|"done", 点数, 全部の点数 or None)
     for i, (c, title) in enumerate(zip(sections, titles)):
         note(i, "start", 0, point_total(c))
+        if c.read:
+            if i == 0 and hasattr(capture, "recover_home"):
+                capture.recover_home(say)
+            if i == 0:
+                capture.reference()
+            read_section(i, c, title, lambda n, i=i, c=c: note(i, "points", n, point_total(c)),
+                         (lambda: _launch(launch, say)) if i == 0 else (lambda: None))
+            t_done = time.monotonic()
+            saved.append(title)
+            note(i, "done", 0, None)
+            say(f"{title}: 保存しました")
+            continue
         say(f"{title}: CARTO に条件を入れています")
         if i == 0 and not guard and hasattr(capture, "recover_home"):                         # 前に止めたテストが実行中のまま残っていると条件が入らない（傾斜は align_single で済み）
             capture.recover_home(say)
@@ -176,9 +190,12 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c,
                            launch=launch if i == 0 else None, events=events, started=guard,
                            on_count=lambda n, i=i, c=c: note(i, "points", n, point_total(c)))
-        except CartoError as e:
-            if e.kind != "machine" or DONE_TEXT not in (capture.status() or {}).get("state", ""):
-                capture.abort()                          # 起動待ちのまま残すと、次の開始が押せない
+        except Exception as e:                           # 機械との通信の失敗なども含めて、CARTO に実行中のテストを残さない
+            if getattr(e, "kind", "") != "machine" or DONE_TEXT not in (capture.status() or {}).get("state", ""):
+                try:
+                    capture.abort()                      # 起動待ちのまま残すと、次の開始が押せない
+                except Exception as e2:
+                    say(f"★CARTO の測定を終わらせられませんでした（{e2}）。次に始めるとき、アプリがもう一度終わらせます")
                 raise
             # 点は全部取れている（2026-12-18: 70点そろったあとにアラームの扱いになり、保存されずに止まった）
             say(f"★{title}: 測り終わったあとに機械がアラームか非常停止になりました。結果は保存します")
@@ -221,6 +238,18 @@ def _table(capture):
         return capture.table()
     except Exception:                                    # 読めないときは点の見張りをしないだけ
         return None
+
+
+def _launch(launch, say):
+    """機械を起動する（launch が無ければ、人に起動ボタンを頼む）。起動できなければ CartoError。"""
+    if launch is None:
+        say("機械の起動ボタンを押してください")
+        return
+    say("準備ができました。アプリが機械を起動します")
+    ok, msg = launch()
+    say(("起動: " if ok else "★起動できませんでした: ") + msg)
+    if not ok:
+        raise CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
 
 
 def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None):

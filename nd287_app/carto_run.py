@@ -52,6 +52,8 @@ class Conditions:
     sequence: str = "positioning"      # positioning＝ぐるぐる / pendulum＝その位置で連続
     positions: tuple = ()              # 再現性の位置を1つずつ決めたとき（等間隔でなくてよい）。空なら first〜last を interval で並べる
 
+    read: bool = False                 # CARTO の取得を使わず、止まるたびに画面の角度を読む段（0.002°刻みのウォーム）
+
     @property
     def uniform(self):
         """CARTO の「最初・最後・間隔」で入れられる並びか。"""

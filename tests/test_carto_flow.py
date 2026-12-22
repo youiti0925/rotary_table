@@ -122,7 +122,7 @@ class TestProgram(unittest.TestCase):
         got, end = self.positions(lines)
         self.assertEqual(shots, 56)
         self.assertEqual([got.count(p) for p in (0, 90, 180, 270)], [14] * 4)
-        self.assertEqual(end, 270)
+        self.assertEqual(end, 0)      # 最後は 0° へ戻って終わる
 
 
 class FakeMachine:

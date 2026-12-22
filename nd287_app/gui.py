@@ -21956,7 +21956,7 @@ class MainWindow(QtWidgets.QMainWindow):
         dlg = self._carto_run
         if not dlg.b_stop.isEnabled():                 # 主画面で型式・機番を変えていたら、窓にも入れる（入れ直しさせない）
             for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
-                if text.strip() and edit.text() != text:
+                if text.strip() and edit.text() != text and not self._window_has_tail(edit.text(), text):
                     edit.setText(text)
         self._carto_loop_from_main()
         self._carto_preset_from_main()
@@ -21992,13 +21992,20 @@ class MainWindow(QtWidgets.QMainWindow):
         if text:
             dlg.c_loop.setCurrentText(text)
 
+    @staticmethod
+    def _window_has_tail(window, main):
+        """窓の機番が、主画面の機番に末尾（CRY など）を足したものか。そうなら主画面の値で消さない
+        （2026-12-22: 窓に 266493CRY と入れても、始めるときに主画面の 266493 に戻り、末尾が C になった）。"""
+        window, main = window.strip().upper(), main.strip().upper()
+        return bool(main) and main[-1].isdigit() and window.startswith(main) and window[len(main):].isalpha()
+
     def _carto_pull_main(self):
         """通しの窓が、始める・送る直前に主画面の値を受け取り直す（型式・機番・範囲・刻み・箇所数・回数・ウォーム・再現の位置）。"""
         dlg = getattr(self, "_carto_run", None)
         if dlg is None or dlg.b_stop.isEnabled():
             return
         for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
-            if text.strip() and edit.text() != text:
+            if text.strip() and edit.text() != text and not self._window_has_tail(edit.text(), text):
                 edit.setText(text)
         self._carto_loop_from_main()
         self._carto_preset_from_main()

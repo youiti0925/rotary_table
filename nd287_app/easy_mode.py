@@ -1343,7 +1343,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False,
+            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False, params_in=False,
                             ws_done=False, ws_skip=False, pre_backups=[], bl_seen={}, how_choice="")
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
@@ -2029,7 +2029,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif sid == "meter":
             now = self.ctx.get("meter") or "nd287"
             self._act_button(("✓ " if now == "nd287" else "") + "分割測定機（ND287）で測る", lambda: self._pick_meter("nd287"))
-            self._act_button(("✓ " if now == "carto" else "") + "レニショー（CARTO）で測る", lambda: self._pick_meter("carto"))
+            self._act_button(("✓ " if now == "carto" else "") + "レニショーで測る（パラメータは機械にもう入っている）",
+                             lambda: self._pick_meter("carto", params_in=True))
+            self._act_button("レニショーで測る（パラメータをこれから機械に入れる）", lambda: self._pick_meter("carto"))
         elif sid == "rn_run":
             self._extra_widgets["act"] = self._act_button("CARTO の通し測定を開く…", self._open_carto_run)
         elif sid == "rn_done":
@@ -3267,8 +3269,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         else:
             self.host.show_tilt_center()
 
-    def _pick_meter(self, meter):
+    def _pick_meter(self, meter, params_in=False):
+        """params_in: パラメータが機械に入っている。製品・伝票番号・パラメータの頁は出さない（2026-12-22 ゆうさん「パラメータ入ってるし」）。"""
         self.ctx["meter"] = meter
+        self.ctx["params_in"] = bool(params_in)
         self.ctx["prog"] = "manual" if meter == "carto" else "auto"     # CARTO の通し測定が、自分のプログラムを送る
         self._next()
 

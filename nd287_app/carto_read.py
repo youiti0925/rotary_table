@@ -34,13 +34,18 @@ def targets_in_order(c):
 
 
 def read_stops(client, read_angle, count, *, say=lambda t: None, stop_requested=lambda: False,
-               start_limit=3600.0, clock=time.monotonic, sleep=time.sleep):
+               start_limit=3600.0, clock=time.monotonic, sleep=time.sleep, skip_current=False, on_count=None):
     """停止のたびに1回読む。行き過ぎの短い停止は読まない。count 個そろったら返す。
 
     停止の区切りは FOCAS のブロックの数（blk）で見分ける（0.002° の移動は一瞬で、「移動中」を見逃すため）。
+    skip_current: 今の停止（前の段からの切り替えの待ち）は測る点ではないので読まない。
     """
     values, began, ran = [], clock(), False
     block, since, taken, samples = None, None, False, []
+    if skip_current:
+        s = client.call("status")
+        if s.get("text", {}).get("run") == "運転中":
+            block, taken = s.get("blk"), True
     while len(values) < count:
         if stop_requested():
             raise CartoError("stopped", "中止しました")
@@ -67,6 +72,8 @@ def read_stops(client, read_angle, count, *, say=lambda t: None, stop_requested=
                         values.append(sorted(samples)[1])
                         taken = True
                         say(f"読みました {len(values)}/{count}: {values[-1]:.5f}°")
+                        if on_count is not None:
+                            on_count(len(values))
         elif ran and text.get("run") == "リセット":
             raise CartoError("short_program", f"プログラムが途中で終わりました（{len(values)}/{count} 点）")
         elif not ran and now - began > start_limit:

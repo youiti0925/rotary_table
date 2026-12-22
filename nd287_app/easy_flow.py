@@ -996,7 +996,7 @@ def needed(step_id, st, ctx):
         return False
     params0, prog0 = ctx.get("params") or "auto", ctx.get("prog") or "auto"
     if (step_id == "cond_check" and ctx.get("cond_missing") and not (params0 == "manual" and prog0 == "manual")
-            and not ctx.get("handoff") and not ctx.get("skip_machine")):
+            and not ctx.get("handoff") and not ctx.get("skip_machine") and not (ctx.get("meter") == "carto" and ctx.get("params_in"))):
         return False                                  # 型式は、このあと受注伝票番号から入る（先に型式を聞かない。2026-12-05 写真で見つかった）                                  # 型式・種類は最初の1台の最初に決めた。2つ目の工程・載せ替えでは聞き直さない
     if ctx.get("rz_return_mode") and step_id in ("fields", "dial_mem", "prog_select", "override", "start1", "counter0",
                                                   "start2", "measuring", "summary", "result", "prog_manual", "axis_on", "axis_off"):
@@ -1005,6 +1005,7 @@ def needed(step_id, st, ctx):
                                                 "cycle_power", "estop_release", "prog_manual", "dial_ref", "jog_origin", "axis_on"):
         return False
     params, prog = ctx.get("params") or "auto", ctx.get("prog") or "auto"
+    params_in = ctx.get("meter") == "carto" and bool(ctx.get("params_in"))      # レニショーで、パラメータは機械にもう入っている
     if step_id in PRE_MACHINE and params != "manual":
         return False                                  # 自動で書くときは、機械に入れる画面の中でその号機について出す。手で打つときだけ、ここで出す
     if step_id == "params_manual":                   # パラメータは手で打つ（アプリは番号と値の一覧を見せるだけ）
@@ -1023,7 +1024,7 @@ def needed(step_id, st, ctx):
     if step_id in ("dial_mdi", "dial_mem"):
         return not (st["online"] and is_done(d, st))
     if step_id == "machine_in":                      # 製品・号機を決める頁。準備の仕方（両方手でも）はこの中で聞く
-        return True
+        return not params_in
     origin = bool(ctx.get("powered_on") or ctx.get("cycled") or ctx.get("cycled_in_wizard"))
     if step_id == "cycle_power":
         return bool(st["pw"] or ctx.get("cycled_in_wizard")) and not ctx.get("cycled")

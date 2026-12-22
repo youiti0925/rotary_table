@@ -49,16 +49,17 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
     def approach(c, sign):
         """sign=+1 行き（手前に下がってから進んで測る）／-1 戻り。"""
         nonlocal shots
-        move(-sign * c.overrun)
+        over = READ_OVERRUN if c.read else c.overrun
+        move(-sign * over)
         dwell(OVERRUN_DWELL)
-        move(sign * c.overrun)
-        dwell(DWELL)
+        move(sign * over)
+        dwell(READ_DWELL if c.read else DWELL)
         shots += 1
 
     def step(v):
         nonlocal shots
         move(v)
-        dwell(DWELL)
+        dwell(READ_DWELL if c.read else DWELL)
         shots += 1
 
     if tilt:
@@ -98,6 +99,8 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
                     step(-c.interval)
     if tilt:
         to(home)
+    elif sections and sections[-1].sequence == "pendulum" and sections[-1].last:
+        move(-sections[-1].last)                     # 再現性は最後の位置（270°）で終わる。0° へ戻して終える（2026-12-18 利用者「最後のプログラムは終わりに0°へ戻す」）
     lines += ["M30", "%"]
     return lines, shots
 

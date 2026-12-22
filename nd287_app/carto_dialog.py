@@ -156,7 +156,9 @@ def launcher(client, number, paused, second=None):
             ok, msg = E.select_program(client, number)
             if not ok:
                 return False, msg
-        return E.cycle_start(client, resume_program=number if paused else None, expect_program=number)
+        if paused:
+            return E.cycle_start(client, resume_program=number, expect_program=number)
+        return E.start_with_retry(client, expect_program=number)            # 受け付けられなければ、続けて書く形で1回だけ（傾斜・0° 戻しと同じ）
     return go
 
 
@@ -627,6 +629,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.now_band = NowBand()
         self.b_fail_step = primary_button("失敗した段だけやり直す")
         self.b_fail_all = QtWidgets.QPushButton("最初から")
+        self.b_fail_here = QtWidgets.QPushButton("今の位置から測る")
+        self.b_fail_here.setToolTip("機械を 0° へ戻さず、今いる位置を測定の 0° として始めます（プログラムは差で動き、最後は同じ位置へ戻ります。回転だけ）")
+        self.b_fail_here.clicked.connect(lambda: self.start(here=True))
         self.b_fail_step.clicked.connect(self.b_retry_step.click)
         self.b_fail_all.clicked.connect(self.b_retry_all.click)
         self.fail_row = WP.plain(QtWidgets.QWidget())
@@ -634,6 +639,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         fr.setContentsMargins(0, 0, 0, 0)
         fr.addWidget(self.b_fail_step)
         fr.addWidget(self.b_fail_all)
+        fr.addWidget(self.b_fail_here)
+        self.b_fail_here.hide()
         fr.addStretch(1)
         self.fail_row.hide()
         g_prog = QtWidgets.QGroupBox("進み具合")
@@ -727,6 +734,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         keys = [names[i] for i, _ in self.kinds()] + ["import"]
         if self._tilt():
             keys = ["send", "ref", "align"] + keys
+        elif not self.x_launch.isChecked():                      # 起動のチェックが無い回転は、アプリが自動では送らない。「送る…」を見せる（2026-12-22 送れずに困った）
+            keys = ["send"] + keys
         self.stages.show_only(keys)
 
     # 窓の外（流れ）から段の進みを受ける。裏の糸から出すので Signal を通す
@@ -757,7 +766,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             self._on_stage("align", "now", 0, -1)
 
     KIND_SHORT = {"data_loss": "データ途切れ", "failed": "テスト失敗", "laser": "光線遮断", "xr20": "XR20が切れた",
-                  "machine": "機械が止まった", "launch": "起動できない", "send": "送れなかった", "late": "準備が間に合わず",
+                  "machine": "機械が止まった", "not_zero": "0°にいない", "launch": "起動できない", "send": "送れなかった", "late": "準備が間に合わず",
                   "short_program": "プログラムが途中で終わった", "not_started": "機械が起動されない", "not_saved": "保存されない",
                   "screen": "CARTOの画面が読めない", "reference": "リファレンス失敗", "export": "書き出し失敗", "timeout": "時間切れ",
                   "stopped": "中止した", "points": "点が足りない"}
@@ -770,6 +779,7 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def _on_failed(self, text):
         kind, event = getattr(self, "_fail_info", None) or ("", None)
+        self.b_fail_here.setVisible(kind == "not_zero")                 # 0° でなくて始めなかった時だけ出す
         self._fail_info = None
         key = self.stages.current()
         name = dict(self.STAGES).get(key, "") if key else ""
@@ -895,6 +905,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.e_axis.editingFinished.connect(self._conditions_save)
         self.e_rpos.editingFinished.connect(self._conditions_save)
         self.x_launch.toggled.connect(self._conditions_save)
+        self.x_launch.toggled.connect(lambda _on: self._sync_stage_rows())
         for n in ("s_feed", "s_settle", "s_margin", "s_switch", "s_jog_wait"):
             getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
 
@@ -1108,6 +1119,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             g.setEnabled(not on)                           # 測っている間は左の欄を押せなくする
         self.b_fail_step.setEnabled(not on)
         self.b_fail_all.setEnabled(not on)
+        self.b_fail_here.setEnabled(not on)
         if not on:
             self.lbl_hands_off.hide()
             if self._mini is not None:
@@ -1406,9 +1418,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         raw.write_text("\n".join(f"{v:.5f}" for v in values) + "\n", encoding="utf-8")
         path.write_text(carto_read.to_rta(c, values), encoding="utf-8")
 
-    def start(self, checked=False, retry=None):
+    def start(self, checked=False, retry=None, here=False):
         """retry: None=通常 / "step"=失敗した段だけ / "all"=最初から（リセット・0°戻し・光合わせまでアプリが通す）。
-        ②1つで、プログラムを送る（被ったら控えを取って自動で入れ替え）→ つなぐ → 0° でなければリセットして戻す → リファレンス → 起動 → 測定 → 書き出して取り込む、まで進める。"""
+        ②1つで、プログラムを送る（被ったら控えを取って自動で入れ替え）→ つなぐ → 0° でなければリセットして戻す → リファレンス → 起動 → 測定 → 書き出して取り込む、まで進める。
+        here（回転だけ。その回だけ有効）: 0° へ戻さず、今の位置を測定の 0° として始める（2026-12-22 ゆうさん「その位置でやって今回は」）。"""
         self.pull_main()                                  # 主画面の測定条件を受け取り直す（窓で入れ直させない）
         if retry in (None, "all"):
             self._ng_done = set()                         # 新しい測定: 規格外の測り直しの数え直し
@@ -1497,15 +1510,18 @@ class CartoRunDialog(QtWidgets.QDialog):
                         carto_reset.return_to_zero(client, axis0, number, say, send0)
                     else:
                         pos = carto_reset.read_position(client, axis0)
-                        if pos is not None and abs(pos) > carto_reset.ZERO_TOL:
-                            raise carto_run.CartoError("machine", f"始めません（CARTO も機械も動かしていません）: {axis0}軸が 0° にいません（位置 {pos:g}°）。"
-                                                       "「最初から」を押すと、アプリが 0° へ戻してから測ります")
-                        say("機械の位置を読めませんでした（0° の前提で進みます）" if pos is None else f"機械は 0° にいます（{pos:g}°）")
+                        off = pos is not None and abs(pos) > carto_reset.ZERO_TOL
+                        if off and not here:
+                            raise carto_run.CartoError("not_zero", f"始めません（CARTO も機械も動かしていません）: {axis0}軸が 0° にいません（位置 {pos:g}°）。"
+                                                       "「最初から」を押すと、アプリが 0° へ戻してから測ります。「今の位置から測る」を押すと、この位置を 0° として測ります")
+                        say("機械の位置を読めませんでした（0° の前提で進みます）" if pos is None else
+                            f"今の位置（機械の {pos:g}°）を、測定の 0° として測ります。最後はこの位置へ戻ります" if off else f"機械は 0° にいます（{pos:g}°）")
                     say("測定プログラムを確かめて、違えば送ります")
                     ok, msg = send_measure()
                     say(("機械のプログラム: " if ok else "★送れませんでした: ") + msg)
                     if not ok:
                         raise carto_run.CartoError("send", "測定プログラムを送れませんでした: " + msg)
+                origin = carto_reset.read_position(client, axis0) if not second and (here or not launch_on) else None
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
                 if second:
@@ -1536,7 +1552,9 @@ class CartoRunDialog(QtWidgets.QDialog):
                     finally:
                         cap0.release()
                 cap = self._capture(settle)
-                carto_flow.run_all(cap, self._watch(client, say), sections,
+                watch = self._watch(client, say)
+                watch.origin = origin or 0.0
+                carto_flow.run_all(cap, watch, sections,
                                    titles, say=say, stop_requested=self._stop.is_set,
                                    launch=(None if second else launcher(client, number, paused)) if launch_on else None,
                                    guard=bool(second), events=events, progress=progress,

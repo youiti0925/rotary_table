@@ -173,6 +173,34 @@ class TestMorning(unittest.TestCase):
             day.main.close()
 
 
+    def test_measure_from_here_keeps_the_position(self):
+        """2026-12-22 ゆうさん「その位置でやって今回は」: 0.893° のまま、戻さずに始めて同じ位置で終わる。"""
+        with tempfile.TemporaryDirectory() as t:
+            day = Day(t, leftover=False)
+            day.machine.pos = 0.893
+            err = day.press()
+            self.assertEqual(getattr(err, "kind", ""), "not_zero")
+            self.assertFalse(day.d.b_fail_here.isHidden())
+            self.assertIsNone(day.press(here=True), day.said[-6:])
+            self.assertEqual((day.machine.starts, day.sent), (1, 1))            # 0° 戻しの起動は無い
+            self.assertEqual(day.carto.saved, [STEM + "ホイール", STEM + "再現性"])
+            self.assertFalse([s for s in day.said if "ずれています" in s])       # 位置の見張りも、今の位置を 0° とみなす
+            day.machine.now()
+            self.assertAlmostEqual(day.machine.pos, 0.893, places=6)
+            self.assertIn("0.893", str(day.press()))                             # その回だけ。次はまた止まる
+            day.d.close()
+            day.main.close()
+
+    def test_send_button_is_shown_when_a_person_starts_the_machine(self):
+        with tempfile.TemporaryDirectory() as t:
+            day = Day(t, leftover=False)
+            self.assertFalse(day.d.stages.rows["send"]["visible"])
+            day.d.x_launch.setChecked(False)
+            self.assertTrue(day.d.stages.rows["send"]["visible"])
+            self.assertTrue(day.d.b_send.isVisibleTo(day.d))
+            day.d.close()
+            day.main.close()
+
     def test_feed_notice_in_repeat_does_not_stop_the_test(self):
         """2026-12-22 266492CRY: 再現性の動き出しで出た表示を「閉じる」「はい」で消そうとして、CARTO のテストを止めた。"""
         with tempfile.TemporaryDirectory() as t:

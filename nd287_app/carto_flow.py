@@ -24,6 +24,7 @@ class MachineWatch:
         self.stall, self.say = stall, say        # stall: 「運転中なのに動かない」の理由を返す関数 () -> 文（無ければ ""）。say: 画面に出す
 
     axis = ""                       # 傾斜・回転の軸の文字。あれば最初の測定点で機械の位置を読んで確かめる
+    origin = 0.0                    # 測定の 0° にした機械の位置[°]（「今の位置から測る」のとき。ふだんは 0）
     first_tolerance = 0.3           # 最初の測定点で、機械の位置と CARTO の最初のターゲットの差がこれより大きければ知らせる[°]
 
     def in_dwell(self):
@@ -40,7 +41,7 @@ class MachineWatch:
             return None
         try:
             v = (self.client.call("position", {"axis": self.axis, "kind": "absolute"}) or {}).get("value", {}).get(self.axis)
-            return None if v is None else float(v)
+            return None if v is None else float(v) - self.origin
         except Exception:
             return None
 

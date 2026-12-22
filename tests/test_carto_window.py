@@ -120,7 +120,10 @@ class TestLayout(unittest.TestCase):
         self.assertFalse(d.stages.rows["worm"]["visible"])
         self.assertEqual(d.stages.rows["repeat"]["n"], 5)          # 番号は振り直す
         d.c_kind.setCurrentText("回転")
-        self.assertFalse(d.stages.rows["send"]["visible"])
+        d.x_launch.setChecked(True)
+        self.assertFalse(d.stages.rows["send"]["visible"])         # アプリが起動する時は、送るのも自動
+        d.x_launch.setChecked(False)
+        self.assertTrue(d.stages.rows["send"]["visible"])          # 人が起動する時は「送る…」を見せる
         self.assertTrue(d.stages.rows["wheel"]["visible"])
 
     def test_left_column_width_is_the_same_open_or_closed(self):

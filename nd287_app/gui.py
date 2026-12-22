@@ -11071,7 +11071,7 @@ class ParamDialog(QtWidgets.QDialog):
         self.settings = settings
         self.machine = machine
         self.setWindowTitle("パラメータ変更（差分）の出力")
-        fit_to_screen(self, 740, 600)
+        fit_to_screen(self, 820, 612)
         # 制御装置マスタ（号機・容量など）。あれば号機一覧＋必要容量で絞り込みに使う
         mpath = settings.get("controller_master_csv", "")
         if mpath and not Path(mpath).is_absolute():
@@ -11084,6 +11084,7 @@ class ParamDialog(QtWidgets.QDialog):
         # 明示的に小さい最小を与えないと、中身の最小がそのまま
         # ダイアログの最小になり、文字を大きくすると画面に収まらなくなる
         scroll.setMinimumSize(320, 200)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         inner = QtWidgets.QWidget(); scroll.setWidget(inner)
         outer.addWidget(scroll, 1)
         v = QtWidgets.QVBoxLayout(inner)

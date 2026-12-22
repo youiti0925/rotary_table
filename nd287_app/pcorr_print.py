@@ -79,7 +79,7 @@ def page_data(data, interval, unit, *, model="", machine="", date="", tilt=False
     else:
         cfg = [(f"No.{n}", _FANUC_NAMES.get(n, d), str(v)) for n, _ax, v, d in params["config"]]
     return dict(model=model, machine=machine, date=date, tilt=tilt, item=item, interval=interval, unit=unit,
-                content=f"{'傾斜' if tilt else '回転'}　{_num(t[0])}〜{_num(t[-1])}°（{step:g}°ごと）",
+                content=f"{'傾斜' if tilt else '回転'}　{_num(t[0])}〜{_num(t[-1])}°　{step:g}°ごと", step=step,
                 rows=rows, before=before, after=after, metrics=met, limit=lim, rep_limit=rlim,
                 repeat=repeat if repeat and repeat.get("overall") is not None else None, repeats=repeats,
                 source=next((x["source"] for x in (lim, rlim) if x and x["source"]), ""),
@@ -205,15 +205,16 @@ def _header(g, d, title, page, pages):
     g.text(12, 19.5, title, 17, NAVY, bold=True)
     g.text(285, 19.5, f"{page} / {pages}", 9, SUB, "end")
     g.line(12, 23, 285, 23, NAVY, 0.7)
-    cells = [("型式", d["model"], 40), ("機番", d["machine"], 38), ("測定日", d["date"].replace("-", "/"), 36),
-             ("測定内容", d["content"], 72)]
+    # 測る刻みと補正の刻みは違うことがある（RT-283,F は測定5°・補正10°）ので、欄を分ける（2026-12-22 ゆうさん「これわかりづらい」）
+    cells = [("型式", d["model"], 34), ("機番", d["machine"], 32), ("測定日", d["date"].replace("-", "/"), 30),
+             ("測定した角度", d["content"], 66), ("ピッチエラー補正", f"{d['interval']:g}°ごと", 32)]
     if not d["customer"] and d["source"]:
-        cells.append(("適用規格", d["source"], 50))         # 社内の規格番号は客先に出さない
+        cells.append(("適用規格", d["source"], 42))         # 社内の規格番号は客先に出さない
     x = 12
     for lab, val, w in cells:
         g.text(x, 29.5, lab, 7.5, SUB)
-        g.text(x, 35.5, val or "―", 11.5, INK, bold=True, width=w + 4)
-        x += w + 7.4
+        g.text(x, 35.5, val or "―", 11.5, INK, bold=True, width=w + 3)
+        x += w + 7
     g.line(12, 39, 285, 39, GRID, 0.3)
 
 
@@ -420,6 +421,8 @@ def _side_notes(g, d, x, w):
     notes = ["・補正量は 0°を基準（0）とし、CW と CCW の", f"　平均の誤差を打ち消す量です。単位は {d['unit']:g}°。"]
     notes += (["・三菱には「0°基準」の値をそのまま入力します。"] if meldas else
               ["・FANUC には「前の点との差」を補正点番号の", "　順に入力します（機械が 0°から積み上げます）。"])
+    if d["step"] < d["interval"] - 1e-9:
+        notes += [f"・測定は {d['step']:g}°ごと、補正は {d['interval']:g}°ごとです。", "　この表には、補正する角度だけを載せています。"]
     if d["customer"]:
         y = 62
         g.text(x, y - 6, "補正量について", 9.5, INK, bold=True)

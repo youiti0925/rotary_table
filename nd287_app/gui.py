@@ -20666,7 +20666,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _update_wheel_title(self):
         title = getattr(self, "_wheel_title", "ホイール")
         if self.show_pitch and self.view_kind != "repeat":
-            title += f"（ピッチエラー補正後の見込み・{self.pitch_interval_unit()[0]:g}°ごと）"
+            title += f"（ピッチエラー補正後の見込み・補正は{self.pitch_interval_unit()[0]:g}°ごと）"
         self.plot_wheel.setTitle(title)
 
     def display_series_devs(self):

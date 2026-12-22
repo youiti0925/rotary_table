@@ -143,11 +143,18 @@ class TestPrint(unittest.TestCase):
             self.assertIn(word, i)
         for word in ("45″ 以内", "8″ 以内", "25.3″", "120.7″", "6.7″", "ピッチエラー補正有り・10°毎"):
             self.assertIn(word, c)
+        for text in (cust, inner):                                               # 測る刻みと補正の刻みを分けて書く（両方の頁）
+            for one in text:
+                self.assertIn("傾斜　−40〜130°　5°ごと", one)
+                self.assertEqual(one[one.index("ピッチエラー補正") + 1], "10°ごと")
+            self.assertIn("・測定は 5°ごと、補正は 10°ごとです。", text[1])
         for word in ("合　格", "不合格"):                                         # 判定の札は決まるまで刷らない
             self.assertNotIn(word, c + i)
         self.assertEqual([s for s in cust[1] if s in ("1", "18")], ["1", "18"])   # No は 1 から
 
     def test_shapes(self):
+        same = self.drawn(page(rotary(10), 10))
+        self.assertFalse([t for t in same[1] if "補正する角度だけ" in t])        # 刻みが同じなら書かない
         for step, pages in ((10, 2), (5, 2), (2.5, 3)):                          # 37・73・145行
             self.assertEqual(len(self.drawn(page(rotary(step), step))), pages, step)
         self.assertEqual(len(self.drawn(page(self.data, 5, tilt=True, customer=False))), 2)      # 35行・規格も再現も無し

@@ -79,13 +79,20 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
     # 増分 incr[k] = cum[k] − cum[k-1]。先頭は基準からの差（cum[0]−0=cum[0]）
     incr = [cum[0]] + [cum[k] - cum[k - 1] for k in range(1, len(cum))]
 
+    abs_points = list(zip(angles, cum))     # 測った全点の絶対補正（三菱の単一・表の参考欄用）
     n = len(pts)
     if rotary and abs(n * interval_deg - per_rev_deg) > 1e-6:
         notes.append(f"補正点数 {n} × 間隔 {interval_deg:g}° ＝ {n * interval_deg:g}° が、1回転あたり移動量"
                      f" {per_rev_deg:g}° と合いません（実機では補正が効かないことがあります）")
     neg_no = start_no
-    pos_no = start_no + n
-    ref_no = start_no + ref_i          # 基準点の番号（0°位置）
+    if rotary:
+        ref_no, pos_no = start_no, start_no + n
+    else:
+        # 直線軸（公式 接続説明書 §1.3.1 の例: 間隔50・動く範囲 -400〜+800・基準=40 → 負側端 40−400/50+1＝33、正側端 40+800/50＝56）。
+        # 番号 基準+k には「k−1番目の位置→k番目の位置」の差が入る。0°の点の差（手前→0°）は基準の番号そのもの。
+        # 負側の一番端の位置は積み上げの行き止まりなので番号を持たない。
+        ref_no = start_no + max(ref_i - 1, 0)
+        pos_no = ref_no + (n - 1 - ref_i)
 
     config = [
         (cfg_ref, axis, ref_no, "基準位置の補正点番号"),
@@ -115,15 +122,22 @@ def build_pitch_params(rows, *, axis=4, interval_deg,
             points.append((point_no, ang, c_now, c_now - c_prev))
         incr = [pt[3] for pt in points]
     else:
-        for k in range(n):
-            point_no = start_no + 1 + k
+        for k in range(1, n):
+            point_no = ref_no + (k - ref_i)
             data.append((point_no, incr[k], angles[k]))
             points.append((point_no, angles[k], cum[k], incr[k]))
 
+        incr = [pt[3] for pt in points]
+        if ref_i == 0:
+            notes.append("測った範囲に0°より負側がないので、No.3621は基準の番号と同じにしています")
+
+    if any(7 < abs(v) <= 127 for v in incr) and not any(abs(v) > 127 for v in incr):
+        notes.append("差が±7検出単位を超える点があります（0i-C など1点±7までの機種では、補正倍率を上げるか間隔を見直してください）")
     if any(abs(v) > 127 for v in incr):
         notes.append("増分が±127検出単位を超える点があります（機種によっては1点の上限を"
                       "超えます。補正倍率や間隔を見直してください）")
     return {"config": config, "data": data, "points": points, "notes": notes,
+            "abs_points": abs_points,
             "start_no": start_no, "end_no": pos_no, "prm_data_offset": prm_data_offset}
 
 

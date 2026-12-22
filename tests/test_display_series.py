@@ -108,7 +108,8 @@ class TestTiltLinearPitch(unittest.TestCase):
         self.assertNotIn(3625, cfg)
         self.assertLessEqual(cfg[3621], cfg[3620])
         self.assertLess(cfg[3620], cfg[3622])
-        self.assertEqual(len(p["points"]), len(rows))        # 傾斜は全点そのまま（360°を外さない）
+        self.assertEqual(len(p["points"]), len(rows) - 1)    # 差は点と点の間の数
+        self.assertEqual(len(p["abs_points"]), len(rows))    # 傾斜は全点そのまま（360°を外さない）
 
 
 if __name__ == "__main__":

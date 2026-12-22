@@ -84,6 +84,8 @@ def apply_compensation(data, table):
     """補正後の偏差を返す: {"wheel_cw": (角度列, 補正後偏差列), "wheel_ccw": …}
 
     補正点の間は直線補間（機械側の挙動の一般的な想定）。
+    機械は基準位置(0°)の補正が0なので、補正後もCWの0°の点が0になるよう、CWとCCWを同じ量ずらす
+    （0°合わせ。バックラッシは残る）。
     """
     if not table:
         return {}
@@ -96,4 +98,8 @@ def apply_compensation(data, table):
             continue
         comp = np.interp(np.asarray(t, dtype=float), comp_t, comp_v)
         out[key] = (list(t), list(np.asarray(dev) + comp))
+    if "wheel_cw" in out:
+        t, v = out["wheel_cw"]
+        shift = v[int(np.argmin(np.abs(np.asarray(t, dtype=float))))]
+        out = {k: (t, [x - shift for x in v]) for k, (t, v) in out.items()}
     return out

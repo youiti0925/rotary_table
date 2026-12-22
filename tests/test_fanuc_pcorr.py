@@ -15,7 +15,7 @@ class TestBuildPitchParams(unittest.TestCase):
         # 0°=0", 90°=+3.6", 180°=+7.2", 270°=+3.6"  → A=-誤差（検出単位0.001°）
         r = rows([(0, 0.0), (90, 3.6), (180, 7.2), (270, 3.6)])
         p = F.build_pitch_params(r, interval_deg=90, rotary=False, start_no=0)
-        cum = [pt[2] for pt in p["points"]]
+        cum = [c for _a, c in p["abs_points"]]
         self.assertEqual(cum[0], 0)                       # 基準(0°)は0
         self.assertEqual(cum, [0, -1, -2, -1])            # -誤差/検出単位
 
@@ -61,7 +61,8 @@ class TestBuildPitchParams(unittest.TestCase):
         r = rows([(0, 0.0), (90, 3.6)])
         pos = F.build_pitch_params(r, interval_deg=90, rotary=False, sign=1, start_no=0)
         neg = F.build_pitch_params(r, interval_deg=90, rotary=False, sign=-1, start_no=0)
-        self.assertEqual(pos["points"][1][2], -neg["points"][1][2])
+        self.assertEqual(pos["points"][0][2], -1)
+        self.assertEqual(neg["points"][0][2], 1)
 
     def test_prm_text_wellformed(self):
         r = rows([(0, 0.0), (90, 3.6), (180, 7.2), (270, 3.6)])
@@ -93,7 +94,22 @@ class TestBuildPitchParams(unittest.TestCase):
     def test_non_rotary_keeps_all_points(self):
         r = rows([(-90, 0.0), (0, 0.0), (90, 3.6)])
         p = F.build_pitch_params(r, interval_deg=90, rotary=False, start_no=0)
-        self.assertEqual(len(p["points"]), 3)
+        self.assertEqual(len(p["abs_points"]), 3)
+
+    def test_linear_numbers_match_official_example(self):
+        """直線軸の番号（公式 接続説明書 §1.3.1）: 基準40・-400〜+800・間隔50 → 負側端33・正側端56。
+        機械と同じ積み上げ（基準から外へ）をすると、全点で絶対補正に戻る。"""
+        r = rows([(a, 3.6 * ((a // 50) % 5) - 0.01 * a) for a in range(-400, 801, 50)])
+        p = F.build_pitch_params(r, interval_deg=50, rotary=False, start_no=33)
+        cfg = {num: val for (num, _ax, val, _d) in p["config"]}
+        self.assertEqual((cfg[3620], cfg[3621], cfg[3622]), (40, 33, 56))
+        data = {no: v for no, v, _a in p["data"]}
+        self.assertEqual((min(data), max(data), len(data)), (33, 56, 24))
+        for ang, want in p["abs_points"]:
+            k = round(ang / 50)
+            got = (sum(data[40 + i] for i in range(1, k + 1)) if k >= 0
+                   else -sum(data[40 - i] for i in range(0, -k)))
+            self.assertEqual(got, want, ang)
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,7 @@ def build_pitch_params(rows, *, axis_name="C", interval_deg,
         seq = [(pts[-1][1] - per_rev_deg, 0)] + [(a, c) for (_n, a, c, _i) in pts]
         seq[-1] = (seq[-1][0], 0)
     else:
-        seq = [(a, c) for (_n, a, c, _i) in pts]
+        seq = list(base["abs_points"])      # 単一は端の点も含めて測った全点に入れる
     sc = max(1, int(scale))
     seq = [(a, int(round(c / sc))) for (a, c) in seq]
     data = [(data_base + k, a, c) for k, (a, c) in enumerate(seq)]

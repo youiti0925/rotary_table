@@ -31,6 +31,9 @@ def sheet_data(params, maker, *, rotary, interval_deg):
         cfg = [(f"No.{n}", f"{d}（軸{ax}）", v) for (n, ax, v, d) in params["config"]]
         rows = [[str(no), f"{a:g}", f"{inc:+d}" if inc else "0", f"{cum:+d}" if cum else "0"]
                 for (no, a, cum, inc) in params["points"]]
+        if not rotary and params.get("abs_points"):
+            a0, c0 = params["abs_points"][0]        # 負側の端の位置。番号は無い（積み上げの行き止まり）
+            rows.insert(0, ["―", f"{a0:g}", "―", f"{c0:+d}" if c0 else "0"])
         head = ["補正点番号", "角度[°]", "補正量（累積用・前の点との差）", "参考: 絶対補正"]
         title, method = "ピッチエラー補正表（FANUC）", "累積（各点に前の点との差を入れ、機械が基準点から積み上げる）"
     method += "／回転軸（1回転で閉じる）" if rotary else "／直線軸"

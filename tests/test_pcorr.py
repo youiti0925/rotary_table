@@ -36,13 +36,14 @@ class TestCompensationTable(unittest.TestCase):
         self.assertAlmostEqual(row["comp_sec"], row["units"] * 3.6, places=6)
 
     def test_apply_reduces_spread(self):
-        # 補正後はCW/CCWの平均が量子化誤差（±半単位=±1.8"）以内に収まる
+        # 補正後はCWの0°が0（0°合わせ）。CW/CCWの平均のばらつきは量子化誤差（±半単位=±1.8"）以内に収まる
         table = compensation_table(self.data, 10.0, 0.001)
         corrected = apply_compensation(self.data, table)
         t_cw, dev_cw = corrected["wheel_cw"]
         t_ccw, dev_ccw = corrected["wheel_ccw"]
-        for d1, d2 in zip(dev_cw, dev_ccw):
-            self.assertLessEqual(abs((d1 + d2) / 2.0), 1.8 + 1e-6)
+        self.assertAlmostEqual(dev_cw[t_cw.index(0.0)], 0.0, places=9)
+        means = [(d1 + d2) / 2.0 for d1, d2 in zip(dev_cw, dev_ccw)]
+        self.assertLessEqual(max(means) - min(means), 3.6 + 1e-6)
 
     def test_empty_data(self):
         self.assertEqual(compensation_table({}, 10.0, 0.001), [])

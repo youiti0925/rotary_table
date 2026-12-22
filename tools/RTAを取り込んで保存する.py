@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")            # 会社PCの黒い窓（cp932）に無い字で落ちない
     ap = argparse.ArgumentParser()
     for name in ("--app", "--model", "--machine", "--out"):
         ap.add_argument(name, required=True)

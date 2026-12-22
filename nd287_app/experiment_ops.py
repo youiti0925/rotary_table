@@ -193,7 +193,7 @@ def power_deps(settings, press=None):
 
 
 def power_cycle(settings, press=None):
-    return power_sequence.cnc_power_cycle(power_deps(settings, press))
+    return power_sequence.cnc_power_cycle(power_deps(settings, press), one_button=switchbot.power_mode(settings) == "one")
 
 
 def save_record(rows, folder):
@@ -227,4 +227,4 @@ def restart_check(settings, client_factory, press=None):
             client.close()
     deps = power_deps(settings, press)
     deps["read_state"] = read_state
-    return power_sequence.restart_and_check(deps)
+    return power_sequence.restart_and_check(deps, one_button=switchbot.power_mode(settings) == "one")

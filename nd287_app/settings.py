@@ -66,6 +66,8 @@ DEFAULTS = dict(
     },
     switchbot_roles={},          # 用途別のボット {"cnc_on": {"mac":..,"password":..}, "cnc_off":.., "xr20_on":..}
     switchbot_pattern_name="1回押し",
+    power_bot_mode="two",        # 電源の入れ直しのボット: "two"=切る用と入れる用の2個 / "one"=入り切り兼用の1個（用途 cnc_power）
+    g10_switch_enabled=False,    # G10でフル⇔セミを自動で切り替える流れ。初めは無効。「実機の確かめ」が通った号機だけで使える（switch_trial.auto_allowed）
     auto_start_method="switchbot",   # 自動測定の起動: "switchbot"（ボットがボタンを押す）/ "focas"（サイクルスタートの信号・実機未確認）
     switchbot_dry_run=False,     # True: 空打ち（実際には押さずにリハーサル）
     # 自動測定（XR20監視ツールの状態機械を移植）:

@@ -6,14 +6,16 @@ import threading
 
 from PySide6 import QtCore, QtWidgets
 
+from . import carto_m00
 from . import experiment_ops as E
-from . import focas_client, switchbot
-from .settings import app_dir
+from . import focas_client, switch_trial as T, switchbot
+from .settings import app_dir, save_settings
 
 
 class ExperimentDialog(QtWidgets.QDialog):
     said = QtCore.Signal(str)
     done = QtCore.Signal()
+    trial_done = QtCore.Signal(object)         # 確かめを1つ動かしたあとの号機の記録（辞書）
 
     def __init__(self, parent, settings):
         super().__init__(parent)
@@ -100,6 +102,48 @@ class ExperimentDialog(QtWidgets.QDialog):
         r6.addWidget(self.b_run, 2, 0, 1, 2)
         lay.addWidget(g6)
 
+        # ---- ⑦ 実機の確かめ（G10 で自動に切り替えるための確かめ。号機ごとに結果を残す）----
+        g7 = QtWidgets.QGroupBox("⑦ 実機の確かめ（上から順に、1つずつ押します。結果は号機ごとに残ります）")
+        v7 = QtWidgets.QVBoxLayout(g7)
+        n7 = QtWidgets.QLabel(
+            "①は読むだけ。②〜⑦は機械が動く・書く・電源が変わる項目です（上の「有効にする」にチェックが要ります）。"
+            "④⑤は今と同じ値を書くだけです。書く前に必ず控えを取り、取れなければ何もしません。"
+            "リセットは⑥だけで送ります。電源を切る⑦は、測定データを保存済みで機械が止まっているときだけです。"
+            "通った号機だけで、G10 の自動の切替（設定で有効にするまで無効）が使えます。")
+        n7.setWordWrap(True)
+        v7.addWidget(n7)
+        rb = QtWidgets.QHBoxLayout()
+        self.c_botmode = QtWidgets.QComboBox()
+        for key, label in switchbot.POWER_MODES:
+            self.c_botmode.addItem(label, key)
+        self.c_botmode.setCurrentIndex(max(0, self.c_botmode.findData(switchbot.power_mode(settings))))
+        self.c_saved = QtWidgets.QCheckBox("測定データは保存済みで、機械は止まっている（⑦で電源を切ってよい）")
+        rb.addWidget(QtWidgets.QLabel("電源のボット"))
+        rb.addWidget(self.c_botmode)
+        v7.addLayout(rb)
+        v7.addWidget(self.c_saved)
+        self.trial_btn, self.trial_lbl = {}, {}
+        for item, title, writes in T.ITEMS:
+            row = QtWidgets.QHBoxLayout()
+            lab = QtWidgets.QLabel(title)
+            lab.setWordWrap(True)
+            st = QtWidgets.QLabel("未")
+            st.setMinimumWidth(70)
+            b = QtWidgets.QPushButton("確かめる")
+            row.addWidget(lab, 1)
+            row.addWidget(st)
+            row.addWidget(b)
+            v7.addLayout(row)
+            self.trial_btn[item], self.trial_lbl[item] = b, st
+            b.clicked.connect(lambda _=False, it=item, w=writes, t=title: self._trial_click(it, w, t))
+        self.lbl_auto = QtWidgets.QLabel("")
+        self.lbl_auto.setWordWrap(True)
+        v7.addWidget(self.lbl_auto)
+        lay.addWidget(g7)
+        self._trial_rec = {"items": {}}
+        self.c_botmode.currentIndexChanged.connect(self._botmode_changed)
+        self.trial_done.connect(self._trial_show)
+
         self._writers = (self.b_mode, self.b_start, self.b_bot, self.b_cycle, self.b_sel, self.b_run)
         self.c_on.toggled.connect(self._gate)
         self._gate(False)
@@ -121,15 +165,100 @@ class ExperimentDialog(QtWidgets.QDialog):
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
         self.resize(660, 600)
+        self._trial_show(self._trial_rec)
 
     # ---- 部品 ----
     def _gate(self, on):
         for b in self._writers:
             b.setEnabled(bool(on))
+        self._trial_enable()
 
     def _busy(self, busy):
+        self._is_busy = busy
         for b in (self.b_read,) + self._writers:
             b.setEnabled(not busy and (b is self.b_read or self.c_on.isChecked()))
+        self._trial_enable()
+
+    # ---- ⑦ 実機の確かめ ----
+    _is_busy = False
+
+    def _trial_enable(self):
+        if not hasattr(self, "trial_btn"):
+            return
+        rec = self._trial_rec
+        for item, _t, writes in T.ITEMS:
+            ok = (not self._is_busy) and T.can_run(rec, item) and (not writes or self.c_on.isChecked())
+            self.trial_btn[item].setEnabled(bool(ok))
+
+    def _trial_show(self, rec):
+        self._trial_rec = rec if rec and "items" in rec else {"items": {}}
+        for item in T.ITEM_IDS:
+            r = (self._trial_rec.get("items") or {}).get(item)
+            if not r:
+                self.trial_lbl[item].setText("未")
+            else:
+                self.trial_lbl[item].setText(("通った " if r.get("passed") else "だめ ") + str(r.get("when", ""))[5:16])
+        self.lbl_auto.setText(T.status_lines(self.settings, self._trial_rec, self._trial_rec.get("cnc_id", "")))
+        self._trial_enable()
+
+    def _botmode_changed(self):
+        self.settings["power_bot_mode"] = self.c_botmode.currentData()
+        try:
+            save_settings(self.settings)
+        except Exception as e:
+            self.said.emit(f"設定を保存できませんでした: {e}")
+
+    def _trial_click(self, item, writes, title):
+        if writes:
+            what = {"m00": "軸が動かない約20秒のプログラムを送り、M00 からの再開を2回確かめます。",
+                    "mode": "モードを MDI → メモリ運転に切り替えます（G0043）。",
+                    "write_same": "控えを取ってから、0020 に今と同じ値を、非常停止なしで書きます。",
+                    "g10_same": "O7998 を送り、G10 で 0020 に今と同じ値を書きます。",
+                    "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、何もしない O7997 を起動します。",
+                    "bot_power": "制御装置の電源をボットで切って入れ直します。"}[item]
+            ask = f"{title}\n\n{what}\n\n機械の前にいて、押しても安全ですか？"
+            if QtWidgets.QMessageBox.question(self, "確かめの確認", ask) != QtWidgets.QMessageBox.Yes:
+                return
+        self._trial_run(item)
+
+    def _trial_run(self, item):
+        saved = self.c_saved.isChecked()
+        if item == "bot_power":
+            self._busy(True)
+            return self._trial_thread(item, saved, need_client=True)
+        self._busy(True)
+        self._trial_thread(item, saved)
+
+    def _trial_thread(self, item, saved, need_client=True):
+        def body():
+            client = None
+            try:
+                client = self._client()
+                cnc_id = str((client.call("identify") or {}).get("cnc_id") or "")
+
+                def m00(c):
+                    n = 7999
+                    return carto_m00.test_resume(
+                        c, n, lambda data: T.send_program(c, self.settings, data, {n}, n, say=self.said.emit),
+                        say=self.said.emit, settings=self.settings, cnc_id=cnc_id,
+                        remember=lambda: save_settings(self.settings))
+                ctx = {"say": self.said.emit, "saved_ok": saved, "m00": m00,
+                       "power_fn": lambda: E.restart_check(self.settings, self._client)}
+                r = T.run_item(item, client, self.settings, ctx)
+                for l in r["lines"]:
+                    self.said.emit(l)
+                self.said.emit(("通りました: " if r["ok"] else "★通りませんでした: ") + T.TITLE[item].split("（")[0])
+                self.trial_done.emit(r.get("rec") or {})
+            except Exception as e:
+                self.said.emit(f"止まりました: {getattr(e, 'message', e)}")
+            finally:
+                try:
+                    if client is not None:
+                        client.close()
+                except Exception:
+                    pass
+                self.done.emit()
+        threading.Thread(target=body, daemon=True).start()
 
     def _client(self):
         client = focas_client.make_client(self.settings, log_path=str(app_dir() / "focas_helper.log"))

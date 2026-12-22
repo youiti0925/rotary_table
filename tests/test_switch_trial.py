@@ -31,7 +31,10 @@ class Sim(DirectClient):
         if cmd == "cycle_start":
             self._exec_program()
         elif cmd == "pmc_set" and (args or {}).get("name") == "mode":
-            m.status["aut"] = int(m.pmc.get(("G", 43), 0)) & 7 if int(m.pmc.get(("G", 43), 0)) & 7 in (0, 1) else m.status["aut"]
+            if r.get("changed") and r.get("held", True):     # 書いて保たれたときだけ、モードの表示が変わる（ラダーが書き戻したら変わらない）
+                v = int(m.pmc.get(("G", 43), 0)) & 7
+                if v in (0, 1):
+                    m.status["aut"] = v
         elif cmd == "reset" and not sc.get("reset_keeps_pwe"):
             m.alarms = [a for a in m.alarms if not (a[0] == 100 and a[1] == 0)]
         return r
@@ -69,6 +72,7 @@ def make(scenario=None, pwe=True, status=None):
     sc.update(scenario or {})
     if status:
         sc["status"] = status
+        sc.setdefault("pmc", {("G", 43): int(status.get("aut", 0)) & 7})        # つまみの位置と G0043 を合わせておく
     c = Sim(scenario=sc)
     c.connect()
     return c
@@ -78,19 +82,20 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.settings = {"focas_backup_dir": str(self.root / "控え"), "focas_host": "127.0.0.1"}
+        self.settings = {"focas_backup_dir": str(self.root / "控え"), "focas_host": "127.0.0.1",
+                         "switchbot_roles": {"cnc_off": {"mac": "AA:AA:AA:AA:AA:01"}, "cnc_on": {"mac": "AA:AA:AA:AA:AA:02"}}}
         self.pressed = []
         self.said = []
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def ctx(self, client, saved=True, power_ok=True):
+    def ctx(self, client, saved=True, power_ok=True, m00_ok=True):
         def power():
             self.pressed.append("power")
             return power_ok, ["OK 切る", "OK 入れる"] if power_ok else ["NG ボットが未設定"], []
         return {"say": self.said.append, "sleep": lambda s: None, "saved_ok": saved, "power_fn": power,
-                "m00": lambda c: (True, "M00 から再開できました（偽物）"),
+                "m00": lambda c: (m00_ok, "M00 から再開できました（偽物）" if m00_ok else "M00 から再開できません（偽物）"),
                 "send": lambda data, nums, number: self._send(client, data, number)}
 
     def _send(self, client, data, number):
@@ -146,12 +151,62 @@ class TestTrialPass(Base):
         self.assertIn("G11", prog)
 
 
+class TestIndependent(Base):
+    def test_g10_passes_even_when_m00_and_mode_fail(self):
+        """つまみに触らないのが G10 の狙い。M00 もモード切替もだめな機械でも、G10 は試せて、結果は全部残る。"""
+        c = make({"pmc_ladder_holds": [("G", 43)]}, status={"aut": 1})
+        self.assertTrue(self.run_item("read", c)["ok"])
+        r2 = self.run_item("m00", c, m00_ok=False)
+        r3 = self.run_item("mode", c)
+        self.assertFalse(r2["ok"])
+        self.assertFalse(r3["ok"])
+        self.assertIn("ラダー", " ".join(r3["lines"]))
+        self.assertTrue(self.run_item("write_same", c)["ok"])
+        self.assertTrue(self.run_item("g10_same", c)["ok"])
+        self.assertTrue(self.run_item("reset_sw0100", c)["ok"])
+        self.assertTrue(self.run_item("bot_power", c)["ok"])
+        rec = T.load(self.path(c))
+        self.assertEqual({i: T.passed(rec, i) for i in T.ITEM_IDS},
+                         {"read": True, "m00": False, "mode": False, "write_same": True, "g10_same": True,
+                          "reset_sw0100": True, "bot_power": True})
+        self.assertEqual(len(rec["history"]), 7)                      # だめな結果も履歴に残る
+        ok, why = T.auto_allowed({"g10_switch_enabled": True}, rec, self.CNC_ID)
+        self.assertTrue(ok, why)                                      # 自動に要る 1・5・6・7 だけで使える
+
+    def test_bot_item_stops_when_no_bot_is_registered(self):
+        c = make(status={"aut": 1})
+        self.settings["switchbot_roles"] = {}
+        self.assertTrue(self.run_item("read", c)["ok"])
+        r = self.run_item("bot_power", c)
+        self.assertFalse(r["ok"])
+        self.assertIn("登録されていません", " ".join(r["lines"]))
+        self.assertEqual(self.pressed, [])
+        self.settings["power_bot_mode"] = "one"
+        r = self.run_item("bot_power", c)
+        self.assertIn("入り切り兼用", " ".join(r["lines"]))
+
+    def test_failed_start_after_reset_records_the_signals(self):
+        """12-21 の18号機: リセットのあとの起動が効かなかった。信号（G7・G8・F0・F3とアラーム）を記録に残す。"""
+        c = make({"st_ignored": True}, status={"aut": 1})
+        self.assertTrue(self.run_item("read", c)["ok"])
+        r = self.run_item("reset_sw0100", c)
+        self.assertFalse(r["ok"])
+        self.assertFalse(r["detail"]["started"])
+        sig = r["detail"]["signals"]
+        for k in ("G0007", "G0008", "G0043", "F0000", "F0003"):
+            self.assertIn(k, sig["pmc"])
+        self.assertIn("alarms", sig)
+        self.assertTrue(any("そのときの信号" in l for l in r["lines"]))
+        saved = T.load(self.path(c))["items"]["reset_sw0100"]
+        self.assertIn("signals", saved["detail"])
+
+
 class TestTrialRefuses(Base):
-    def test_order_is_enforced(self):
+    def test_everything_needs_the_read_item_first_but_nothing_else(self):
         c = make(status={"aut": 1})
         r = self.run_item("g10_same", c)
         self.assertFalse(r["ok"])
-        self.assertIn("先に", r["lines"][0])
+        self.assertIn("先に「1 信号と状態を読む」", r["lines"][0])
         self.assertEqual(c.lib.m.writes, [])
         self.assertNotIn("//CNC_MEM/USER/PATH1/O7998", c.lib.m.programs)
 

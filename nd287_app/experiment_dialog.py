@@ -32,20 +32,35 @@ class ExperimentDialog(QtWidgets.QDialog):
         scroll.setWidget(inner)
         outer.addWidget(scroll)
         lay = QtWidgets.QVBoxLayout(inner)
-        note = QtWidgets.QLabel(
-            "①は読むだけです（つまみを動かすたびに1回読んで、記録を作る）。②モードはG0043の下位3ビット、③はSTを短く立てて戻す"
-            "（メモリ運転・非常停止なし・アラームなしのときだけ）、⑤は切る→消えるのを待つ→入れる→つながるまで待つ。"
-            "②〜⑤は機械が動いたり電源が変わったりします。機械の前で、安全を確かめた人だけが「有効にする」にチェックを入れてください。"
-            "止めるときは操作盤の送り停止・リセット・非常停止が先です。")
-        note.setWordWrap(True)
-        lay.addWidget(note)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(4)
+        top = QtWidgets.QHBoxLayout()
+        self._left = QtWidgets.QVBoxLayout()
+        top.addLayout(self._left, 0)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setMinimumHeight(48)
-        self.log.setMaximumHeight(72)
-        lay.addWidget(self.log)
+        self.log.setMinimumHeight(260)
+        top.addWidget(self.log, 1)
+        lay.addLayout(top, 1)
+        # 今までの操作（1つずつ動かす）は畳んでおく。実機の確かめが窓の一番上
+        self.b_detail = QtWidgets.QToolButton()
+        self.b_detail.setText("▸ 1つずつ動かす（詳しい操作）")
+        self.b_detail.setCheckable(True)
+        self.b_detail.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+        lay.addWidget(self.b_detail)
+        self.detail = QtWidgets.QWidget()
+        dlay = QtWidgets.QVBoxLayout(self.detail)
+        dlay.setContentsMargins(0, 0, 0, 0)
+        self.detail.setVisible(False)
+        lay.addWidget(self.detail)
+        self.b_detail.toggled.connect(self._toggle_detail)
+        note = QtWidgets.QLabel(
+            "「読む」は読むだけです。「モード」は G0043 の下位3ビット、「起動」は ST を短く立てて戻す（メモリ運転・非常停止なし・アラームなしのときだけ）、"
+            "「再起動」は切る→消えるのを待つ→入れる→つながるまで待つ。機械が動いたり電源が変わったりします。止めるときは操作盤の送り停止・リセット・非常停止が先です。")
+        note.setWordWrap(True)
+        dlay.addWidget(note)
 
-        g1 = QtWidgets.QGroupBox("① 読むだけの確認")
+        g1 = QtWidgets.QGroupBox("読む")
         r1 = QtWidgets.QHBoxLayout(g1)
         self.c_knob = QtWidgets.QComboBox()
         self.c_knob.addItems(E.KNOB_POSITIONS)
@@ -55,12 +70,11 @@ class ExperimentDialog(QtWidgets.QDialog):
         r1.addWidget(self.c_knob, 1)
         r1.addWidget(self.b_read)
         r1.addWidget(self.b_save)
-        lay.addWidget(g1)
+        dlay.addWidget(g1)
 
         self.c_on = QtWidgets.QCheckBox("書く・押すボタンを有効にする（機械の前で、許可を受けた人だけ）")
         self.c_on.setStyleSheet("")
-        lay.addWidget(self.c_on)
-        g2 = QtWidgets.QGroupBox("② モードを切り替える")
+        g2 = QtWidgets.QGroupBox("モード")
         r2 = QtWidgets.QHBoxLayout(g2)
         self.s_mode = QtWidgets.QSpinBox()
         self.s_mode.setRange(0, 7)
@@ -68,13 +82,13 @@ class ExperimentDialog(QtWidgets.QDialog):
         r2.addWidget(QtWidgets.QLabel("値 0〜7"))
         r2.addWidget(self.s_mode)
         r2.addWidget(self.b_mode)
-        lay.addWidget(g2)
-        g3 = QtWidgets.QGroupBox("③ サイクルスタート")
+        dlay.addWidget(g2)
+        g3 = QtWidgets.QGroupBox("起動（サイクルスタート）")
         r3 = QtWidgets.QHBoxLayout(g3)
         self.b_start = QtWidgets.QPushButton("起動する")
         r3.addWidget(self.b_start)
-        lay.addWidget(g3)
-        g4 = QtWidgets.QGroupBox("④ ボットを1回押す")
+        dlay.addWidget(g3)
+        g4 = QtWidgets.QGroupBox("ボットを1回押す")
         r4 = QtWidgets.QHBoxLayout(g4)
         self.c_role = QtWidgets.QComboBox()
         for role, label in switchbot.ROLES:
@@ -82,14 +96,14 @@ class ExperimentDialog(QtWidgets.QDialog):
         self.b_bot = QtWidgets.QPushButton("押す")
         r4.addWidget(self.c_role, 1)
         r4.addWidget(self.b_bot)
-        lay.addWidget(g4)
-        g5 = QtWidgets.QGroupBox("⑤ 再起動して確かめる")
+        dlay.addWidget(g4)
+        g5 = QtWidgets.QGroupBox("再起動して確かめる")
         r5 = QtWidgets.QHBoxLayout(g5)
         self.b_cycle = QtWidgets.QPushButton("再起動")
         r5.addWidget(self.b_cycle)
-        lay.addWidget(g5)
+        dlay.addWidget(g5)
 
-        g6 = QtWidgets.QGroupBox("⑥ 呼び出し／無人実行")
+        g6 = QtWidgets.QGroupBox("呼び出し／無人実行")
         r6 = QtWidgets.QGridLayout(g6)
         self.s_prog = QtWidgets.QSpinBox()
         self.s_prog.setRange(1, 9999)
@@ -100,16 +114,14 @@ class ExperimentDialog(QtWidgets.QDialog):
         r6.addWidget(self.s_prog, 0, 1)
         r6.addWidget(self.b_sel, 1, 0, 1, 2)
         r6.addWidget(self.b_run, 2, 0, 1, 2)
-        lay.addWidget(g6)
+        dlay.addWidget(g6)
 
         # ---- ⑦ 実機の確かめ（G10 で自動に切り替えるための確かめ。号機ごとに結果を残す）----
-        g7 = QtWidgets.QGroupBox("⑦ 実機の確かめ（上から順に、1つずつ押します。結果は号機ごとに残ります）")
+        g7 = QtWidgets.QGroupBox("実機の確かめ（結果は号機ごとに残ります。項目どうしは独立）")
         v7 = QtWidgets.QVBoxLayout(g7)
-        n7 = QtWidgets.QLabel(
-            "①は読むだけ。②〜⑦は機械が動く・書く・電源が変わる項目です（上の「有効にする」にチェックが要ります）。"
-            "④⑤は今と同じ値を書くだけです。書く前に必ず控えを取り、取れなければ何もしません。"
-            "リセットは⑥だけで送ります。電源を切る⑦は、測定データを保存済みで機械が止まっているときだけです。"
-            "通った号機だけで、G10 の自動の切替（設定で有効にするまで無効）が使えます。")
+        v7.setSpacing(3)
+        v7.addWidget(self.c_on)
+        n7 = QtWidgets.QLabel("書くのは今と同じ値だけ（控えが取れなければ何もしません）。リセットは 6 だけ。電源は保存済みと停止を確かめてから。")
         n7.setWordWrap(True)
         v7.addWidget(n7)
         rb = QtWidgets.QHBoxLayout()
@@ -117,18 +129,17 @@ class ExperimentDialog(QtWidgets.QDialog):
         for key, label in switchbot.POWER_MODES:
             self.c_botmode.addItem(label, key)
         self.c_botmode.setCurrentIndex(max(0, self.c_botmode.findData(switchbot.power_mode(settings))))
-        self.c_saved = QtWidgets.QCheckBox("測定データは保存済みで、機械は止まっている（⑦で電源を切ってよい）")
         rb.addWidget(QtWidgets.QLabel("電源のボット"))
-        rb.addWidget(self.c_botmode)
+        rb.addWidget(self.c_botmode, 1)
         v7.addLayout(rb)
+        self.c_saved = QtWidgets.QCheckBox("測定データは保存済みで、機械は止まっている（7 で電源を切ってよい）")
         v7.addWidget(self.c_saved)
         self.trial_btn, self.trial_lbl = {}, {}
         for item, title, writes in T.ITEMS:
             row = QtWidgets.QHBoxLayout()
             lab = QtWidgets.QLabel(title)
-            lab.setWordWrap(True)
             st = QtWidgets.QLabel("未")
-            st.setMinimumWidth(70)
+            st.setMinimumWidth(96)
             b = QtWidgets.QPushButton("確かめる")
             row.addWidget(lab, 1)
             row.addWidget(st)
@@ -139,7 +150,12 @@ class ExperimentDialog(QtWidgets.QDialog):
         self.lbl_auto = QtWidgets.QLabel("")
         self.lbl_auto.setWordWrap(True)
         v7.addWidget(self.lbl_auto)
-        lay.addWidget(g7)
+        self.lbl_rec = QtWidgets.QLabel("")
+        self.lbl_rec.setWordWrap(True)
+        v7.addWidget(self.lbl_rec)
+        g7.setMinimumWidth(440)
+        self._left.addWidget(g7)
+        self._left.addStretch(1)
         self._trial_rec = {"items": {}}
         self.c_botmode.currentIndexChanged.connect(self._botmode_changed)
         self.trial_done.connect(self._trial_show)
@@ -164,10 +180,14 @@ class ExperimentDialog(QtWidgets.QDialog):
             "軸が動きます。", self._do_run))
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
-        self.resize(660, 600)
+        self.resize(1120, 520)
         self._trial_show(self._trial_rec)
 
     # ---- 部品 ----
+    def _toggle_detail(self, on):
+        self.detail.setVisible(bool(on))
+        self.b_detail.setText(("▾" if on else "▸") + " 1つずつ動かす（詳しい操作）")
+
     def _gate(self, on):
         for b in self._writers:
             b.setEnabled(bool(on))
@@ -199,6 +219,8 @@ class ExperimentDialog(QtWidgets.QDialog):
             else:
                 self.trial_lbl[item].setText(("通った " if r.get("passed") else "だめ ") + str(r.get("when", ""))[5:16])
         self.lbl_auto.setText(T.status_lines(self.settings, self._trial_rec, self._trial_rec.get("cnc_id", "")))
+        cid = self._trial_rec.get("cnc_id", "")
+        self.lbl_rec.setText(("記録: " + str(T.record_path(T.root_of(self.settings), cid))) if cid else "記録: 1 を押すと、この号機の記録ができます")
         self._trial_enable()
 
     def _botmode_changed(self):
@@ -210,12 +232,7 @@ class ExperimentDialog(QtWidgets.QDialog):
 
     def _trial_click(self, item, writes, title):
         if writes:
-            what = {"m00": "軸が動かない約20秒のプログラムを送り、M00 からの再開を2回確かめます。",
-                    "mode": "モードを MDI → メモリ運転に切り替えます（G0043）。",
-                    "write_same": "控えを取ってから、0020 に今と同じ値を、非常停止なしで書きます。",
-                    "g10_same": "O7998 を送り、G10 で 0020 に今と同じ値を書きます。",
-                    "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、何もしない O7997 を起動します。",
-                    "bot_power": "制御装置の電源をボットで切って入れ直します。"}[item]
+            what = T.WHAT[item]
             ask = f"{title}\n\n{what}\n\n機械の前にいて、押しても安全ですか？"
             if QtWidgets.QMessageBox.question(self, "確かめの確認", ask) != QtWidgets.QMessageBox.Yes:
                 return
@@ -223,13 +240,10 @@ class ExperimentDialog(QtWidgets.QDialog):
 
     def _trial_run(self, item):
         saved = self.c_saved.isChecked()
-        if item == "bot_power":
-            self._busy(True)
-            return self._trial_thread(item, saved, need_client=True)
         self._busy(True)
         self._trial_thread(item, saved)
 
-    def _trial_thread(self, item, saved, need_client=True):
+    def _trial_thread(self, item, saved):
         def body():
             client = None
             try:

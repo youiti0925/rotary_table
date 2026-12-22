@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-"""フルクロ⇔セミクロの自動の切替の「実機の確かめ」（Qt なし。窓は experiment_dialog.py の ⑦。2026-12-22）。
+"""フルクロ⇔セミクロの自動の切替の「実機の確かめ」（Qt なし。窓は experiment_dialog.py の「実機の確かめ」。2026-12-22）。
 
 背景: ゆうさん「G10なら全部メモリ運転でできる？」「書込許可はそっちで入り切りできる？」「電源offはそっちから？」。
 どれも**この機械で通るかが未確認**なので、機械の前で上から1つずつ人が押して確かめ、結果を**号機ごと（CNC ID）**に残す。
 通った号機だけで、自動の切替（switch_auto.py。初めは無効）が使える。
 
 守る事:
-  ・機械に書く項目は、控えが取れなければ何もしない。書くのは**今と同じ値**だけ（④⑤）。
-  ・リセットは ⑥（SW0100 を消す試し）と、止められない時の片付けだけ。普通の起動の前には送らない。
+  ・機械に書く項目は、控えが取れなければ何もしない。書くのは**今と同じ値**だけ（4・5）。
+  ・リセットは「6」（SW0100 を消す試し）と、止められない時の片付けだけ。普通の起動の前には送らない。
   ・電源を切る前に、測定データの保存済み（人の確認）と機械の停止を確かめる。
-  ・各項目は1つずつ人が押す。前の項目が通っていないと次は押せない。
+  ・各項目は1つずつ人が押す。項目どうしは独立（だめな項目があっても、ほかを試せる。結果は全部残す）。
 実機は未確認。偽物の機械での試験だけ（tests/test_switch_trial.py）。
 """
 import base64
@@ -25,22 +25,32 @@ from .focas_helper import label_kind
 FOLDER = "切替の確かめ"
 VERSION = 1
 TEST_NUMBER = 7998              # G10 の試しプログラム（O7600〜O7999 は空きの範囲）
-NOP_NUMBER = 7997               # 何もしないプログラム（⑥でリセットのあとに起動できるかを見る）
+NOP_NUMBER = 7997               # 何もしないプログラム（6 でリセットのあとに起動できるかを見る）
 SAME_PARAM = (20, "")           # 同じ値を書く試しの番号と軸の指し方。0020（入出力チャンネル）は 11-22 に31i実機で書けて戻せた
 
-# (id, 画面の見出し, 機械に書く・動かす項目か)
+# (id, 画面の見出し, 機械に書く・動かす項目か)。番号は窓の「詳しい操作」の ①〜⑥ と重ならないよう、丸なしの 1〜7
 ITEMS = (
-    ("read", "① 信号と状態を読む（SW0100・書込許可 8900#0・3116 を含む。読むだけ）", False),
-    ("m00", "② M00からの再開（「この機械でBを試す」と同じ。軸は動かない）", True),
-    ("mode", "③ MDI とメモリ運転の切り替え（G0043）", True),
-    ("write_same", "④ 今と同じ値を、非常停止なしでアプリから書く（0020）", True),
-    ("g10_same", "⑤ G10 で今と同じ値を書く（O7998・メモリ運転）", True),
-    ("reset_sw0100", "⑥ リセットで SW0100 が消えるか／その後に起動できるか", True),
-    ("bot_power", "⑦ ボットで電源の入り切り", True),
+    ("read", "1 信号と状態を読む", False),
+    ("m00", "2 M00からの再開", True),
+    ("mode", "3 MDI⇄メモリ運転", True),
+    ("write_same", "4 非常停止なしで同じ値を書く", True),
+    ("g10_same", "5 G10で同じ値を書く", True),
+    ("reset_sw0100", "6 リセットでSW0100を消す→起動", True),
+    ("bot_power", "7 ボットで電源の入り切り", True),
 )
+# 項目ごとの説明（確認の窓に出す。何が起きるか）
+WHAT = {
+    "read": "読むだけです（SW0100・書込許可 8900#0・3116 を含む）。",
+    "m00": "控えを取り、軸の動かない約20秒のプログラム(O7999)を送って、起動→M00→再開を2回確かめます。",
+    "mode": "モードを MDI→メモリ運転に切り替えます（G0043）。",
+    "write_same": "控えを取ってから、0020 に今と同じ値を、非常停止なしで書きます。",
+    "g10_same": "控えを取り、O7998 を送り、G10 で 0020 に今と同じ値を書きます（メモリ運転のまま）。",
+    "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、何もしない O7997 を起動します。",
+    "bot_power": "制御装置の電源をボットで切って入れ直します。",
+}
 ITEM_IDS = tuple(i for i, _t, _w in ITEMS)
 TITLE = {i: t for i, t, _w in ITEMS}
-# 自動の切替に要る項目（②③④は自動の流れでは使わないので、通っていなくてよい）
+# 自動の切替に要る項目（2・3・4 は自動の流れでは使わないので、通っていなくてよい）
 REQUIRED_FOR_AUTO = ("read", "g10_same", "reset_sw0100", "bot_power")
 
 
@@ -92,9 +102,10 @@ def passed(rec, item):
 
 
 def can_run(rec, item):
-    """上から順。前の項目が通っていなければ押せない（最初の「読む」はいつでも）。"""
-    i = ITEM_IDS.index(item)
-    return i == 0 or passed(rec, ITEM_IDS[i - 1])
+    """押してよいか。**項目どうしは独立**（M00やモードがだめでも G10 は試せる）。
+    読むだけの「1」はいつでも、ほかは「1」が通っていれば（機械が読めて、号機が分かる）押せる。
+    各項目が本当に要る前提（メモリ運転・SW0100・保存済みの確認など）は、項目の中で見る。"""
+    return item == "read" or passed(rec, "read")
 
 
 def next_item(rec):
@@ -134,6 +145,17 @@ def _alarm_texts(client):
     return [f"{a.get('code')} {a.get('text', '')}".strip() for a in client.call("alarms").get("alarms") or []]
 
 
+def snapshot(client):
+    """起動が効かなかった時などの記録: 状態・G7・G8・G43・F0・F3・アラーム。読むだけ。戻り (記録の辞書, 文の一覧)。"""
+    try:
+        row, lines = E.read_snapshot(client, "")
+        alarms = _alarm_texts(client)
+        lines = list(lines) + ["アラーム: " + (" / ".join(alarms) if alarms else "なし")]
+        return {"pmc": row["pmc"], "status": row["status"].get("values"), "alarms": alarms}, lines
+    except Exception as e:
+        return {"error": str(getattr(e, "message", e))}, [f"信号を読めませんでした: {getattr(e, 'message', e)}"]
+
+
 def _fail(lines, msg, **detail):
     return {"ok": False, "lines": list(lines) + [msg], "detail": detail}
 
@@ -145,7 +167,7 @@ def stopped_in_memory(client):
     if v.get("run") != 0 or v.get("motion") != 0:
         why.append("機械がリセット状態ではありません")
     if v.get("aut") != 1:
-        why.append("メモリ運転ではありません（③で切り替えるか、つまみをメモリ運転に）")
+        why.append("メモリ運転ではありません（「3 MDI⇄メモリ運転」で切り替えるか、つまみをメモリ運転に）")
     if v.get("emergency") != 0:
         why.append("非常停止がかかっています")
     return (not why), "・".join(why)
@@ -239,26 +261,33 @@ def read_signals(client, say=lambda t: None):
     return {"ok": True, "lines": lines, "detail": detail}
 
 
-# ------------------------------------------------------------------ ③ モード
+# --- 3 モード
 def mode_switch(client, say=lambda t: None):
     v = _vals(client)
     lines = [f"今のモード表示: aut={v.get('aut')}"]
     if v.get("run") != 0 or v.get("motion") != 0:
         return _fail(lines, "機械がリセット状態ではありません。何も書いていません")
     steps = []
+    orig = v.get("aut")
     for name, val, want in (("MDI", 0, 0), ("メモリ運転", 1, 1)):
         held, msg = E.set_mode(client, val)
         aut = _vals(client).get("aut")
         lines.append(f"{name}へ（G0043={val}）: {msg}。モード表示 aut={aut}")
         steps.append({"name": name, "held": held, "aut": aut})
         if not held or aut != want:
+            if orig in (0, 1) and aut != orig:                 # 途中で止まったら、元のモード（MDI かメモリ）に戻しておく
+                try:
+                    E.set_mode(client, orig)
+                    lines.append(f"元のモード（aut={orig}）に戻しました")
+                except Exception as e:
+                    lines.append(f"元のモードに戻せませんでした（{getattr(e, 'message', e)}）。つまみで戻してください")
             return _fail(lines, f"{name}になりませんでした。ラダーがつまみの位置で G0043 を書き直している可能性があります。"
                                 "つまみを今の位置から動かしてください", steps=steps)
     lines.append("最後はメモリ運転にしてあります")
     return {"ok": True, "lines": lines, "detail": {"steps": steps}}
 
 
-# ------------------------------------------------------------------ ④ 非常停止なしで同じ値をアプリから書く
+# ------------------------------------------------------------------ 4 非常停止なしで同じ値をアプリから書く
 def write_same(client, settings, say=lambda t: None):
     no, label = SAME_PARAM
     ident = client.call("identify")
@@ -309,7 +338,7 @@ def write_same(client, settings, say=lambda t: None):
             "detail": {"no": no, "value": str(cur), "kind": key}}
 
 
-# ------------------------------------------------------------------ ⑤ G10 で同じ値を書く
+# ------------------------------------------------------------------ 5 G10 で同じ値を書く
 def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic):
     no, label = SAME_PARAM
     lines = []
@@ -327,7 +356,8 @@ def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock
     ok, msg = run_program(client, TEST_NUMBER, say=say, sleep=sleep, clock=clock)
     lines.append("運転: " + msg)
     if not ok:
-        return _fail(lines, "止まりました。機械の状態とアラームを見てください")
+        snap, sl = snapshot(client)
+        return _fail(lines + ["そのときの信号:"] + sl, "止まりました。機械の状態とアラームを見てください", signals=snap)
     after, _k = focas_ops._read_value(client, {"no": no, "label": label})
     new = [t for t in _alarm_texts(client) if t.split()[0] not in codes0]
     lines.append(f"書いたあとの値: {after}。増えたアラーム: {' / '.join(new) if new else 'なし'}")
@@ -339,12 +369,12 @@ def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock
             "detail": {"no": no, "value": str(cur), "sw0100_at_start": "SW0100" in codes0}}
 
 
-# ------------------------------------------------------------------ ⑥ リセットで SW0100 が消えるか
+# ------------------------------------------------------------------ 6 リセットで SW0100 が消えるか
 def reset_sw0100(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic):
     lines = []
     codes = _alarm_codes(client)
     if "SW0100" not in codes:
-        return _fail(lines, "SW0100 が出ていません。書込許可を 1 にして（⑤の続きで出ているはずです）からやり直してください")
+        return _fail(lines, "SW0100 が出ていません。書込許可を 1 にしてからやり直してください")
     lines.append("SW0100 が出ています。リセットします（SW0100 を消す試しだけで送ります）")
     r = client.call("reset", {"approved": True})
     lines.append(f"リセット: {'止まりました' if r.get('reset_done') else '機械が止まった状態になっていません'}")
@@ -361,14 +391,18 @@ def reset_sw0100(client, settings, send, say=lambda t: None, sleep=time.sleep, c
     ok, msg = run_program(client, NOP_NUMBER, say=say, sleep=sleep, clock=clock)
     lines.append("リセットのあとの起動: " + msg)
     detail = {"cleared": cleared, "started": ok}
-    if not ok:
-        return _fail(lines, "リセットのあとに起動できませんでした", **detail)
+    if not ok:                      # 12-21 の18号機で、リセットのあとの起動が効かなかった。原因を後で決められるよう、信号を残す
+        snap, sl = snapshot(client)
+        detail["signals"] = snap
+        return _fail(lines + ["そのときの信号:"] + sl, "リセットのあとに起動できませんでした", **detail)
     if not cleared:
-        return _fail(lines, "起動はできましたが、SW0100 はリセットだけでは消えませんでした", **detail)
+        snap, sl = snapshot(client)
+        detail["signals"] = snap
+        return _fail(lines + ["そのときの信号:"] + sl, "起動はできましたが、SW0100 はリセットだけでは消えませんでした", **detail)
     return {"ok": True, "lines": lines + ["リセットだけで SW0100 が消え、その後に起動できました"], "detail": detail}
 
 
-# ------------------------------------------------------------------ ⑦ ボットで電源の入り切り
+# ------------------------------------------------------------------ 7 ボットで電源の入り切り
 def safe_to_cut(client, saved_ok):
     """電源を切る前の確かめ。戻り (ok, 理由の文)。測定データを保存済みと、人が確かめたこと・機械が止まっていること。"""
     why = []
@@ -388,6 +422,11 @@ def bot_power(client, settings, power_fn, saved_ok, say=lambda t: None):
     ok, why = safe_to_cut(client, saved_ok)
     if not ok:
         return _fail([], "電源は切りません: " + why)
+    from . import switchbot
+    roles = switchbot.power_roles(settings)
+    miss = [switchbot.role_label(r) for r in dict.fromkeys(roles) if not switchbot.role_configured(settings, r)]
+    if miss:
+        return _fail([], "電源は切りません: ボットが登録されていません（" + "・".join(miss) + "）。設定の「ほかの用途のボット」に登録してください")
     client.close()                                      # 切る前に、こちらのつなぎを外す
     ok, log, todo = power_fn()
     lines = list(log) + ["人がすること: " + t for t in todo]
@@ -408,8 +447,7 @@ def run_item(item, client, settings, ctx):
     path = record_path(root_of(settings), cnc_id)
     rec = load(path)
     if not can_run(rec, item):
-        prev = ITEM_IDS[ITEM_IDS.index(item) - 1]
-        return {"ok": False, "lines": [f"先に「{TITLE[prev].split('（')[0].strip()}」を通してください（上から順に押します）"], "detail": {}, "rec": rec}
+        return {"ok": False, "lines": ["先に「1 信号と状態を読む」を通してください（機械が読めて、号機が分かってから）"], "detail": {}, "rec": rec}
     send = ctx.get("send") or (lambda data, nums, number: send_program(client, settings, data, nums, number, say=say))
     if item == "read":
         r = read_signals(client, say)

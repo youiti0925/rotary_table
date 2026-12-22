@@ -156,8 +156,9 @@ def _judge_row(label, value, r):
     return (f"精度規格 {label}（型式の規格 {_limit_text(r)}）", f'{"OK" if value <= r["limit"] else "NG"} {value:.1f}"')
 
 
-def spec_rows(spec, *, tilt, summary=None, rsum=None):
-    """型式の規格で見た結果の行（(項目, 値) の列）。「NG …」の行は判定NGになる（firestore_sync.ng_items）。"""
+def spec_rows(spec, *, tilt, summary=None, rsum=None, pitch_pp=None):
+    """型式の規格で見た結果の行（(項目, 値) の列）。「NG …」の行は判定NGになる（firestore_sync.ng_items）。
+    pitch_pp: ピッチエラー補正後の見込みの精度（主画面が［P補正後］の時だけ渡す）。「ピッチエラー補正有り」の規格の行に出す。"""
     if not spec:
         return []
     rows = []
@@ -165,7 +166,12 @@ def spec_rows(spec, *, tilt, summary=None, rsum=None):
     pp_item = "傾斜角精度" if tilt else "割出精度"
     wheel = [s[k]["pp"] for k in ("wheel_cw", "wheel_ccw") if k in s]
     if pp_item in spec and wheel:
-        rows.append(_judge_row(pp_item, max(wheel), spec[pp_item]))
+        by_pitch = str(spec[pp_item].get("note") or "").startswith("ピッチエラー補正有り")
+        after = by_pitch and pitch_pp is not None
+        label, value = _judge_row(pp_item, pitch_pp if after else max(wheel), spec[pp_item])
+        if by_pitch:                       # どちらの値か分かるように。合否は出さない（見方がゆうさんの返事待ち。2026-12-22）
+            value += "（補正後の見込み）" if after else "（補正前）"
+        rows.append((label, value))
     if "再現精度" in spec and rsum and rsum.get("overall") is not None:
         rows.append(_judge_row("再現精度", float(rsum["overall"]), spec["再現精度"]))
     if rows:

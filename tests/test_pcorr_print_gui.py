@@ -64,6 +64,18 @@ class TestDialog(unittest.TestCase):
             f.print_sheet()
         self.assertEqual([r["abs"] for r in p.call_args[0][0]["rows"]], [r["abs"] for r in d._page["rows"]])
 
+    def test_spec_row_follows_the_view(self):
+        """規格 45″ はピッチエラー補正を入れた後の値で見る物。［P補正後］なら補正後の見込みを出す（前は 120.7″ のままだった）。"""
+        seen = []
+        orig = self.w._render_accuracy_tables
+        with mock.patch.object(self.w, "_render_accuracy_tables", lambda devs, extra=None: seen.append(str(extra)) or orig(devs, extra=extra)):
+            self.w._pitch_now = (10.0, 0.001)
+            self.w.set_corrected(True, pitch=True)
+            self.assertIn('参考 26.1"（補正後の見込み）', seen[-1])
+            self.w.set_corrected(False)
+            self.assertIn('参考 120.7"（補正前）', seen[-1])
+        self.assertIn('OK 6.7"', seen[-1])
+
     def test_report_pdf_with_correction_sheet(self):
         self.w.set_corrected(True, pitch=True)
         with tempfile.TemporaryDirectory() as tmp:

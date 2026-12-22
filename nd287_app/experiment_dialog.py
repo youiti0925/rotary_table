@@ -24,6 +24,8 @@ class ExperimentDialog(QtWidgets.QDialog):
         outer = QtWidgets.QVBoxLayout(self)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         inner = QtWidgets.QWidget()
         scroll.setWidget(inner)
         outer.addWidget(scroll)
@@ -37,8 +39,9 @@ class ExperimentDialog(QtWidgets.QDialog):
         lay.addWidget(note)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setMinimumHeight(90)
-        lay.addWidget(self.log, 1)
+        self.log.setMinimumHeight(48)
+        self.log.setMaximumHeight(72)
+        lay.addWidget(self.log)
 
         g1 = QtWidgets.QGroupBox("① 読むだけの確認")
         r1 = QtWidgets.QHBoxLayout(g1)
@@ -117,7 +120,7 @@ class ExperimentDialog(QtWidgets.QDialog):
             "軸が動きます。", self._do_run))
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
-        self.resize(640, 520)
+        self.resize(660, 600)
 
     # ---- 部品 ----
     def _gate(self, on):

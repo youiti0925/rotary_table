@@ -14,9 +14,7 @@ import csv
 from pathlib import Path
 
 DISCLAIMER = (
-    "⚠ これは代表的なアラームの目安です。正確・最新の内容と処置は、必ず"
-    "FANUC純正の保守説明書／機械メーカーの資料に従ってください。番号の表記は"
-    "制御機種（0i/30i等）で異なる場合があります。"
+    "⚠ 目安です。正確な内容と処置は、FANUC純正の保守説明書・機械メーカーの資料に従ってください。"
 )
 
 # 各要素: code, group, title, cause, remedy, keywords

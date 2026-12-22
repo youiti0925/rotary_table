@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """通し測定が「機械の起動ボタンを押してください」で待っている時に、アプリの起動と同じ関数で O7920 を1回だけ起動する。
 
-使い方: python tools/O7920を起動する.py 本物のsettings.json [--start [--burst]]
+使い方: python tools/O7920を起動する.py 本物のsettings.json [--start [--burst]] [--repeat-only]
 --start が無ければ、起動してよい状態かを読むだけ。リセットは送らない。だめな時は起動しない。
 """
 import importlib.util

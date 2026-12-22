@@ -2,7 +2,7 @@
 """CARTO の通し測定（回転）のプログラムを、通しの窓と同じ送り方（控え→送る→読み戻し）で送る。機械は起動しない・動かさない。
 
 「アプリが機械を起動する」のチェックを外した回転の測定では、窓に「送る…」が出ないため（2026-12-22）。
-使い方: python tools/O7920を送る.py 本物のsettings.json 控えの置き場所 [--send]
+使い方: python tools/O7920を送る.py 本物のsettings.json 控えの置き場所 [--send] [--repeat-only]
 --send が無ければ、今の機械の中身が同じか・送れるかを読むだけ。
 """
 import hashlib
@@ -17,12 +17,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 NUMBER, AXIS = 7920, "A"
 
 
-def make():
-    """RTT-457,WB 回転フルクロ: ホイール10°・ウォーム0.020°10分割（画面の読み取り）・再現4か所7回。"""
+def make(first=None):
+    """RTT-457,WB 回転フルクロ: ホイール10°・ウォーム0.020°10分割（画面の読み取り）・再現4か所7回。
+    first: 窓の「どこから測るか」と同じ（0=ホイールから・1=ウォームから・2=再現性だけ）。"""
+    first = (2 if "--repeat-only" in sys.argv else 0) if first is None else first
     from dataclasses import replace
 
     from nd287_app import carto_nc, carto_run as R
-    lines, shots = carto_nc.build([R.wheel(10), replace(R.worm(0.020, 10), read=True), R.repeat(4, 7)], number=NUMBER, axis=AXIS)
+    lines, shots = carto_nc.build([R.wheel(10), replace(R.worm(0.020, 10), read=True), R.repeat(4, 7)][first:], number=NUMBER, axis=AXIS)
     return carto_nc.nc_bytes(lines), shots
 
 

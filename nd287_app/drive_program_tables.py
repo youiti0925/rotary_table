@@ -22,6 +22,7 @@ VERT_1_EDIT = (500, 510, 600, 610)                 # 「編集用」の行
 VERT_2 = {60: (300, 310, 400, 410), 72: (301, 311, 401, 411), 90: (302, 312, 402, 412),
           44: (303, 313, None, None), 45: (304, 314, None, None)}      # 44・45 は写真の字が読みにくい（要確認。docs 参照）
 VERT_2_EDIT = (700, 710, 800, 810)
+UNSURE_TEETH_2 = (44, 45)       # 写真3のウォーム2条の歯数「44」「45」は字がかすんで読み切れない。画面には「要確認」と出し、自動では選ばない
 
 # ---------------------------------------------------------------- 中間分割2（写真2）: (ホイール歯数, 乗数, 測定枚数) → (A, B)
 MID2 = [
@@ -29,7 +30,8 @@ MID2 = [
     (72, 2, 36, 36, 63), (90, 1, 45, 90, 9), (90, 2, 45, 45, 54), (24, 1, 24, 190, 109), (48, 1, 48, 84, 48),
     (108, 1, 108, 431, None), (108, 1, 54, 432, None), (90, 1, "36(12等分)", 12, None), (90, 2, "36(12等分)", 212, None),
 ]
-# 120歯・乗数1・120枚は A・B とも「3000」と手書き（A は線で消した跡）→ 読めないので入れない（docs 参照）
+# 120歯・乗数1・120枚は A・B とも「3000」と手書き（A は線で消した跡）。手書きの 3000 は番号として使わない（12-22 決め）。
+# この歯数のプログラムは、中間分割縦の早見表（ウォーム1条 歯数120: 全歯 CW 106／CCW 116）から取る＝上の VERT_1[120]
 
 # ---------------------------------------------------------------- 中間分割1（写真1）: 型式 → (A表, B表, ホイール歯数)
 _M72 = (72, 27, 72)
@@ -67,7 +69,8 @@ def seed_rows():
     for teeth, nums in VERT_2.items():
         for i, n in enumerate(nums):
             if n is not None:
-                out.append({"area": "中間分割縦", "number": n, "cond": f"ウォーム2条 歯数{teeth} {_dir(i)}"})
+                out.append({"area": "中間分割縦", "number": n,
+                            "cond": f"ウォーム2条 歯数{teeth} {_dir(i)}" + ("（歯数 要確認）" if teeth in UNSURE_TEETH_2 else "")})
     for i, n in enumerate(VERT_2_EDIT):
         out.append({"area": "中間分割縦", "number": n, "cond": f"ウォーム2条 編集用 {_dir(i)}"})
     for teeth, mult, cnt, a, b in MID2:
@@ -103,6 +106,8 @@ def teeth_of(cond):
 
 def vertical(teeth, worm=1, every2=False, direction="CW"):
     """中間分割縦のプログラム番号。無い組み合わせは None（推測しない）。"""
+    if int(worm) == 2 and int(teeth) in UNSURE_TEETH_2:       # 写真で読み切れない歯数（ゆうさんの答え待ち）は自動で決めない
+        return None
     row = (VERT_1 if int(worm) == 1 else VERT_2).get(int(teeth))
     if not row:
         return None

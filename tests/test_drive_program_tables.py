@@ -54,6 +54,16 @@ class TestTables(unittest.TestCase):
             rows = DP.load(p, builtin=True)
             self.assertEqual([r["cond"] for r in rows if r["area"] == "中間分割縦" and r["number"] == 103], ["直した文"])
 
+    def test_unsure_teeth_are_never_chosen_automatically(self):
+        """ウォーム2条の歯数 44・45 は写真で読み切れない（ゆうさん待ち）: 自動では選ばず、画面には「要確認」と出す。"""
+        self.assertIsNone(T.vertical(44, 2, False, "CW"))
+        self.assertIsNone(T.vertical(45, 2, False, "CCW"))
+        rows = [r for r in T.seed_rows() if r["area"] == "中間分割縦" and r["cond"].startswith("ウォーム2条 歯数4")]
+        self.assertTrue(rows)
+        self.assertTrue(all("要確認" in r["cond"] for r in rows), rows)
+        self.assertEqual(T.vertical(120, 1, False, "CW"), 106)    # 120歯は早見表から（手書きの3000は使わない）
+        self.assertEqual(T.vertical(120, 1, False, "CCW"), 116)
+
     def test_teeth_of(self):
         self.assertEqual(T.teeth_of("ウォーム1条 歯数72 全歯測定 CW"), 72)
         self.assertIsNone(T.teeth_of("ウォーム1条 編集用 全歯測定 CW"))

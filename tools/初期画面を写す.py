@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""主画面（初期画面。2026-12-21 設計 7-2: 左=入れる所・中=グラフ縦2枚・右=結果）を本物のアプリで開き、1280×672・字7pt で写す。
+"""主画面（初期画面。2026-12-21 設計 7-2: 左=入れる所・中=グラフ(ホイール7:ウォーム3 の横並び。2026-12-22)・右=結果）を本物のアプリで開き、1280×672・字7pt で写す。
 偽の機械・偽のCARTOだけ。会社PC・機械には触らない。使い方: QT_QPA_PLATFORM=offscreen python tools/初期画面を写す.py 出力フォルダ"""
 import copy, os, sys, tempfile
 from pathlib import Path
@@ -170,5 +170,27 @@ say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_
 win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7d_傾斜_測り終わり")
+# 回転分割+再現（グラフ3枚: 上の段=ホイール7:ウォーム3、下の段=再現。2026-12-22）
+win.close()
+win = plain_main()
+win.mode_combo.setCurrentText("回転分割+再現")
+win.e_model.setText("RTT-457,WB"); win.e_machine.setText("266493CRY"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+win.e_wheel.setValue(10); win.e_worm.setValue(0.002); win.e_range.setValue(0.02)
+win.e_blocks.setValue(4); win.e_repeats.setValue(7)
+win.start()
+_n = 0
+while not win.seq.done() and _n < 5000:
+    win.take_manual(); _n += 1
+pump(10)
+win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
+shot(win, "7e_回転分割と再現_測り終わり")
+for name in ("side_col", "cond_scroll", "plots_widget", "right_scroll", "plot_wheel", "plot_worm", "rep_box"):
+    wd = getattr(win, name); say(f"  {name}: {wd.width()}x{wd.height()}")
+say(f"  測定条件の縦スクロール: 必要 {win.cond_group.sizeHint().height()} / 見える {win.cond_scroll.viewport().height()}")
+win.close()
+win = plain_main()
+win.mode_combo.setCurrentText("回転再現性"); pump(10)
+shot(win, "7f_再現性だけ_始める前")
+say(f"  再現性だけ: plot_wheel {win.plot_wheel.width()} / plots_widget {win.plots_widget.width()} / side_col {win.side_col.width()}")
 (OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
 os._exit(0)

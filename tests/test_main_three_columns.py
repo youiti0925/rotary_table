@@ -62,13 +62,38 @@ class TestThreeColumns(unittest.TestCase):
         self.assertEqual(self.x(w.info_group), self.x(w.who_group))
         self.assertEqual(self.x(w.info_group), self.x(w.cond_scroll))        # 左の列は製品・測る人・測定条件が同じ左端
 
-    def test_two_graphs_are_stacked_wheel_above_worm(self):
+    def test_two_graphs_are_side_by_side_wheel_7_worm_3(self):
+        """2026-12-22 ゆうさん: 縦に積むと低くて波形が分からない → ホイール(左)7 : ウォーム(右)3 の横並び。"""
         w = self.w
-        y_wheel = w.plot_wheel.mapTo(w, w.plot_wheel.rect().topLeft()).y()
-        y_worm = w.plot_worm.mapTo(w, w.plot_worm.rect().topLeft()).y()
-        self.assertLess(y_wheel, y_worm)
-        self.assertGreater(w.plot_wheel.width(), 500)                        # 幅を使い切る（前は 7:3 の横並び）
-        self.assertGreater(w.plot_worm.width(), 500)
+        tl = lambda p: p.mapTo(w, p.rect().topLeft())
+        self.assertEqual(tl(w.plot_wheel).y(), tl(w.plot_worm).y())           # 上端がそろう
+        self.assertLess(tl(w.plot_wheel).x(), tl(w.plot_worm).x())            # ホイールが左
+        self.assertEqual(w.plot_wheel.height(), w.plot_worm.height())
+        ratio = w.plot_wheel.width() / (w.plot_wheel.width() + w.plot_worm.width())
+        self.assertAlmostEqual(ratio, 0.7, delta=0.02)
+        self.assertGreater(w.plot_wheel.height(), 300)                        # 縦2枚のとき（約 280 と 190）より高い
+
+    def test_repeat_graph_goes_under_and_repeat_only_uses_full_width(self):
+        w = self.w
+        w.mode_combo.setCurrentText("回転再現性")
+        for _ in range(5):
+            self.app.processEvents()
+        self.assertTrue(w.plot_worm.isHidden())
+        self.assertGreater(w.plot_wheel.width(), w.plots_widget.width() - 8)  # ウォームの列を空けたままにしない
+
+    def test_left_column_is_only_as_wide_as_its_contents(self):
+        """2026-12-22 ゆうさん「左の測定条件も無駄に横に広い」: 決め打ちの 330 をやめ、中身の最低の幅に合わせる。"""
+        w = self.w
+        for mode in ("回転分割", "傾斜分割", "回転分割+再現", "傾斜分割+再現"):
+            w.mode_combo.setCurrentText(mode)
+            for _ in range(5):
+                self.app.processEvents()
+            w._fit_cond_box()
+            for _ in range(5):
+                self.app.processEvents()
+            self.assertLessEqual(w.side_col.width(), 300, mode)               # 前は 330
+            self.assertGreaterEqual(w.cond_scroll.viewport().width(), w.cond_group.minimumSizeHint().width(), mode)   # 欄は切れない
+            self.assertFalse(w.cond_scroll.horizontalScrollBar().isVisible(), mode)
 
     def test_nothing_is_cut_at_the_bottom_or_side(self):
         w = self.w
@@ -177,7 +202,7 @@ class TestThreeColumns(unittest.TestCase):
         w.load_ks_file(str(self.fx / "261166ITY.ks"))
         for _ in range(8):
             QApp.processEvents()
-        self.assertLessEqual(w.right_scroll.width(), 300)
+        self.assertLessEqual(w.right_scroll.width(), 256)
         forms = G._counts_short_forms("データ数:  傾斜 CW 73/73　傾斜 CCW 73/73　ウォーム CW 11/11　ウォーム CCW 11/11")
         self.assertEqual(forms[-1], "傾CW73 傾CCW73 ウCW11 ウCCW11")
         self.assertFalse(w.counts.text() and "…" in w.counts.text())

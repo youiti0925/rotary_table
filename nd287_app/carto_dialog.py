@@ -793,7 +793,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         else:
             self.stages.set_state(key, "now", done=n, total=total)
             where = carto_flow.repeat_place(self._repeat_c, n) if key == "repeat" else ""
-            self.now_band.show_text(f"再現性: {where}を測っています" if where else self.NOW_TEXT.get(key, "測っています"), "now")
+            self.now_band.show_text(f"再現性 {where}" if where else self.NOW_TEXT.get(key, "測っています"), "now")
         self._eta = "" if (key, event) == ("import", "done") else self.eta_text(key, n, total) if event != "done" else self._eta
         self._show_eta(self._eta)
         self._push_mini()
@@ -894,6 +894,8 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def _show_if_start(self, text):
         """起動してほしい時だけ前に出る。ずっと最前面だと CARTO のボタンを隠し、ほかの窓も押せなくなる（2026-12-18 実機）。"""
+        if self._mini is not None and self._mini.isVisible():
+            return                                   # 右下の小さい画面に同じ文が出ている。CARTO の画面を隠さない（2026-12-22 ゆうさん「始めるときCarto画面にしておいて」）
         if "起動ボタンを押してください" in text:
             self.raise_()
             self.activateWindow()

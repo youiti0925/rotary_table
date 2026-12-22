@@ -172,6 +172,15 @@ class TestMiniPanel(unittest.TestCase):
         m.set_state({k: ("done", "", 0, None) for k, _ in stages}, "", "終わり", "done")
         self.assertTrue(m.bar.isHidden())
 
+    def test_carto_stays_in_front_while_mini_is_shown(self):
+        """2026-12-22 ゆうさん「始めるときCarto画面にしておいて」: 起動待ちの文でアプリの窓が CARTO を隠さない。"""
+        import types
+        for shown, want in ((True, 0), (False, 1)):
+            raised = []
+            me = types.SimpleNamespace(_mini=types.SimpleNamespace(isVisible=lambda: shown), raise_=lambda: raised.append(1), activateWindow=lambda: None)
+            D.CartoRunDialog._show_if_start(me, "機械の起動ボタンを押してください")
+            self.assertEqual(len(raised), want)
+
     def test_position_is_remembered(self):
         QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         st = {}

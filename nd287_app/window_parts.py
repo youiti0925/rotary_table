@@ -384,7 +384,8 @@ class MiniPanel(QtWidgets.QWidget):
         self.eta = QtWidgets.QLabel("")                                      # 全部の終わりの時刻と残り（2026-12-22 ゆうさん）
         self.eta.setStyleSheet("font-weight:bold;")
         self.now = NowBand()
-        self.b_reset = danger_button("リセット（機械を止める）")
+        self.b_reset = danger_button("リセット")                              # 長い字は 340 幅で端が切れた
+        self.b_reset.setToolTip("リセット（機械を止める）")
         self.b_restore = QtWidgets.QPushButton("元の大きさ")
         self.b_stop = QtWidgets.QPushButton("中止")
         btn = QtWidgets.QHBoxLayout()

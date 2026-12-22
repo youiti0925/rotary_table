@@ -10,6 +10,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
+from . import carto_errdlg as E
 from . import carto_uia as U
 from .carto_export import EXPLORE_TITLE
 from .carto_run import CAPTURE_TITLE, CartoError
@@ -30,25 +31,72 @@ def window(title):
         return None
 
 
-def launch(title, *, say=lambda t: None, timeout=120, sleep=time.sleep, find=window, start=None):
-    """title の窓を返す。開いていなければ起動して待つ。"""
+def launch(title, *, say=lambda t: None, timeout=120, sleep=time.sleep, find=None, start=None,
+           dialogs=None, dismiss=None, running=None, retries=1):
+    """title の窓を返す。開いていなければ起動して待つ。
+
+    起動直後に「Goodhew.Analytics のロード試行中に例外…」のようなエラー窓が出て落ちたら（2026-12-22）、
+    その窓を閉じて、アプリが消えるのを待ち、retries 回（既定1回）だけ開き直す。2回目も落ちたら理由つきで止める。
+    """
+    find = find or (lambda t: window(t))
     w = find(title)
     if w is not None:
         return w
     path = exe_path(title)
+    exe = PROGRAMS[title][1]
+    if dialogs is None:
+        dialogs = lambda: E.find_error_dialogs(exe, title)
+    if dismiss is None:
+        dismiss = E.dismiss
+    if running is None:
+        running = lambda: E.process_running(exe)
     if start is None:
         if not path.is_file():
             raise CartoError("screen", f"CARTO が見つかりません: {path}")
         # 自分のフォルダで起動しないと「Goodhew.Analytics のロード中に例外」で落ちる（実機で確認）
         start = lambda p: os.startfile(str(p), cwd=str(p.parent))
-    say(f"{title} を起動しています")
-    start(path)
-    for _ in range(timeout):
-        sleep(1.0)
-        w = find(title)
-        if w is not None and w.elements():
-            sleep(3.0)
-            return w
+
+    def handle_errors():
+        """エラー窓があれば閉じて、その文を返す。なければ None。"""
+        found = dialogs()
+        if not found:
+            return None
+        reasons = [E.describe(d) for d in found]
+        for d in found:
+            dismiss(d)
+        say(f"{title} の起動でエラーの窓が出ました: {reasons[0]}。窓を閉じました")
+        for _ in range(15):                               # 窓を閉じたあと、アプリが終わるのを待つ
+            sleep(1.0)
+            if not running():
+                break
+        return reasons[0]
+
+    last = ""
+    for attempt in range(retries + 1):
+        say(f"{title} を起動しています" if attempt == 0 else f"{title} を開き直しています（{attempt}回目）")
+        start(path)
+        failed = False
+        for _ in range(timeout):
+            sleep(1.0)
+            last = handle_errors() or ""
+            if last:
+                failed = True
+                break
+            w = find(title)
+            if w is not None and w.elements():
+                sleep(3.0)
+                last = handle_errors() or ""            # 開いてから遅れて出るエラー窓
+                if not last:
+                    return w
+                failed = True
+                break
+        if not failed:
+            break                                       # 時間切れ（エラー窓は出ていない）
+        if find(title) is not None and running():
+            break
+    if last:
+        raise CartoError("screen", f"{title} が起動できません（エラーの窓: {last}）。"
+                                   f"{'開き直しても同じでした。' if retries else ''}CARTO を手で開いて確かめてください")
     raise CartoError("screen", f"{title} が開きません")
 
 

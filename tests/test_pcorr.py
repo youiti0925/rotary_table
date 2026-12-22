@@ -25,14 +25,15 @@ class TestCompensationTable(unittest.TestCase):
         self.assertEqual([r["angle"] for r in table30][:3], [0.0, 30.0, 60.0])
 
     def test_compensation_cancels_mean(self):
-        # 40°点: CW -0.5", CCW +17.5" → 平均 +8.5" → 補正 -8.5"/3600/0.001 ≈ -2単位
+        # 40°点: CW -0.5", CCW +17.5" → 平均 +8.5"。0°の平均を引いてから丸める（0°の補正は必ず 0）
         table = compensation_table(self.data, 10.0, 0.001)
         row = table[4]
         self.assertEqual(row["angle"], 40.0)
         self.assertAlmostEqual(row["cw"], -0.5, places=6)
         self.assertAlmostEqual(row["ccw"], 17.5, places=6)
         self.assertAlmostEqual(row["mean"], 8.5, places=6)
-        self.assertEqual(row["units"], round(-8.5 / 3600.0 / 0.001))
+        self.assertEqual(row["units"], round(-(8.5 - table[0]["mean"]) / 3600.0 / 0.001))
+        self.assertEqual(table[0]["units"], 0)
         self.assertAlmostEqual(row["comp_sec"], row["units"] * 3.6, places=6)
 
     def test_apply_reduces_spread(self):

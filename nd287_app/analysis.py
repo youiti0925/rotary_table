@@ -92,20 +92,31 @@ def slope_corrected_pp(dev, correct=True):
     return min(pp(dev), detrended_pp(dev))
 
 
+def zero_value(targets, dev):
+    """0° の偏差 (値, 使った角度)。0°合わせの「0°の値」は全部ここで決める（2026-12-22 に3か所にあったのを1つにした）。
+
+    0° を測っていればその値。測った範囲の途中に 0° があって点が無ければ、両隣から直線で出す。
+    0° が範囲の外なら、いちばん近い点（使った角度が 0 でないので、呼ぶ側が知らせられる）。点が無ければ (0.0, None)。"""
+    pairs = sorted(zip((float(t) for t in targets), (float(d) for d in dev)), key=lambda p: p[0])
+    if not pairs:
+        return 0.0, None
+    near = min(pairs, key=lambda p: abs(p[0]))
+    if abs(near[0]) < 1e-6:
+        return near[1], 0.0
+    if pairs[0][0] < 0.0 < pairs[-1][0]:
+        return float(np.interp(0.0, [p[0] for p in pairs], [p[1] for p in pairs])), 0.0
+    return near[1], near[0]
+
+
 def zero_to_cw0(devs):
-    """「ゼロに戻す」: ホイール・ウォームそれぞれで、CWの指令0°の点（0°が無い系列は 0° にいちばん近い点）の偏差が0になるよう、
+    """「ゼロに戻す」: ホイール・ウォームそれぞれで、CWの指令0°の偏差（決め方は zero_value）が0になるよう、
     CWとCCWを同じ量だけずらす（CWとCCWの差＝バックラッシはそのまま）。旧アプリの「原点」（CWの0°を0に合わせる。2026-12-14 利用者）。
 
     devs: {"wheel_cw": (指令角度, 偏差[秒]), "wheel_ccw": ..., "worm_cw": ..., "worm_ccw": ...}（傾き補正のあとの偏差）
     返り値: 同じ形の新しい dict。幅（精度PP・単一・隣接・傾き）は、ずらしても変わらない。"""
     out = {}
     for grp in ("wheel", "worm"):
-        cw = devs.get(f"{grp}_cw")
-        shift = 0.0
-        if cw is not None and len(cw[0]):
-            t = np.asarray(cw[0], dtype=float)
-            d = np.asarray(cw[1], dtype=float)
-            shift = float(d[int(np.argmin(np.abs(t)))])
+        shift = zero_value(*devs[f"{grp}_cw"])[0] if f"{grp}_cw" in devs else 0.0
         for key in (f"{grp}_cw", f"{grp}_ccw"):
             if key in devs:
                 t, d = devs[key]
@@ -113,9 +124,7 @@ def zero_to_cw0(devs):
     # CCW: ウォームCCWの0°の値をホイールCCWの0°の値に一致させる（ウォームCCWだけをずらす。2026-12-14 利用者）
     wc, mc = out.get("wheel_ccw"), out.get("worm_ccw")
     if wc is not None and mc is not None and len(wc[0]) and len(mc[0]):
-        iw = int(np.argmin(np.abs(np.asarray(wc[0], dtype=float))))
-        im = int(np.argmin(np.abs(np.asarray(mc[0], dtype=float))))
-        sh = float(mc[1][im]) - float(wc[1][iw])
+        sh = zero_value(*mc)[0] - zero_value(*wc)[0]
         out["worm_ccw"] = (list(mc[0]), [float(x) - sh for x in mc[1]])
     for key, v in devs.items():
         out.setdefault(key, v)
@@ -256,9 +265,10 @@ def summarize(data, backlash_correction=0.0):
         out["backlash_correction"] = float(backlash_correction)
 
     out["true"] = {}
+    zeroed = zero_to_cw0(devs)          # ホイールとウォームの値を足すので、先に 0° をそろえる
     for dirn in ("cw", "ccw"):
-        w = devs.get(f"wheel_{dirn}")
-        v = devs.get(f"worm_{dirn}")
+        w = zeroed.get(f"wheel_{dirn}")
+        v = zeroed.get(f"worm_{dirn}")
         if w and v:
             tmin, tmax = true_min_max(w[1], v[1])
             out["true"][dirn] = dict(true_min=tmin, true_max=tmax)

@@ -87,12 +87,14 @@ def load(path=None):
                 elif how:
                     scale = _SCALE.get(how, how)
                 limit, pm = _num(r.get("許容値"))
+                why = str(r.get("要確認") or "").strip()
                 if not model or item not in ITEMS or limit is None:
                     continue
                 out.setdefault(model + (",*" if wild else ""), []).append(dict(
                     mode=axis, scale=scale, item=item, limit=limit, pm=pm,
-                    source=_short_source(r.get("出典")), check=bool(str(r.get("要確認") or "").strip()),
-                    note=""))
+                    source=_short_source(r.get("出典")), check=bool(why),
+                    # 「ピッチエラー補正を入れた後の値で見る規格」は、補正前の値で合否を出さず、理由を画面と成績書に出す
+                    note=why if why.startswith("ピッチエラー補正有り") else ""))
     except (OSError, csv.Error, UnicodeDecodeError):
         return {}
     return out

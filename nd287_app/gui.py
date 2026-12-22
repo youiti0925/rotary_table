@@ -51,7 +51,7 @@ from .analysis import (
 from . import iso230
 from . import outbox as OB
 from . import axis_gate
-from .pcorr import apply_compensation, compensation_table, zeroed_wheel_series
+from .pcorr import apply_compensation, compensation_table, no_table_reason, zeroed_wheel_series
 from .bs_format import (SECTION_TO_SERIES, data_to_doc, doc_to_data, load_bs,
                         save_bs, unpack_dms)
 from . import tilt_center
@@ -136,7 +136,7 @@ from . import fanuc_alarms
 from . import nc_param
 from . import prm_format
 from . import fanuc_param
-from . import fanuc_pcorr, meldas_pcorr, pcorr_sheet
+from . import fanuc_pcorr, meldas_pcorr, pcorr_print, pcorr_sheet
 from . import param_build
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find
@@ -14040,13 +14040,15 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
 
         self.recompute()
 
-    def _unit_header(self):
-        return f'補正値[{self.sp_unit.value():g}°]'
+    def _headers(self):
+        return ["No", "角度[°]", "補正前CW[\"]", "補正前CCW[\"]", f"補正量・0°基準[{self.sp_unit.value():g}°]",
+                "前の点との差", "補正後CW[\"]", "補正後CCW[\"]"]
 
     def recompute(self, *args):
         interval = self.sp_interval.value()
         unit = self.sp_unit.value()
         self._rows = compensation_table(self.win.data or {}, interval, unit)
+        self._page = self.win.pcorr_page(interval, unit)        # 印刷する中身（窓の表・CSV も同じ値を使う）
         self._fill_table()
         self._draw()
 
@@ -14058,16 +14060,14 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.table.setFixedWidth(max(260, w))
 
     def _fill_table(self):
-        headers = ["No", "角度[°]", "CW偏差[\"]", "CCW偏差[\"]", "平均[\"]", self._unit_header()]
+        headers = self._headers()
+        rows = self._export_rows()
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
-        self.table.setRowCount(len(self._rows))
-        for i, row in enumerate(self._rows):
-            ccw = "—" if row["ccw"] is None else f'{row["ccw"]:.2f}'
-            cells = [row["no"], f'{row["angle"]:g}', f'{row["cw"]:.2f}', ccw,
-                     f'{row["mean"]:.2f}', row["units"]]
+        self.table.setRowCount(len(rows))
+        for i, cells in enumerate(rows):
             for j, text in enumerate(cells):
-                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(str(text)))
+                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(str(text) if text != "" else "—"))
         self._fit_table_width()
 
     def _draw(self):
@@ -14090,16 +14090,14 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
                                name=f"{SERIES_LABELS[key]}（後）")
 
     def _export_rows(self):
-        rows = []
-        for row in self._rows:
-            ccw = "" if row["ccw"] is None else f'{row["ccw"]:.2f}'
-            rows.append([row["no"], f'{row["angle"]:g}', f'{row["cw"]:.2f}', ccw,
-                         f'{row["mean"]:.2f}', row["units"]])
-        return rows
+        def sec(v):
+            return "" if v is None else f"{v:.1f}"
+        return [[n, f'{r["angle"]:g}', sec(r["cw"]), sec(r["ccw"]), r["abs"], "" if r["diff"] is None else r["diff"],
+                 sec(r["acw"]), sec(r["accw"])] for n, r in enumerate((self._page or {}).get("rows", []), 1)]
 
     def export_csv(self):
         if not self._rows:
-            self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
+            self.win.statusBar().showMessage(no_table_reason(self.win.data or {}))
             return
         from datetime import datetime
         machine = self.win.e_machine.text().strip() or "pcorr"
@@ -14109,7 +14107,6 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
             self, "CSVに保存", default, "CSVファイル (*.csv)")
         if not path:
             return
-        headers = ["No", "角度[°]", "CW偏差[\"]", "CCW偏差[\"]", "平均[\"]", self._unit_header()]
         meta = [
             ["ピッチエラー補正表"],
             ["型式", self.win.e_model.text().strip()],
@@ -14117,7 +14114,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
             ["補正間隔[°]", f"{self.sp_interval.value():g}"],
             ["補正単位[°]", f"{self.sp_unit.value():g}"],
             [],
-            headers,
+            self._headers(),
         ]
         try:
             report.write_table_csv(path, None, meta + self._export_rows())
@@ -14126,50 +14123,13 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
             return
         self.win.statusBar().showMessage(f"CSV保存: {path}")
 
-    def _html(self, with_image):
-        head = "".join(
-            f"<th style='border:1px solid #999;padding:1px 6px;'>{h}</th>"
-            for h in ["No", "角度[°]", "CW偏差[\"]", "CCW偏差[\"]", "平均[\"]", self._unit_header()])
-        body = ""
-        for row in self._rows:
-            ccw = "—" if row["ccw"] is None else f'{row["ccw"]:.2f}'
-            cells = [row["no"], f'{row["angle"]:g}', f'{row["cw"]:.2f}', ccw,
-                     f'{row["mean"]:.2f}', row["units"]]
-            body += "<tr>" + "".join(
-                f"<td style='border:1px solid #999;padding:1px 6px;text-align:right;'>{c}</td>"
-                for c in cells) + "</tr>"
-        img = "<p><img src='pc.png' width='950'></p>" if with_image else ""
-        meta = (f"型式 {self.win.e_model.text().strip()}／機番 "
-                f"{self.win.e_machine.text().strip()}／補正間隔 {self.sp_interval.value():g}°"
-                f"／補正単位 {self.sp_unit.value():g}°")
-        return (f"<h3>ピッチエラー補正表（提出用）</h3><p>{meta}</p>{img}"
-                f"<table style='font-size:8pt;' cellspacing='0'><tr>{head}</tr>{body}</table>")
-
     def print_table(self):
-        if not self._rows:
-            self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
-            return
-        from PySide6.QtPrintSupport import QPrintDialog, QPrinter
-        printer = QPrinter(QPrinter.HighResolution)
-        printer.setPageOrientation(QtGui.QPageLayout.Landscape)
-        dialog = QPrintDialog(printer, self)
-        dialog.setWindowTitle("ピッチエラー補正の印刷")
-        if dialog.exec() != QtWidgets.QDialog.Accepted:
-            return
-        document = QtGui.QTextDocument()
-        corrected = apply_compensation(self.win.data or {}, self._rows)
-        image = self.win._render_series_plot(
-            corrected, "ピッチエラー補正後（シミュレーション）")
-        document.addResource(QtGui.QTextDocument.ImageResource,
-                             QtCore.QUrl("pc.png"), image)
-        document.setHtml(self._html(True))
-        document.print_(printer)
-        self.win.statusBar().showMessage("印刷しました")
+        self.win.print_pcorr(self._page, self)
 
     def open_fanuc_params(self):
         """この補正表からFANUCピッチエラー補正パラメータを生成するダイアログを開く。"""
         if not self._rows:
-            self.win.statusBar().showMessage("補正表がありません（分割データが必要です）")
+            self.win.statusBar().showMessage(no_table_reason(self.win.data or {}))
             return
         FanucPitchParamDialog(self, self._rows, self.sp_interval.value()).exec()
 
@@ -14281,8 +14241,8 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         self.b_save = b_save = QtWidgets.QPushButton(".PRMで保存")
         b_default = QtWidgets.QPushButton("この設定を既定にする")
-        b_print = QtWidgets.QPushButton("客先に渡す表を印刷")
-        b_print.setToolTip("客先の制御装置には書かないので、要るパラメータと補正点ごとの補正量を表にしてA4で印刷します")
+        b_print = QtWidgets.QPushButton("成績書を印刷")
+        b_print.setToolTip("ピッチエラー補正 成績書（グラフ1枚・補正表1枚、A4横）。客先用か社内用（規格番号・パラメータ入り）を選びます")
         b_xlsx = QtWidgets.QPushButton("客先に渡す表（Excel）")
         b_print.clicked.connect(self.print_sheet)
         b_xlsx.clicked.connect(self.save_sheet_xlsx)
@@ -14422,49 +14382,13 @@ class FanucPitchParamDialog(QtWidgets.QDialog):
         return sd, meta
 
     def print_sheet(self):
-        """A4に印刷。点が多くて縦に収まらないときだけ横向き（向きは表の行数で決め、画面にも出す）。"""
-        sd, meta = self._sheet()
-        if not sd:
+        """ピッチエラー補正 成績書（グラフ1枚・補正表1枚）。社内用のパラメータはこの窓の値。"""
+        if not self._params or not self._params.get("data"):
             self.win.statusBar().showMessage("生成できる補正データがありません")
             return
-        from PySide6.QtPrintSupport import QPrinter, QPrintDialog
-        # 補正後のグラフ（ピッチエラー補正を入れた後の見込み＝測った値から補正量を引いたもの）を付けるかは人が選ぶ
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle("何を印刷しますか")
-        box.setText("ピッチエラー補正を入れた後のグラフ（見込み）も印刷しますか？")
-        b_both = box.addButton("表とグラフ（グラフは次のページ）", QtWidgets.QMessageBox.AcceptRole)
-        b_tbl = box.addButton("表だけ", QtWidgets.QMessageBox.AcceptRole)
-        b_gr = box.addButton("グラフだけ", QtWidgets.QMessageBox.AcceptRole)
-        box.addButton("やめる", QtWidgets.QMessageBox.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked not in (b_both, b_tbl, b_gr):
-            return
-        want_table = clicked in (b_both, b_tbl)
-        want_graph = clicked in (b_both, b_gr)
-        printer = QPrinter(QPrinter.HighResolution)
-        printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
-        land = pcorr_sheet.orientation(len(sd["rows"])) == "landscape" if want_table else True
-        printer.setPageOrientation(QtGui.QPageLayout.Landscape if land else QtGui.QPageLayout.Portrait)
-        dialog = QPrintDialog(printer, self)
-        dialog.setWindowTitle(f"客先に渡す表の印刷（A4・{'横' if land else '縦'}向き）")
-        if dialog.exec() != QtWidgets.QDialog.Accepted:
-            return
-        doc = QtGui.QTextDocument()
-        html_text = pcorr_sheet.build_html(sd, meta) if want_table else \
-            f"<h3>{sd['title']}　補正後のグラフ</h3><p>" + "／".join(f"{k} {v}" for k, v in meta) + "</p>"
-        if want_graph:
-            corrected = apply_compensation(self.win.data or {}, self.parent_dlg._rows)
-            image = self.win._render_series_plot(corrected, "ピッチエラー補正後（見込み）")
-            doc.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("pcg.png"), image)
-            w = 950 if land else 640
-            brk = " style='page-break-before:always;'" if want_table else ""
-            html_text += (f"<div{brk}><h3>ピッチエラー補正後のグラフ（見込み）</h3>"
-                          "<p style='font-size:9pt;'>測った偏差から補正表の補正量を引いた見込みです（補正点の間は直線補間）。</p>"
-                          f"<p><img src='pcg.png' width='{w}'></p></div>")
-        doc.setHtml(html_text)
-        doc.print_(printer)
-        self.win.statusBar().showMessage(f"印刷しました（A4・{'横' if land else '縦'}向き）")
+        self.win.print_pcorr(self.win.pcorr_page(
+            self._interval, self.sp_detect.value(), params=self._params,
+            maker="meldas" if self.is_meldas() else "fanuc"), self)
 
     def save_sheet_xlsx(self):
         sd, meta = self._sheet()
@@ -22601,6 +22525,73 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----- 印刷 -----
 
+    def pcorr_page(self, interval=None, unit=None, params=None, maker=None):
+        """ピッチエラー補正 成績書の中身（pcorr_print.page_data）。作れなければ None。客先用／社内用は刷る時に選ぶ。"""
+        d_interval, d_unit = self.pitch_interval_unit()
+        rep = repeatability_summary(self.rep_points, self.rep_data) if self.is_combined() and self.rep_data else None
+        return pcorr_print.page_data(
+            self.data or {}, interval or d_interval, unit or d_unit,
+            model=self.e_model.text().strip(), machine=data_type.shown_machine(self.e_machine.text()),
+            date=self.e_date.date().toString("yyyy-MM-dd"), tilt=self.is_tilt(), params=params,
+            maker=maker or ("meldas" if self.settings.get("pcorr_maker") == "meldas" else "fanuc"),
+            spec=self.accuracy_spec(), repeat=rep,
+            repeats=max((len(v) for v in self.rep_data.values()), default=0) if rep else 0)
+
+    def choose_pcorr_kind(self, page, parent=None):
+        """客先用か社内用かを選ぶ（2026-12-22 ゆうさん「客先だと規格番号とパラメータはいらない」「社内用はのこしておいて」）。
+        前に選んだ方が初めから選ばれている。→ 刷る中身。やめたら None。"""
+        box = QtWidgets.QMessageBox(parent or self)
+        box.setWindowTitle("ピッチエラー補正 成績書")
+        box.setText("どちらを刷りますか？（A4横・グラフ1枚と補正表）")
+        box.setInformativeText("社内用は、規格番号と制御装置に設定するパラメータも載ります。")
+        b_cust = box.addButton("客先用", QtWidgets.QMessageBox.AcceptRole)
+        b_in = box.addButton("社内用", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("やめる", QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(b_in if self.settings.get("pcorr_print_kind") == "社内用" else b_cust)
+        box.exec()
+        if box.clickedButton() not in (b_cust, b_in):
+            return None
+        customer = box.clickedButton() is b_cust
+        kind = "客先用" if customer else "社内用"
+        if self.settings.get("pcorr_print_kind") != kind:
+            self.settings["pcorr_print_kind"] = kind
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
+        return dict(page, customer=customer)
+
+    def print_pcorr(self, page, parent=None):
+        """ピッチエラー補正 成績書（グラフ1枚・補正表1枚）を A4横で刷る。"""
+        if not page:
+            self.statusBar().showMessage(no_table_reason(self.data or {}))
+            return
+        page = self.choose_pcorr_kind(page, parent)
+        if not page:
+            return
+        from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+        printer = QPrinter(QPrinter.HighResolution)
+        pcorr_print.set_a4_landscape(printer)
+        dialog = QPrintDialog(printer, parent or self)
+        dialog.setWindowTitle("ピッチエラー補正の印刷")
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        ok = pcorr_print.print_to(printer, page)          # 向きは中でもう一度横にする（印刷の画面が縦に戻すことがある）
+        self.statusBar().showMessage(f"{printer.printerName()} へ送りました（A4横・{pcorr_print.page_count(page)}枚）"
+                                     if ok else "印刷を始められませんでした。プリンタを確かめてください")
+
+    def _ask_pcorr_page(self):
+        """検査記録にピッチエラー補正 成績書も付けるか。回転の分割と、P補正後を見ている傾斜だけ聞く。→ 中身か None。"""
+        if self.view_kind not in ("indexing", "combined") or (self.is_tilt() and not self.show_pitch):
+            return None
+        page = self.pcorr_page()
+        if not page or QtWidgets.QMessageBox.question(
+                self, "印刷", "ピッチエラー補正 成績書（グラフと補正表）も付けますか？",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+            return None
+        return self.choose_pcorr_kind(page)
+
     def print_report(self):
         """A4一枚の検査記録を印刷する。ピッチエラー補正ページは明示選択時のみ。"""
         if not self.has_view_data():
@@ -22608,18 +22599,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 
         # ピッチエラー補正は自動では入れない。対象があるときだけ確認して付ける
-        self.include_pcorr = False
-        if self.view_kind in ("indexing", "combined") and not self.is_tilt():
-            interval = float(self.settings.get("p_interval") or 100000) * 1e-4
-            unit = float(self.settings.get("p_unit") or 0.001)
-            if compensation_table(self.data, interval, unit):
-                answer = QtWidgets.QMessageBox.question(
-                    self, "印刷",
-                    "ピッチエラー補正（提出用）のページも付けますか？",
-                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
-                    QtWidgets.QMessageBox.No,
-                )
-                self.include_pcorr = answer == QtWidgets.QMessageBox.Yes
+        pcorr = self._ask_pcorr_page()
 
         printer = QPrinter(QPrinter.HighResolution)
         printer.setPageSize(QtGui.QPageSize(QtGui.QPageSize.A4))
@@ -22633,6 +22613,8 @@ class MainWindow(QtWidgets.QMainWindow):
         printer.setPageOrientation(QtGui.QPageLayout.Landscape)
         document = self.build_report_document(printer)
         document.print_(printer)
+        if pcorr:
+            pcorr_print.print_to(printer, pcorr)
         self.statusBar().showMessage(
             f"{printer.printerName()} へ送りました（横）。プリンタ側で失敗と出たときは、Windows の印刷待ちを見てください。")
 
@@ -22648,18 +22630,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from PySide6.QtPrintSupport import QPrinter
 
         # 印刷と同じく、対象があるときだけピッチエラー補正ページを付けるか確認
-        self.include_pcorr = False
-        if self.view_kind in ("indexing", "combined") and not self.is_tilt():
-            interval = float(self.settings.get("p_interval") or 100000) * 1e-4
-            unit = float(self.settings.get("p_unit") or 0.001)
-            if compensation_table(self.data, interval, unit):
-                answer = QtWidgets.QMessageBox.question(
-                    self, "PDF成績書",
-                    "ピッチエラー補正（提出用）のページも付けますか？",
-                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
-                    QtWidgets.QMessageBox.No,
-                )
-                self.include_pcorr = answer == QtWidgets.QMessageBox.Yes
+        pcorr = self._ask_pcorr_page()
 
         model = self.e_model.text().strip() or "検査成績書"
         machine = self.e_machine.text().strip()
@@ -22679,10 +22650,15 @@ class MainWindow(QtWidgets.QMainWindow):
             printer.setPageOrientation(QtGui.QPageLayout.Landscape)
             document = self.build_report_document(printer)
             document.print_(printer)
+            if pcorr:
+                extra = str(Path(path).with_name(Path(path).stem + "_ピッチエラー補正.pdf"))
+                if not pcorr_print.save_pdf(extra, pcorr):
+                    raise OSError(f"書けません: {extra}")
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "PDF成績書", f"保存に失敗しました:\n{e}")
             return
-        self.statusBar().showMessage(f"検査成績書PDFを保存しました: {path}")
+        self.statusBar().showMessage(f"検査成績書PDFを保存しました: {path}"
+                                     + (f"（ピッチエラー補正は {Path(extra).name}）" if pcorr else ""))
 
     def _plot_image(self, plot, size=None, yrange=None):
         """グラフを画像にする。size=(幅, 高さ) のときは、その大きさに描き直してから写す（成績書用）。
@@ -22705,25 +22681,6 @@ class MainWindow(QtWidgets.QMainWindow):
             plot.resize(old)
             if plot.parentWidget() is not None and plot.parentWidget().layout() is not None:
                 plot.parentWidget().layout().invalidate()
-
-    def _render_series_plot(self, series, title):
-        """印刷用に系列をオフスクリーン描画して画像にする"""
-        plot = pg.PlotWidget(title=title)
-        plot.resize(880, 360)
-        plot.addLegend(offset=(10, 10))
-        plot.setLabel("bottom", "指令角度", units="°")
-        plot.setLabel("left", "偏差", units='"')
-        plot.showGrid(x=True, y=True, alpha=0.3)
-        for axis in ("left", "bottom"):
-            plot.getAxis(axis).enableAutoSIPrefix(False)
-        colors = {"wheel_cw": "#1f77b4", "wheel_ccw": "#d62728"}
-        for key, (t, dev) in series.items():
-            plot.plot(t, dev, pen=pg.mkPen(colors.get(key, "#2ca02c"), width=2),
-                      symbol="o", symbolSize=4,
-                      name=SERIES_LABELS.get(key, key))
-        image = plot.grab().toImage()
-        plot.deleteLater()
-        return image
 
     def _meta_html(self):
         items = [
@@ -22796,45 +22753,6 @@ class MainWindow(QtWidgets.QMainWindow):
         return (f"<table width='100%'><tr><td valign='top'>{series_table}</td>"
                 f"<td valign='top'>{misc_table}</td></tr></table>")
 
-    def _pcorr_html(self, document):
-        """P補正表＋補正後グラフのページ（印刷時に明示選択したときだけ出す）"""
-        if not getattr(self, "include_pcorr", False):
-            return ""
-        interval = float(self.settings.get("p_interval") or 100000) * 1e-4
-        unit = float(self.settings.get("p_unit") or 0.001)
-        table = compensation_table(self.data, interval, unit)
-        if not table:
-            return ""
-        corrected = apply_compensation(self.data, table)
-        image = self._render_series_plot(corrected, "ピッチエラー補正後（シミュレーション）")
-        document.addResource(QtGui.QTextDocument.ImageResource,
-                             QtCore.QUrl("pcorr.png"), image)
-        head = "".join(
-            f"<th style='border:1px solid #999; padding:1px 5px;'>{h}</th>"
-            for h in ("No", "角度[°]", "CW偏差[\"]", "CCW偏差[\"]",
-                      "平均[\"]", f"補正値[{unit:g}°]")
-        )
-        body = ""
-        dp = self.sec_digits()
-        for row in table:
-            ccw = "―" if row["ccw"] is None else f'{row["ccw"]:.{dp}f}'
-            body += "<tr>" + "".join(
-                f"<td style='border:1px solid #999; padding:1px 5px;"
-                f" text-align:right;'>{c}</td>"
-                for c in (row["no"], f'{row["angle"]:g}', f'{row["cw"]:.{dp}f}',
-                          ccw, f'{row["mean"]:.{dp}f}', row["units"])
-            ) + "</tr>"
-        return (
-            "<div style='page-break-before:always;'></div>"
-            "<h3 style='margin:2px;'>ピッチエラー補正表"
-            f"（間隔 {interval:g}°・単位 {unit:g}°）</h3>"
-            "<p style='font-size:7pt; margin:2px;'>補正値はCW/CCW平均偏差を"
-            "打ち消す向きです。客先の書式は、見本と合わせて確認してください。</p>"
-            f"<table style='font-size:7pt;' cellspacing='0'>"
-            f"<tr>{head}</tr>{body}</table>"
-            "<p><img src='pcorr.png' width='900'></p>"
-        )
-
     # 成績書のグラフの大きさ（文書の画素。A4 横の幅がおよそ 960）。
     # ホイールは紙の幅いっぱい・高さも取って波形が見えるように、ウォームは下の段で表と並べる。
     REPORT_WHEEL_SIZE = (930, 330)
@@ -22897,11 +22815,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"<tr><td style='border:1px solid #999; padding:1px 5px;'>{k}</td>"
                 f"<td style='border:1px solid #999; padding:1px 5px;'>{v}</td></tr>"
                 for k, v in rows) + "</table>"
-            pcorr = ""
         else:
             summary, _ = summarize(self.data, self.applied_blcorr)
             results = self._results_html(summary)
-            pcorr = self._pcorr_html(document)
         if self._combined_on_one_page():
             # 分割+再現: 1枚に収める。左にグラフ（上にホイール、下にウォームと再現）、右に結果の表（再現性の値も入る）
             rw, rh = self.REPORT_SIDE_SIZE
@@ -22929,14 +22845,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 document.setHtml(page(k, pt))
                 if report_pages(document, printer) <= 1:
                     break
-            document.setHtml(page(k, pt) + pcorr)     # ピッチエラー補正のページは選んだときだけ、2枚目に付く
+            document.setHtml(page(k, pt))
             return document
         elif worm_html:
             results = (f"<table width='100%' cellspacing='0'><tr><td valign='top'>{worm_html}</td>"
                        f"<td valign='top' style='padding-left:8px;'>{results}</td></tr></table>")
         html = (
             f"<h2 style='margin:2px;'>{self.current_mode()} 検査記録</h2>"
-            + self._meta_html() + graphs + results + pcorr
+            + self._meta_html() + graphs + results
         )
         document.setHtml(html)
         return document

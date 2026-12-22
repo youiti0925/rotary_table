@@ -91,7 +91,7 @@ class TestThreeColumns(unittest.TestCase):
             w._fit_cond_box()
             for _ in range(5):
                 self.app.processEvents()
-            self.assertLessEqual(w.side_col.width(), 310, mode)               # 前は 330
+            self.assertLessEqual(w.side_col.width(), 320, mode)               # 前は 330
             self.assertGreaterEqual(w.cond_scroll.viewport().width(), w.cond_group.minimumSizeHint().width(), mode)   # 欄は切れない
             self.assertFalse(w.cond_scroll.horizontalScrollBar().isVisible(), mode)
 

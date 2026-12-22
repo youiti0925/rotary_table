@@ -27,11 +27,13 @@ def _abs_comp_units(rows, detect_unit_deg, sign):
     """補正表の行 → 各点の絶対補正量[検出単位・整数]（採用偏差＝CW/CCW平均を打ち消す）。
 
     rows は pcorr.compensation_table() の出力（no/angle/cw/ccw/mean/…）。mean は秒["]。
+    0°（いちばん近い点）の平均を引いてから1回だけ丸める（補正表の units と同じ値になる）。
     """
     out = []
+    base = min(rows, key=lambda r: abs(float(r["angle"])))["mean"] if rows else 0.0
     for r in rows:
         # A(θ) = −誤差 を検出単位の整数へ。sign は実機の符号違いを吸収する保険。
-        units = int(round(sign * (-(r["mean"] / 3600.0)) / detect_unit_deg))
+        units = int(round(sign * (-((r["mean"] - base) / 3600.0)) / detect_unit_deg))
         out.append((float(r["angle"]), units))
     return out
 

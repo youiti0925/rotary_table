@@ -175,7 +175,8 @@ class TestSummarize(unittest.TestCase):
         summary_m, _ = summarize(seq.data, backlash_correction=-0.5)
         self.assertAlmostEqual(summary_m["wheel_backlash"]["min"], 0.5, places=6)
         # 真の最大最小は補正の影響を受けない
-        self.assertAlmostEqual(summary["true"]["cw"]["true_max"], 2.0, places=6)
+        plain, _ = summarize(seq.data)
+        self.assertAlmostEqual(summary["true"]["ccw"]["true_max"], plain["true"]["ccw"]["true_max"], places=6)
         # 補正0なら補正キーは出ない
         summary0, _ = summarize(seq.data)
         self.assertNotIn("backlash_correction", summary0)
@@ -199,9 +200,9 @@ class TestSummarize(unittest.TestCase):
         self.assertAlmostEqual(summary["wheel_backlash"]["min"], 1.0, places=6)
         self.assertAlmostEqual(summary["wheel_backlash"]["max"], 1.0, places=6)
         self.assertAlmostEqual(summary["worm_backlash"]["min"], 1.0, places=6)
-        # 真の最大最小 = ホイール+ウォームの合成（CW: 1+1=2, CCW: 2+2=4）
-        self.assertAlmostEqual(summary["true"]["cw"]["true_max"], 2.0, places=6)
-        self.assertAlmostEqual(summary["true"]["ccw"]["true_max"], 4.0, places=6)
+        # 真の最大最小 = ホイール+ウォームの合成。先に 0°合わせをするので、全体のずれ(1")は入らない（CW: 0+0, CCW: 1+1。2026-12-22）
+        self.assertAlmostEqual(summary["true"]["cw"]["true_max"], 0.0, places=6)
+        self.assertAlmostEqual(summary["true"]["ccw"]["true_max"], 2.0, places=6)
 
 
 if __name__ == "__main__":

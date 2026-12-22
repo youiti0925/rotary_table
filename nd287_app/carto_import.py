@@ -13,6 +13,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from .analysis import deviation_sec, zero_value
+
 SEC_PER_MRAD = 180.0 * 3600.0 / math.pi / 1000.0
 
 _DEV = re.compile(r"^\s*(\d+)\s+(\d+)\s+([-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s*$")
@@ -142,21 +144,21 @@ def read_rta(path):
 
 
 def zero_at_0(data):
-    """ホイール・ウォームそれぞれで、CW の 0°（無ければ 0° にいちばん近い点）の偏差を 0 にする。CCW は同じ量だけずらす
-    （CW と CCW の差＝バックラッシは残る。精度・単一・隣接も変わらない）。
+    """ホイール・ウォームそれぞれで、CW の 0° の偏差を 0 にする（0° の決め方は analysis.zero_value）。CCW は同じ量だけずらす
+    （CW と CCW の差＝バックラッシは残る。精度・単一・隣接も変わらない）。→ (data, {"wheel": ずらした秒, …})
     CARTO は測り始めの点を 0 とするので、-40° から始める傾斜のホイールと 0° から始めるウォームでは基準が違う。
     1つにする前に両方の 0° をそろえる（2026-12-22 ゆうさん「あらかじめ両方ゼロにして統一して合体した方がいい」）。"""
-    out = dict(data)
+    out, moved = dict(data), {}
     for grp in ("wheel", "worm"):
         t, m = data.get(f"{grp}_cw") or ([], [])
         if not t:
             continue
-        i = min(range(len(t)), key=lambda k: abs(t[k]))
-        shift = m[i] - t[i]
+        shift, _at = zero_value(t, deviation_sec(t, m))
+        moved[grp] = -shift
         for key in (f"{grp}_cw", f"{grp}_ccw"):
             tt, mm = data.get(key) or ([], [])
-            out[key] = (list(tt), [v - shift for v in mm])
-    return out
+            out[key] = (list(tt), [v - shift / 3600.0 for v in mm])
+    return out, moved
 
 
 def load_files(paths):
@@ -184,11 +186,13 @@ def load_files(paths):
             rep = (list(r["targets"]), r["repeat"])
         for direction, (t, m) in r["series"].items():
             data[f'{r["name"]["kind"]}_{direction}'] = (list(t), list(m))
-    data = zero_at_0(data)
+    data, moved = zero_at_0(data)
 
     first = results[0]
     note = ["CARTO", first["name"]["loop"]]
     note += [f"{model} {serial}" for model, serial in sorted(first["equipment"].items())]
+    if moved:           # 元の値に戻せるように、ずらした量を残す
+        note.append("0°合わせ " + " ".join(f'{ {"wheel": "ホイール", "worm": "ウォーム"}[g]}{round(v, 1) + 0.0:+.1f}"' for g, v in moved.items()))
     info = {
         "model": first["name"]["model"],
         "machine": first["name"]["machine"],

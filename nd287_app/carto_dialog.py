@@ -562,7 +562,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._conditions_restore()               # 前回の条件（範囲・刻み・箇所・回数・番号・軸など）を覚えておく。主画面の条件はこのあと上書きする
         self.ask_user.connect(self._on_ask)
         self.alert.connect(self._on_alert)
-        self.said.connect(self.log.appendPlainText)
+        self.said.connect(self._log_stamped)
         self.said.connect(self._show_if_start)
         self.said.connect(self._say_boundary)
         self.stage.connect(self._on_stage)
@@ -804,6 +804,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._eta = "" if (key, event) == ("import", "done") else self.eta_text(key, n, total) if event != "done" else self._eta
         self._show_eta(self._eta)
         self._push_mini()
+
+    def _log_stamped(self, text):
+        """窓の記録は、1行ごとに時刻（時:分:秒）を付ける（どこに時間がかかったか後で数えるため。2026-12-22）。"""
+        self.log.appendPlainText(f"{time.strftime('%H:%M:%S')} {text}")
 
     def _say_boundary(self, text):
         """リファレンスを取り終えた所から「開始角へ動かし…」の段（align_single の中の言葉。ここだけ文から見分ける）。"""

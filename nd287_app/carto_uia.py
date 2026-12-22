@@ -395,8 +395,24 @@ def _pid(hwnd):
     return n.value
 
 
-def type_at(x, y, text):
-    """(x, y) の欄を押して、中身を text に貼り替えて Tab で確定する。"""
+def field_at(els, x, y):
+    """部品の一覧から、(x, y) を含む入力欄（EDIT）を返す。無ければ None（無ければ従来どおり押して読み戻す）。"""
+    best = None
+    for e in els:
+        if e.control_type != EDIT:
+            continue
+        try:
+            l, t, r, b = e.rect()
+        except UiaError:
+            continue
+        if l <= x <= r and t <= y <= b and (best is None or (r - l) * (b - t) < best[0]):
+            best = ((r - l) * (b - t), e)
+    return best[1] if best else None
+
+
+def type_at(x, y, text, field=None):
+    """(x, y) の欄を押して、中身を text に貼り替えて Tab で確定する。
+    field（入力欄の部品）があれば、入れたあとの確かめは部品の値で行う（押してコピーする約2秒を省く）。値が読めない・違うときは従来の読み戻しで確かめ直す。"""
     click_at(x, y)
     time.sleep(1.0)                    # 欄が入力できる形になるまで待つ（早いと頭の文字が落ちる。実機で確認）
     _key(vk=0x11)                      # Ctrl+A
@@ -412,6 +428,12 @@ def type_at(x, y, text):
     _key(vk=0x09)                      # Tab
     _key(vk=0x09, flags=2)
     time.sleep(0.3)
+    if field is not None:
+        try:
+            if same_value(text, field.value()):
+                return
+        except UiaError:
+            pass
     got = read_at(x, y)                # 画面の大きさが違う PC で別の場所に打っても、黙って進まない
     if not same_value(text, got):
         raise UiaError(f"CARTO の欄に「{text}」が入ったことを確かめられません（読み戻し: 「{got}」）。"

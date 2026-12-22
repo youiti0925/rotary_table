@@ -126,6 +126,10 @@ def classify(*, message="", state="", xr20="", laser=""):
 RETRY_KINDS = ("data_loss",)           # 人が何も直さなくても測り直せるもの（測り直しは1回まで）
 
 
+# 画面を切り替えたあと、その画面にだけある部品（出たら次へ進める。実機で出るかは未確認＝出なくても今までの待ちの上限で進む）
+STEP_MARKER = {"データ取得": "DataCaptureView_StartButton", "アライメント": "XR20AlignmentView_ReferenceButton",
+               "データ設定": "TestLayoutView_TargetsTreeNode"}
+TAB_MARKER = {"Targets": "TestTargetsView_NumberOfRunsTextBox"}
 FEED_POPUP = "プログラムされた送り速度"
 
 
@@ -176,6 +180,7 @@ class Capture:
         return out
 
     popup_log = None                # 窓を閉じたときの一言を渡す先（say）。None なら記録だけ
+    field_log = None                # 値が同じで入れなかった欄の一言を渡す先（say）。None なら言わない
 
     def _popup(self, els):
         """測定中に CARTO が出す「プログラムされた送り速度の変更」の表示。確認窓の「OK」がある時だけ押す。
@@ -261,17 +266,55 @@ class Capture:
         with doing(f"下の段「{name}」を押す"):
             self.w.front()
             self._need(auto_id=name).click()
-        self.sleep(1.5)
+        marker = STEP_MARKER.get(name)          # 切り替わった画面にだけある部品が出たら進む（最長は今までの固定待ちと同じ 1.5 秒）
+        self._settle(lambda: marker is not None and self._find(marker) is not None, 1.5, first=0.5)
 
     def tab(self, node):
         with doing(f"左の「{node}」の欄を開く"):
             self._need(auto_id=f"TestLayoutView_{node}TreeNode").click()
-        self.sleep(1.0)
+        marker = TAB_MARKER.get(node)
+        self._settle(lambda: marker is not None and self._find(marker) is not None, 1.0, first=0.4)
+
+    def _settle(self, ready, total, first=0.0, tick=0.2):
+        """最短 first 秒待ち、ready() が真になるまで待つ。真にならなくても total 秒で進む（時間の上限は今までの固定待ちのまま）。"""
+        waited = 0.0
+        if first:
+            self.sleep(first)
+            waited = first
+        while True:
+            try:
+                if ready():
+                    return True
+            except Exception:
+                pass
+            if waited >= total:
+                return False
+            self.sleep(tick)
+            waited += tick
 
     def _put(self, label, value, box_x):
+        """欄に値を入れる。欄の部品（入力欄）が読めるときは、今の値が欲しい値と同じなら入れない・入れたあとも部品の値で確かめる
+        （押して全選択コピーする読み戻しの約2秒を省く）。欄の部品が見つからないときは今までどおり押して打って読み戻す。"""
         with doing(f"「{label}」の欄に {value} を入れる"):
-            left, top, right, bottom = self._need(name=label, kind=U.TEXT).rect()
-            U.type_at(box_x, (top + bottom) // 2, value)
+            els = self.w.elements()
+            lab = next((e for e in els if e.name == label and e.control_type == U.TEXT), None)
+            if lab is None:
+                raise CartoError("screen", f"CARTO の画面に「{label}」がありません")
+            left, top, right, bottom = lab.rect()
+            y = (top + bottom) // 2
+            field = U.field_at(els, box_x, y)
+            if field is not None:
+                try:
+                    if U.same_value(value, field.value()):
+                        if self.field_log:
+                            self.field_log(f"「{label}」は今 {value} なので入れません")
+                        return
+                except U.UiaError:
+                    field = None
+            if field is None:
+                U.type_at(box_x, y, value)
+            else:
+                U.type_at(box_x, y, value, field=field)
 
     def keep_stopped_data(self):
         """途中で止めた測定が保存されていないと、条件の欄が押せない（2026-12-18 実機 0x80040200）。名前を分けて残す。"""
@@ -296,12 +339,12 @@ class Capture:
             except U.UiaError as e:
                 raise CartoError("screen", f"CARTO の「シーケンスの種類」の欄を開けません（{e}）。前のテストのデータが残っていないか、"
                                            "CARTO の画面に窓が出ていないか確かめてください") from e
-            self.sleep(0.5)
+            self._settle(lambda: self._find(name=SEQUENCE_ITEM[kind], kind=U.LISTITEM) is not None, 0.5, first=0.1, tick=0.1)
             item = self._find(name=SEQUENCE_ITEM[kind], kind=U.LISTITEM)     # 開いた一覧の項目（押して選ぶ。実機で確認）
             if item is None:
                 raise CartoError("screen", "シーケンスの種類が選べません")
             item.click()
-            self.sleep(0.8)
+            self._settle(lambda: self.sequence_now() == kind, 0.8, first=0.2, tick=0.1)
             got = self.sequence_now()
             if got == kind or got is None:          # 読めない・見分けられない時は止めない（2026-12-21 18号機: 画面は「位置決め」なのに読み戻せず止まった）
                 return
@@ -428,8 +471,10 @@ class Capture:
         """リファレンス → テスト開始 → 較正が終わって「オーバーランを待っています」になるまで待つ。"""
         self.reference()
         self.step("データ取得")
+        before = self.status().get("state", "")
         self._need("DataCaptureView_StartButton").invoke()
-        self.sleep(3.0)
+        # 開始の直後は、小窓（リファレンス）か状態の変わりが出るまで待つ（最長は今までの固定 3 秒と同じ）
+        self._settle(lambda: self._find("DatumPromptView_Datum") is not None or self.status().get("state", "") != before, 3.0, first=0.5, tick=0.25)
         self.reference()                     # 開始のあとに小窓が出たときはここで取る
         return self.wait_state("オーバーランを待っています", timeout)
 
@@ -464,7 +509,7 @@ class Capture:
     def save(self, title):
         self.w.front()                     # 測っているあいだに別の窓へ移っていても、CARTO に打つ
         self._need("DataCaptureView_SaveButton").invoke()
-        self.sleep(1.5)
+        self._settle(lambda: self._find(name="テストタイトル", kind=U.TEXT) is not None, 1.5, first=0.3, tick=0.2)
         box = self._need(name="テストタイトル", kind=U.TEXT).rect()
         ok = self._need(name="OK", kind=U.BUTTON) if self._find(name="OK", kind=U.BUTTON) else None
         op = self._need(name="機械オペレータ", kind=U.TEXT).rect()
@@ -472,7 +517,7 @@ class Capture:
         U.type_at(x, (box[1] + box[3]) // 2, title)
         ok = ok or self._need(name="OK", kind=U.TEXT)
         ok.click()
-        self.sleep(3.0)
+        self._settle(lambda: self._find(name="テストタイトル", kind=U.TEXT) is None, 3.0, first=0.5, tick=0.3)
         button = self._find("DataCaptureView_SaveButton")
         if (button is not None and not button.enabled
                 and self._find(name="テストタイトル", kind=U.TEXT) is None):

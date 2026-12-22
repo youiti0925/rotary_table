@@ -15595,7 +15595,7 @@ class MainWindow(QtWidgets.QMainWindow):
         _ud.addWidget(b_dn)
         _ud.addStretch(1)
         og.addLayout(_ud, 1, 0, QtCore.Qt.AlignTop)
-        og.setColumnMinimumWidth(0, LABEL_W)
+        og.setColumnMinimumWidth(0, 44)       # 測定順の行だけは名前の幅を詰める（この行が左の列でいちばん広い。2026-12-22）
         og.setColumnStretch(3, 1)
         self._populate_order_list()
 
@@ -15942,23 +15942,34 @@ class MainWindow(QtWidgets.QMainWindow):
         self.curves = {}
         self.main_markers = {}  # 主点（1/N）グリッドの強調マーカー
         plots_widget = QtWidgets.QWidget()
-        plots = QtWidgets.QVBoxLayout(plots_widget)           # グラフは縦2枚（ホイール上・ウォーム下）。幅を使い切って見やすくする（2026-12-21 初期画面）
+        # グラフは ホイール(左)7 : ウォーム(右)3 の横並び（2026-12-22 ゆうさん: 縦に積むと低くて波形が分からない）。再現は下の段
+        plots = QtWidgets.QVBoxLayout(plots_widget)
         plots.setContentsMargins(0, 0, 0, 0)
         plots.setSpacing(2)
 
-        def _leg_row(leg, *extra):
-            row_w = QtWidgets.QWidget()
-            hl = QtWidgets.QHBoxLayout(row_w)
-            hl.setContentsMargins(0, 0, 0, 0)
-            hl.addWidget(leg, 0)
-            hl.addStretch(1)
-            for e in extra:
-                e.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)     # 入る幅に合わせて、件数は自分で縮む（切れない）
-                e.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-                hl.addWidget(e, 1)
-            return row_w
-        plots.addWidget(_plot_box(_leg_row(self.legend_wheel, self.counts), self.plot_wheel), 3)     # 件数は凡例の行の右に
-        plots.addWidget(_plot_box(_leg_row(self.legend_worm, self.live), self.plot_worm), 2)
+        # 上の段は格子: 1行目=凡例、2行目=グラフ。左右のグラフの上端がそろう。列の幅は 7:3
+        self.plots_grid = QtWidgets.QGridLayout()
+        self.plots_grid.setContentsMargins(0, 0, 0, 0)
+        self.plots_grid.setHorizontalSpacing(4)
+        self.plots_grid.setVerticalSpacing(0)
+        wheel_leg = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(wheel_leg)          # 件数は、広いホイールの側の凡例の行の右に（ウォームの側は細いので凡例だけ。受信は上のボタンの帯の右）
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(6)
+        hl.addWidget(self.legend_wheel, 0)
+        self.counts.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)     # 入る幅に合わせて、件数は自分で縮む
+        self.counts.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        hl.addWidget(self.counts, 1)
+        for _w in (wheel_leg, self.legend_worm, self.plot_wheel, self.plot_worm):      # 7:3 は中身の幅に引きずられないように（凡例の字の長さで割合が変わらない）
+            _w.setSizePolicy(QtWidgets.QSizePolicy.Ignored, _w.sizePolicy().verticalPolicy())
+        self.plots_grid.addWidget(wheel_leg, 0, 0)
+        self.plots_grid.addWidget(self.legend_worm, 0, 1)
+        self.plots_grid.addWidget(self.plot_wheel, 1, 0)
+        self.plots_grid.addWidget(self.plot_worm, 1, 1)
+        self.plots_grid.setRowStretch(1, 1)
+        self.plots_grid.setColumnStretch(0, 7)
+        self.plots_grid.setColumnStretch(1, 3)
+        plots.addLayout(self.plots_grid, 5)
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
         plots.addWidget(self.rep_box, 2)
         self._plot_hints = []
@@ -16097,7 +16108,9 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(self.b_detail)
         bar.addWidget(self.b_jis)           # JIS B 6190-2 評価（再現データがあるとき）
         bar.addWidget(self.b_adjmark)       # 隣接位置マークの表示トグル
-        bar.addStretch(1)                   # データ数・受信は、グラフの凡例の行の右へ移した
+        bar.addStretch(1)                   # データ数は、グラフの凡例の行の右へ移した
+        self.live.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        bar.addWidget(self.live, 0)         # 受信は、このボタンの帯の右の空き（2026-12-22 グラフを横並びにして凡例の行が細くなった）
         # 操作バーもスクロール領域に入れる。ボタンが並ぶこの帯の最小幅がそのまま
         # 左カラムの最小幅になり、大きいフォント・狭い画面で右の測定結果を画面外へ
         # 押し出してしまうため。入りきらないときは横スクロールで出す（潰さない）。
@@ -16200,7 +16213,7 @@ class MainWindow(QtWidgets.QMainWindow):
         ph.setSpacing(8)
         # 左=入れる所（製品・測る人・測定条件）／中=グラフ縦2枚／右=結果（2026-12-21 初期画面 7-2）
         side_col = QtWidgets.QWidget()
-        side_col.setFixedWidth(330)
+        side_col.setFixedWidth(330)          # 仮の幅。_fit_side_width が中身の幅に合わせて詰める（2026-12-22 ゆうさん「無駄に横に広い」）
         side_col.setStyleSheet(          # 入れる所の欄は低く（縦スクロールを出さない。2026-12-21）
             "QAbstractSpinBox, QLineEdit, QComboBox { min-height:18px; padding-top:1px; padding-bottom:1px; }"
             "QPushButton#suffixButton { min-height:18px; padding-top:1px; padding-bottom:1px; }")
@@ -16219,8 +16232,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(page)
         self._fit_spin_widths(page)
         for _sp in cond_group.findChildren(QtWidgets.QAbstractSpinBox):      # 左の細い列では、数字の欄を値が読める幅まで詰める（+22 の余白は他の画面のため）
-            _sp.setMinimumWidth(80)
-            _sp.setMaximumWidth(92)
+            _sp.setMinimumWidth(74)
+            _sp.setMaximumWidth(82)
+        for _sp in (self.e_range, self.e_start):         # 「範囲・開始」は1行に2つ並ぶ。単位が ° だけで短いので、もう少し詰める
+            _sp.setMinimumWidth(68)
+            _sp.setMaximumWidth(76)
         from . import window_parts as _WP
         for _g in (self.wheel_group, self.worm_group, self.repeat_group, self.order_group, self.eval_group, self.worm_eval_col, self.kind_btn_box):
             _WP.plain(_g)                            # 灰色の地色を出さない（テーマが plain QWidget に付ける薄い色）
@@ -18401,6 +18417,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.corr_bar.setVisible(show_division)  # 補正前/後は分割系のみ
         self.plot_worm.setVisible(show_division)
         self.legend_worm.setVisible(show_division)
+        if hasattr(self, "plots_grid"):
+            self.plots_grid.setColumnStretch(1, 3 if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
+        if hasattr(self, "side_col"):
+            QtCore.QTimer.singleShot(0, self._fit_side_width)      # 出る欄が変わったら、左の列の幅を中身に合わせ直す
         self.update_legends()
         # ISO 230-2 モードの追加UI（目標オフセット）と既定値
         self.c_iso_offset.setVisible(self.is_iso())
@@ -21270,6 +21290,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtCore.QTimer.singleShot(0, self._fit_window_height)
             sc.setMinimumHeight(60)
             sc.setMaximumHeight(16777215)
+            self._fit_side_width()
             bs = getattr(self, "bar_scroll", None)
             if bs is not None:
                 # 中の列が狭いとき（傾斜は右の表が広い）は横の動かし棒が出る。出ても、ボタンの下が切れない高さをいつも取っておく
@@ -21328,6 +21349,23 @@ class MainWindow(QtWidgets.QMainWindow):
             if bs.horizontalScrollBar().isVisible():
                 bh += bs.horizontalScrollBar().sizeHint().height()
             bs.setFixedHeight(bh + 2)
+
+    SIDE_W_MIN, SIDE_W_MAX = 240, 330
+
+    def _fit_side_width(self):
+        """左の列（製品・測る人・測定条件）の幅を、中身がちょうど入る幅にする（余った幅はグラフへ回す）。
+        字の大きさ・画面が変わっても、その場の中身の最低の幅から決める（決め打ちの数字にしない）。"""
+        side = getattr(self, "side_col", None)
+        sc = getattr(self, "cond_scroll", None)
+        if side is None or sc is None:
+            return
+        bar = sc.verticalScrollBar().sizeHint().width() or 12       # 縦の動かし棒が出ても、欄の右が隠れないぶん
+        need = self.cond_group.minimumSizeHint().width() + bar + 2
+        for g in (self.info_group, self.who_group):
+            need = max(need, g.minimumSizeHint().width())
+        want = max(self.SIDE_W_MIN, min(self.SIDE_W_MAX, need))
+        if side.width() != want or side.minimumWidth() != want:
+            side.setFixedWidth(want)
 
     def fit_before_show(self):
         """窓を出す前に、最低の高さを画面に入る高さまで下げておく（最大にする前に呼ぶ）。
@@ -21422,7 +21460,7 @@ class MainWindow(QtWidgets.QMainWindow):
             want = max(220, min(need, 480)) + sbw + 2
             # 画面幅の一定割合で頭打ちにする。大きいフォント・狭い画面で右カラムが
             # 画面外へはみ出して「結果が見えない」状態になるのを防ぐ。
-            sc.setFixedWidth(min(want, 300, max(240, int(self.width() * 0.34))))      # 右の列は最大300（長い値は折り返す）
+            sc.setFixedWidth(min(want, 256, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
         # 幅を決めたあと、左の「系列」の列だけ残りの幅まで伸ばす（表の右に白い空き欄を作らない。数値の列は中身ぶんのまま）
         for t in (self.table_series, self.table_series2):
             if t.isVisible():

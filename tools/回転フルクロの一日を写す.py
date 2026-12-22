@@ -71,8 +71,12 @@ with tempfile.TemporaryDirectory() as t:
     e = easy_mode.EasyModeDialog(day.main, Poller())
     e.resize(1000, 640)
     e.show()
+    for _ in range(20):                       # 開いてすぐホームを出し直すので、落ち着いてから進む
+        app.processEvents()
+        QtCore.QThread.msleep(20)
     e._start_flow("measure")
     e._enter(easy_flow.INDEX["meter"])
+    e._refresh()
     shot(e, "12_はじめて_何で測るか")
     e._pick_meter("carto", params_in=True)
     ids = []

@@ -41,8 +41,9 @@ class Day:
         self.clk = Clock()
         self.machine = SimMachine(self.clk)
         self.carto = SimCarto(self.machine, leftover=leftover)
-        self.sent, self.said, self.failed = 0, [], []
+        self.sent, self.said, self.failed, self.stages = 0, [], [], []
         d = self.d = w._carto_run
+        d.stage.connect(lambda *a: self.stages.append(a))
         d.c_kind.setCurrentText("回転")
         d.c_loop.setCurrentText("フルクロ")
         d.e_machine.setText("266493CRY")
@@ -201,6 +202,26 @@ class TestMorning(unittest.TestCase):
             day.d.close()
             day.main.close()
 
+    def test_eta_of_the_whole_run(self):
+        """2026-12-22 ゆうさん「全部の完了時間と後どれぐらいかあった方がいいね」。"""
+        import datetime
+        with tempfile.TemporaryDirectory() as t:
+            day = Day(t, leftover=False)
+            d, etas = day.d, []
+            show = d._show_eta
+            d._show_eta = lambda text: (etas.append(text), show(text))
+            self.assertIsNone(day.press(), day.said[-6:])
+            real = day.clk.t
+            plan = sum(d._plan.values()) + d.IMPORT_SECONDS
+            self.assertLess(abs(plan - real), 180, (plan, real))                       # 目安は、模擬で実際にかかった時間と3分以内
+            self.assertRegex(etas[0], r"^全部の終わり \d\d:\d\dごろ・あと約\d+分$")
+            self.assertEqual(etas[-1], "")                                              # 全部済んだら消える
+            now = datetime.datetime(2026, 12, 22, 12, 47)
+            d._plan = {"repeat": 360.0}
+            self.assertEqual(d.eta_text("repeat", 28, 56, now), "全部の終わり 12:51ごろ・あと約4分")
+            d.close()
+            day.main.close()
+
     def test_feed_notice_in_repeat_does_not_stop_the_test(self):
         """2026-12-22 266492CRY: 再現性の動き出しで出た表示を「閉じる」「はい」で消そうとして、CARTO のテストを止めた。"""
         with tempfile.TemporaryDirectory() as t:
@@ -210,6 +231,7 @@ class TestMorning(unittest.TestCase):
             self.assertEqual(day.carto.saved, [STEM + "ホイール", STEM + "再現性"])
             self.assertNotIn("中止", day.carto.log)
             self.assertEqual(sum("触らずに測定を続けます" in s for s in day.said), 1)
+            self.assertIn((56, 56), [(n, t) for k, e, n, t in day.stages if k == "repeat" and e == "points"])       # 再現性も 56 点で終わる
             day.d.close()
             day.main.close()
 

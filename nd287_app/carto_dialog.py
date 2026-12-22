@@ -5,6 +5,7 @@ import re
 import threading
 import time
 from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -432,6 +433,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.settings = settings
         self.setWindowTitle("CARTOで通し測定")
         self._stop = threading.Event()
+        self._repeat_c = None
+        self._eta = ""
+        self._plan = {}                           # 測る段 -> およその秒数（全部の終わりの時刻の目安）
         self._thread = None
         self.e_model, self.e_machine = QtWidgets.QLineEdit(model), QtWidgets.QLineEdit(machine)
         self.suffix_sel = SS.Selection()
@@ -643,7 +647,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_fail_here.hide()
         fr.addStretch(1)
         self.fail_row.hide()
-        g_prog = QtWidgets.QGroupBox("進み具合")
+        g_prog = self.g_prog = QtWidgets.QGroupBox("進み具合")
         pv = QtWidgets.QVBoxLayout(g_prog)
         pv.addWidget(self.stages)
         pv.addWidget(self.now_band)
@@ -738,6 +742,38 @@ class CartoRunDialog(QtWidgets.QDialog):
             keys = ["send"] + keys
         self.stages.show_only(keys)
 
+    IMPORT_SECONDS = 60.0                              # 書き出して取り込む時間の目安
+
+    def _make_plan(self, sections, names):
+        """段 -> およその秒数。前の段からの切り替えの停止もその段に入れる。"""
+        self._plan = {}
+        for i, (c, name) in enumerate(zip(sections, names)):
+            if self._tilt():
+                lines = carto_nc.build_tilt([c], number=1, start_at=c.first, measure_feed=self.s_feed.value(),
+                                            settle=self.s_settle.value(), margin=self.s_margin.value())[0]
+            else:
+                lines = carto_nc.build([c], number=1)[0]
+            wait = 0.0 if i == 0 else self.s_switch.value() if self._tilt() else carto_nc.SWITCH_DWELL
+            self._plan[name] = carto_nc.seconds(lines) + wait
+
+    def eta_text(self, key, n, total, now=None):
+        """「全部の終わり 12:55ごろ・あと約8分」。測っている段の残り＋後の段＋取り込み。目安が無ければ ""。"""
+        names = list(self._plan)
+        if key == "import":
+            left = self.IMPORT_SECONDS
+        elif key in names:
+            done = min(1.0, n / total) if total else 0.0
+            left = self._plan[key] * (1.0 - done) + sum(self._plan[k] for k in names[names.index(key) + 1:]) + self.IMPORT_SECONDS
+        else:
+            return ""
+        end = (now or datetime.now()) + timedelta(seconds=left)
+        return f"全部の終わり {end:%H:%M}ごろ・あと約{max(1, round(left / 60))}分"
+
+    def _show_eta(self, text):
+        self.g_prog.setTitle("進み具合" + (f"　{text}" if text else ""))
+        if self._mini is not None:
+            self._mini.set_eta(text)
+
     # 窓の外（流れ）から段の進みを受ける。裏の糸から出すので Signal を通す
     stage = QtCore.Signal(str, str, int, int)          # 段の key, "now"|"points"|"done", 点数, 全部の点数（無ければ -1）
     failed = QtCore.Signal(str)
@@ -756,7 +792,10 @@ class CartoRunDialog(QtWidgets.QDialog):
                                     "now" if key != "import" else "done")
         else:
             self.stages.set_state(key, "now", done=n, total=total)
-            self.now_band.show_text(self.NOW_TEXT.get(key, "測っています"), "now")
+            where = carto_flow.repeat_place(self._repeat_c, n) if key == "repeat" else ""
+            self.now_band.show_text(f"再現性: {where}を測っています" if where else self.NOW_TEXT.get(key, "測っています"), "now")
+        self._eta = "" if (key, event) == ("import", "done") else self.eta_text(key, n, total) if event != "done" else self._eta
+        self._show_eta(self._eta)
         self._push_mini()
 
     def _say_boundary(self, text):
@@ -789,6 +828,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.stages.set_state(key, "fail", detail=short)
         self.now_band.show_text((f"{name}で止まりました: " if name else "") + text + (f"（{point}）" if point else ""), "fail")
         self._set_start_primary(False)
+        self._eta = ""
+        self._show_eta("")                                              # 止まったら、終わりの時刻は出さない
         self.fail_row.show()
         self._leave_mini()                                              # 止まったら元の大きさへ戻し、次に押す物を見せる
         self._push_mini()
@@ -824,6 +865,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         mini = self._mini_panel()
         self._push_mini()
         mini.set_hands_off(True)
+        mini.set_eta(self._eta)
         mini.place()
         mini.show()
         self.hide()
@@ -1465,7 +1507,11 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.said.emit("傾斜は、アプリが機械を起動する設定（起動のチェック）で使います")
             return
         self._stage_reset(retry, first)
+        self._repeat_c = next((c for c in sections if c.sequence == "pendulum"), None)      # 右下の画面に「どの角度の何回目」を出す材料
         names_all = [self._stage_key(i) for i, _ in self.kinds() if i >= first and (self.only is None or i in self.only)]
+        self._make_plan(sections, names_all)
+        self._eta = self.eta_text(names_all[0], 0, None) if names_all else ""
+        self._show_eta(self._eta)
         names_now = {"v": names_all}                                  # いま測っている区切りの段の名前（自動の測り直しで残りだけになる）
 
         def progress(i, event, n, total):                              # 流れ（carto_flow.run_all）から窓へ: どの段が始まった・済んだ・何点目

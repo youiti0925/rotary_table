@@ -12,9 +12,13 @@ from tests.test_carto_whole import Base, World
 
 
 class TestProgressHook(unittest.TestCase):
-    def test_point_total_is_round_trip_for_positioning_only(self):
+    def test_point_total_and_place_of_repeat(self):
         self.assertEqual(F.point_total(carto_run.tilt_wheel(-40, 130, 5)), 70)       # 35 ターゲット × 往復
-        self.assertIsNone(F.point_total(carto_run.tilt_repeat(-40, 130, 5, 7)))      # 再現性は数え方が確かでないので棒を出さない
+        c = carto_run.repeat(4, 7)                                                   # 4か所 × 7回 × 往復（2026-12-22 ゆうさん「どこまで進んでるのかわからない」）
+        self.assertEqual(F.point_total(c), 56)
+        self.assertEqual([F.repeat_place(c, n) for n in (0, 1, 2, 3, 14, 15, 56)],
+                         ["", "0° の 1/7回目", "0° の 1/7回目", "0° の 2/7回目", "0° の 7/7回目", "90° の 1/7回目", "270° の 7/7回目"])
+        self.assertEqual(F.repeat_place(carto_run.wheel(10), 3), "")
         self.assertIsNone(F.point_total(None))
 
 

@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import re
+
 from . import fanuc
 
 DWELL = 5.0
@@ -274,6 +276,24 @@ def build_read(c, *, number, axis="A", comment="CARTO READ", overrun=READ_OVERRU
         lines += [f"G00{axis}{_num(-c.interval)}", f"G04X{_num(READ_DWELL)}"]
     lines += ["M30", "%"]
     return lines, 2 * c.targets
+
+
+RAPID_GUESS = 36.0            # 早送りの見積もり[°/秒]（終わる時刻の目安だけに使う。2026-12-22 35号機の再現性の実績 19点→38点で約2分に合わせた）
+
+
+def seconds(lines):
+    """プログラムが終わるまでのおよその秒数（停止＋動く時間）。終わる時刻の目安用。"""
+    total = 0.0
+    for ln in lines:
+        m = re.search(r"G04X([0-9.]+)", ln)
+        if m:
+            total += float(m.group(1))
+            continue
+        m = re.match(r"^(?:G9[0-9]|G53)*G0([01])[A-Z](-?[0-9.]+)(?:F([0-9.]+))?", ln)
+        if m:
+            speed = float(m.group(3)) / 60.0 if m.group(1) == "1" and m.group(3) else RAPID_GUESS
+            total += 0.1 + abs(float(m.group(2))) / speed
+    return total
 
 
 def nc_bytes(lines):

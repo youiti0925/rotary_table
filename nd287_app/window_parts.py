@@ -381,6 +381,8 @@ class MiniPanel(QtWidgets.QWidget):
         barrow.addWidget(self.bar_name)
         barrow.addWidget(self.bar, 1)
         barrow.addWidget(self.bar_text)
+        self.eta = QtWidgets.QLabel("")                                      # 全部の終わりの時刻と残り（2026-12-22 ゆうさん）
+        self.eta.setStyleSheet("font-weight:bold;")
         self.now = NowBand()
         self.b_reset = danger_button("リセット（機械を止める）")
         self.b_restore = QtWidgets.QPushButton("元の大きさ")
@@ -394,6 +396,7 @@ class MiniPanel(QtWidgets.QWidget):
             lay.addWidget(w)
         lay.addLayout(dots)
         lay.addLayout(barrow)
+        lay.addWidget(self.eta)
         lay.addWidget(self.now)
         lay.addLayout(btn)
         self.b_restore.clicked.connect(self.restore)
@@ -430,6 +433,10 @@ class MiniPanel(QtWidgets.QWidget):
                 w.hide()
         if now_text:
             self.now.show_text(now_text, now_kind)
+
+    def set_eta(self, text):
+        self.eta.setText(text)
+        self.eta.setVisible(bool(text))
 
     def set_hands_off(self, on):
         self.hands.setVisible(bool(on))

@@ -145,6 +145,11 @@ class Capture:
     def release(self):
         self.w.release()
 
+    def show(self):
+        """CARTO の画面を前に出す（固定はしない）。機械が動き出す時に、人が CARTO を見られるように（2026-12-22 ゆうさん「始めるときCarto画面にしておいて」）。"""
+        self.w.front()
+        self.w.release()
+
     # --- 読む -----------------------------------------------------------------
     def _find(self, auto_id=None, name=None, kind=None, visible=True):
         for e in self.w.elements(visible):

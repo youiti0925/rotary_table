@@ -71,6 +71,8 @@ class MachineWatch:
             # ドウェルが続いているように見える（2026-12-18: ウォームを途中で「切り替え」と読んで止めた）
             blk = got.get("blk")
             if blk != block:
+                if block is not None:            # 短い移動は読みの間に終わる。ブロックが進んだら、もう前の区切りの停止ではない（再現性の点が2つ少なく数えられた）
+                    old = False
                 block, dwell_from, counted = blk, None, False
                 still_since = None
             now = self.clock()
@@ -135,10 +137,19 @@ def _trouble(s):
 
 
 def point_total(c):
-    """1つの段で取る点の数。行って戻る並び（positioning）は 往復で ターゲット数×2。再現性（pendulum）は数え方が確かでないので None（棒を出さない）。"""
-    if c is None or getattr(c, "sequence", "") != "positioning":
+    """1つの段で取る点の数。往復で ターゲット数×2×回数（再現性も同じ: 1か所で 行き・戻り を回数ぶん。画面で進みが分かるように 2026-12-22 ゆうさん）。"""
+    if c is None or not getattr(c, "targets", 0):
         return None
-    return 2 * int(c.targets)
+    return 2 * int(c.targets) * int(getattr(c, "runs", 1) or 1)
+
+
+def repeat_place(c, n):
+    """再現性の n 点目は、どの角度の何回目か。例「90° の 5/7回目」。まだ・再現性でないときは ""。"""
+    if c is None or getattr(c, "sequence", "") != "pendulum" or n < 1:
+        return ""
+    i, k = divmod(min(n, point_total(c)) - 1, 2 * c.runs)
+    angle = c.positions[i] if c.positions else c.first + i * c.interval
+    return f"{angle:g}° の {k // 2 + 1}/{c.runs}回目"
 
 
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
@@ -183,6 +194,8 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             say("XR20 の電池が少なくなっています。途中で切れると測り直しです")
         empty = _table(capture)                          # 値が入る前の CARTO の表
         capture.release()
+        if hasattr(capture, "show"):
+            capture.show()                               # 機械が動き出す時は CARTO の画面が前に見えている
         if guard:
             _guard_armed_before_motion(watch, title, say)
         if t_done is not None:                           # 前の区切りが終わってから、次の準備ができるまで（切り替えの待ち 150 秒を詰める材料）

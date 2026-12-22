@@ -21044,10 +21044,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # 分割+再現は再現の結果も渡す（検査アプリへ送る行と同じにする。2026-12-21 家PCの試し: 画面にだけ再現精度が出なかった）
         rsum = (repeatability_summary(self.rep_points, self.rep_data)
                 if self.is_combined() and self.rep_data else None)
-        pitch_pp = max((pp(v) for k, (_t, v) in self.display_series_devs().items() if k.startswith("wheel")),
-                       default=None) if self.show_pitch else None
+        pitch = ({k[6:].upper(): pp(v) for k, (_t, v) in self.display_series_devs().items() if k.startswith("wheel")},
+                 self.pitch_interval_unit()[0]) if self.show_pitch else None
         srows = accuracy_spec.spec_rows(self.accuracy_spec(), tilt=self.is_tilt(), summary=summary, rsum=rsum,
-                                        pitch_pp=pitch_pp)
+                                        pitch=pitch)
         if srows:
             extra.append(("― 型式の精度規格 ―", srows))
         self._render_accuracy_tables(devs, extra=extra)

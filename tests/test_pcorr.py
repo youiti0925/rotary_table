@@ -24,27 +24,26 @@ class TestCompensationTable(unittest.TestCase):
         self.assertEqual(len(table30), 13)
         self.assertEqual([r["angle"] for r in table30][:3], [0.0, 30.0, 60.0])
 
-    def test_compensation_cancels_mean(self):
-        # 40°点: CW -0.5", CCW +17.5" → 平均 +8.5"。0°の平均を引いてから丸める（0°の補正は必ず 0）
+    def test_compensation_cancels_cw(self):
+        # 40°点: CW -0.5", CCW +17.5" → CW だけを打ち消す（平均は使わない。0°の補正は必ず 0）
         table = compensation_table(self.data, 10.0, 0.001)
         row = table[4]
         self.assertEqual(row["angle"], 40.0)
         self.assertAlmostEqual(row["cw"], -0.5, places=6)
         self.assertAlmostEqual(row["ccw"], 17.5, places=6)
-        self.assertAlmostEqual(row["mean"], 8.5, places=6)
-        self.assertEqual(row["units"], round(-(8.5 - table[0]["mean"]) / 3600.0 / 0.001))
+        self.assertEqual(row["units"], round(0.5 / 3600.0 / 0.001))
         self.assertEqual(table[0]["units"], 0)
         self.assertAlmostEqual(row["comp_sec"], row["units"] * 3.6, places=6)
 
     def test_apply_reduces_spread(self):
-        # 補正後はCWの0°が0（0°合わせ）。CW/CCWの平均のばらつきは量子化誤差（±半単位=±1.8"）以内に収まる
+        # 補正後はCWの0°が0（0°合わせ）。CWのばらつきは量子化誤差（±半単位=±1.8"）以内に収まる
         table = compensation_table(self.data, 10.0, 0.001)
         corrected = apply_compensation(self.data, table)
         t_cw, dev_cw = corrected["wheel_cw"]
         t_ccw, dev_ccw = corrected["wheel_ccw"]
         self.assertAlmostEqual(dev_cw[t_cw.index(0.0)], 0.0, places=9)
-        means = [(d1 + d2) / 2.0 for d1, d2 in zip(dev_cw, dev_ccw)]
-        self.assertLessEqual(max(means) - min(means), 3.6 + 1e-6)
+        inner = [d for t, d in zip(t_cw, dev_cw) if t < 360]          # 360° は 0° と同じ位置なので補正は 0
+        self.assertLessEqual(max(inner) - min(inner), 3.6 + 1e-6)
 
     def test_empty_data(self):
         self.assertEqual(compensation_table({}, 10.0, 0.001), [])

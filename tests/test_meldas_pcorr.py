@@ -5,7 +5,7 @@ from nd287_app import meldas_pcorr as M, fanuc_pcorr as F
 
 
 def rows(angle_mean):
-    return [{"no": i + 1, "angle": a, "cw": m, "ccw": m, "mean": m, "units": 0, "comp_sec": 0.0}
+    return [{"no": i + 1, "angle": a, "cw": m, "ccw": m, "units": 0, "comp_sec": 0.0}
             for i, (a, m) in enumerate(angle_mean)]
 
 

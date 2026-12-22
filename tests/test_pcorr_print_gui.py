@@ -50,7 +50,7 @@ class TestDialog(unittest.TestCase):
         d.sp_interval.setValue(10)
         self.assertEqual(d.table.rowCount(), 18)
         self.assertEqual([d.table.item(4, c).text() for c in (1, 2, 4)], ["0", "0.0", "0"])
-        self.assertEqual(d.table.item(0, 4).text(), "-16")
+        self.assertEqual(d.table.item(0, 4).text(), "-20")
         self.assertEqual(d._page["repeats"], 7)
         with self.pick("社内用"):
             self.assertFalse(self.w.choose_pcorr_kind(d._page, d)["customer"])
@@ -71,7 +71,12 @@ class TestDialog(unittest.TestCase):
         with mock.patch.object(self.w, "_render_accuracy_tables", lambda devs, extra=None: seen.append(str(extra)) or orig(devs, extra=extra)):
             self.w._pitch_now = (10.0, 0.001)
             self.w.set_corrected(True, pitch=True)
-            self.assertIn('参考 26.1"（補正後の見込み）', seen[-1])
+            self.assertIn('傾斜角精度 CW（補正後の見込み・規格 45"）\', \'OK 16.3"', seen[-1])     # CW・CCW それぞれ
+            self.assertIn('傾斜角精度 CCW（補正後の見込み・規格 45"）\', \'OK 36.9"', seen[-1])
+            self.w._pitch_now = (30.0, 0.001)
+            self.w.set_corrected(True, pitch=True)
+            self.assertIn("（規格は10°毎）", seen[-1])                              # 規格と違う間隔では合否を出さない
+            self.assertNotIn("補正後の見込み・規格 45\"）', 'OK", seen[-1])
             self.w.set_corrected(False)
             self.assertIn('参考 120.7"（補正前）', seen[-1])
         self.assertIn('OK 6.7"', seen[-1])

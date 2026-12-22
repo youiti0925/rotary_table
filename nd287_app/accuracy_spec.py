@@ -156,9 +156,11 @@ def _judge_row(label, value, r):
     return (f"精度規格 {label}（型式の規格 {_limit_text(r)}）", f'{"OK" if value <= r["limit"] else "NG"} {value:.1f}"')
 
 
-def spec_rows(spec, *, tilt, summary=None, rsum=None, pitch_pp=None):
+def spec_rows(spec, *, tilt, summary=None, rsum=None, pitch=None):
     """型式の規格で見た結果の行（(項目, 値) の列）。「NG …」の行は判定NGになる（firestore_sync.ng_items）。
-    pitch_pp: ピッチエラー補正後の見込みの精度（主画面が［P補正後］の時だけ渡す）。「ピッチエラー補正有り」の規格の行に出す。"""
+    pitch: ピッチエラー補正後の見込み ({"CW": 精度, "CCW": 精度}, 補正間隔[°])。主画面が［P補正後］の時だけ渡す。
+        「ピッチエラー補正有り」の規格は、これで CW・CCW それぞれ合否を出す（2026-12-22 ゆうさん「判定はそれぞれね」）。
+        規格の間隔（◯°毎）と違う間隔で見ている時は、合否を出さず参考にする。"""
     if not spec:
         return []
     rows = []
@@ -167,11 +169,17 @@ def spec_rows(spec, *, tilt, summary=None, rsum=None, pitch_pp=None):
     wheel = [s[k]["pp"] for k in ("wheel_cw", "wheel_ccw") if k in s]
     if pp_item in spec and wheel:
         by_pitch = str(spec[pp_item].get("note") or "").startswith("ピッチエラー補正有り")
-        after = by_pitch and pitch_pp is not None
-        label, value = _judge_row(pp_item, pitch_pp if after else max(wheel), spec[pp_item])
-        if by_pitch:                       # どちらの値か分かるように。合否は出さない（見方がゆうさんの返事待ち。2026-12-22）
-            value += "（補正後の見込み）" if after else "（補正前）"
-        rows.append((label, value))
+        if by_pitch and pitch:
+            r, (values, interval) = spec[pp_item], pitch
+            m = re.search(r"(\d+(?:\.\d+)?)°毎", r["note"])
+            same = not m or abs(float(m.group(1)) - interval) < 1e-6
+            for name, v in values.items():
+                word = ("OK" if v <= r["limit"] else "NG") if same else "参考"
+                why = "" if same else f"（規格は{m.group(1)}°毎）"
+                rows.append((f"精度規格 {pp_item} {name}（補正後の見込み・規格 {_limit_text(r)}）", f'{word} {v:.1f}"{why}'))
+        else:
+            label, value = _judge_row(pp_item, max(wheel), spec[pp_item])
+            rows.append((label, value + ("（補正前）" if by_pitch else "")))     # 補正前の値では合否を出さない
     if "再現精度" in spec and rsum and rsum.get("overall") is not None:
         rows.append(_judge_row("再現精度", float(rsum["overall"]), spec["再現精度"]))
     if rows:

@@ -2,11 +2,11 @@
 """ピッチエラー補正（P補正）
 
 測定結果から客先（FANUC・キタムラ等）へ提出する補正表を作る。
-- 補正間隔ごとのホイール偏差（CW/CCWの平均）を打ち消す補正値を、
+- 補正間隔ごとのホイールの CW の偏差を打ち消す補正値を（平均では作らない。2026-12-22 ゆうさん「平均はまずない」）、
   補正単位[°]の整数倍に量子化して出す
 - 補正後の偏差（機械が補正点間を直線補間する想定）も計算できる
 
-※補正値の符号・採用偏差（平均かCWか）・表の体裁は客先フォーマットの
+※補正値の符号・表の体裁は客先フォーマットの
   見本が来たら合わせること。
 """
 
@@ -52,9 +52,9 @@ def zeroed_wheel_series(data):
 def compensation_table(data, interval_deg, unit_deg):
     """補正表の行リストを返す。
 
-    行: dict(no, angle, cw, ccw, mean, units, comp_sec)
+    行: dict(no, angle, cw, ccw, units, comp_sec)
         units = 補正単位の整数倍で表した補正値。0° の補正は必ず 0（機械は基準点の補正が 0）。
-                平均から 0° の平均を引いて、1回だけ丸める（丸めてから引くと最大1単位ずれる。2026-12-22）
+                CW の偏差（0° が 0）を打ち消す値を1回だけ丸める。CCW にも同じ補正が入る
         comp_sec = units × unit_deg × 3600 [秒]
 
     補正点は 0° から補正間隔ごと。測った範囲の途中に 0° があるのに 0° の点を測っていなければ、基準が無いので作らない
@@ -75,11 +75,10 @@ def compensation_table(data, interval_deg, unit_deg):
         d_ccw = ccw_by_t.get(round(t, 6))
         rows.append(dict(
             no=len(rows) + 1, angle=float(t), cw=float(d_cw),
-            ccw=None if d_ccw is None else float(d_ccw),
-            mean=float(d_cw if d_ccw is None else (d_cw + d_ccw) / 2.0)))
-    base = min(rows, key=lambda r: abs(r["angle"]))["mean"]
+            ccw=None if d_ccw is None else float(d_ccw)))
+    base = min(rows, key=lambda r: abs(r["angle"]))["cw"]
     for r in rows:
-        r["units"] = int(round(-((r["mean"] - base) / 3600.0) / unit_deg))
+        r["units"] = int(round(-((r["cw"] - base) / 3600.0) / unit_deg))
         if abs(r["angle"] - start) > 1e-6 and abs(abs(r["angle"] - start) - 360.0) < 1e-6:
             r["units"] = 0              # 1周した点は基準と同じ位置。機械の補正も基準と同じ 0
         r["comp_sec"] = r["units"] * unit_deg * 3600.0

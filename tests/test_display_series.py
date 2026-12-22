@@ -133,7 +133,7 @@ class TestDisplaySeries(unittest.TestCase):
         for loader, f, want in ((w.load_ks_file, "261166ITY.ks", False), (w.load_bs_file, "260976K_fragment.bs", True)):
             loader(str(self.fx / f))
             p = P(); p.win = w
-            rows = [dict(no=1, angle=0.0, mean=0.0, units=0, comp_sec=0.0), dict(no=2, angle=30.0, mean=1.0, units=0, comp_sec=0.0)]
+            rows = [dict(no=1, angle=0.0, cw=0.0, units=0, comp_sec=0.0), dict(no=2, angle=30.0, cw=1.0, units=0, comp_sec=0.0)]
             d = G.FanucPitchParamDialog(p, rows, 30.0)
             self.assertEqual(d.c_rotary.isChecked(), want)
             self.assertEqual(d.c_rotary.isEnabled(), want)   # 傾斜は直線軸型で固定

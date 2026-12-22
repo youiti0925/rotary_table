@@ -90,10 +90,10 @@ class TestZero(unittest.TestCase):
     def test_rt283f_numbers_and_machine_tables_agree(self):
         _info, data = carto_import.load_files(RT283)
         d = page(data, 10, tilt=True)
-        want = [-16, -13, -11, -3, 0, 8, 10, 12, 14, 15, 16, 16, 16, 16, 15, 13, 12, 10]
+        want = [-20, -18, -16, -4, 0, 3, 5, 7, 9, 11, 12, 13, 13, 12, 12, 10, 9, 6]
         self.assertEqual([r["abs"] for r in d["rows"]], want)
-        self.assertAlmostEqual(d["metrics"]["wheel_cw"][1], 25.3, delta=0.05)
-        self.assertAlmostEqual(d["metrics"]["wheel_ccw"][1], 26.1, delta=0.05)
+        self.assertAlmostEqual(d["metrics"]["wheel_cw"][1], 16.3, delta=0.05)
+        self.assertAlmostEqual(d["metrics"]["wheel_ccw"][1], 36.9, delta=0.05)
         table = pcorr.compensation_table(data, 10, 0.001)
         f = fanuc_pcorr.build_pitch_params(table, interval_deg=10, rotary=False, start_no=0)
         m = meldas_pcorr.build_pitch_params(table, interval_deg=10, rotary=False)
@@ -141,7 +141,7 @@ class TestPrint(unittest.TestCase):
         for word in ("835-KQ", "適用規格", "3620", "設定するパラメータ", "補正点\n"):
             self.assertNotIn(word, c)
             self.assertIn(word, i)
-        for word in ("45″ 以内", "8″ 以内", "25.3″", "120.7″", "6.7″", "ピッチエラー補正有り・10°毎"):
+        for word in ("45″ 以内", "8″ 以内", "16.3″", "36.9″", "120.7″", "6.7″", "ピッチエラー補正有り・10°毎"):
             self.assertIn(word, c)
         for text in (cust, inner):                                               # 測る刻みと補正の刻みを分けて書く（両方の頁）
             for one in text:

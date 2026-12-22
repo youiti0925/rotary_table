@@ -5,8 +5,8 @@ from nd287_app import fanuc_pcorr as F
 
 
 def rows(angle_mean):
-    """[(angle, mean_sec)] → compensation_table 形式の行（本モジュールは angle/mean のみ使用）。"""
-    return [{"no": i + 1, "angle": a, "cw": m, "ccw": m, "mean": m,
+    """[(angle, mean_sec)] → compensation_table 形式の行（本モジュールは angle/cw のみ使用）。"""
+    return [{"no": i + 1, "angle": a, "cw": m, "ccw": m,
              "units": 0, "comp_sec": 0.0} for i, (a, m) in enumerate(angle_mean)]
 
 

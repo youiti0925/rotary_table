@@ -50,7 +50,7 @@ def comp_rows(data, interval, unit, params, maker="fanuc"):
 def page_data(data, interval, unit, *, model="", machine="", date="", tilt=False, params=None, maker="fanuc",
               spec=None, repeat=None, repeats=0, customer=True, badge=False):
     """描く中身。params=機械用のパラメータ（無ければ番号は初めの値で作る）。spec=accuracy_spec の {項目: 行}。
-    badge: 判定の札を刷るか（CW・CCW それぞれで見てよいか・刷るかが、2026-12-22 時点でゆうさんの返事待ちなので、初めは刷らない）。"""
+    badge: 判定の札を刷るか（CW・CCW それぞれで見る。刷るかは 2026-12-22 時点でゆうさんの返事待ちなので、初めは刷らない）。"""
     table = compensation_table(data, interval, unit)
     if not table:
         return None
@@ -418,7 +418,7 @@ def _table_page(g, d, page, pages):
 
 def _side_notes(g, d, x, w):
     meldas = d["maker"] == "meldas"
-    notes = ["・補正量は 0°を基準（0）とし、CW と CCW の", f"　平均の誤差を打ち消す量です。単位は {d['unit']:g}°。"]
+    notes = ["・補正量は 0°を基準（0）とし、CW の誤差を", f"　打ち消す量です。単位は {d['unit']:g}°。"]
     notes += (["・三菱には「0°基準」の値をそのまま入力します。"] if meldas else
               ["・FANUC には「前の点との差」を補正点番号の", "　順に入力します（機械が 0°から積み上げます）。"])
     if d["step"] < d["interval"] - 1e-9:

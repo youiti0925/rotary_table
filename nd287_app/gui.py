@@ -22874,4 +22874,6 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     shared_ui.attach(win, settings, shared_rep)
     win.fit_before_show()  # 低い画面では、最大にする前に最低の高さを画面に入る高さまで下げる
     win.showMaximized()  # 画面いっぱいで開く（グラフに十分な高さを確保）
+    from . import single_instance                      # 2つ目を開こうとされたら、この窓を前に出す
+    win._single_server = single_instance.listen(lambda: single_instance.bring_to_front(win), kind=single_instance.CURRENT_KIND)
     sys.exit(app.exec())

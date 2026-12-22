@@ -152,9 +152,18 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
     for i, (c, title) in enumerate(zip(sections, titles)):
         note(i, "start", 0, point_total(c))
         say(f"{title}: CARTO に条件を入れています")
-        capture.set_targets(c)
-        capture.set_tolerance(c)
-        capture.start()
+        if i == 0 and not guard and hasattr(capture, "recover_home"):                         # 前に止めたテストが実行中のまま残っていると条件が入らない（傾斜は align_single で済み）
+            capture.recover_home(say)
+        try:
+            capture.set_targets(c)
+            capture.set_tolerance(c)
+            capture.start()
+        except Exception:
+            try:
+                capture.abort()                          # 準備の途中で止まっても、実行中のテストを残さない
+            except Exception:
+                pass
+            raise
         if (capture.status() or {}).get("xr20") == "ローバッテリ":
             say("XR20 の電池が少なくなっています。途中で切れると測り直しです")
         empty = _table(capture)                          # 値が入る前の CARTO の表

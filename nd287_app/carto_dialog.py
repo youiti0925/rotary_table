@@ -16,6 +16,15 @@ from .window_parts import (Chip, FoldBox, NowBand, StageList, danger_button, fit
                            pair, primary_button)
 
 
+def with_tail(machine, tail):
+    """窓の機番 + 末尾。人が機番に末尾まで入れていれば（266493CRY など、数字のあとに文字）そのまま使い、条件から出した末尾を足さない。
+    2026-12-22 266493CRY と入れたのに保存名が C になった。"""
+    machine = (machine or "").strip()
+    if machine and any(ch.isalpha() for ch in machine):
+        return machine
+    return machine + tail if machine and tail else machine
+
+
 def send_message(result, number):
     """送った結果を、人が次に何をするか分かる文にする。"""
     if result.get("ok"):
@@ -66,12 +75,67 @@ def wait_reset(client, *, timeout=60.0, sleep=time.sleep, clock=time.monotonic):
         sleep(0.5)
 
 
+def preflight(client):
+    """CARTO を進める前に、機械が動ける状態かを読む（読むだけ）。戻り (ok, 理由)。
+    2026-12-22 回転フルクロ: 送り 0%・シングルブロック ON で、CARTO だけが先に進んだ。
+    止めるのは、どの機械でも測れないと言い切れる物だけ（インターロック等はラダーで割り当てが違うので、ここでは止めない）。読めない物は止めない。"""
+    from . import experiment_ops as E
+    from . import stall_check
+    why = []
+    try:
+        if (client.call("status").get("text") or {}).get("run") == "運転中":
+            why.append("機械がもう運転中です。止まってから始めてください")
+    except Exception:
+        pass
+    bad = [n for n in E.run_flags(client)[0] if n != "ブロックスキップ"]
+    if bad:
+        why.append("操作盤の " + "・".join(bad) + " を切ってください")
+    try:
+        g12 = stall_check.read_signals(client).get("g12")
+    except Exception:
+        g12 = None
+    if g12 is not None and stall_check.override_percent(g12) == 0:
+        why.append("送りオーバーライドが 0% です。つまみを 100% 側へ回してください")
+    return (False, "始めません（CARTO も機械も動かしていません）: " + "／".join(why)) if why else (True, "")
+
+
+def verify_moving(client, wait=10.0, sleep=time.sleep, clock=time.monotonic):
+    """起動のあと、プログラムが本当に進んでいるか（実行中のブロックが変わる）を見る。進まなければ (False, 理由)。読めなければ止めない。"""
+    t0, first = clock(), None
+    while clock() - t0 < wait:
+        try:
+            got = client.call("status")
+        except Exception:
+            return True, ""
+        blk = got.get("blk")
+        if blk is None or (got.get("text") or {}).get("motion") in ("ドウェル", "ドゥエル"):
+            return True, ""
+        if first is None:
+            first = blk
+        elif blk != first:
+            return True, ""
+        sleep(0.5)
+    from . import stall_check
+    try:
+        why = stall_check.explain(client)
+    except Exception:
+        why = ""
+    return False, "起動は受け付けられましたが、プログラムが進みません。" + (why or "操作盤の送りオーバーライド・シングルブロック・送り停止を確かめてください")
+
+
 def launcher(client, number, paused, second=None):
     """CARTO の準備のあとに機械を起動する関数。
     second があるとき（傾斜）: 前半が終わってリセット状態になったのを読んでから、後半を選んで起動する
     （M00 の止まりは *SP=0 で ST では再開しなかった。2026-12-21 18号機）。
     paused=True・second なしは M00 で止まった続き（呼び出さずに起動だけ。ST が効く機械だけ）。"""
     def go():
+        res = _go()                          # 送り 0%・シングルブロック等は cycle_start（ヘルパー）も起動の直前に読んで断る
+        if not res[0]:
+            return res
+        ok, why = verify_moving(client)
+        return (True, res[1]) if ok else (False, why)
+
+    def _go():
         from . import experiment_ops as E
         if second is not None:
             ok, why = wait_reset(client)
@@ -638,8 +702,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             tail = self.current_suffix()
         except Exception:
             tail = ""
-        if machine and tail and not machine.upper().endswith(tail):
-            machine += tail
+        machine = with_tail(machine, tail)
         self.lbl_title.setText(f"{self.e_model.text().strip() or '型式未入力'}　{machine or '機番未入力'}")
         kind, loop = self.c_kind.currentText(), self.c_loop.currentText()
         parts = [kind + ("" if loop == "指定なし" else "・" + loop)]
@@ -951,10 +1014,13 @@ class CartoRunDialog(QtWidgets.QDialog):
             kinds.append("close")
         if self._tilt():
             kinds.append("tilt_set")
+        elif "close" in kinds:                              # 回転のフルクロは CRY（クローズ＋回転完組。2026-12-22 ゆうさん「266493CRY」）
+            kinds.append("rotary_set")
+        extra = ["tilt_set"] if self._tilt() else (["rotary_set"] if "rotary_set" in kinds else [])
         try:
             SS.suffix(motor, bool(base.get("clamp")), kinds)
         except ValueError:
-            motor, kinds = "normal", (["close"] if "close" in kinds else []) + (["tilt_set"] if self._tilt() else [])
+            motor, kinds = "normal", (["close"] if "close" in kinds else []) + extra
         return dict(motor=motor, clamp=bool(base.get("clamp")), kinds=kinds, multi_axis=1, ng=0)
 
     def current_suffix(self):
@@ -981,8 +1047,7 @@ class CartoRunDialog(QtWidgets.QDialog):
     def titles(self):
         machine = self.e_machine.text().strip()
         tail = self.current_suffix()
-        if machine and tail and not machine.upper().endswith(tail):          # 機番の末尾（社内の表）。もう付いていれば重ねない
-            machine += tail
+        machine = with_tail(machine, tail)                              # 機番の末尾（社内の表）。もう付いていれば重ねない
         head = f"{self.e_model.text().strip()}_{machine}"
         if self._tilt():
             head += "_傾斜"
@@ -1068,6 +1133,25 @@ class CartoRunDialog(QtWidgets.QDialog):
 
         self._thread = threading.Thread(target=body, daemon=True)
         self._thread.start()
+        if hands_off:                                     # 同じ所で止まり続けたら、窓に「どこで」を出す（2026-12-22 条件入れで3分以上、何も出ずに止まった）
+            carto_run.WHERE.update(text="", since=0.0)
+            threading.Thread(target=self._watchdog, args=(self._thread,), daemon=True).start()
+
+    STUCK_AFTER = 45.0
+    STUCK_AGAIN = 60.0
+
+    def _watchdog(self, thread, sleep=time.sleep, clock=time.monotonic):
+        told = 0.0
+        while thread.is_alive():
+            sleep(5.0)
+            where, since = carto_run.WHERE["text"], carto_run.WHERE["since"]
+            if not where or not since:
+                continue
+            now = clock()
+            if now - since >= self.STUCK_AFTER and now - told >= self.STUCK_AGAIN:
+                told = now
+                self.said.emit(f"★{int(now - since)}秒、同じ所で止まっています: {where}。CARTO の画面に窓（警告・確認）が出ていないか、"
+                               "XR20 とレーザーの状態を見てください。出ていれば閉じると進みます")
 
     def _connect(self):
         client = focas_client.make_client(self.settings)
@@ -1274,6 +1358,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             try:
                 carto_app.open_capture(say=self.said.emit)
                 capture = carto_run.Capture()
+                capture.recover_home(self.said.emit)     # 前のテストが実行中のまま残っていれば終わらせる
                 capture.reference()
                 if carto_read.parse_angle(capture.angle_text()) is None:
                     raise carto_run.CartoError("screen", "CARTO の角度の表示が出ていません（XR20 とレーザーを確かめてください）")
@@ -1374,6 +1459,10 @@ class CartoRunDialog(QtWidgets.QDialog):
                     saved.append(text)
 
             def attempt(retry, sections, titles):
+                if launch_on and not second:                      # 回転: CARTO を進める前に、機械が動ける状態か読む（送り 0%・シングルブロック等）
+                    okp, whyp = preflight(client)
+                    if not okp:
+                        raise carto_run.CartoError("machine", whyp)
                 carto_app.open_explore(say=self.said.emit)        # 書き出しで使う。先に開けておく
                 carto_app.open_capture(say=self.said.emit)
                 if second:

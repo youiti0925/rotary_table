@@ -83,6 +83,11 @@ def main():
 
     device = DummyDevice() if (args.dummy or practice) else ND287Device(port, baud, parity)
 
+    from . import single_instance
+    kind = "practice" if practice else ("dummy" if args.dummy else "main")
+    if not single_instance.acquire(kind):             # もう動いている（起動の途中も含む）: その窓を前に出して、自分は終わる
+        sys.exit(0)
+
     from .gui import run
 
     run(device, args.wheel_pitch, args.worm_pitch, args.worm_range, args.worm_start, settings)

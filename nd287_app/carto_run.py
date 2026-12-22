@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from . import carto_uia as U
@@ -19,6 +20,25 @@ def light_good(laser):
     """レーザーの光が十分か。「光線遮断」も「光量低下」も合っていない扱い（2026-12-21 18号機: 光量低下で止まり、光が無いまま先へ進んだ）。"""
     t = str(laser or "")
     return bool(t) and "遮断" not in t and "低下" not in t
+
+
+# 今 CARTO の画面で何をしているか（止まったとき「どこで」を言うための目印。2026-12-22 回転フルクロで条件入れの途中に3分以上、窓なしで止まった）
+WHERE = {"text": "", "since": 0.0}
+
+
+def mark(text):
+    WHERE["text"], WHERE["since"] = text, time.monotonic()
+
+
+@contextmanager
+def doing(text):
+    """この操作の間だけ目印を付ける。終われば（失敗でも）外側の目印に戻す＝測定中やジョグの待ちを「止まった」と言わない。"""
+    before = dict(WHERE)
+    mark(text)
+    try:
+        yield
+    finally:
+        WHERE.update(before, since=time.monotonic())
 
 
 @dataclass(frozen=True)
@@ -179,7 +199,15 @@ class Capture:
                 continue
             break
         if self.abort():
-            say("CARTO に前の測定が残っていたので、やめました")
+            say("CARTO に前の測定が実行中のまま残っていたので、終わらせます")
+            for _ in range(20):                      # 終わるまで待つ（実行中のままだと条件の欄が入力できない。2026-12-22 回転フルクロ 0x80040200）
+                e = self._find("DataCaptureView_AbortButton")
+                if e is None or not e.enabled:
+                    break
+                self.sleep(1.0)
+            else:
+                raise CartoError("screen", "CARTO の前の測定を終わらせられません。CARTO の画面で「中止」を押してから、もう一度始めてください")
+            say("前の測定を終わらせました（取れていた点は、名前を分けて保存します）")
         s = self.status()
         if self._find("DataCaptureView_StartButton") is None:
             try:
@@ -217,17 +245,20 @@ class Capture:
     # --- 押す・書く -----------------------------------------------------------
     def step(self, name):
         """下の段の「アライメント」「データ設定」「データ取得」。"""
-        self.w.front()
-        self._need(auto_id=name).click()
+        with doing(f"下の段「{name}」を押す"):
+            self.w.front()
+            self._need(auto_id=name).click()
         self.sleep(1.5)
 
     def tab(self, node):
-        self._need(auto_id=f"TestLayoutView_{node}TreeNode").click()
+        with doing(f"左の「{node}」の欄を開く"):
+            self._need(auto_id=f"TestLayoutView_{node}TreeNode").click()
         self.sleep(1.0)
 
     def _put(self, label, value, box_x):
-        left, top, right, bottom = self._need(name=label, kind=U.TEXT).rect()
-        U.type_at(box_x, (top + bottom) // 2, value)
+        with doing(f"「{label}」の欄に {value} を入れる"):
+            left, top, right, bottom = self._need(name=label, kind=U.TEXT).rect()
+            U.type_at(box_x, (top + bottom) // 2, value)
 
     def keep_stopped_data(self):
         """途中で止めた測定が保存されていないと、条件の欄が押せない（2026-12-18 実機 0x80040200）。名前を分けて残す。"""
@@ -241,7 +272,17 @@ class Capture:
         読んだ値が別の種類なら選び直し、3回で直らなければ止める。値が読めない・見分けられないときは止めずに記録だけ残す。"""
         for _attempt in range(3):
             combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
-            combo.expand()
+            if not combo.enabled:                    # 前のテストのデータが残っていると条件の欄が無効（0x80040200。2026-12-22 回転フルクロ・12-18 実機）
+                self.keep_stopped_data()
+                combo = self._need("TestTargetsView_TargetSequenceKindComboBox")
+                if not combo.enabled:
+                    raise CartoError("screen", "CARTO の「シーケンスの種類」の欄が操作できません（前のテストのデータが残っていませんか）。"
+                                               "CARTO の画面で前のテストを保存するか破棄してから、「最初から」を押してください")
+            try:
+                combo.expand()
+            except U.UiaError as e:
+                raise CartoError("screen", f"CARTO の「シーケンスの種類」の欄を開けません（{e}）。前のテストのデータが残っていないか、"
+                                           "CARTO の画面に窓が出ていないか確かめてください") from e
             self.sleep(0.5)
             item = self._find(name=SEQUENCE_ITEM[kind], kind=U.LISTITEM)     # 開いた一覧の項目（押して選ぶ。実機で確認）
             if item is None:

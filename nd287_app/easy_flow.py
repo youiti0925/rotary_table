@@ -940,6 +940,15 @@ DRIVE_SKIP = ("params_manual", "axis_on", "cycle_power", "estop_release", "prog_
               "dial_mem", "prog_select", "override", "axis_off", "ws_backlash")
 
 
+def state_nonzero_for_carto(ctx, st):
+    """レニショーで測るとき、バックラッシ補正の頁は「機械を読んで 0 でない」と分かったときだけ出す。"""
+    if ctx.get("params_written") or ctx.get("skip_machine") or ctx.get("rz_return_mode") or not ctx.get("ws_on", True):
+        return False
+    if not st.get("online"):
+        return False
+    return backlash_state(ctx.get("ws_axes"), st.get("backlash"))[0] == "nonzero"
+
+
 def needed(step_id, st, ctx):
     """この手順を出すか。もう済んでいるもの・今回は要らないものは出さない（無駄な画面を出さない）。
     ctx: {"powered_on"（電源の手順を出した）,"cycled"（入れ直した）,"cycled_in_wizard","handoff","skip_machine","counter_reset","finished","saved","missing"}。"""
@@ -1032,6 +1041,9 @@ def needed(step_id, st, ctx):
                 and not ctx.get("ws_skip") and not ctx.get("vertical_known") and vertical_asked())
     if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
         if step_id == "ws_backlash":                 # 分割・再現性はバックラッシ補正を 0 にして測る決まり: 回転でも、2回目（再現性）でも、測る前に機械を読んで確かめる（2026-12-14 利用者の頼み）
+            if ctx.get("meter") == "carto":          # レニショー: 設定の頁のあとにパラメータの頁を出さない（2026-12-22 ゆうさん「なんでレニショーの設定の次にパラメータなの」）。
+                #                                      # 機械を読んで 0 でないと分かっているときだけ、止める頁として出す
+                return state_nonzero_for_carto(ctx, st)
             if ctx.get("params_written"):            # つなぐ道でパラメータを書いた: 1850〜1852 は 0 で書いて読み戻し済み（書く表にまとめた。2026-12-14 ゆうさん）
                 return False
             return bool(ctx.get("ws_on", True)) and not ctx.get("rz_return_mode") and not ctx.get("skip_machine")   # 機械につながない「そのほか」「駆動装置」では読めないので出さない

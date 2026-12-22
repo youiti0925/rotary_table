@@ -76,6 +76,7 @@ class TestChooseSequence(unittest.TestCase):
                 state["v"] = next(it)
 
         class Combo:
+            enabled = True
             def expand(self_): pass
             def value(self_): return state["v"]
         cap._need = lambda *a, **k: Combo()

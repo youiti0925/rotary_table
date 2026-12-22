@@ -312,3 +312,24 @@ class TestBacklashPageAfterWrite(unittest.TestCase):
         st = F.machine_state(None, None, online=False)
         self.assertTrue(F.needed("ws_backlash", st, {"ws_on": True}))
         self.assertFalse(F.needed("ws_backlash", st, {"ws_on": True, "params_written": True}))
+
+
+class TestBacklashPageNotAfterRenishaw(unittest.TestCase):
+    """レニショー(CARTO)の設定の次に、パラメータ(バックラッシ補正)の頁を出さない。機械が 0 でないときだけ出す（2026-12-22 ゆうさん）。"""
+
+    def test_carto_hides_unless_nonzero(self):
+        from nd287_app import easy_flow as F
+        ctx = {"ws_on": True, "meter": "carto", "ws_axes": ["A"]}
+        off = F.machine_state(None, None, online=False)
+        self.assertFalse(F.needed("ws_backlash", off, ctx))
+        on = dict(F.machine_state(None, None, online=False), online=True)
+        self.assertFalse(F.needed("ws_backlash", dict(on, backlash=None), ctx))
+        self.assertFalse(F.needed("ws_backlash", dict(on, backlash={"A": {"1851": "0", "1852": "0"}}), ctx))
+        self.assertTrue(F.needed("ws_backlash", dict(on, backlash={"A": {"1851": "9", "1852": "0"}}), ctx))
+
+    def test_not_in_carto_sequence_and_unchanged_elsewhere(self):
+        from nd287_app import easy_flow as F
+        st = F.machine_state(None, None, online=False)
+        seq = [s["id"] for s in F.STEPS if F.needed(s["id"], dict(st), {"meter": "carto", "ws_on": True, "handoff": True})]
+        self.assertNotIn("ws_backlash", seq)
+        self.assertTrue(F.needed("ws_backlash", st, {"ws_on": True}))

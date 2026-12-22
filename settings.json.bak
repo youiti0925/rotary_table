@@ -1,0 +1,273 @@
+{
+  "port": "auto",
+  "baudrate": 4800,
+  "parity": "E",
+  "active_profile": "X32",
+  "profiles": {
+    "X32": {
+      "port": "auto",
+      "baudrate": 4800,
+      "parity": "E"
+    },
+    "X31": {
+      "port": "auto",
+      "baudrate": 4800,
+      "parity": "E"
+    }
+  },
+  "save_root": "/tmp/tmpafa3eky5/save",
+  "bs_save_root": "",
+  "conditions_csv": "マスタ/測定条件.csv",
+  "judgement_csv": "マスタ/合否判定.csv",
+  "user_rotary_csv": "/tmp/tmpafa3eky5/user_rotary_csv.csv",
+  "user_tilt_csv": "/tmp/tmpafa3eky5/user_tilt_csv.csv",
+  "user_rotary_repeat_csv": "/tmp/tmpafa3eky5/user_rotary_repeat_csv.csv",
+  "user_tilt_repeat_csv": "/tmp/tmpafa3eky5/user_tilt_repeat_csv.csv",
+  "recent_count": 5,
+  "easy_rapid_g14_trusted": false,
+  "easy_sound": true,
+  "ui_theme": "ネイビー・コーポレート",
+  "ui_font_pt": 7,
+  "show_component_backlash": false,
+  "p_interval": 100000,
+  "p_unit": 0.001,
+  "switchbot_token": "",
+  "switchbot_secret": "",
+  "switchbot_device": "",
+  "switchbot_use_ble": false,
+  "switchbot_ble_mac": "",
+  "switchbot_ble_password": "",
+  "switchbot_patterns": {
+    "1回押し": [
+      0.0
+    ],
+    "2回押し（5秒間隔）": [
+      5.0,
+      0.0
+    ],
+    "2回押し（3秒間隔）": [
+      3.0,
+      0.0
+    ],
+    "3回押し（3秒間隔）": [
+      3.0,
+      3.0,
+      0.0
+    ]
+  },
+  "switchbot_roles": {},
+  "switchbot_pattern_name": "1回押し",
+  "auto_start_method": "switchbot",
+  "switchbot_dry_run": false,
+  "auto_max_retries": 2,
+  "auto_max_precision_retries": 1,
+  "auto_wait_before_press": 1.0,
+  "admin_password": "0925",
+  "fanuc_axis": "Z",
+  "fanuc_preswing": 10.0,
+  "fanuc_reset_swing": 10.0,
+  "fanuc_swing_dwell_sec": 1.0,
+  "fanuc_dwell_sec": 1.0,
+  "fanuc_mcode": "M80",
+  "fanuc_use_subprogram": true,
+  "fanuc_main_number": 7900,
+  "fanuc_rep_sub_number": 7910,
+  "wizard_prog_choice": "one",
+  "fanuc_return_to_start": true,
+  "fanuc_counter_reset": true,
+  "easy_work_standard": true,
+  "fanuc_clamp_enabled": false,
+  "fanuc_clamp_mcode": "M10",
+  "fanuc_unclamp_mcode": "M11",
+  "fanuc_clamp_dwell_sec": 1.0,
+  "fanuc_unclamp_dwell_sec": 1.0,
+  "nc_send_method": "folder",
+  "nc_eob": "\n\r\r",
+  "nc_send_folder": "",
+  "nc_ftp_host": "",
+  "nc_ftp_port": 21,
+  "nc_ftp_user": "",
+  "nc_ftp_password": "",
+  "nc_ftp_dir": "",
+  "nc_ftp_passive": true,
+  "param_change_csv": "マスタ/パラメータ変更表.csv",
+  "param_master_backup": "",
+  "param_master_prm": "",
+  "param_basic_dir": "",
+  "param_product_dir": "\\\\svn03\\文書共有\\工機部内\\共用\\システム\\パラメータ表\\data",
+  "param_custom_dir": "",
+  "param_custom_index_csv": "マスタ/特注パラ索引.csv",
+  "param_custom_index_json": "マスタ/特注パラ索引2.json",
+  "param_out_folder": "",
+  "param_out_ext": ".DAT",
+  "nc_out_ext": ".NC",
+  "controller_master_csv": "マスタ/制御装置マスタ.csv",
+  "kind_conditions_xlsx": "マスタ/測定条件_種類別.xlsx",
+  "motor_rules_csv": "マスタ/モーター規則.csv",
+  "shared_enabled": true,
+  "shared_root": "\\\\svn03\\文書共有\\工機部内\\作業\\生産\\4344清水\\分割測定管理",
+  "param_write_estop": "estop_only",
+  "motor_capacity_csv": "マスタ/モーター容量マスタ.csv",
+  "closed_loop_number": "1815",
+  "closed_loop_bit": 1,
+  "closed_loop_full": 1,
+  "motor_zero_param": "2000",
+  "motor_zero_bit": 1,
+  "origin_param": "1815",
+  "origin_bit": 5,
+  "zero_individual": true,
+  "zero_individual_params": [
+    "1850",
+    "1851",
+    "1852"
+  ],
+  "soft_limit_mode": "apply",
+  "soft_limit_params": [
+    "1320",
+    "1321"
+  ],
+  "param_name_detail": true,
+  "amp_current_map": {
+    "20A": "25",
+    "40A": "45",
+    "80A": "85",
+    "160A": "165"
+  },
+  "param_log_csv": "マスタ/パラメータ作成ログ.csv",
+  "fanuc_alarm_csv": "マスタ/FANUCアラーム.csv",
+  "show_ftp": false,
+  "ftp_root": "",
+  "ftp_user": "cnc",
+  "ftp_password": "cnc",
+  "ftp_port": 21,
+  "ftp_list_style": "unix",
+  "focas_python32": "",
+  "focas_dll_dir": "",
+  "focas_helper_path": "",
+  "focas_auto_connect": true,
+  "focas_auto_find": false,
+  "focas_registry_csv": "マスタ/FOCAS機械台帳.csv",
+  "focas_host": "192.168.1.1",
+  "focas_unit_by_host": {},
+  "focas_port": 8193,
+  "focas_timeout": 10,
+  "param_history_on_save": true,
+  "focas_backup_dir": "機械バックアップ",
+  "carto_measure_feed": 600.0,
+  "background_search": true,
+  "carto_jog_wait": 300.0,
+  "carto_settle_margin": 3.0,
+  "carto_switch_dwell": 150.0,
+  "carto_settle": 0.5,
+  "focas_prog_folder": "//CNC_MEM/USER/PATH1/",
+  "focas_allowed_alarms": [
+    "SW0100"
+  ],
+  "alarm_ignore": {},
+  "focas_verified_kinds": {
+    "31i": [
+      "byte/none"
+    ]
+  },
+  "focas_families": {
+    "31": "31i"
+  },
+  "focas_write_log_csv": "マスタ/FOCAS書込ログ.csv",
+  "web_enabled": false,
+  "web_port": 8765,
+  "web_token": "",
+  "webapp_sync_enabled": false,
+  "webapp_api_key": "AIzaSyDiIS-TDH6MgXaLvG9T2VRioFDomQ_zQ9E",
+  "webapp_project_id": "inspection-time-c4fd3",
+  "webapp_data_id": "product-inspection-v1",
+  "webapp_collection": "rotaryMeasurements",
+  "webapp_send_png": true,
+  "webapp_backend": "pocketbase",
+  "webapp_pb_url": "https://192.168.66.1:8441",
+  "webapp_pb_ca": "",
+  "webapp_commands_enabled": false,
+  "webapp_station": "",
+  "webapp_command_collection": "rotaryCommands",
+  "webapp_event_collection": "rotaryEvents",
+  "webapp_command_poll_sec": 3.0,
+  "judgement_spec": {
+    "wheel_backlash": [
+      {
+        "temp_min": 0.0,
+        "temp_max": 15.0,
+        "min": 0.0,
+        "max": 30.0
+      },
+      {
+        "temp_min": 15.0,
+        "temp_max": 25.0,
+        "min": 0.0,
+        "max": 25.0
+      },
+      {
+        "temp_min": 25.0,
+        "temp_max": 40.0,
+        "min": 0.0,
+        "max": 20.0
+      }
+    ],
+    "worm_backlash": [
+      {
+        "temp_min": 0.0,
+        "temp_max": 15.0,
+        "min": 0.0,
+        "max": 20.0
+      },
+      {
+        "temp_min": 15.0,
+        "temp_max": 25.0,
+        "min": 0.0,
+        "max": 15.0
+      },
+      {
+        "temp_min": 25.0,
+        "temp_max": 40.0,
+        "min": 0.0,
+        "max": 12.0
+      }
+    ],
+    "true": [
+      {
+        "temp_min": 0.0,
+        "temp_max": 15.0,
+        "min": -30.0,
+        "max": 30.0
+      },
+      {
+        "temp_min": 15.0,
+        "temp_max": 25.0,
+        "min": -25.0,
+        "max": 25.0
+      },
+      {
+        "temp_min": 25.0,
+        "temp_max": 40.0,
+        "min": -20.0,
+        "max": 20.0
+      }
+    ]
+  },
+  "carto_feed_600_applied": true,
+  "carto_conditions": {
+    "s_start": -110.0,
+    "s_end": 110.0,
+    "s_wheel": 10.0,
+    "s_span": 0.02,
+    "s_div": 10.0,
+    "s_points": 4.0,
+    "s_runs": 7.0,
+    "s_number": 7920.0,
+    "kind": "回転",
+    "loop": "フルクロ",
+    "axis": "A",
+    "rpos": "",
+    "launch": true,
+    "model": "RTT-457,WB",
+    "machine": "266493CRY"
+  }
+}

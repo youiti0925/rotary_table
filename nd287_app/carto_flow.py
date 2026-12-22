@@ -14,6 +14,18 @@ POINT_DWELL = 1.5             # これ以上のドウェルは測定点（行き
 STALL_AFTER = 8.0             # 運転中で同じブロックのまま、これだけ経ったら「動かない理由」を機械の信号から探す
 STALL_AGAIN = 30.0            # 理由を言ったあと、また言うまでの間隔
 CHECK_AFTER = 3               # 測定点の停止がこの回数来たら、CARTO の表に値が入ったかを見る
+M00_TOL = 0.05                # M00 で止まっているはずの角度と、機械の位置の差の許す範囲[°]
+STOP_TELL = 20.0              # 区切りでない止まりを画面に出すまで（と、出し直すまで）の秒数
+STOP_POINTS_LOST = 30.0       # M00 の角度で止まったのに CARTO が測り終えないのを、点の欠けとみなすまでの秒数
+STOP_CONFIRM = 2              # 停止がこの回数続けて読めたら区切り（ブロックの合間の一瞬の読みを除く）
+
+
+def at_angle(pos, expect, tol=M00_TOL):
+    """機械の位置が、止まるはずの角度と合っているか（360° の違いは同じ角度）。読めなければ False。"""
+    if pos is None or expect is None:
+        return False
+    d = (float(pos) - float(expect)) % 360.0
+    return min(d, 360.0 - d) <= tol
 
 
 class MachineWatch:
@@ -45,13 +57,18 @@ class MachineWatch:
         except Exception:
             return None
 
+    stop_at = None               # M00 のプログラム: この区切りの後の M00 で止まるはずの角度[°]。あれば「停止」が区切り（長い停止は見ない）
+
     def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
-             on_points=None, first=None, on_tick=None):
-        """戻り値 "switch"（長い停止に入った）／"end"（プログラムが終わった）。"""
+             on_points=None, first=None, on_tick=None, done=None):
+        """戻り値 "switch"（長い停止・M00 に入った）／"end"（プログラムが終わった）。
+        done: CARTO が測り終えたかを返す関数（M00 のプログラムだけ）。偽のあいだは区切りにしない。"""
         began = self.clock()
         dwell_from, ran = None, False
         old = skip_current          # 前の区切りの停止は数えない（その停止の中で次の条件を入れるため）
-        if not old:                 # 見張りを始めた時に、もう開始角で待っている（1本のプログラムを先に起動した通し）なら、その待ちは数えない
+        stops, stop_from, told_stop = 0, None, None
+        m00 = self.stop_at is not None
+        if not old and not m00:                 # 見張りを始めた時に、もう開始角で待っている（1本のプログラムを先に起動した通し）なら、その待ちは数えない
             try:                    # （2026-12-21 18号機: 開始角の長い待ちを「切り替え」と読んで、1点も取らずに止まった）
                 t0 = self.client.call("status").get("text", {})
                 old = t0.get("run") == "運転中" and t0.get("motion") in ("ドウェル", "ドゥエル")
@@ -97,6 +114,7 @@ class MachineWatch:
                 continue
             if s.get("run") == "運転中":
                 ran = True
+                stops, stop_from = 0, None
                 if s.get("motion") in ("ドウェル", "ドゥエル"):
                     if not old:
                         dwell_from = dwell_from if dwell_from is not None else now
@@ -106,12 +124,27 @@ class MachineWatch:
                                 self._check_first(first)
                             if points == CHECK_AFTER:
                                 on_points()
-                        if now - dwell_from >= LONG_STOP:
+                        if not m00 and now - dwell_from >= LONG_STOP:      # M00 のプログラムに長い停止は無い（読みがつながって見えても区切りにしない）
                             return "switch"
                 else:
                     dwell_from, old, counted = None, False, False
             elif ran and s.get("run") == "リセット":
                 return "end"
+            elif m00 and s.get("run") in ("停止", "一時停止"):
+                if s.get("run") == "停止" and at_angle(self.machine_position(), self.stop_at):
+                    stops += 1
+                    stop_from = now if stop_from is None else stop_from
+                    if stops >= STOP_CONFIRM and (done is None or done()):
+                        return "switch"
+                    if now - stop_from >= STOP_POINTS_LOST:
+                        raise CartoError("points", "機械は次の段の手前（M00）で止まりましたが、CARTO が測り終えていません（点が欠けたようです）")
+                else:                                   # 送り停止・途中の止まり。アプリは起動の信号を入れない
+                    stops, stop_from = 0, None
+                    if told_stop is None or now - told_stop >= STOP_TELL:
+                        told_stop = now
+                        if self.say:
+                            self.say(f"★機械が測定の途中で止まっています（{s.get('run')}）。送り停止・シングルブロックを確かめて、"
+                                     "機械の起動ボタンを押してください（アプリは起動の信号を入れません）")
             elif not ran and now - began > start_limit:
                 raise CartoError("not_started", "機械が起動されません")
             self.sleep(0.5)
@@ -153,13 +186,24 @@ def repeat_place(c, n):
 
 
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
-            launch=None, guard=False, events=None, progress=None, read_section=None):
+            launch=None, guard=False, events=None, progress=None, read_section=None, resume=None, stops=None):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
     read_section(i, c, title, on_count, start): 条件の read が立っている段（0.002°のウォーム）を、CARTO の取得を使わず画面の角度を
     読んで測り、保存する関数。start() は、最初の段のときに機械を起動する（後の段では何もしない）。
+    resume(角度) -> (成功か, 一言): 切り替えが M00 のプログラム。CARTO の準備のあと、M00 で止まっている機械を再開する。
+    stops: M00 ごとの止まるはずの角度（carto_nc.m00_positions）。傾斜（guard）は開始角の M00 が先頭にある。
     """
+    stops = list(stops or []) if resume is not None else []
+    lead = 1 if guard and stops else 0                # 傾斜: 1段目の前の M00
+
+    def restart(i):
+        """i 段目の前の M00 から再開する（M00 の無い段は None）。"""
+        k = i - 1 + lead
+        if resume is None or not 0 <= k < len(stops):
+            return None
+        return lambda: _resume(resume, stops[k], say)
     saved = []
     t_done = None
     note = progress or (lambda *a: None)          # 窓へ段の進みを知らせる口: note(段の番号, "start"|"points"|"done", 点数, 全部の点数 or None)
@@ -170,8 +214,10 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
                 capture.recover_home(say)
             if i == 0:
                 capture.reference()
+            if resume is not None and watch is not None:
+                watch.stop_at = None                      # 読み取りの段は、停止の長さで読む（区切りは次の M00）
             read_section(i, c, title, lambda n, i=i, c=c: note(i, "points", n, point_total(c)),
-                         (lambda: _launch(launch, say)) if i == 0 else (lambda: None))
+                         restart(i) or ((lambda: _launch(launch, say)) if i == 0 else (lambda: None)))
             t_done = time.monotonic()
             saved.append(title)
             note(i, "done", 0, None)
@@ -198,11 +244,15 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
             capture.show()                               # 機械が動き出す時は CARTO の画面が前に見えている
         if guard:
             _guard_armed_before_motion(watch, title, say)
+        k = i + lead                                      # この段の後の M00。最後の段の後には無い（リセットで終わる）
+        if watch is not None:
+            watch.stop_at = None if resume is None or not stops else (stops[k] if k < len(stops) else stops[-1])
         if t_done is not None:                           # 前の区切りが終わってから、次の準備ができるまで（切り替えの待ち 150 秒を詰める材料）
             say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
         try:
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c,
                            launch=launch if i == 0 else None, events=events, started=guard,
+                           restart=restart(i), m00=resume is not None,
                            on_count=lambda n, i=i, c=c: note(i, "points", n, point_total(c)))
         except Exception as e:                           # 機械との通信の失敗なども含めて、CARTO に実行中のテストを残さない
             if getattr(e, "kind", "") != "machine" or DONE_TEXT not in (capture.status() or {}).get("state", ""):
@@ -266,10 +316,21 @@ def _launch(launch, say):
         raise CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
 
 
-def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None):
+def _resume(resume, angle, say):
+    say("CARTO の準備ができました。M00 で止まっている機械を、アプリが再開します")
+    ok, msg = resume(angle)
+    say(("再開: " if ok else "★再開できませんでした: ") + msg)
+    if not ok:
+        raise CartoError("resume", "M00 のあと、機械を再開できませんでした: " + msg)
+
+
+def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None,
+             restart=None, m00=False):
     """launch: CARTO の準備（条件入れ・開始・解除）が終わったあとに機械を起動する関数 () -> (成功か, 一言)。
     失敗したら起動待ちには進まない（機械が起動していないので待っても来ない）。無ければ今までどおり人が押す。"""
-    if i == 0 and launch is not None:
+    if restart is not None:                               # 切り替えが M00: 準備ができたので続きを始める
+        restart()
+    elif i == 0 and launch is not None:
         say("CARTO の準備ができました。アプリが機械を起動します")
         ok, msg = launch()
         say(("起動: " if ok else "★起動できませんでした: ") + msg)
@@ -305,7 +366,8 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
                 events.append({"title": title, "point": points, "kind": bad[0], "text": bad[1], "at": time.strftime("%H:%M:%S")})
             say(f"★{title}: {points} 点目の付近で CARTO が「{bad[1]}」と表示しました（記録しました）")
 
-    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0, on_points=on_points, on_tick=on_tick,
+    extra = {"done": lambda: DONE_TEXT in ((capture.status() or {}).get("state") or "")} if m00 else {}
+    got = watch.wait(stop_requested=stop_requested, skip_current=i > 0 and not m00, on_points=on_points, on_tick=on_tick, **extra,
                      first=(c.first if c is not None and c.sequence != "pendulum" else None))
     capture.wait_state(DONE_TEXT, timeout=30)            # 点が取れていなければここで失敗が分かる
     return got

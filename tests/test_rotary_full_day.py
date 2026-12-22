@@ -91,6 +91,11 @@ class Day:
         shutil.copy(WHEEL if title.endswith("ホイール") else REPEAT, out)
         return out
 
+    def _watch(self, dlg, client, say):
+        w = F.MachineWatch(client, clock=self.clk.monotonic, sleep=self.clk.sleep, say=say)
+        w.axis = dlg.e_axis.text().strip().upper()[:1]              # 本物の窓と同じく、回す軸の位置を読む
+        return w
+
     def press(self, **kw):
         self.failed.clear()
         restore = patch_time(self.clk)
@@ -103,7 +108,7 @@ class Day:
             with mock.patch.object(carto_app, "open_explore", none), mock.patch.object(carto_app, "open_capture", none), \
                     mock.patch.object(carto_app, "close_all", none), mock.patch.object(U, "type_at", self.carto.type_at), \
                     mock.patch.object(carto_export, "Explore", lambda: self), \
-                    mock.patch.object(D.CartoRunDialog, "_watch", lambda s, c, say: F.MachineWatch(c, clock=self.clk.monotonic, sleep=self.clk.sleep, say=say)):
+                    mock.patch.object(D.CartoRunDialog, "_watch", lambda s, c, say: self._watch(s, c, say)):
                 self.d.start(**kw)
         finally:
             carto_read.read_stops.__kwdefaults__ = defaults

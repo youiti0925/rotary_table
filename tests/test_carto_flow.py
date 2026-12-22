@@ -20,7 +20,7 @@ class TestTiltProgram(unittest.TestCase):
                 pos = float(line[10:].split("F")[0])
             elif line.startswith("G01B"):
                 pos = round(pos + float(line[4:].split("F")[0]), 4)
-            if line == "G04X5.":
+            if line in ("G04X4.", "G04X6."):              # 測定点の停止（30°以上動いた後は6秒）
                 got.append(pos)
         self.assertEqual(shots, 46 + 22 + 70)
         self.assertEqual(len(got), shots)
@@ -102,7 +102,7 @@ class TestProgram(unittest.TestCase):
         for line in lines:
             if line.startswith("G00A"):
                 pos = round(pos + float(line[4:]), 4)
-            if line == "G04X5.":
+            if line in ("G04X4.", "G04X6."):              # 測定点の停止（30°以上動いた後は6秒）
                 shots.append(pos)
         return shots, pos
 
@@ -197,7 +197,7 @@ class TestLauncher(unittest.TestCase):
         from nd287_app.carto_dialog import launcher
         got = []
         with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: got.append(("start",) if resume_program is None else ("start", resume_program)) or (True, "")):
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None, **kw: got.append(("start",) if resume_program is None else ("start", resume_program)) or (True, "")):
             self.assertTrue(launcher(None, 7930, paused)()[0])
         return got
 
@@ -746,13 +746,13 @@ class TestSplitLaunch(unittest.TestCase):
         from nd287_app import carto_dialog as D
         got = []
         with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: got.append(("start", resume_program)) or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None, **kw: got.append(("start", resume_program)) or (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: got.append(("wait",)) or (True, "")):
             self.assertTrue(D.launcher(None, 7920, True, second=7921)()[0])
         self.assertEqual(got, [("wait",), ("select", 7921), ("start", None)])
         got.clear()
         with mock.patch.object(E, "select_program", lambda c, n: got.append(("select", n)) or (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: got.append(("start",)) or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None, **kw: got.append(("start",)) or (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: (False, "まだ")):
             ok, msg = D.launcher(None, 7920, True, second=7921)()
         self.assertFalse(ok)
@@ -805,7 +805,7 @@ class TestAlignToStart(unittest.TestCase):
                 v = lasers.pop(0) if len(lasers) > 1 else lasers[0]
                 return {"laser": "光線遮断" if v == "光線遮断" else "戻り良好", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: log.append(("select", n)) or (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: log.append("start") or (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None, **kw: log.append("start") or (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: log.append("wait") or (True, "")):
             D.align_to_start(None, Cap(), 7921, -40.0, lambda t: log.append(t), sleep=lambda s: None,
                              jog_follow=lambda j, target, **k: (log.append(("follow", target)) or (True, 0.1, 5.0)))
@@ -837,7 +837,7 @@ class TestAlignToStart(unittest.TestCase):
             def align_jog(self, dump_path=None): return None
             def status(self): return {"laser": "光線遮断", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None, **kw: (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):
             D.align_to_start(None, Cap(), 7921, -40.0, lambda x: None, sleep=lambda s: t.__setitem__(0, t[0] + s),
                              clock=lambda: t[0], wait_laser=5.0)
@@ -861,7 +861,7 @@ class TestAlignUsesPosition(unittest.TestCase):
             def align_jog(self, dump_path=None): return object()
             def status(self): return {"laser": "戻り良好", "xr20": "接続"}
         with mock.patch.object(E, "select_program", lambda c, n: (True, "")), \
-                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None: (True, "")), \
+                mock.patch.object(E, "cycle_start", lambda c, resume_program=None, expect_program=None, **kw: (True, "")), \
                 mock.patch.object(D, "wait_reset", lambda c, **k: (True, "")):
             D.align_to_start(Client(), Cap(), 7921, -40.0, lambda t: None, axis="Z", sleep=lambda s: None,
                              jog_follow=lambda j, target, **k: got.append(("target", target)) or (True, 0.0, 1.0))
@@ -948,7 +948,7 @@ class TestConditionsRemembered(unittest.TestCase):
         d.e_axis.setText("Z")
         d.e_axis.editingFinished.emit()
         d.s_number.setValue(7930)
-        d.s_margin.setValue(3.0)
+        d.s_dwell.setValue(4.0)
         saved = dict(st)                                       # 設定ファイルに書かれたもの
         self.assertIn("carto_conditions", saved)
         d.close()

@@ -49,18 +49,44 @@ def moved(hold, k=K_START):
 SCAN = (0.5, -1.0, 1.5, -2.0, 2.5, -3.0)   # 着いても光が無いとき、目標のまわりを 0.5° ずつ左右に探す（相対の押す数）
 
 
+OVER_TURN = 30.0          # 回した合計が「最初の差＋これ」を超えたら止める（2026-12-21 に2回、一周した）
+OK_HOLD = 1.0             # 光がこの秒数続けて合っていたら終わり
+
+
+def _log_hold(path, before, seconds, after, ok):
+    if not path:
+        return
+    try:
+        import csv
+        import os
+        new = not os.path.exists(path)
+        with open(path, "a", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["時刻", "前のカウンター", "押した秒", "後のカウンター", "光"])
+            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), f"{before:.2f}", f"{seconds:g}", "" if after is None else f"{after:.2f}",
+                        "OK" if ok else ""])
+    except OSError:
+        pass
+
+
 def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, max_seconds=60.0,
-           tolerance=TOLERANCE, stop_requested=lambda: False, base=None):
+           tolerance=TOLERANCE, stop_requested=lambda: False, base=None, approach_only=False, memory=None, log_path=""):
     """target[°] へ XR20 を寄せる。jog は read()（カウンター[°]。読めなければ None）・hold(sign, 秒)・tap(sign)・ok()（信号OKか）を持つ。
+    approach_only: 機械がまだ動いているあいだの先回り（光は見ない。目標の近くまで行ったら戻る）。
+    memory: 覚え書き（dict）。sign=ジョグの向き・ks=動く量の係数（直近5回）。うまくいった向きを次に最初に使う。
     戻り (寄せられたか, 最後の差[°], 秒)。寄せ切れなくても例外にはしない（呼ぶ側が手で合わせてもらう）。"""
     t0 = clock()
     if base is not None:                 # 0° で光が合った時のカウンターから、機械が動いた分だけずらす（2026-12-21 ゆうさん「40度カウンタ見て終わり、そこから光見て微調整」）
         target = float(base) + float(target)
     scanned = False
-    sign = 1                   # ジョグ＋が、カウンターを増やす向きか（-1 なら反対）
-    probed = False
+    mem = memory if memory is not None else {}
+    sign = -1 if mem.get("sign") == -1 else 1          # ジョグ＋が、カウンターを増やす向きか（-1 なら反対）
+    probed = mem.get("sign") in (1, -1)                # 覚えがあれば、確かめの2回押しは省く（違えば長押しのあとで反転する）
     flipped_target = False
-    k = K_START
+    ks = sorted(float(v) for v in (mem.get("ks") or [])[-5:] if v)
+    k = ks[len(ks) // 2] if ks else K_START
+    turned, limit, previous = 0.0, None, None
     last_err = None
     arrived_at = None
     still = 0                  # 長押ししたのにカウンターが動かなかった回数（読みが更新されていない時）
@@ -69,13 +95,26 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
         if now is None:
             sleep(0.3)
             continue
-        if jog.ok():                                         # 光が戻ったら、どこでもその場で止める（2026-12-21 ゆうさん「角度と光の量みてれば」）
-            return True, target - now, clock() - t0
         err = wrap(target - now)                             # カウンターは 360° を超えて数える → いちばん近い同じ向きへ
         last_err = err
-        if abs(err) <= tolerance:
+        if limit is None:
+            limit = abs(err) + OVER_TURN
+        if previous is not None:
+            turned += abs(wrap(now - previous))
+        previous = now
+        if turned > limit:
+            say(f"★XR20 を {turned:.0f}° 回しても合いません（最初の差より回しすぎ）。止めます。手でジョグを合わせてください")
+            return False, err, clock() - t0
+        if approach_only:
+            if abs(err) <= FINE_BAND:
+                return False, err, clock() - t0
+        elif jog.ok():                                       # 光が戻ったら、どこでもその場で止める（2026-12-21 ゆうさん「角度と光の量みてれば」）
+            sleep(OK_HOLD)                                   # ただし通り過ぎる一瞬の光では終わらない（1秒続けて合っていること）
             if jog.ok():
-                return True, err, clock() - t0
+                again = jog.read()
+                mem["sign"] = sign
+                return True, wrap(target - (now if again is None else again)), clock() - t0
+        if abs(err) <= tolerance:
             arrived_at = arrived_at if arrived_at is not None else clock()
             if not scanned and clock() - arrived_at >= 1.0:   # 光を見ながら目標のまわりを少しずつ探す
                 scanned = True
@@ -95,6 +134,7 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
                 flipped_target = True                       # 着いたのに信号が戻らない: カウンターが機械と逆向きかもしれない
                 target = (2 * float(base) - target) if base is not None else -target
                 arrived_at, scanned = None, False
+                limit = turned + abs(wrap(target - now)) + OVER_TURN      # 狙いが変わったので、回してよい量も数え直す
                 say("カウンターが目標に着いても信号が戻りません。カウンターが逆向きかもしれないので、目標の符号を反転します")
             sleep(0.4)
             continue
@@ -121,6 +161,8 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
                 jog.hold(direction, hold)
             sleep(0.8)                                       # 惰性が止まってからカウンターを読む
             after = jog.read()
+            if hold > 0:
+                _log_hold(log_path, now, hold, after, jog.ok())
             if hold > 0 and after is not None and abs(wrap(after - now)) < 0.2:
                 still += 1
                 if still >= 3:                               # 回しても読みが変わらない: 読みが古いか、動いていない。回し続けて何周もしない
@@ -130,6 +172,7 @@ def follow(jog, target, *, say=lambda t: None, sleep=time.sleep, clock=time.mono
                 still = 0
             if hold > 0 and after is not None and abs(after - now) > 1.0:
                 k = 0.5 * k + 0.5 * (abs(after - now) / (hold * hold))     # 実測で k を直す
+                mem["ks"] = (list(mem.get("ks") or []) + [round(abs(after - now) / (hold * hold), 3)])[-5:]
                 moved = after - now
                 if (moved > 0) != (err > 0) and abs(wrap(target - after)) > abs(wrap(target - now)) + 0.5:
                     sign = -sign                             # 長押しのあと目標から遠ざかった: 向きを反転（2026-12-21 18号機で 40° を通り過ぎて回り続けた）

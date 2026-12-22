@@ -11,7 +11,7 @@ from unittest import mock
 from PySide6 import QtWidgets
 
 from nd287_app import carto_app, carto_dialog as D, carto_flow as F, carto_reset, carto_run as R, experiment_ops, xr_jog
-from nd287_app import carto_read, carto_nc
+from nd287_app import carto_m00, carto_read, carto_nc
 
 
 class Err(Exception):
@@ -204,7 +204,7 @@ class FakeCap:
 def patch_time(clk):
     """時間を偽物にする。関数の引数の既定値（sleep=time.sleep など）も差し替える。戻り: 元に戻す関数。"""
     fake = types.SimpleNamespace(monotonic=clk.monotonic, sleep=clk.sleep, strftime=_time.strftime, time=_time.time)
-    mods = [D, F, R, carto_reset, experiment_ops, xr_jog]
+    mods = [D, F, R, carto_reset, experiment_ops, xr_jog, carto_m00]
     undo = []
     for m in mods:
         if hasattr(m, "time"):

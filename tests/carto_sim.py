@@ -24,12 +24,16 @@ class SimMachine:
         self.override, self.sbk = 100, False
         self.programs, self.selected = {}, 1
         self.t0, self.steps, self.starts, self.calls = None, [], 0, []
+        self.chunks, self.pending, self.resumes = [], [], 0      # M00 で区切った実行済みの塊（始めた時刻, 手順）・まだ実行していない塊・再開の数
+        self.resume_mode = "ok"          # M00 からの起動: "ok"／"no"（受けない）／"burst"（続けて書いた時だけ）／"one_line"（受けて1行で止まる）
+        self.press_after = None          # 人が M00 で止まってから何秒で起動ボタンを押すか
+        self.stopped_at, self.blk_base, self.st_writes, self.from_middle, self.resets = None, 0, 0, 0, 0
 
     def _compile(self, data):
         out, pos, last, rel = [], self.pos, 1, False
         for line in data.decode("ascii").splitlines():
             rel = True if "G91" in line else False if "G90" in line else rel
-            m = re.match(r"G0[01]" + self.axis + r"(-?[\d.]+)", line)
+            m = re.search(r"G0[01]" + self.axis + r"(-?[\d.]+)", line)
             if m:
                 new = pos + float(m.group(1)) if rel else float(m.group(1))
                 last = 1 if new >= pos else -1
@@ -37,7 +41,26 @@ class SimMachine:
                 pos = new
             elif line.startswith("G04X"):
                 out.append((float(line[4:]), "ドウェル", pos, pos, last))
+            elif line == "M00":
+                out.append(None)                              # ここで止まる（再開の起動を待つ）
         return out
+
+    def _split(self, steps):
+        parts, cur = [], []
+        for st in steps:
+            if st is None:
+                parts.append(cur)
+                cur = []
+            else:
+                cur.append(st)
+        parts.append(cur)
+        return parts
+
+    def _next_chunk(self):
+        self.steps, self.t0 = self.pending.pop(0), self.clk.t
+        self.chunks.append((self.clk.t, self.steps))
+        self.resumes += 1
+        self.clk.sleep(0.5)
 
     def now(self):
         """(ブロックの番号, 動作, 位置, 向き, 停止の長さ)。止まっていれば None。"""
@@ -48,20 +71,25 @@ class SimMachine:
             if left < sec:
                 return n, motion, a + (b - a) * left / sec, sign, sec
             left -= sec
-        self.pos, self.t0 = self.steps[-1][3], None
+        if self.steps:
+            self.pos = self.steps[-1][3]
+        self.blk_base += len(self.steps) + 1
+        self.stopped_at, self.t0 = self.clk.t - left, None
         return None
 
     def stops_since(self, t, length):
         """時刻 t から今までに終わった、長さ length の停止の数（CARTO が取る点）。"""
-        if self.t0 is None and not self.steps:
+        if self.t0 is None and not self.chunks:
             return 0
-        acc, n = self.start_time, 0
-        for sec, motion, *_ in self.steps:
-            acc += sec
-            if acc > self.clk.t:
-                break
-            if acc > t and motion == "ドウェル" and abs(sec - length) < 1e-6:
-                n += 1
+        n = 0
+        for start, steps in self.chunks:
+            acc = start
+            for sec, motion, *_ in steps:
+                acc += sec
+                if acc > self.clk.t:
+                    break
+                if acc > t and motion == "ドウェル" and any(abs(sec - x) < 1e-6 for x in (length if isinstance(length, tuple) else (length,))):
+                    n += 1
         return n
 
     def angle(self):
@@ -74,10 +102,23 @@ class SimMachine:
         self.calls.append(cmd)
         if cmd == "status":
             got = self.now()
+            if got is None and self.pending and self.press_after is not None and self.clk.t - self.stopped_at >= self.press_after:
+                self._next_chunk()                             # 人が起動ボタンを押した
+                got = self.now()
             run = got is not None
+            if not run and self.pending:                       # M00 で止まっている
+                return {"values": {"run": 1, "motion": 0, "emergency": 0, "alarm": 0, "aut": 1},
+                        "text": {"run": "停止", "motion": "なし", "alarm": "なし", "emergency": "なし"}, "blk": self.blk_base}
             return {"values": {"run": 3 if run else 0, "motion": 0 if not run else 2 if got[1] == "ドウェル" else 1, "emergency": 0, "alarm": 0, "aut": 1},
                     "text": {"run": "運転中" if run else "リセット", "motion": got[1] if run else "なし", "alarm": "なし", "emergency": "なし"},
-                    "blk": got[0] if run else 0}
+                    "blk": self.blk_base + got[0] if run else self.blk_base}
+        if cmd == "reset":
+            got = self.now()
+            if got is not None:
+                self.pos = got[2]
+            self.t0, self.pending = None, []
+            self.resets += 1
+            return {"reset_done": True, "before": {"run": 1, "motion": 0}, "after": {"run": 0, "motion": 0}}
         if cmd == "run_flags":
             return {"sbk": self.sbk, "dry": False, "mlk": False, "skip": False}
         if cmd == "pmc_read":
@@ -92,10 +133,35 @@ class SimMachine:
             return {"selected": True, "before": {"main": 1}, "after": {"main": self.selected}}
         if cmd == "prog_number":
             return {"main": self.selected, "running": self.selected}
-        if cmd == "cycle_start":                              # 本物のヘルパーと同じく、送り 0%・シングルブロックは断る
+        if cmd == "cycle_start":                              # 本物のヘルパーと同じ条件で断る
             if self.override == 0 or self.sbk:
                 raise Refused("起動しません: 送りオーバーライドが0%、またはシングルブロック")
-            self.steps, self.t0 = self._compile(self.programs[self.selected]), self.clk.t
+            running = self.now() is not None
+            stopped = not running and bool(self.pending)
+            if args.get("resume_program") is not None:
+                if not stopped:
+                    raise Refused("起動しません: 機械が M00 の止まりではありません")
+                if int(args["resume_program"]) != self.selected:
+                    raise Refused("起動しません: 番号が違います")
+                self.st_writes += 1
+                mode = self.resume_mode
+                if mode == "no" or mode == "burst" and not args.get("burst"):
+                    self.clk.sleep(5.0)
+                    return {"address": "G7.2", "seen_on": True, "started": False, "blk_moved": False, "diag": {}}
+                if mode == "one_line":
+                    self.blk_base += 1
+                    self.clk.sleep(5.0)
+                    return {"address": "G7.2", "seen_on": True, "started": False, "blk_moved": True, "diag": {}}
+                self._next_chunk()
+                return {"address": "G7.2", "seen_on": True, "started": True, "blk_moved": True, "diag": {}}
+            if running or stopped:
+                if args.get("require_reset"):
+                    raise Refused("起動しません: 機械がリセット状態ではありません")
+                self.from_middle += 1                          # 本物なら、止まったプログラムが途中から動く（あってはならない）
+                raise Refused("偽の機械: 止まったままの機械を起動した")
+            first, *self.pending = self._split(self._compile(self.programs[self.selected]))
+            self.steps, self.t0 = first, self.clk.t
+            self.chunks = [(self.clk.t, self.steps)]
             self.start_time = self.clk.t
             self.starts += 1
             self.clk.sleep(0.5)
@@ -109,6 +175,7 @@ FIELDS = ("最初のターゲット", "最後のターゲット", "間隔", "実
 class SimCarto:
     """部品は (auto_id, 名前)。欄は縦の位置で見分ける（type_at の y）。"""
 
+    miss = None
     feed_notice = False              # 再現性の途中で「プログラムされた送り速度の変更」（OK 無し）を出すか
 
     def __init__(self, machine, leftover=False):
@@ -139,7 +206,8 @@ class SimCarto:
     def _tick(self):
         if self.running and not self.waiting:
             need = 2 * self._points() * int(self.fields["実行回数"])
-            got = self.m.stops_since(self.t_start, 5.0)
+            need += 1 if self.miss == len(self.runs) else 0          # この回の測定は点が1つ欠ける
+            got = self.m.stops_since(self.t_start, (4.0, 6.0))
             self.state = "オーバーランを待っています" if not got else f"データを取得しています {got}/{need}"
             if got >= need:
                 self.running, self.unsaved, self.state = False, True, "テストを完了しました"

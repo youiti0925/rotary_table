@@ -1313,14 +1313,30 @@ class TestCycleStartResume(unittest.TestCase):
     def _lib(self, run, motion=0, name="O7920"):
         lib, hp, runner = connected({"status": {"aut": 1, "run": run, "motion": motion}, "exeprg_name": name})
         lib.m.pmc[("G", 12)] = 155
+        lib.m.pmc[("G", 8)] = 0x20                      # *SP=1（ふだんの状態）
         return lib, runner
 
     def test_allows_stop_with_matching_program(self):
+        lib, runner = self._lib(1)
+        r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
+        self.assertTrue(r.get("ok"), r)
+        self.assertTrue(lib.writes_pmc)
+
+    def test_refuses_to_resume_from_reset_hold_or_stop_signals(self):
+        for run, g8, f0 in ((0, 0x20, 0), (2, 0x20, 0), (1, 0x00, 0), (1, 0xA0, 0), (1, 0x20, 0x10)):
+            lib, runner = self._lib(run)
+            lib.m.pmc[("G", 8)] = g8
+            lib.m.pmc[("F", 0)] = f0
+            r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
+            self.assertEqual(r["error"]["kind"], "not_ready", (run, g8, f0))
+            self.assertEqual(lib.writes_pmc, [])
+
+    def test_require_reset_refuses_a_stopped_machine(self):
         for run in (1, 2):
             lib, runner = self._lib(run)
-            r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
-            self.assertTrue(r.get("ok"), r)
-            self.assertTrue(lib.writes_pmc)
+            r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, require_reset=True)
+            self.assertEqual(r["error"]["kind"], "not_ready")
+            self.assertEqual(lib.writes_pmc, [])
 
     def test_refuses_other_program(self):
         lib, runner = self._lib(1, name="O1234")

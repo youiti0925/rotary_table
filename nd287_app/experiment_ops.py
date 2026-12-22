@@ -75,18 +75,20 @@ def flags_text(flags):
 def start_with_retry(client, expect_program=None, say=lambda t: None, sleep=time.sleep):
     """起動して、始まらなければ（ラダーが ST を打ち消す機械・リセット直後）数秒待って ST を書き続ける形で1回だけ入れ直す。
     戻り (ok, 一言)。それでも始まらなければ、呼ぶ側が人に起動ボタンを頼む。実機未確認。"""
-    ok, msg = cycle_start(client, expect_program=expect_program)
+    ok, msg = cycle_start(client, expect_program=expect_program, require_reset=True)
     if ok or "運転は始まっていません" not in msg:
         return ok, msg
     say("起動が受け付けられませんでした。3秒待って、ST を続けて書く形でもう一度試します")
     sleep(3.0)
-    return cycle_start(client, expect_program=expect_program, burst=True)
+    return cycle_start(client, expect_program=expect_program, burst=True, require_reset=True)
 
 
-def cycle_start(client, resume_program=None, expect_program=None, burst=False):
+def cycle_start(client, resume_program=None, expect_program=None, burst=False, require_reset=False, result=None):
     """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。
     resume_program: M00 などの止まりからの続き。実行中のプログラムがこの番号のときだけ、止まり中でも起動を許す。"""
     args = {"confirm": CYCLE_START_CONFIRM}
+    if require_reset:
+        args["require_reset"] = True             # リセット状態のときだけ起動する（止まったままのプログラムを途中から動かさない）
     if expect_program is not None:
         args["expect_program"] = int(expect_program)
     if burst:
@@ -101,6 +103,8 @@ def cycle_start(client, resume_program=None, expect_program=None, burst=False):
         if e.kind == "not_ready":
             return False, e.message
         raise
+    if result is not None:
+        result.update(r)
     msg = f"{r.get('address')} を立てて戻しました"
     if not r.get("seen_on"):
         msg += "。※立てた信号が読み戻せません（ラダーが上書きしている可能性）"

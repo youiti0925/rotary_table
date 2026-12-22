@@ -1272,7 +1272,9 @@ class Helper:
             why.append("非常停止中です")
         if v["alarm"] == 1:
             why.append("アラームが出ています")
-        resume = a.get("resume_program")                # M00 などの一時停止から続きを始めるとき、実行中のはずのプログラム番号
+        resume = a.get("resume_program")                # M00 の止まりから続きを始めるとき、実行中のはずのプログラム番号
+        if a.get("require_reset") and resume is None and v["run"] != 0:
+            why.append("機械がリセット状態ではありません（止まったままのプログラムが途中から動きます）")
         if resume is not None:
             try:
                 resume = int(resume)
@@ -1280,7 +1282,25 @@ class Helper:
                 raise FocasError("bad_args", message="続きから始めるプログラム番号が正しくありません")
             if v["run"] in (3, 4) or v["motion"] != 0:
                 why.append("機械が動いています")
-            elif v["run"] in (1, 2):                    # M00 の止まり（STOP）・送り停止（HOLD）。続きから始めてよい（条件はプログラム番号が合うこと）
+            elif v["run"] == 0:                         # リセット状態で起動すると、続きでなく頭から走る
+                why.append("機械はリセット状態です（起動すると頭から走ります）")
+            elif v["run"] == 2:                         # 送り停止は人が止めたもの。アプリは解かない
+                why.append("送り停止中です（人が止めたものはアプリが再開しません）")
+            else:                                       # M00 の止まり（STOP）。条件はプログラム番号が合うこと
+                try:
+                    f0 = self._pmc_read_f_byte(0)
+                    g8 = self._pmc_read_byte(8)
+                except FocasError:
+                    f0 = g8 = None
+                if f0 is None:
+                    why.append("送り停止の信号（F0・G8）が読めません")
+                else:
+                    if f0 & 0x10:
+                        why.append("送り停止中です（F0.4 SPL）")
+                    if not g8 & 0x20:
+                        why.append("送り停止の信号が入っています（G8.5 *SP が0）")
+                    if g8 & 0x80:
+                        why.append("外部リセットの信号が入っています（G8.7 ERS）")
                 try:
                     cur = self.cmd_prog_number({}, emit).get("main")
                 except FocasError:
@@ -1308,6 +1328,7 @@ class Helper:
         if why:
             raise FocasError("not_ready", message="起動しません: " + "・".join(why))
         mask = 1 << bit
+        blk_before = self.cmd_status({}, emit).get("blk")
         before = self._pmc_read_byte(byte)
         if before & mask:
             raise FocasError("not_ready", message="起動の信号がもう入っています。起動しません")
@@ -1336,9 +1357,13 @@ class Helper:
                 raise FocasError("st_stuck", message="STを戻せませんでした。操作盤の送り停止かリセットで止めてください",
                                  detail=e.as_dict())
         started = False
+        blk_moved = False
         t0 = self.clock()
         while True:
-            st = self.cmd_status({}, emit)["values"]
+            got = self.cmd_status({}, emit)
+            st = got["values"]
+            if blk_before is not None and got.get("blk") is not None and got["blk"] != blk_before:
+                blk_moved = True                          # 信号は受け付けられた（すぐまた止まっても分かる）
             if st["run"] == 3 or st["motion"] == 1:
                 started = True
                 break
@@ -1353,7 +1378,7 @@ class Helper:
         diag["f_after"] = self._diag_range("F", 0, 1)           # F0.5=STL（起動中ランプ）・F0.7=OP（自動運転中）
         diag["flags"] = flags
         diag["burst_writes"] = burst_n
-        return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started,
+        return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started, "blk_moved": blk_moved,
                 "status": st, "diag": diag}
 
     def _run_flags(self):

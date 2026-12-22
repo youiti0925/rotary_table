@@ -8,7 +8,7 @@ import sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
-r = subprocess.run([sys.executable, "-m", "unittest", "tests.test_carto_whole", "tests.test_carto_scenarios", "tests.test_carto_window", "tests.test_carto_stuck_watchdog", "tests.test_single_instance", "tests.test_rotary_full_day", "tests.test_carto_launch_retry", "tests.test_carto_unit_shown", "tests.test_carto_from_easy.TestCartoFromEasy.test_conditions_reach_the_window", "-v"], cwd=root, env=env, capture_output=True, text=True)
+r = subprocess.run([sys.executable, "-m", "unittest", "tests.test_carto_whole", "tests.test_carto_scenarios", "tests.test_carto_window", "tests.test_carto_stuck_watchdog", "tests.test_single_instance", "tests.test_rotary_full_day", "tests.test_carto_launch_retry", "tests.test_carto_unit_shown", "tests.test_carto_from_easy.TestCartoFromEasy.test_conditions_reach_the_window", "tests.test_carto_m00_switch", "-v"], cwd=root, env=env, capture_output=True, text=True)
 tail = (r.stderr or "").strip().splitlines()
 ran = next((l for l in tail if l.startswith("Ran ")), "")
 ok = r.returncode == 0

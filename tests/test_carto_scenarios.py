@@ -201,9 +201,9 @@ class T5T6Jog(Scenario):
             p.stop()
         return d, w
 
-    def test_5_before_fix_stale_counter_keeps_turning_or_stops_without_finishing(self):
+    def test_5_stale_counter_never_turns_a_full_circle(self):
+        # 読みが古くても、長押しは光が戻った所で離れる。先回りの分で届くことがあるので、ここでは「回り過ぎない」だけを見る
         d, w = self.go(stale=True)
-        self.assertFalse(self.complete(d, w))
         self.assertLess(abs(w.counter - w.base0), 360.0)       # 一周はしない（止まる）
 
     def test_5_after_fix_follows_the_live_counter_and_finishes(self):

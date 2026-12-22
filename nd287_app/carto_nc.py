@@ -1,7 +1,7 @@
 """CARTO の通し測定で機械を動かすプログラム（サブプロなし・1本・差し分指令）。
 
 2026-12-16 に 27号機で通した形そのまま。
-- 測る所: ドウェル 5 秒（CARTO の安定時間 1 秒 + 4 秒。利用者「＋4秒では失敗なし」）
+- 測る所: ドウェル 4 秒、30° 以上動いたあとは 6 秒（2026-12-22 利用者。それまでは 5 秒）
 - 行き過ぎ: CARTO のオーバーランと同じ量を行き過ぎて 1 秒待ち、戻って測る
 - 測定と測定の間: 長いドウェル（アプリがこれを読んで CARTO を次の条件に替える）
 """
@@ -11,7 +11,10 @@ import re
 
 from . import fanuc
 
-DWELL = 5.0
+DWELL = 4.0                   # 測定点の停止[秒]（2026-12-22 ゆうさん「取得0.5秒でドゥエル4秒」。以前は回転 5.0・傾斜 3.5）
+BIG_MOVE_DWELL = 6.0          # 前の点から BIG_MOVE_DEG 以上動いたあとの停止[秒]（再現性の 90° 移動など。ゆうさん「失敗率下がる」）
+BIG_MOVE_DEG = 30.0
+DWELL_RANGE = (2.2, 8.0)      # 上限: 見張りは 10 秒以上の停止を「切り替え」と読む（carto_flow.LONG_STOP）
 OVERRUN_DWELL = 1.0
 SWITCH_DWELL = 150.0          # 切り替えは停止の検出10秒＋保存＋条件→開始待ち60〜66秒（実測）。120では余裕が少ない
 # 傾斜（2026-12-18 利用者「普通にゼロ度で振ってからゼロ点確認してから-120度いって-110度」）
@@ -25,18 +28,25 @@ def _num(v):
     return text
 
 
-def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, home=None):
+def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, home=None, switch_mode="dwell",
+          dwell_s=DWELL, big_dwell_s=BIG_MOVE_DWELL, big_deg=BIG_MOVE_DEG):
     """sections（carto_run.Conditions の並び）→ (プログラムの行, 測る回数)。
 
     home（傾斜）: 各測定の最初の角度へ機械座標（G53）で動いてから測り、最後に home へ戻る。
     今どこにいても同じ所へ行く（差し分だけだと、始める位置が違うと行き過ぎる）。
     傾斜は全部 G01（TILT_FEED）で、先頭に「0° で振る → M00（ゼロ点確認）→ 手前 → 開始角 → M00」が付く。
     CARTO の測定は 2 つめの M00 で止まっているあいだに始める（始めた後に大きく動くとレーザーが切れる）。
+
+    switch_mode（段と段のあいだ。2026-12-22 ゆうさん「二つパターン」）:
+      "dwell"（既定）= 固定の待ち G04X<switch_dwell>。アプリは CARTO の準備を、この待ちの中に終わらせる。
+      "m00" = M00 で止める。アプリが CARTO の準備を終えてから起動信号で再開する（待ちが要らず、準備が間に合わない失敗も無い）。
+              M00 のあと起動信号で再開するかは実機未確認（18号機 12-21 は再開しなかったと記録があるが、原因は確定していない）。
     """
     lines = ["%", f"O{number}({comment})", "G91"]
     shots = 0
 
     tilt = home is not None
+    use_m00 = switch_mode == "m00"                 # 画面の数字を読む段も、段と段のあいだは同じ（読み方は段の中の話）
     feed = f"F{_num(TILT_FEED)}" if tilt else ""
 
     def move(v):
@@ -55,13 +65,13 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
         move(-sign * over)
         dwell(OVERRUN_DWELL)
         move(sign * over)
-        dwell(READ_DWELL if c.read else DWELL)
+        dwell(READ_DWELL if c.read else dwell_s)
         shots += 1
 
     def step(v):
         nonlocal shots
         move(v)
-        dwell(READ_DWELL if c.read else DWELL)
+        dwell(READ_DWELL if c.read else big_dwell_s if abs(v) >= big_deg else dwell_s)   # 大きく動いたあとは長く止まる
         shots += 1
 
     if tilt:
@@ -77,7 +87,10 @@ def build(sections, *, number, axis="A", comment="CARTO MEASURE", switch_dwell=S
         lines.append("M00")                          # ここで CARTO の測定を始める
     for i, c in enumerate(sections):
         if i:
-            dwell(switch_dwell)
+            if use_m00:
+                lines.append("M00")
+            else:
+                dwell(switch_dwell)
         if tilt:
             to(c.first)
             dwell(OVERRUN_DWELL)
@@ -128,13 +141,24 @@ def measure_feed_value(value):
     return _clamped(value, CARTO_MEASURE_FEED, CARTO_MEASURE_FEED_RANGE)
 
 
+def dwell_value(value, default=DWELL):
+    return _clamped(value, default, DWELL_RANGE)
+
+
 def settle_value(value):
     return _clamped(value, CARTO_SETTLE, CARTO_SETTLE_RANGE)
 
 
 CARTO_MARGIN_RANGE = (1.5, 5.0)
 MIN_POINT_DWELL = 2.2          # 見張り（carto_flow.POINT_DWELL = 1.5）が、読みの遅れ0.3秒を引いても測定点と数えられる下限
+SWITCH_MODES = ("dwell", "m00")
 SWITCH_DWELL_RANGE = (60.0, 300.0)
+
+
+def switch_mode_value(value):
+    """設定の値 → "dwell"（固定の待ち）か "m00"。読めなければ "dwell"。"""
+    return value if value in SWITCH_MODES else "dwell"
+
 
 
 def margin_value(value):
@@ -157,27 +181,33 @@ CARTO_OVERRUN_DWELL = 0.5     # 行き過ぎて切り返すときの停止（見
 
 
 def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dwell=SWITCH_DWELL, start_at=None,
-               return_to=None, measure_feed=CARTO_MEASURE_FEED, settle=CARTO_SETTLE, margin=None):
+               return_to=None, measure_feed=CARTO_MEASURE_FEED, settle=CARTO_SETTLE, margin=None,
+               dwell_s=None, big_dwell_s=None, big_deg=BIG_MOVE_DEG, switch_mode="dwell"):
     """傾斜: CARTO の見本と同じ形（2026-12-18）。(行, 測る回数)。
 
     開始角へ G90 でゆっくり行って M00 → 人はそこで XR20 が見える状態にし、CARTO の測定を始めてから起動。
     前の測定の終了位置（最初の区切りは start_at）が次の開始角と同じなら、移動は入れない（2026-12-18 利用者）。
     0° の振り・手前からの入り・早送り・最後の戻りは無い。
+    dwell_s: 測定点の停止[秒]（無ければ 安定時間＋余裕）。big_dwell_s: 前の点から big_deg[°] 以上動いたあとの停止（無ければ同じ）。
+    switch_mode="m00": 区切りと区切りのあいだも M00 で止める（準備ができたらアプリが再開する）。
     """
     feed = f"F{_num(CARTO_FEED)}"                 # 測定の外の移動
     measure_feed = f"F{_num(measure_feed_value(measure_feed))}"
     lines = ["%", f"O{number}({comment})"]
     shots = 0
-    at_point = point_dwell(settle, margin)
+    at_point = point_dwell(settle, margin) if dwell_s is None else dwell_s
+    at_big = at_point if big_dwell_s is None else big_dwell_s
 
-    def move(v, sec):
+    def move(v, sec, point=True):
         nonlocal shots
+        if point and abs(v) >= big_deg:
+            sec = at_big                         # 大きく動いたあとは長く止まる（2026-12-22 ゆうさん「失敗率下がる」）
         f = feed if abs(v) > BIG_MOVE else measure_feed       # 大きな移動は遅くする（再現の 42.5° の頭で光線遮断が出た。2026-12-21 RT-283,F）
         lines.extend([f"G01{axis}{_num(v)}{f}", f"G04X{_num(sec)}"])
-        shots += sec == at_point
+        shots += point
 
     def approach(c, sign):
-        move(-sign * c.overrun, CARTO_OVERRUN_DWELL)
+        move(-sign * c.overrun, CARTO_OVERRUN_DWELL, point=False)
         move(sign * c.overrun, at_point)
 
     pos = start_at
@@ -185,7 +215,7 @@ def build_tilt(sections, *, number, axis="B", comment="CARTO MEASURE", switch_dw
         there = pos is not None and abs(pos - c.first) < 1e-6
         lines.append("G94" if there else f"G90G94G01{axis}{_num(c.first)}{feed}")
         pos = c.first if c.sequence != "pendulum" else c.last      # この区切りが終わる位置
-        lines.append(f"G04X{_num(switch_dwell)}" if i else "M00")
+        lines.append(f"G04X{_num(switch_dwell)}" if i and switch_mode != "m00" else "M00")
         lines.append("G91")
         if c.sequence == "pendulum":                 # その位置で連続
             for t in range(c.targets):
@@ -218,7 +248,7 @@ READ_OVERRUN = 1.0            # テストを走らせないので XR20 は追わ
 
 def split_at_start_m00(lines, number2, comment="CARTO MEASURE 2"):
     """傾斜のプログラム（build_tilt。M00 は最初の区切りの前の1つだけ）をその M00 で2本に分ける（2026-12-21 18号機）。
-    18号機は M00 で止まると *SP（送り停止）が 0 になり、FOCAS の ST を入れても再開しなかった。リセットの状態からの ST は通った
+    18号機 12-21 は FOCAS の ST で M00 から再開しなかった（原因は未確定。*SP=0 と書いていたが値の記録は無い。2026-12-22 訂正）。リセットの状態からの ST は通った
     ので、前半は M30 で終わらせ、後半を別番号にして、CARTO の準備のあとにアプリが呼び出して起動する。*SP などは書かない。
     後半は開始角にいる前提（前半が開始角で終わる）で、G94 のあと元の G91 から続ける。戻り (前半, 後半)。M00 が無ければ ValueError。"""
     idx = [i for i, ln in enumerate(lines) if ln == "M00"]
@@ -255,7 +285,7 @@ def split_for_alignment(lines, number, comment="CARTO MEASURE"):
 def single_program(lines, hold):
     """傾斜のプログラム（build_tilt）を、1本のまま使う形に直す（2026-12-21 ゆうさん「プログラム一つにして」）。
     開始角へゆっくり行く → hold 秒そこで止まる（その間に XR20 をジョグで光に合わせ、CARTO の準備をする）→ 測定。
-    M00 は使わない（18号機は M00 の止まりを ST で再開できなかった）。M00 より後ろは1行も変えない。機械は 0° にいてレーザーが合っている前提。"""
+    パターンAでは M00 は使わない（18号機で ST の再開が通らなかった記録がある。原因は未確定）。M00 より後ろは1行も変えない。機械は 0° にいてレーザーが合っている前提。"""
     idx = [i for i, ln in enumerate(lines) if ln == "M00"]
     if not idx or idx[0] < 1:
         raise ValueError("測定を始める M00 がありません")
@@ -294,6 +324,29 @@ def seconds(lines):
             speed = float(m.group(3)) / 60.0 if m.group(1) == "1" and m.group(3) else RAPID_GUESS
             total += 0.1 + abs(float(m.group(2))) / speed
     return total
+
+
+def m00_positions(lines, start=0.0):
+    """プログラムの M00 ごとの「止まるはずの角度」。再開の起動を入れる前に、機械の位置と合わせる。start: 始める角度（差で動く行の基準）。"""
+    pos, rel, out = float(start), False, []
+    for ln in lines:
+        if ln == "M00":
+            out.append(round(pos, 4))
+            continue
+        if "G91" in ln:
+            rel = True
+        elif "G90" in ln:
+            rel = False
+        m = re.search(r"G0[01][A-Z](-?[0-9.]+)", ln)
+        if m:
+            v = float(m.group(1))
+            pos = pos + v if rel and "G53" not in ln else v
+    return out
+
+
+def m00_test_lines(number):
+    """M00 から再開できるかを確かめる短いプログラム。軸の指令が1行も無い（どの角度にいてもよい）。"""
+    return ["%", f"O{int(number)}(M00 RESUME TEST)", "G04X2.", "M00", "G04X2.", "M00", "G04X2.", "M30", "%"]
 
 
 def nc_bytes(lines):

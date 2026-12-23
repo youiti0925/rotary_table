@@ -140,6 +140,7 @@ DEFAULTS = dict(
     # マスタは共有が正（起動時と1分ごとに写す）。このPCで直したものは、つながったときに送る。新しい版があれば下に「入れ直す」
     shared_enabled=True,
     shared_root=r"\\svn03\文書共有\工機部内\作業\生産\4344清水\分割測定管理",
+    param_write_detach_axes="",       # param_write_estop=detached_only のとき、取り外しでなければ書けない軸の文字（例 "X"。複数はカンマ）
     param_write_estop="estop_only",   # パラメータを書くときの非常停止: estop_only（既定。社内の手順）/ released_only / either
     # モーター→容量 対応表（例外の上書き用）。通常は容量をモーター型式の番手から標準組合せで
     # 自動判定する（αiS2/4→20A, 8/12→40A, 22/30→80A, 40/50→160A）。標準と違うアンプを

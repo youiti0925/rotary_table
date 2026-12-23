@@ -37,8 +37,62 @@ PWE_ALARM = "SW0100"
 #   released_only … 非常停止を解除しているときだけ書ける（以前の動き）
 #   either        … どちらでも書ける（動いていなければ）
 # 測定プログラムを送るときは、この設定に関係なく「非常停止は解除」のまま（for_params=False）。
-ESTOP_MODES = ("estop_only", "released_only", "either")
+#   detached_only … 非常停止の有無は問わず、書く軸が「取り外し」（PMC の G0124 と F0110 の両方）のときだけ書ける
+#                   （2026-12-23 ゆうさん「非常停止は押さない」。選んだときだけ。**資料で安全と言えていない**。書く軸は set_detach_axes）
+ESTOP_MODES = ("estop_only", "released_only", "either", "detached_only")
 _ESTOP_MODE = "estop_only"
+_DETACH_AXES = []          # detached_only のとき、取り外しになっていなければならない軸の文字（例 ["X"]）
+
+
+def set_detach_axes(axes):
+    global _DETACH_AXES
+    _DETACH_AXES = [str(a).strip().upper() for a in (axes or []) if str(a).strip()]
+    return list(_DETACH_AXES)
+
+
+def detach_axes():
+    return list(_DETACH_AXES)
+
+
+def read_detach(client, need=None):
+    """書く軸の取り外しを機械から読む（読むだけ）。戻り {"need","names","g124","f110","error"}。読めなければ error に理由。"""
+    need = [str(a).upper() for a in (need if need is not None else _DETACH_AXES)]
+    out = {"need": need, "names": None, "g124": None, "f110": None, "error": ""}
+    try:
+        names = client.call("identify").get("axis_names")
+        out["names"] = [str(n).upper() for n in names] if names else None
+        out["g124"] = int(client.call("pmc_read", {"area": "G", "start": 124, "end": 124})["bytes"][0])
+        out["f110"] = int(client.call("pmc_read", {"area": "F", "start": 110, "end": 110})["bytes"][0])
+    except Exception as e:
+        out["error"] = str(getattr(e, "message", e))
+    return out
+
+
+def detach_reasons(d):
+    """読んだ取り外しの状態 → 書けない理由の並び（空なら全部の軸が G0124・F0110 の両方で取り外し）。"""
+    d = d or {}
+    need = d.get("need") or []
+    if not need:
+        return ["取り外しを確かめる軸が決まっていません（どの軸を書くのか分からないので書きません）"]
+    if d.get("error") or d.get("g124") is None or d.get("f110") is None or not d.get("names"):
+        return ["軸の取り外しが機械から読めません" + (f"（{d['error']}）" if d.get("error") else "")
+                + "。読めないときは書きません"]
+    out = []
+    for a in need:
+        if a not in d["names"]:
+            out.append(f"{a}軸が機械の軸の名前にありません（機械の軸: {'・'.join(d['names'])}）")
+            continue
+        i = d["names"].index(a)
+        if i > 7:
+            out.append(f"{a}軸は9軸目以降で、取り外しの信号を読めません")
+            continue
+        g, f = bool(d["g124"] >> i & 1), bool(d["f110"] >> i & 1)
+        if g and f:
+            continue
+        out.append(f"{a}軸が取り外しになっていません（指令 G0124: {'入' if g else '切'}・完了 F0110: {'入' if f else '切'}）"
+                   + ("。片方だけなので、スイッチを動かした途中かもしれません。止まってからもう一度" if g != f else
+                      "。操作盤の「軸取り外し」のスイッチを取り外しの向きにしてください"))
+    return out
 
 
 def set_estop_mode(mode):
@@ -53,7 +107,7 @@ def estop_mode(for_params=True):
 
 
 def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, backup_info=None,
-                   cnc_id=None, for_params=True, pwe_by_alarm=True):
+                   cnc_id=None, for_params=True, pwe_by_alarm=True, detach=None):
     """いま機械に書けるか。戻り値 {"ok", "reasons", "pwe"}。理由は全部並べる。
 
     - 運転: run==0（リセット）かつ motion==0。非常停止: パラメータは既定で「非常停止がかかっているときだけ」（estop_mode）。
@@ -86,6 +140,8 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
                                f"（いまの非常停止の数 {v.get('emergency')}）")
         elif mode == "released_only" and v.get("emergency") != 0:
             reasons.append(f"非常停止です（機械の返事の数 {v.get('emergency')}）")
+        elif mode == "detached_only":
+            reasons += detach_reasons(detach)
     codes = [a.get("code") for a in (alarms or [])]
     others = [a for a in (alarms or []) if a.get("code") not in allowed_alarms]
     if others:
@@ -520,7 +576,8 @@ def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True):
     if not ident.get("supported"):
         reasons.append("この機種はまだ対応していません")
     w = writable_state(st, al, allowed_alarms=allowed, backup_info=backup_info,
-                       cnc_id=ident.get("cnc_id"), pwe_by_alarm=pwe_by_alarm)
+                       cnc_id=ident.get("cnc_id"), pwe_by_alarm=pwe_by_alarm,
+                       detach=read_detach(client) if estop_mode() == "detached_only" else None)
     reasons += [r for r in w["reasons"] if r not in reasons]
     return reasons, al
 

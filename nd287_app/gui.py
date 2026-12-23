@@ -23493,6 +23493,8 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     install_japanese_standard_buttons(app)
     apply_font(app, settings.get("ui_font_pt", DEFAULT_FONT_PT))
     apply_theme(app, settings.get("ui_theme", DEFAULT_THEME))
+    focas_ops.set_estop_mode(settings.get("param_write_estop", "estop_only"))      # 設定を効かせる（以前は読んでいなかった）
+    focas_ops.set_detach_axes(str(settings.get("param_write_detach_axes") or "").replace("、", ",").split(","))
     WP_rules = __import__("nd287_app.window_parts", fromlist=["x"]); WP_rules.install_rules(app)
     from . import shared_ui                  # 共有サーバーの最新マスタを、画面を作る前に写す（つながらなければ前の写しで動く）
     shared_rep = shared_ui.startup(settings, app)

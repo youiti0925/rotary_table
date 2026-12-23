@@ -72,11 +72,12 @@ def choose_axes(products, probe, machine_voltage=""):
         alt = list(cands)
         cands = [a for a in cands if a not in used]
         why = f"機械の容量が {eq} の軸" if eq else "製品の容量が分かりません"
-        if len(cands) > 1 and p.get("motor_id"):
+        if len(cands) > 1 and p.get("motor_id") and not p.get("temp"):
+            # 仮モーターの番号は、機械の 2020（前のモーターの番号が残っている）では軸を決めない（2026-12-23 23号機で別の軸を選んだ）
             m = [a for a in cands if motor_of(a) == str(p["motor_id"])]
             if m:
                 cands, why = m, why + "のうち、モーター番号が同じ軸"
-        if len(cands) > 1:
+        if len(cands) > 1 and not p.get("temp"):
             vals = p.get("values") or {}
             def hits(a):
                 ax = axes_info.get(AXES.index(a) + 1) or {}
@@ -84,6 +85,14 @@ def choose_axes(products, probe, machine_voltage=""):
                            if str(k) == "2020" and str(ax.get("motor_id")) == str(v))
             best = max(hits(a) for a in cands)
             cands = [a for a in cands if hits(a) == best]
+        if len(cands) > 1:                               # 取り外されていない軸を優先（読めているときだけ）
+            off = {str(a).upper() for a in ((probe or {}).get("detached") or [])}
+            att = [a for a in cands if a not in off]
+            if off and att and len(att) < len(cands):
+                why += "。操作盤で取り外されている軸（" + "・".join(a for a in cands if a in off) + "）は外しました"
+                cands = att
+        if len(cands) > 1:
+            why += f"。同じ容量の軸が{len(cands)}つ残ったので、若い番号の軸に仮に決めました"
         if cands:
             pick = cands[0] if len(cands) == 1 else cands[0]     # 残れば若い順に仮決め（［変える］で替えられる）
             used.add(pick)

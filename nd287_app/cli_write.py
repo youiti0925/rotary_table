@@ -199,7 +199,9 @@ def wait_ready(client, job, settings, emit, wait=0, sleep=time.sleep):
     while True:
         status, alarms = client.call("status"), client.call("alarms")["alarms"]
         w = focas_ops.writable_state(status, alarms, allowed_alarms=focas_ops.allowed_codes(settings),
-                                     backup_info=job["backup_info"], cnc_id=job["cnc_id"])
+                                     backup_info=job["backup_info"], cnc_id=job["cnc_id"],
+                                     detach=focas_ops.read_detach(client, items=job["items"])
+                                     if focas_ops.estop_mode() == "detached_only" else None)
         if w["ok"]:
             emit("確認", "書ける状態です（非常停止・リセット・アラームは SW0100 だけ・控えは完全）")
             return

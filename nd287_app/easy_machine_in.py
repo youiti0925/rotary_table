@@ -203,7 +203,8 @@ def read_machine(settings, client_factory, *, port_open=None, on_client=None):
         unit = focas_find.unit_for(reg, cnc_id) if cnc_id else ""
         probe = {"host": host, "port": port, "unit": unit, "unit_from": "registry" if unit else "", "unit_guess": [],
                  "cnc_type": str(ident.get("cnc_type") or "").strip(), "mt_type": str(ident.get("mt_type") or "").strip(),
-                 "cnc_id": cnc_id, "axis_names": list(names), "axes": axes}
+                 "cnc_id": cnc_id, "axis_names": list(names), "axes": axes,
+                 "detached": wizard_probe.read_detached(client, list(names))}
         return {"ok": True, "probe": probe, "status": status, "alarms": alarms, "ident": ident}
     except Exception as e:
         return {"ok": False, "error": f"機械を読めませんでした（{getattr(e, 'message', None) or e}）"}
@@ -331,7 +332,8 @@ def decide_rows(products, probe, ctl, motors=None):
     m = re.search(r"(\d+)\s*V", str(getattr(ctl, "voltage", "") or "").upper()) if ctl is not None else None
     voltage = f"{m.group(1)}V" if m else ""
     prods = [{"cap": p.get("cap") or "", "voltage": p.get("voltage") or "", "motor_id": p.get("motor_id") or "",
-              "values": p.get("values") or {}, "gear": p.get("gear") or ""} for p in products]
+              "values": p.get("values") or {}, "gear": p.get("gear") or "",
+              "temp": "_pid" in p} for p in products]
     chosen = machine_decide.choose_axes(prods, probe, voltage)
     rows = []
     for p, c in zip(products, chosen):
@@ -361,7 +363,7 @@ def decide_rows(products, probe, ctl, motors=None):
         else:
             taken = {r["axis"] for r in rows if r["axis"]}
             alt = [a for a in ri["alternatives"] if a not in taken and gear_ok(i, a)
-                   and (not ri["pid"] or _machine_motor(probe, a) == ri["pid"])]
+                   and (not ri["pid"] or ri.get("said_temp") or _machine_motor(probe, a) == ri["pid"])]
             if alt:
                 ri["axis"] = alt[0]
                 ri["why"] = (ri["why"] + "。" if ri["why"] else "") + f"ギヤ比（{gears[i][0]}/{gears[i][1]}）が同じ軸にしました"
@@ -377,7 +379,8 @@ def decide_rows(products, probe, ctl, motors=None):
     for p, r in zip(prods, rows):
         if r["axis"]:
             continue
-        same0 = [a for a in free0 if r["pid"] and _machine_motor(probe, a) == r["pid"]]
+        # 仮モーターの番号は機械の 2020（前のモーターのまま）と比べて軸を決めない（2026-12-23）
+        same0 = [a for a in free0 if r["pid"] and not r.get("said_temp") and _machine_motor(probe, a) == r["pid"]]
         r["alternatives"] = same0 + [a for a in free0 if a not in same0]
         same = [a for a in same0 if a in free]
         lead = (("仮モーターの容量が分かりません" if r.get("said_temp") else "製品の容量が分かりません（製品データにありません）")
@@ -680,7 +683,9 @@ def ready_reasons(client, job, settings, ignore_unit):
     st = client.call("status")
     al = client.call("alarms")["alarms"]
     w = focas_ops.writable_state(st, al, allowed_alarms=focas_ops.allowed_codes(settings, ignore_unit),
-                                 backup_info=job["backup_info"], cnc_id=ident.get("cnc_id"), pwe_by_alarm=False)
+                                 backup_info=job["backup_info"], cnc_id=ident.get("cnc_id"), pwe_by_alarm=False,
+                                 detach=focas_ops.read_detach(client, items=job.get("items"))
+                                 if focas_ops.estop_mode() == "detached_only" else None)
     return list(w["reasons"])
 
 

@@ -63,87 +63,128 @@ class T(unittest.TestCase):
         self.assertTrue(F.detach_reasons(d))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---- 書く流れ全体（run_write）を、取り外しの条件つきで最初から最後まで -------------------------------------
-from test_focas_ops_write import WriteBase, setUpModule as _su, tearDownModule as _td   # noqa: E402,F401
+import copy   # noqa: E402
+from nd287_app import focas_backup as B, param_build as P   # noqa: E402
+from nd287_app.settings import DEFAULTS   # noqa: E402
+from fake_client import DirectClient   # noqa: E402
+from test_focas_ops_write import ALL_KINDS, PWE, WriteBase   # noqa: E402
 
 
 class TestRunWriteDetached(WriteBase):
-    """20 番（偽物で読み書きできる番号）を2つの段に分けて書く。取り外しでなければ1件も書かず、電源入れ直しのあとも同じ。"""
+    """23号機のX軸と同じ形: 1段目 2020（265→255）と 2000#1=0 → PW0000 → 電源入れ直し → 控えの取り直し → 2段目 1821。
+    偽物の表に無い 2000・2020 は、行と型を足してから控えを取る（値の並びは仮。実機の控えではない）。"""
+
+    FIRST = {"2020": "255", "2000": "00000000"}
 
     def setUp(self):
-        super().setUp()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.settings = copy.deepcopy(DEFAULTS)
+        self.settings["focas_verified_kinds"]["31i"] = list(ALL_KINDS)
+        self.client = DirectClient({"alarms": [PWE], "write_alarms": {"2020": [[0, 1, 0, "POWER MUST BE OFF"]]}}).connect()
+        self.m = self.client.machine
+        t = self.m.param_dat.decode("latin-1")
+        key = next(l for l in t.split("\n") if l.startswith("N02165"))
+        add = ""
+        for no, ty, x, y in ((2000, 68, "00000010", "00000010"), (2020, 70, "265", "255")):
+            self.m.types[no] = ty
+            self.m.params[(no, "A1")], self.m.params[(no, "A2")] = x, y
+            add += f"N{no:05d}Q1A1P{x}A2P{y}\n"
+        self.m.param_dat = t.replace(key, add + key).encode("latin-1")
+        self.backup("控え")
+        self.log, self.job = self.tmp / "log.csv", self.tmp / F.JOB_NAME
         F.set_estop_mode("detached_only")
-        F.set_detach_axes(["X"])
-        self.m.status["emergency"] = 0               # 非常停止は押していない
+        F.set_detach_axes([])                              # 設定に書き忘れても、書く行の軸で確かめる
+        self.m.status["emergency"] = 0                     # 非常停止は押していない
 
     def tearDown(self):
         F.set_estop_mode("released_only")
         F.set_detach_axes([])
         super().tearDown()
 
-    def items(self, values):
-        from nd287_app import param_build as P
-        p = P.prepare(self.raw, values, axis=4, reference="", zero_params=(), zero_scope="all")
-        return F.plan_writes(self.raw, p, self.types, verified=["byte/none"])["items"], p
-
-    def go(self, items, p):
-        return self.run_write(items, newtext=p["newtext"])
-
-    def test_refuses_without_detach_and_writes_nothing(self):
-        items, p = self.items({"20": "4"})
-        for g, f in ((0, 0), (1, 0), (0, 1)):
-            self.m.pmc[("G", 124)], self.m.pmc[("F", 110)] = g, f
-            with self.assertRaises(F.WriteRefused) as cm:
-                self.go(items, p)
-            self.assertIn("取り外し", str(cm.exception))
-        self.assertEqual(self.wr_calls(), 0)
-        self.assertEqual(self.machine_value(20), "9")
-
-    def test_two_stages_with_power_cycle_and_readback(self):
-        self.m.pmc[("G", 124)] = self.m.pmc[("F", 110)] = 1                    # X 軸が取り外し
-        items, p = self.items({"20": "4"})
-        res = self.go(items, p)                                               # 1段目
-        self.assertEqual(res.state, "done", res.stop_reason)
-        self.assertEqual(self.machine_value(20), "4")
-        self.assertEqual(self.wr_calls(), 1)
-        # 電源入れ直し（偽物では接続し直すだけ）→ 取り外しは戻す → 2段目は取り外しでないと書かない
-        self.client = type(self.client)(lib=self.client.lib).connect()
-        from nd287_app import focas_backup as B
-        r = B.take_backup(self.client, self.tmp / "控え2", self.settings)          # 入れ直したあとは控えを取り直す（書く前の決まり）
-        self.assertTrue(r.complete)
+    def backup(self, name):
+        r = B.take_backup(self.client, self.tmp / name, self.settings)
+        self.assertTrue(r.complete, r.problems)
         self.folder, self.info = r.folder, r.info
         self.raw = (self.folder / "パラメータ.DAT").read_bytes().decode("cp932")
         self.types = F._backup_values(self.folder)[1]
-        self.m.pmc[("G", 124)] = self.m.pmc[("F", 110)] = 0
-        items2, p2 = self.items({"20": "5"})
-        with self.assertRaises(F.WriteRefused):
-            self.go(items2, p2)
-        self.assertEqual(self.machine_value(20), "4")
-        self.m.pmc[("G", 124)] = self.m.pmc[("F", 110)] = 1
-        res2 = self.go(items2, p2)
-        self.assertEqual(res2.state, "done", res2.stop_reason)
-        self.assertEqual(self.machine_value(20), "5")
+
+    def detach(self, g, f):
+        self.m.pmc[("G", 124)], self.m.pmc[("F", 110)] = g, f
+
+    def go(self, values, axis=1):
+        p = P.prepare(self.raw, values, axis=axis, reference="", zero_params=(), zero_scope="product")
+        w = F.plan_writes(self.raw, p, self.types, verified=ALL_KINDS)
+        self.assertEqual(w["blockers"], [])
+        self.assertEqual({i["label"] for i in w["items"]}, {f"A{axis}"})
+        return self.run_write(w["items"], newtext=p["newtext"], allow_own_power_alarms=True)
+
+    def refused(self, values, word, axis=1):
+        n = self.wr_calls()
+        with self.assertRaises(F.WriteRefused) as cm:
+            self.go(values, axis)
+        self.assertIn(word, str(cm.exception))
+        self.assertEqual(self.wr_calls(), n)               # 1件も書いていない
+
+    def test_refuses_without_detach_and_writes_nothing(self):
+        for g, f, word in ((0, 0, "取り外しになっていません"), (1, 0, "片方だけ"), (0, 1, "片方だけ")):
+            self.detach(g, f)
+            self.refused(self.FIRST, word)
+        self.assertEqual(self.machine_value(2020, "A1"), "265")
+
+    def test_the_axis_written_is_checked_not_only_the_setting(self):
+        F.set_detach_axes(["X"])
+        self.detach(1, 1)                                  # X だけ取り外し。書く先は Y
+        self.refused({"2020": "300"}, "Y軸が取り外しになっていません", axis=2)
+        self.assertEqual(self.machine_value(2020, "A2"), "255")
+
+    def test_unreadable_signal_writes_nothing(self):
+        self.detach(1, 1)
+        self.client.lib.sc["pmc_sizes"] = {"F": 100}       # F0110 が読めない機械
+        self.refused(self.FIRST, "読めません")
+
+    def test_two_stages_with_power_cycle_and_readback(self):
+        self.detach(1, 1)
+        r = self.go(self.FIRST)
+        self.assertEqual(r.state, "done", r.stop_reason)
+        self.assertTrue(r.power_cycle)                     # PW0000 → 電源を入れ直してください
+        self.assertEqual((self.machine_value(2020, "A1"), self.machine_value(2000, "A1")), ("255", "00000000"))
+        self.assertEqual(self.machine_value(2020, "A2"), "255")
+        # 注意: PW0000 が出ていても run_write は続けて書ける（2026-12-05 実機で決めた PARAM_WAIT_ALARMS）。
+        # 「入れ直してから2段目」の順番は、この関数ではなく呼ぶ側（画面の2段階）が守る。
+        # 電源入れ直し: つなぎ直し・PW0000 が消える
+        self.client = type(self.client)(lib=self.client.lib).connect()
+        self.m.alarms = [a for a in self.m.alarms if a[1] != 1]
+        self.assertEqual(self.machine_value(2020, "A1"), "255")
+        self.backup("控え2")
+        self.detach(0, 0)
+        self.refused({"1821": "4000"}, "取り外しになっていません")
+        self.detach(1, 1)
+        r = self.go({"1821": "4000"})
+        self.assertEqual(r.state, "done", r.stop_reason)
+        self.assertEqual(self.machine_value(1821, "A1"), "4000")
 
     def test_detach_lost_in_the_middle_stops_the_rest(self):
-        self.m.pmc[("G", 124)] = self.m.pmc[("F", 110)] = 1
-        items, p = self.items({"20": "4", "21": "1", "22": "1"})
+        self.detach(1, 1)
         orig = self.client.call
-        n = {"w": 0}
 
         def call(cmd, args=None, **kw):
             r = orig(cmd, args, **kw)
-            if cmd == "param_write":
-                n["w"] += 1
-                if n["w"] == 1:                                               # 1件書いたところで、スイッチが戻された
-                    self.m.pmc[("G", 124)] = self.m.pmc[("F", 110)] = 0
+            if cmd == "param_write":                       # 1件書いたところで、スイッチが戻された
+                self.detach(0, 0)
             return r
         self.client.call = call
-        res = self.go(items, p)
-        self.assertEqual(res.state, "stopped")
+        r = self.go(self.FIRST)
+        self.assertEqual(r.state, "stopped")
         self.assertEqual(self.wr_calls(), 1)
-        self.assertEqual([i["status"] for i in res.items][1:], ["refused", "pending"])      # 2件目は直前の確認で断られ、3件目は書かない
-        self.assertIn("取り外し", res.stop_reason or " ".join(i.get("note", "") for i in res.items))
+        self.assertEqual([i["status"] for i in r.items], ["ok", "refused"])
+
+    def test_default_mode_is_unchanged(self):
+        F.set_estop_mode("estop_only")
+        self.detach(1, 1)
+        self.refused(self.FIRST, "非常停止")
+
+
+if __name__ == "__main__":
+    unittest.main()

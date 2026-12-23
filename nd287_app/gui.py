@@ -4692,7 +4692,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         else:
             w = focas_ops.writable_state(
                 self._status, self._alarms, allowed_alarms=focas_ops.param_allowed_codes(self.settings),
-                backup_info=info, cnc_id=(self._ident or {}).get("cnc_id"))
+                backup_info=info, cnc_id=(self._ident or {}).get("cnc_id"),
+                detach=focas_ops.DETACH_LATER)       # 取り外しは、書く直前に focas_ops._gate が機械から読む
             reasons += w["reasons"]
         return not reasons, reasons
 
@@ -4786,7 +4787,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         w = focas_ops.writable_state(
             self._status, self._alarms, allowed_alarms=focas_ops.param_allowed_codes(self.settings),
             backup_info=self._backup[1] if self._backup else None,
-            cnc_id=(self._ident or {}).get("cnc_id"))
+            cnc_id=(self._ident or {}).get("cnc_id"), detach=focas_ops.DETACH_LATER)
         return w["ok"]
 
     def _refresh_enabled(self):
@@ -8264,10 +8265,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 why.append(info["note"] + "（機械の 2165 から容量を調べても、軸を1つに絞れませんでした）")
         if by_amr:
             cands = by_amr
-        cands, narrowed = wizard_probe.narrow_by_motor_id(cands, axes, typed_id)
-        if narrowed:
-            why.append(f"機械の 2020 が入力の仮モーター {str(typed_id).strip()} と同じ軸は "
-                       + "・".join(self._axis_letter(k) for k in cands) + "軸")
+        # 機械の 2020 が仮モーターの番号と同じ軸、では軸を決めない（2020 は前に付いていたモーターの番号のまま残っている。
+        # 2026-12-23 23号機: X に αiF2/5000(255) を付けたのに、2020=255 のまま残っていた Y を選んだ）
+        cands, off = wizard_probe.prefer_attached(cands, pr)
+        if off:
+            why.append("操作盤で取り外されている " + "・".join(off) + "軸は外しました")
         return {"cands": cands, "why": why, "prod": prod, "n": 0, "inp": inp, "cap": cap}
 
     def _start_axis_detect(self, f, pr):

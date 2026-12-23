@@ -44,6 +44,9 @@ _ESTOP_MODE = "estop_only"
 _DETACH_AXES = []          # detached_only のとき、取り外しになっていなければならない軸の文字（例 ["X"]）
 
 
+DETACH_LATER = "later"     # 画面の表示用の点検で「取り外しは書く直前に機械から読む」と分かって飛ばすとき（書く道では使わない）
+
+
 def set_detach_axes(axes):
     global _DETACH_AXES
     _DETACH_AXES = [str(a).strip().upper() for a in (axes or []) if str(a).strip()]
@@ -54,8 +57,9 @@ def detach_axes():
     return list(_DETACH_AXES)
 
 
-def read_detach(client, need=None):
-    """書く軸の取り外しを機械から読む（読むだけ）。戻り {"need","names","g124","f110","error"}。読めなければ error に理由。"""
+def read_detach(client, need=None, items=None):
+    """書く軸の取り外しを機械から読む（読むだけ）。戻り {"need","names","g124","f110","error"}。読めなければ error に理由。
+    items（書く行）を渡すと、**その行が実際に書く軸**（ラベル A1=1軸目…）も確かめる軸に足す。設定の軸と違う軸へ書くのを防ぐ。"""
     need = [str(a).upper() for a in (need if need is not None else _DETACH_AXES)]
     out = {"need": need, "names": None, "g124": None, "f110": None, "error": ""}
     try:
@@ -63,6 +67,14 @@ def read_detach(client, need=None):
         out["names"] = [str(n).upper() for n in names] if names else None
         out["g124"] = int(client.call("pmc_read", {"area": "G", "start": 124, "end": 124})["bytes"][0])
         out["f110"] = int(client.call("pmc_read", {"area": "F", "start": 110, "end": 110})["bytes"][0])
+        for it in items or []:
+            m = re.fullmatch(r"A(\d+)", str(it.get("label") or ""))
+            if not m:
+                continue                                 # 軸の無い番号・主軸の番号は、設定の軸だけを確かめる
+            k = int(m.group(1))
+            a = out["names"][k - 1] if out["names"] and 1 <= k <= len(out["names"]) else f"{k}番目の"
+            if a not in out["need"]:
+                out["need"].append(a)
     except Exception as e:
         out["error"] = str(getattr(e, "message", e))
     return out
@@ -70,13 +82,14 @@ def read_detach(client, need=None):
 
 def detach_reasons(d):
     """読んだ取り外しの状態 → 書けない理由の並び（空なら全部の軸が G0124・F0110 の両方で取り外し）。"""
-    d = d or {}
+    if d is None:
+        return ["軸の取り外しをまだ機械から読んでいません（書く直前に読んで確かめます）"]
     need = d.get("need") or []
-    if not need:
-        return ["取り外しを確かめる軸が決まっていません（どの軸を書くのか分からないので書きません）"]
     if d.get("error") or d.get("g124") is None or d.get("f110") is None or not d.get("names"):
         return ["軸の取り外しが機械から読めません" + (f"（{d['error']}）" if d.get("error") else "")
                 + "。読めないときは書きません"]
+    if not need:
+        return ["取り外しを確かめる軸が決まっていません（どの軸を書くのか分からないので書きません）"]
     out = []
     for a in need:
         if a not in d["names"]:
@@ -140,7 +153,7 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
                                f"（いまの非常停止の数 {v.get('emergency')}）")
         elif mode == "released_only" and v.get("emergency") != 0:
             reasons.append(f"非常停止です（機械の返事の数 {v.get('emergency')}）")
-        elif mode == "detached_only":
+        elif mode == "detached_only" and detach != DETACH_LATER:
             reasons += detach_reasons(detach)
     codes = [a.get("code") for a in (alarms or [])]
     others = [a for a in (alarms or []) if a.get("code") not in allowed_alarms]
@@ -561,7 +574,7 @@ def _read_value(client, it):
     return r["value"], r["kind"]
 
 
-def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True):
+def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True, items=None):
     """書く直前の確認（確認ボタンの瞬間と、1件ごとの直前）。戻り値 (理由の並び, アラーム)。
     つながっている機械の機械ごとの番号（CNC ID）が控えのものと同じこと（取れない機械には書かない）・リセット・非常停止なし・アラームは許したものだけ
     （SW0100＝PWE が出ていること）・控えが完全なこと。"""
@@ -577,7 +590,7 @@ def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True):
         reasons.append("この機種はまだ対応していません")
     w = writable_state(st, al, allowed_alarms=allowed, backup_info=backup_info,
                        cnc_id=ident.get("cnc_id"), pwe_by_alarm=pwe_by_alarm,
-                       detach=read_detach(client) if estop_mode() == "detached_only" else None)
+                       detach=read_detach(client, items=items) if estop_mode() == "detached_only" else None)
     reasons += [r for r in w["reasons"] if r not in reasons]
     return reasons, al
 
@@ -713,7 +726,7 @@ def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, b
     # own_alarms=True のときは DS0300（原点復帰が要る）も出てよい。ただし**この書込を始める前からあったもの**は許さない
     ok_codes = tuple(allowed) + ((POWER_ALARM,) if not own_alarms else OWN_ALARMS)
     reasons, al_now = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=ok_codes,
-                            pwe_by_alarm=pwe_by_alarm)
+                            pwe_by_alarm=pwe_by_alarm, items=[it])
     base = {_alarm_key(a) for a in base_alarms}
     if own_alarms:
         old = [a for a in al_now if a.get("code") in OWN_ALARMS and _alarm_key(a) in base
@@ -850,7 +863,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
     if bad:
         raise WriteRefused(bad)
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=allowed,
-                         pwe_by_alarm=pwe_by_alarm)
+                         pwe_by_alarm=pwe_by_alarm, items=items)
     if reasons:
         raise WriteRefused(reasons)
 
@@ -960,7 +973,7 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
     # 書いたあとに PW0000（電源の入れ直しの要求）が出ているのは普通。出ていても元に戻せる
     # （1件ごとの _write_one も同じ。ここだけ断ると、書いた値が機械に残ったままになる）
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info,
-                         allowed=tuple(allowed) + (POWER_ALARM,))
+                         allowed=tuple(allowed) + (POWER_ALARM,), items=targets)
     if reasons:
         raise WriteRefused(reasons)
     out = WriteResult([dict(it, old=it["new"], new=it["old"], undo_of=it) for it in targets], cnc_id)
@@ -1031,7 +1044,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
     if not key or it.get("problems"):
         raise WriteRefused(["この番号は確かめられません（型が分からない・書けない行です）"])
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=allowed,
-                         pwe_by_alarm=pwe_by_alarm)
+                         pwe_by_alarm=pwe_by_alarm, items=[it])
     if reasons:
         raise WriteRefused(reasons)
     cur, kind = _read_value(client, it)

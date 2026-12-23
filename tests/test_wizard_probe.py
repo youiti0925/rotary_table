@@ -299,6 +299,24 @@ class TestWizardAutoProbe(WizardBase):
         self.assertIn("製品のアンプ最大電流 85 と同じ軸は A・B軸", w.lbl_auto.text())
         self.assertIn("293 が付いているB軸に決めました", w.lbl_auto.text())
 
+    def test_temp_motor_number_does_not_pick_the_axis_with_the_same_stale_2020(self):
+        """2026-12-23 23号機: X に αiF2/5000(255) を付けた（X の 2020=265・20A）。Y の 2020 は 255 のまま残っている（20A）。
+        仮モーターの番号 255 が機械の 2020 と同じというだけで Y を選ばない → 同じ容量の X・Y から若い X に決め、理由を出す。"""
+        w, client = self.make({1: 265, 2: 255, 3: 273, 4: 293, 5: 293, 6: 303})
+        for k, v in zip(range(1, 7), (25, 25, 45, 85, 85, 165)):
+            client.machine.params[(2165, f"A{k}")] = str(v)
+        self.run_probe(w)
+        prod = {2165: "25"}
+        w._axis_probe_inputs = lambda f, pr: (prod, {})
+        w.e_motor_id.setText("255")                                     # 人が仮モーター 255 を選んだ
+        w.cmb_motor.setCurrentIndex(w.cmb_motor.findData("temp"))
+        self.search(w)
+        self.finish_axis(w)
+        t = w.lbl_auto.text()
+        self.assertIn("X・Y が同じ条件だったので X に決めました", t)
+        self.assertEqual(w.e_motor_id.text(), "265")
+        self.assertEqual(client.machine.writes, [])
+
     def test_capacity_alone_decides_when_one_axis_has_it(self):
         w, _ = self.make_axes((), hv=False)                             # 200V 40A → Z軸だけ（273）
         self.search(w)

@@ -318,6 +318,12 @@ def _table(capture):
         return None
 
 
+def start_error(kind, text, msg):
+    """起動できなかった時の CartoError。始まったか分からない時は kind="unsure"（呼ぶ側は、自動で続けず、止めて知らせる）。"""
+    from . import experiment_ops
+    return CartoError("unsure" if experiment_ops.is_unsure(msg) else kind, text + msg)
+
+
 def _launch(launch, say):
     """機械を起動する（launch が無ければ、人に起動ボタンを頼む）。起動できなければ CartoError。"""
     if launch is None:
@@ -327,7 +333,7 @@ def _launch(launch, say):
     ok, msg = launch()
     say(("起動: " if ok else "★起動できませんでした: ") + msg)
     if not ok:
-        raise CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
+        raise start_error("launch", "アプリが機械を起動できませんでした: ", msg)
 
 
 def _resume(resume, angle, say):
@@ -335,7 +341,7 @@ def _resume(resume, angle, say):
     ok, msg = resume(angle)
     say(("再開: " if ok else "★再開できませんでした: ") + msg)
     if not ok:
-        raise CartoError("resume", "段と段のあいだで、機械の続きを起動できませんでした: " + msg)
+        raise start_error("resume", "段と段のあいだで、機械の続きを起動できませんでした: ", msg)
 
 
 def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None,
@@ -349,7 +355,7 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
         ok, msg = launch()
         say(("起動: " if ok else "★起動できませんでした: ") + msg)
         if not ok:
-            raise CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
+            raise start_error("launch", "アプリが機械を起動できませんでした: ", msg)
     else:
         if i == 0 and started:
             say("機械は先に起動してあります。CARTO の測定の合図を待っています")

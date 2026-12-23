@@ -34,7 +34,7 @@ class TestStartOnce(unittest.TestCase):
     def test_surely_not_started_is_sent_once_more(self):
         c = Client({}, {"started": True})
         self.assertTrue(E.start_with_retry(c, expect_program=7998, sleep=lambda s: None)[0])
-        self.assertEqual([bool(a.get("burst")) for a in c.sent], [False, True])
+        self.assertEqual([bool(a.get("burst")) for a in c.sent], [True, True])
 
     def test_started_is_not_sent_again(self):
         c = Client({"started": True})
@@ -57,6 +57,34 @@ class TestStartOnce(unittest.TestCase):
         self.assertEqual((mode, moved, len(c.sent)), ("manual", False, 1))
         self.assertIn("まだ動いていない時だけ", msg)
 
+
+
+class TestLostAnswer(unittest.TestCase):
+    def test_no_answer_is_unsure_and_not_sent_again(self):
+        """信号を入れた後に機械の返事が切れた: 動いたか分からないので入れ直さない。"""
+        from nd287_app import focas_client
+
+        class Dead:
+            n = 0
+
+            def call(self, cmd, args=None, **kw):
+                self.n += 1
+                raise focas_client.FocasError("timeout", "時間切れ")
+        c = Dead()
+        ok, msg = E.start_with_retry(c, sleep=lambda s: None)
+        self.assertFalse(ok)
+        self.assertTrue(E.is_unsure(msg))
+        self.assertEqual(c.n, 1)
+
+    def test_first_failure_is_told_and_changes_are_kept(self):
+        said = []
+        c = DirectClient(scenario={"status": {"aut": 1}, "st_ignored": True})
+        c.connect()
+        r = {}
+        E.start_with_retry(c, say=said.append, sleep=lambda s: None, result=r)
+        self.assertTrue(any("1回目の起動が受け付けられませんでした" in s and "診断" in s for s in said), said)
+        self.assertIn("since_select", r["diag"])
+        self.assertTrue(r["diag"]["trace"])
 
 
 class TestHoldLeft(unittest.TestCase):

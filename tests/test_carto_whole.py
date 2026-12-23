@@ -121,7 +121,7 @@ class World:
         if cmd == "cycle_start":
             if args and args.get("expect_program") not in (None, self.selected):
                 raise Err("not_ready", f"起動しません: O{args['expect_program']} が選ばれていません（いま O{self.selected}）")
-            if self.st_refused > 0 and not (args or {}).get("burst"):
+            if self.st_refused > 0:
                 self.st_refused -= 1
                 return {"address": "G7.2", "seen_on": False, "started": False, "diag": {}}
             data = self.sent.get(self.selected, b"")

@@ -1368,9 +1368,18 @@ class Helper:
         # M00 の止まりでは OP がもう 1 なので、新しく立った分だけを数える。gap=読みが空いた最長の秒数（空きが長いと、一瞬の運転を見逃す）
         f0_before = self._auto_bits()
         seen = {"ran": False, "last": self.clock(), "gap": 0.0}
+        # 1回目の起動が効かない事がある（2026-12-23 23号機 19:03:56・19:11:36、理由は未確定）。後で比べられるよう、変わり目の時刻を残す
+        t_on, trace = self.clock(), []
+        chosen = getattr(self, "_selected_at", None)
+
+        def mark(what, value):
+            if not any(w == what for _, w, _v in trace) or [v for _, w, v in trace if w == what][-1] != value:
+                if len(trace) < 60:
+                    trace.append([round(self.clock() - t_on, 2), what, value])
 
         def look():
             bits = self._auto_bits()
+            mark("F0", bits)
             if bits is not None and f0_before is not None:
                 now = self.clock()
                 seen["gap"], seen["last"] = max(seen["gap"], now - seen["last"]), now
@@ -1406,6 +1415,7 @@ class Helper:
                 asked = self.clock()
                 got = self.cmd_status({}, emit)
                 st = got["values"]
+                mark("run", st["run"])
                 if blk_before is not None and got.get("blk") is not None and got["blk"] != blk_before:
                     blk_moved = True                      # 信号は受け付けられた（すぐまた止まっても分かる）
                 if seen["ran"] or st["run"] == 3 or st["motion"] == 1:
@@ -1424,6 +1434,9 @@ class Helper:
         diag["f_after"] = self._diag_range("F", 0, 1)           # F0.5=STL（起動中ランプ）・F0.7=OP（自動運転中）
         diag["flags"] = flags
         diag["burst_writes"] = burst_n
+        diag["since_select"] = None if chosen is None else round(t_on - chosen, 2)      # 番号を選んでから信号を入れるまで
+        diag["hold"] = hold
+        diag["trace"] = trace                                     # [信号を入れてからの秒, 何が, 変わった後の値]（F0 は STL・OP だけ）
         diag["read_gap"] = round(seen["gap"], 3)
         return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started, "blk_moved": blk_moved,
                 "unsure": unsure,                     # True なら、呼ぶ側は起動を自動で送り直さない（同じプログラムが2度走る）
@@ -1525,6 +1538,7 @@ class Helper:
             raise FocasError("refused", message="運転中・動作中・非常停止・アラームのときは呼び出しません" + (f"（{al}）" if al else ""), status=v)
         before = self.cmd_prog_number({}, emit)
         self.check("cnc_search", self.read_rc("cnc_search", self.h, ctypes.c_short(no)))
+        self._selected_at = self.clock()
         after = self.cmd_prog_number({}, emit)
         for _ in range(3):                     # 選んだ直後は機械の読みが前のままのことがある（2026-12-21 18号機の偽の「選べていない」）。読み直してから判断する
             if after.get("main") is None or after.get("main") == no:

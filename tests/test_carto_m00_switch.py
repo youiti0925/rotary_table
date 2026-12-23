@@ -206,8 +206,9 @@ class TestRotaryB(Case):
     def test_s08_one_line_stop_is_not_written_again(self):
         day = self.day()
         day.machine.resume_mode = "one_line"
-        self.assertIsNone(self.go(day), day.said[-12:])     # 入れ直さず A に切り替えて終える
-        self.assertEqual(day.machine.st_writes, 1)
+        err = self.go(day)                                  # 動いたか分からないので、入れ直さず、別のプログラムでも続けず、止めて知らせる
+        self.assertEqual(getattr(err, "kind", ""), "unsure", day.said[-12:])
+        self.assertEqual((day.machine.st_writes, day.machine.starts), (1, 1))
         self.assertTrue(self.said(day, "1行でまた止まりました"))
 
     def test_s11_missing_point_does_not_resume_and_leaves_machine_reset(self):
@@ -323,6 +324,71 @@ class TestSplit(Case):
         self.assertEqual(getattr(err, "kind", ""), "points", day.said[-8:])
         self.assertEqual(day.machine.started, [7920])
         self.assertFalse(self.said(day, "正式に保存しました"))
+
+    def test_unsure_start_stops_and_starts_nothing_more(self):
+        """2本目が始まったか分からない: 入れ直し・別のプログラムでの続行・0° 戻しを、自動ではしない（回転も傾斜も）。"""
+        for tilt in (False, True):
+            for after in (0, 1):                                    # 1本目の起動でも、段の合間でも
+                day = self.day(mode="split", tilt=tilt)
+                day.machine.unsure_from = after
+                err = self.go(day)
+                self.assertEqual(getattr(err, "kind", ""), "unsure", (tilt, after, day.said[-8:]))
+                self.assertEqual(day.machine.started, [7920, 7921][:after + 1], (tilt, after))
+                self.assertTrue(self.said(day, "続きは自動で起動しません"), day.said[-8:])
+
+    def test_jog_waits_for_light_as_long_as_it_takes(self):
+        """機械が続きの起動を待つ形（B・C）では、光が合うまで待つ。固定の待ち（A）は今までどおり時間切れで止まる。"""
+        from nd287_app import carto_dialog as D
+
+        class Clk:
+            t = 0.0
+
+            def sleep(self, s):
+                self.t += s
+
+        class Cap:
+            def __init__(self, clk, at):
+                self.clk, self.at = clk, at
+
+            def reference(self, force=False):
+                return True
+
+            def align_jog(self, dump_path=None):
+                return None
+
+            def status(self):
+                return {"laser": "良好" if self.clk.t >= self.at else "光線遮断", "xr20": "接続"}
+
+        class Client:
+            def call(self, cmd, args=None, **kw):
+                return {"run_flags": {"sbk": False, "dry": False, "mlk": False, "skip": False},
+                        "position": {"value": {"Z": -40.0}}}.get(cmd, {"values": {"run": 0, "motion": 0}, "text": {"run": "リセット"}})
+        from nd287_app import experiment_ops as E
+        for patient in (True, False):
+            clk, said = Clk(), []
+            with mock.patch.object(E, "select_program", lambda c, n: (True, "")), mock.patch.object(E, "start_with_retry", lambda *a, **k: (True, "")):
+                run = lambda: D.align_single(Client(), Cap(clk, 2000.0), 7920, -40.0, said.append, axis="Z", jog_wait=300.0,      # noqa: E731
+                                             sleep=clk.sleep, clock=lambda: clk.t, patient=patient)
+                if patient:
+                    run()
+                    self.assertGreaterEqual(clk.t, 2000.0)
+                    self.assertGreater(len([s for s in said if "急がなくて大丈夫" in s]), 10)
+                else:
+                    with self.assertRaises(R.CartoError):
+                        run()
+
+    def test_not_enough_program_slots_uses_one_program(self):
+        for left, want in ((2, [7920]), (3, [7920, 7921, 7922])):
+            day = self.day(mode="split")
+            orig = day.machine.call
+            day.machine.call = lambda cmd, args=None, orig=orig, left=left, **kw: (
+                {"remaining": left} if cmd == "prog_info" else orig(cmd, args, **kw))
+            new = lambda *a, **k: {7920: "new", 7921: "new", 7922: "new"}      # noqa: E731
+            with mock.patch("nd287_app.focas_ops.inspect_programs", new):
+                self.assertIsNone(self.go(day), day.said[-12:])
+            self.assertEqual(day.machine.started, want)
+            self.assertEqual(self.saved(day), self.ALL)
+            self.assertEqual(bool(self.said(day, "枠が足りないので")), left == 2)
 
     def test_a_reset_by_a_person_does_not_start_the_next_program(self):
         day = self.day(mode="split")

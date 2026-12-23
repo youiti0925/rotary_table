@@ -152,7 +152,7 @@ def launcher(client, number, paused, second=None):
             ok, msg = E.select_program(client, second)
             if not ok:
                 return False, msg
-            return E.cycle_start(client, expect_program=second)
+            return E.cycle_start(client, expect_program=second, burst=True)
         if not paused:
             ok, msg = E.select_program(client, number)
             if not ok:
@@ -183,7 +183,7 @@ def align_to_start(client, capture, number, first, say, *, axis="", stop_request
     ok, msg = E.start_with_retry(client, expect_program=number, say=say, sleep=sleep)
     say(("起動: " if ok else "★起動できませんでした: ") + msg)
     if not ok:
-        raise carto_run.CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
+        raise carto_flow.start_error("launch", "アプリが機械を起動できませんでした: ", msg)
     ok, why = wait_reset(client, timeout=120.0)
     if not ok:
         raise carto_run.CartoError("machine", why)
@@ -244,10 +244,11 @@ def jog_memory(memory):
 
 
 def align_single(client, capture, number, first, say, *, axis="", stop_requested=lambda: False, jog_follow=None,
-                 dump_path=None, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic, on_start=None, memory=None):
+                 dump_path=None, jog_wait=300.0, sleep=time.sleep, clock=time.monotonic, on_start=None, memory=None, patient=False):
     """1本のプログラムの通し（2026-12-21 ゆうさん）。機械は 0°・レーザーは 0° で合っている前提。
     ① 0° でリファレンス → ② O{number} を起動（開始角へゆっくり → 止まって待つ → 測定）→ ③ 機械が開始角に着くのを位置で見て、
-    XR20 をジョグで光に合わせる（最大 jog_wait 秒）→ 信号OK。そのあと呼ぶ側が CARTO の準備をして、測定が始まる。"""
+    XR20 をジョグで光に合わせる（最大 jog_wait 秒）→ 信号OK。そのあと呼ぶ側が CARTO の準備をして、測定が始まる。
+    patient: 機械が続きの起動を待っている形（B・C）。急ぐ理由が無いので、光か角度が合うまで待つ（時間切れで失敗にしない・勝手に始めない）。"""
     from . import experiment_ops as E
     if hasattr(capture, "recover_home"):
         say("CARTO の画面を確かめています（前の測定が残っていればやめます）")
@@ -290,7 +291,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         ok = wait_started(client, MANUAL_START_WAIT, stop_requested, sleep, clock)
         say("起動を確認しました（人が押した）" if ok else "★起動ボタンが押されませんでした")
     if not ok:
-        raise carto_run.CartoError("launch", "アプリが機械を起動できませんでした: " + msg)
+        raise carto_flow.start_error("launch", "アプリが機械を起動できませんでした: ", msg)
     if on_start:
         on_start()                                     # ここから先は機械が動いている（止まったら止める・0° へ戻す対象）
     early = None
@@ -328,6 +329,7 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
     else:
         say("★ジョグの部品が見つかりません（部品の一覧を保存しました）。CARTO のジョグで XR20 を光に合わせてください")
     angle_target = (base if base is not None else 0.0) + float(target)
+    tell = clock()
     end = clock() + float(jog_wait)          # 光が戻るのを待つ（ジョグの待ちの範囲。手で寄せている間も待つ）
     while not stop_requested():
         st = capture.status()
@@ -336,11 +338,15 @@ def align_single(client, capture, number, first, say, *, axis="", stop_requested
         if jog is not None and hasattr(jog, "read") and angle_matches(jog.read(), angle_target):      # 光は角度が合っていればよい（ゆうさん「角度さえ見てればいい」）
             say("XR20 のカウンターが機械の角度に合っています（光の表示は見ません）")
             return
-        if clock() > end:
+        if patient and clock() >= tell:
+            tell = clock() + PATIENT_TELL
+            say("★光が合うのを待っています。CARTO のジョグで XR20 を合わせてください。急がなくて大丈夫です（合うまで、機械は止まって待ちます）")
+        if not patient and clock() > end:
             raise carto_run.CartoError("laser", "レーザーが返っていません（光線遮断）。XR20 のジョグで合わせ直してください")
         sleep(1.0)
 
 
+PATIENT_TELL = 60.0                    # 光が合うのを待っている間、画面に出し直す間隔[秒]
 ANGLE_BASE_MAX = 1.0
 ANGLE_OK = 1.0
 
@@ -881,7 +887,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                   "machine": "機械が止まった", "not_zero": "0°にいない", "launch": "起動できない", "send": "送れなかった", "late": "準備が間に合わず",
                   "short_program": "プログラムが途中で終わった", "not_started": "機械が起動されない", "not_saved": "保存されない",
                   "screen": "CARTOの画面が読めない", "reference": "リファレンス失敗", "export": "書き出し失敗", "timeout": "時間切れ",
-                  "stopped": "中止した", "points": "点が足りない", "resume": "M00から再開できない"}
+                  "stopped": "中止した", "points": "点が足りない", "resume": "M00から再開できない", "unsure": "始まったか不明"}
 
     def _set_start_primary(self, on):
         """止まっている間は、濃紺の主ボタンを「失敗した段だけやり直す」に譲る（窓に主ボタンは1つ）。"""
@@ -1694,8 +1700,26 @@ class CartoRunDialog(QtWidgets.QDialog):
             events = []                           # 測っている間に CARTO が出した表示（光線遮断・Data loss・失敗）。出た段とその点
             send0 = lambda data: self._send_data(client, data, {number}, number)
 
+            def slots_short():
+                """C で新しく要る本数が、機械の残り本数より多いか。戻り (足りない, 新しく要る本数, 残り)。読めなければ足りる扱い（送る時にもう一度点検する）。"""
+                folder = self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER
+                try:
+                    states = focas_ops.inspect_programs(client, holder["data"], carto_nc.fanuc.DEFAULT_EOB, folder=folder)
+                    new = sum(1 for v in states.values() if v == "new")
+                    left = int((client.call("prog_info") or {}).get("remaining"))
+                except Exception:
+                    return False, 0, None
+                return new > left, new, left
+
             def send_measure():                       # C は段の数だけ続き番号を使う
                 nums = {number + i for i in range(1 + len(holder["stops"]))} if holder["mode"] == "split" else {number}
+                if holder["mode"] == "split":
+                    short, new, left = slots_short()
+                    if short:
+                        use("dwell")
+                        nums = {number}
+                        self.said.emit(f"★機械のプログラムの枠が足りないので（新しく要るのは {new} 本・残り {left} 本）、"
+                                       "段ごとに分けず、1本のプログラム（待ち時間あり）で測ります")
                 return self._send_data(client, holder["data"], nums, number)
 
             try:
@@ -1786,7 +1810,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                         align_single(client, cap0, number, sections[0].first, say,
                                        axis=self.e_axis.text().strip().upper()[:1], stop_requested=self._stop.is_set, dump_path="CARTOジョグの部品.txt",
                                        jog_wait=float(self.settings.get("carto_jog_wait") or 300.0),
-                                       on_start=lambda: moved.append(1), memory=self.settings.setdefault("carto_jog_memory", {}))
+                                       on_start=lambda: moved.append(1), memory=self.settings.setdefault("carto_jog_memory", {}),
+                                       patient=holder["mode"] != "dwell")
                     finally:
                         cap0.release()
                 cap = self._capture(settle)
@@ -1846,7 +1871,10 @@ class CartoRunDialog(QtWidgets.QDialog):
                 self._fail_info = (getattr(exc, "kind", ""), last)              # 止まった時の帯に「何が・何点目付近」を出す材料（新しい判定ではない。今ある種類と CARTO の表示の記録）
                 if tries:
                     self.said.emit("★自動で1回測り直しましたが、まだ失敗しました。これ以上は繰り返さず止めます（原因を確かめてください）")
-                if second and moved:      # 機械が動き出したあとに止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
+                if getattr(exc, "kind", "") == "unsure":      # 起動が始まったか分からない: 止めるだけ。別のプログラムでの続行も 0° 戻しも、自動ではしない
+                    self.said.emit("★機械が動いたか分からないので、リセットで止めます。続きは自動で起動しません。機械の位置を見てから、やり直してください")
+                    carto_reset.reset(client, self.said.emit)
+                elif second and moved:      # 機械が動き出したあとに止まったら、アプリが自動でリセットして機械を止め、0° へ戻す（2026-12-21 ゆうさん）
                     self.said.emit("止まったので、機械をリセットして 0° へ戻します")
                     carto_reset.recover(client, axis0, number, say, send0, send_measure)
                 elif second:

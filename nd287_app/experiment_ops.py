@@ -86,17 +86,25 @@ UNSURE_TEXT = ("始まったか確かめられませんでした（一瞬で終�
                "2度走らせないため、起動は送り直していません。機械の位置と値を見てください")
 
 
-def start_with_retry(client, expect_program=None, say=lambda t: None, sleep=time.sleep):
-    """起動して、始まらなければ（ラダーが ST を打ち消す機械・リセット直後）数秒待って ST を書き続ける形で1回だけ入れ直す。
+def is_unsure(msg):
+    """起動の結果の文が「始まったか分からない」か。この時は、入れ直しも、別のプログラムでの続行も、自動ではしない。"""
+    return UNSURE_TEXT in str(msg or "")
+
+
+def start_with_retry(client, expect_program=None, say=lambda t: None, sleep=time.sleep, result=None):
+    """起動して、始まらなければ（ラダーが ST を打ち消す機械・リセット直後）数秒待って1回だけ入れ直す（どちらも ST を続けて書く形）。
     戻り (ok, 一言)。それでも始まらなければ、呼ぶ側が人に起動ボタンを頼む。
     **入れ直すのは「始まっていない」と確かめられた時だけ。** 始まったか分からない時（UNSURE_TEXT）は入れ直さず、止めて知らせる
     （2026-12-23 23号機: 0.17秒で終わる運転を見逃して入れ直し、同じプログラムが3回走った）。"""
-    ok, msg = cycle_start(client, expect_program=expect_program, require_reset=True)
+    # 1回目から続けて書く: 23号機 2026-12-23 は、1回だけ書く形が4回中2回効かず（*SP=1・リセット状態）、続けて書く形は2回とも効いた。
+    # ラダーが書いた信号をすぐ消すので拾われない事がある、という見方と合う（**未確定**）。動き出しを見たらヘルパーがすぐやめる
+    ok, msg = cycle_start(client, expect_program=expect_program, burst=True, require_reset=True, result=result)
     if ok or "運転は始まっていません" not in msg:
         return ok, msg
-    say("起動が受け付けられませんでした。3秒待って、ST を続けて書く形でもう一度試します")
+    say("1回目の起動が受け付けられませんでした: " + msg)               # 理由を後で決められるよう、1回目の信号の値も残す
+    say("3秒待って、もう一度だけ試します")
     sleep(3.0)
-    return cycle_start(client, expect_program=expect_program, burst=True, require_reset=True)
+    return cycle_start(client, expect_program=expect_program, burst=True, require_reset=True, result=result)
 
 
 def hold_left(client):
@@ -126,6 +134,10 @@ def cycle_start(client, resume_program=None, expect_program=None, burst=False, r
     except focas_client.FocasError as e:           # 起動しなかった理由（0%・非常停止・運転中…）は、そのまま画面の文にする
         if e.kind == "not_ready":
             return False, e.message
+        if e.kind in ("timeout", "lost", "st_stuck"):        # 信号を入れた後に返事が切れたかもしれない。動いたかは分からない
+            if result is not None:
+                result["unsure"] = True
+            return False, f"{e.message}。※{UNSURE_TEXT}"
         raise
     if result is not None:
         result.update(r)
@@ -140,7 +152,8 @@ def cycle_start(client, resume_program=None, expect_program=None, burst=False, r
             return " ".join(f"{b:02X}" for b in v) if v else "読めず"
         msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
                 f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}"
-                f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}・読みの空き {d.get('read_gap', '不明')} 秒］")
+                f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}・読みの空き {d.get('read_gap', '不明')} 秒"
+                f"・番号を選んでから {d.get('since_select', '不明')} 秒・信号 {d.get('hold', '不明')} 秒・変わり目 {d.get('trace', '不明')}］")
     g = d.get("g_before") or []
     if not r.get("started") and len(g) > 1 and not g[1] & 0x20:      # G8.5=*SP が 0（人の送り停止か、M00 の止まりで機械が落とした物）。アプリは書かない
         msg += "。" + HOLD_START_HINT

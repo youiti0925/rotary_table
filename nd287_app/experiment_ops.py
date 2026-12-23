@@ -132,7 +132,7 @@ def cycle_start(client, resume_program=None, expect_program=None, burst=False, r
             return " ".join(f"{b:02X}" for b in v) if v else "読めず"
         msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
                 f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}"
-                f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}］")
+                f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}・読みの空き {d.get('read_gap', '不明')} 秒］")
     g = d.get("g_before") or []
     if not r.get("started") and len(g) > 1 and not g[1] & 0x20:      # G8.5=*SP が 0（人の送り停止か、M00 の止まりで機械が落とした物）。アプリは書かない
         msg += "。" + HOLD_START_HINT

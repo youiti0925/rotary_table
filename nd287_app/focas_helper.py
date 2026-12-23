@@ -1375,6 +1375,7 @@ class Helper:
         try:
             self._pmc_write_g_byte(byte, before | mask)
             seen_on = bool(self._pmc_read_byte(byte) & mask)
+            look()
             diag["g_on"] = self._diag_range("G", 7, 8)        # 書いた直後（ラダーが上書きしていれば ST が 0 に戻っている）
             t_end = self.clock() + hold
             while not look() and self.clock() < t_end:         # 始まったのを見たら、すぐ信号を戻す（続けて書く形で、短いプログラムが2度走った。2026-12-23 23号機）
@@ -1383,6 +1384,7 @@ class Helper:
                     self._pmc_write_g_byte(byte, before | mask)
                     burst_n += 1
             diag["g_hold"] = self._diag_range("G", 7, 8)
+            look()
         finally:
             try:
                 cur = self._pmc_read_byte(byte)       # 戻す前に読み直す（ほかのビットは触らない）

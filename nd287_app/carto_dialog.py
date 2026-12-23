@@ -568,7 +568,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_offline.setChecked(bool(settings.get("carto_offline")))
         self.x_no_repeat = QtWidgets.QCheckBox("再現性は測らない（RBS など再現性の無い型式）")
         self.x_no_repeat.setToolTip("入れると、ホイール→ウォームだけを測って保存します。再現性の位置・回数は使いません")
-        self.x_no_repeat.setChecked(bool(settings.get("carto_no_repeat")))
+        # 前回の印は引き継がない（RBS の次に再現性のある型式を測るとき、黙って再現性を飛ばさない）。登録に再現が無ければ自動で付く
         self.x_no_repeat.toggled.connect(self._no_repeat_changed)
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
@@ -839,6 +839,19 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_runs.setEnabled(not on)
         self._sync_stage_rows()
         self._refresh_header()
+
+    def set_registered_repeat(self, has_repeat):
+        """登録（測定条件_種類別）に再現性があるかを受け取る。無ければ「再現性は測らない」に印を付ける（2026-12-23 ゆうさん「RBS は再現性なし」）。
+        印を付けたのがこの自動のときだけ、登録に再現性がある型式へ変えた時に外す（人が付けた印・外した印は触らない）。測っている最中は触らない。"""
+        if self.b_stop.isEnabled():
+            return
+        if not has_repeat and not self.x_no_repeat.isChecked():
+            self.x_no_repeat.setChecked(True)
+            self._no_repeat_auto = True
+            self.said.emit("登録に再現性が無い型式なので、「再現性は測らない」に印を付けました（要るなら外してください）")
+        elif has_repeat and self.x_no_repeat.isChecked() and getattr(self, "_no_repeat_auto", False):
+            self.x_no_repeat.setChecked(False)
+            self._no_repeat_auto = False
 
     def _offline(self):
         """機械につながない通し（回転だけ）。"""

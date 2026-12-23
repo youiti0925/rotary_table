@@ -15341,7 +15341,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_date.setMinimumWidth(self.e_date.fontMetrics().horizontalAdvance("2026-11-25") + 40)     # 150% の画面で「2026-11-2」と切れた
         self.e_operator.setMaximumWidth(90)
         self.e_operator.setMinimumWidth(self.e_operator.fontMetrics().horizontalAdvance("shimizu00") + 16)      # 左の列を細くしても、名前が「…」にならない幅
-        _tw = self.e_temp.fontMetrics().horizontalAdvance("23.5") + 22        # 薄い字の「23.5」が「…」に切れない幅（会社PCの字。2026-12-23）
+        # 薄い字の「23.5」が「…」に切れない幅（会社PCの字。2026-12-23）。会社PCで、幅47 では全部出て、35 では「2…」になった。
+        # 字の幅（会社PCで約22）＋枠と内側の空きで 28。+22 では足りなかった
+        _tw = self.e_temp.fontMetrics().horizontalAdvance("23.5") + 28
         self.e_temp.setMinimumWidth(_tw)
         self.e_temp.setMaximumWidth(max(52, _tw))
 
@@ -22694,6 +22696,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
         self.e_machine.setText(data_type.name_from_file(meta.get("機番", ""), Path(path).stem))
+        self.e_machine.setCursorPosition(0)      # 長い機番は頭から見せる（会社PCで「2CTY_20261218」と頭が切れて出た。2026-12-23）
         self.e_operator.setText(meta.get(META_KEYS["operator"], ""))
         self.e_temp.setText(meta.get(META_KEYS["temperature"], ""))
         self.e_comment.setText(meta.get(META_KEYS["comment"], ""))
@@ -22767,6 +22770,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reset_eval_state()  # 前回の評価条件を残さない
         self.e_model.setText(doc["model"])
         self.e_machine.setText(Path(path).stem)
+        self.e_machine.setCursorPosition(0)
         self.e_operator.setText(doc["operator"])
         self.e_temp.setText(doc["temperature"])
         date = QtCore.QDate.fromString(doc["date"], "yyyy/MM/dd")
@@ -22844,6 +22848,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reset_eval_state()  # 前回の評価条件を残さない（評価範囲は下でファイルから復元）
         self.e_model.setText(doc["model"])
         self.e_machine.setText(Path(path).stem)
+        self.e_machine.setCursorPosition(0)
         self.e_operator.setText(doc["operator"])
         date = QtCore.QDate.fromString(doc["date"], "yyyy/MM/dd")
         if date.isValid():

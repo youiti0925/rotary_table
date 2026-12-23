@@ -305,6 +305,9 @@ class TestRemeasureOnScreen(unittest.TestCase):
         self.assertEqual(w.mode_combo.currentText(), "回転再現性")
         self.assertEqual(w.table_series.rowCount(), 4)
         self.assertEqual(w.table_series.horizontalHeaderItem(4).text(), "LM")
+        self.assertEqual(w.e_machine.cursorPosition(), 0)          # 長い機番は頭から見せる（会社PCで頭が切れて出た）
+        fm = w.e_temp.fontMetrics()                                # 薄い字「23.5」が「2…」にならない幅（会社PCで +22 では足りなかった）
+        self.assertGreaterEqual(w.e_temp.minimumWidth(), fm.horizontalAdvance("23.5") + 28)
 
     def test_work_pc_findings_20261223(self):
         """会社PCの字で描いた画面で見つかった3つ: 末尾つきの機番が切れる・保存する名前が2行に折れる・数字の欄が要る高さより低い。"""

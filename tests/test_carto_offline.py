@@ -1,0 +1,136 @@
+# -*- coding: utf-8 -*-
+"""機械につながない通し（オークマ・ブラザー等。2026-12-23 ゆうさん）。
+アプリは機械を一切読まない・送らない・起動しない。人が機械を起動し、段の終わりは CARTO の「テストを完了しました」で決める。
+回転のホイール→ウォーム→再現を、偽の CARTO（時計で進む）で最後まで通す。"""
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from PySide6 import QtWidgets
+
+from nd287_app import carto_app, carto_dialog as D, carto_flow as F, carto_run as R
+from tests.test_carto_whole import Clock, patch_time
+
+
+class OfflineCarto:
+    """人が機械を起動する（start から HUMAN 秒後）。起動後 RUN 秒で CARTO が完了する。"""
+    HUMAN, RUN = 20.0, 120.0
+
+    def __init__(self, clk, fail_section=None):
+        self.clk, self.sleep = clk, clk.sleep
+        self.t_start, self.section, self.saved, self.fail_section = None, -1, [], fail_section
+        self.sets, self.reference_n = [], 0
+
+    def release(self): pass
+    def reference(self, **kw): self.reference_n += 1
+    def set_targets(self, c): self.section += 1; self.sets.append(c)
+    def set_tolerance(self, c): pass
+    def table(self): return None
+    def abort(self): return False
+    def recover_home(self, say=lambda t: None): pass
+    def start(self, timeout=180): self.t_start = self.clk.t
+    def save(self, title): self.saved.append(title); self.t_start = None
+
+    def status(self):
+        st = ""
+        if self.t_start is not None:
+            dt = self.clk.t - self.t_start
+            st = "オーバーランを待っています" if dt < self.HUMAN else "ターゲットに移動しています" if dt < self.HUMAN + self.RUN else "テストを完了しました"
+            if self.fail_section == self.section and dt >= self.HUMAN + 10:
+                st = "テストが失敗しました"
+        return {"message": "", "state": st, "xr20": "接続", "laser": "OK"}
+
+    def wait_state(self, text, timeout):
+        if "失敗" in self.status()["state"]:
+            raise R.CartoError("failed", "CARTO が失敗しました")
+        return text
+
+
+class TestOffline(unittest.TestCase):
+    def make(self, cap, clk):
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = D.CartoRunDialog(None, {"carto_wait": "dwell"}, "RBS-250", "100001")
+        d.c_kind.setCurrentText("回転")
+        d.c_loop.setCurrentText("セミクロ")
+        d.e_axis.setText("A")
+        d.x_offline.setChecked(True)
+        d.said_log = []
+        d.said.connect(d.said_log.append)
+        d._run = lambda work, hands_off=False: work()
+        d._confirm = lambda text: True
+        d._connect = mock.Mock(side_effect=AssertionError("機械につながない通しで機械へつないだ"))
+        d._capture = lambda settle: cap
+        d._export_work = lambda: None
+        d._send_data = mock.Mock(side_effect=AssertionError("機械へ送った"))
+        self.addCleanup(d.close)
+        return d
+
+    def go(self, d, clk):
+        restore = patch_time(clk)
+        self.addCleanup(restore)
+        cwd, tmp = os.getcwd(), tempfile.mkdtemp()
+        os.chdir(tmp)
+        self.addCleanup(lambda: os.chdir(cwd))
+        with mock.patch.object(carto_app, "open_explore", lambda **k: None), mock.patch.object(carto_app, "open_capture", lambda **k: None), \
+                mock.patch.object(carto_app, "close_all", lambda **k: None):
+            try:
+                d.start()
+                err = None
+            except Exception as e:
+                err = e
+        restore()
+        return err
+
+    def test_checkbox_forces_human_start_and_dwell(self):
+        clk = Clock()
+        d = self.make(OfflineCarto(clk), clk)
+        self.assertFalse(d.x_launch.isChecked())
+        self.assertFalse(d.x_launch.isEnabled())
+        self.assertFalse(d.b_send.isEnabled())
+        self.assertEqual(d._switch_mode(), "dwell")
+        self.assertTrue(d.settings["carto_offline"])
+
+    def test_whole_run_without_machine(self):
+        clk = Clock()
+        cap = OfflineCarto(clk)
+        d = self.make(cap, clk)
+        err = self.go(d, clk)
+        self.assertIsNone(err, d.said_log[-6:])
+        self.assertEqual(cap.saved, d.titles())                     # ホイール→ウォーム→再現 が全部保存された
+        d._connect.assert_not_called()
+        d._send_data.assert_not_called()
+        self.assertTrue(any("起動ボタンを押してください" in t for t in d.said_log))
+
+    def test_failure_stops_and_keeps_saved(self):
+        clk = Clock()
+        cap = OfflineCarto(clk, fail_section=1)
+        d = self.make(cap, clk)
+        err = self.go(d, clk)
+        self.assertEqual(cap.saved, d.titles()[:1])                  # ホイールは保存済み、ウォームで止まる
+        d._connect.assert_not_called()
+
+    def test_tilt_is_refused(self):
+        clk = Clock()
+        d = self.make(OfflineCarto(clk), clk)
+        d.c_kind.setCurrentText("傾斜")
+        d.x_offline.setChecked(True)
+        err = self.go(d, clk)
+        self.assertTrue(any("回転だけ" in t for t in d.said_log), d.said_log)
+        d._connect.assert_not_called()
+
+    def test_no_start_in_limit_raises(self):
+        clk = Clock()
+        w = F.NoMachineWatch(types_status("オーバーランを待っています"), clock=clk.monotonic, sleep=clk.sleep)
+        with self.assertRaises(R.CartoError) as cm:
+            w.wait(start_limit=100.0)
+        self.assertEqual(cm.exception.kind, "not_started")
+
+
+def types_status(text):
+    import types
+    return types.SimpleNamespace(status=lambda: {"state": text})
+
+
+if __name__ == "__main__":
+    unittest.main()

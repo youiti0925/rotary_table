@@ -391,6 +391,16 @@ READ_ONLY_RETRY = ("status", "position", "identify", "alarms", "prog_list", "pro
 RETRY_TIMEOUT = 20.0
 
 
+class _OfflineClient:
+    """機械につながない通し用の「何も読めない」相手。呼ぶとすべて失敗する（呼ぶ側は、読めない時の道へ進む）。"""
+
+    def call(self, name, *a, **kw):
+        raise focas_client.FocasError("offline", "機械につながない設定です")
+
+    def close(self):
+        pass
+
+
 class _UnitByHostClient:
     """CNC ID が読めない機械（18号機）の取り違え防止。人が「この IP は号機N」と決めた機械（設定 focas_unit_by_host）だけ、
     CNC ID の代わりに「号機N@IP」を使う（2026-12-21 ゆうさん「CNC IDが読めない18号機は、号機を選んでIPが合えば書いていい」）。
@@ -551,6 +561,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.setToolTip("機械はメモリ運転・非常停止なし。チェックが無いときは、人が機械の起動ボタンを押します\n"
                                  "（「プログラムを分ける」は、アプリが起動するときだけ使えます）")
         self.x_launch.setChecked(self.c_switch_mode.currentData() == "split")      # 分ける形はアプリの起動が要る。前に使った条件があれば、下でその印に戻す
+        self.x_offline = QtWidgets.QCheckBox("機械につながない（人が機械を起動する。オークマ・ブラザー等）")
+        self.x_offline.setToolTip("機械を読めない・プログラムを送れない制御装置用です。プログラムは人が機械に打ち込み、起動ボタンも人が押します。\n"
+                                  "アプリは CARTO だけを動かし、段の終わりは CARTO の「テストを完了しました」で決めます。回転だけ使えます。\n"
+                                  "ホイール→ウォーム→再現のあいだは、機械のプログラムがドゥエルで待ってください（その間にアプリが次の条件を入れます）")
+        self.x_offline.setChecked(bool(settings.get("carto_offline")))
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("送る…")
@@ -655,6 +670,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         f3.addRow("測定中の送り [°/分]", pair((None, field(self.s_feed))))
         f3.addRow("どこから測るか", pair((None, field(self.c_from, "model"))))
         f3.addRow("", self.x_launch)
+        f3.addRow("", self.x_offline)
         inner = QtWidgets.QGroupBox()                  # 開いた中身も、上の3かたまりと同じ枠・同じ字下げ
         f4 = QtWidgets.QFormLayout(inner)
         f4.addRow("次の測定への進み方", pair((None, field(self.c_switch_mode, "model"))))
@@ -809,6 +825,23 @@ class CartoRunDialog(QtWidgets.QDialog):
                               f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から")
         self._sync_stage_rows()
 
+    def _offline(self):
+        """機械につながない通し（回転だけ）。"""
+        return self.x_offline.isChecked() and not self._tilt()
+
+    def _offline_changed(self, *_):
+        on = self.x_offline.isChecked()
+        self.settings["carto_offline"] = on
+        if on:
+            self.x_launch.setChecked(False)                 # 起動は人
+            self.c_switch_mode.setCurrentIndex(1)           # 「決めた秒数待つ」（機械のプログラムが自分で待つ）
+        self.x_launch.setEnabled(not on)
+        self.c_switch_mode.setEnabled(not on)
+        self.b_send.setEnabled(not on)
+        self.b_m00_test.setEnabled(not on)
+        self._sync_stage_rows()
+        self._refresh_header()
+
     def _switch_mode(self):
         """窓で選んでいる待ち方（実際に使うかは、機械につないでから carto_m00.effective_mode で決める）。"""
         return carto_nc.switch_mode_value(self.c_switch_mode.currentData())
@@ -835,7 +868,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         keys = [names[i] for i, _ in self.kinds()] + ["import"]
         if self._tilt():
             keys = ["send", "ref", "align"] + keys
-        elif not self.x_launch.isChecked():                      # 起動のチェックが無い回転は、アプリが自動では送らない。「送る…」を見せる（2026-12-22 送れずに困った）
+        elif not self.x_launch.isChecked() and not self.x_offline.isChecked():                      # 起動のチェックが無い回転は、アプリが自動では送らない。「送る…」を見せる（2026-12-22 送れずに困った）
             keys = ["send"] + keys
         self.stages.show_only(keys)
 
@@ -1054,6 +1087,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.toggled.connect(self._conditions_save)
         self.x_launch.toggled.connect(lambda _on: self._sync_stage_rows())
         self.x_launch.toggled.connect(self._switch_changed)
+        self.x_offline.toggled.connect(self._offline_changed)
+        self._offline_changed()
         for n in ("s_feed", "s_settle", "s_dwell", "s_big_dwell", "s_big_deg", "s_switch", "s_jog_wait"):
             getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
 
@@ -1653,6 +1688,12 @@ class CartoRunDialog(QtWidgets.QDialog):
 
         self._run(work, hands_off=True)
 
+    def _offline_watch(self, capture, say):
+        """機械につながない通し: 機械は読まず、CARTO の「テストを完了しました」で段の終わりを決める。"""
+        watch = carto_flow.NoMachineWatch(capture, say=say)
+        watch.axis = self.e_axis.text().strip().upper()[:1]
+        return watch
+
     def _watch(self, client, say):
         """機械の見張り。運転中なのに軸が動かないときは、PMC の信号から理由を画面に出す（読むだけ）。"""
         from . import stall_check
@@ -1774,6 +1815,18 @@ class CartoRunDialog(QtWidgets.QDialog):
                                  "続きを動かします。\nテーブルのまわりに人や物がありませんか？"):
                 return
         launch_on, number = self.x_launch.isChecked(), int(self.s_number.value())
+        offline = self.x_offline.isChecked()
+        if offline and self._tilt():
+            self.said.emit("機械につながない通しは回転だけです（傾斜は、アプリが 0° でリファレンスして起動する流れが要ります）")
+            return
+        if offline:
+            launch_on = False
+            if not self._confirm("機械につながない通しです。\n"
+                                 "・機械のプログラム（O%d など）は、人が機械に打ち込んであること\n"
+                                 "・アプリが「CARTO の準備ができました。機械の起動ボタンを押してください」と出したら、人が起動すること\n"
+                                 "・ホイール→ウォーム→再現のあいだは、機械がドゥエルで待つこと（その間にアプリが次の条件を CARTO に入れます）\n"
+                                 "XR20・レーザーは 0° で合わせ終わっていますか？" % number):
+                return
         paused = False
         second = self._tilt()      # 傾斜は1本のプログラム。アプリが 0° でリファレンス → 起動 → ジョグで合わせる → CARTO の準備、の順に進める
         if second and not launch_on:
@@ -1814,7 +1867,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 holder["data"], holder["stops"] = holder["forms"][mode]
 
         def work():
-            client = self._connect()              # 読むだけ
+            client = _OfflineClient() if offline else self._connect()              # 読むだけ（つながない時は、何も読めない物）
             saved = []
             moved = []                            # 機械が動き出したか（動いていなければ、止まってもリセットも 0° 戻しもしない）
             freed = []                            # 枠を空けるために消した番号。終わったら（失敗・中止でも）必ず戻す
@@ -1835,7 +1888,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             except Exception:
                 cnc_id = ""
             self._m00_cnc = cnc_id
-            self._restore_before(client, cnc_id)
+            if not offline:
+                self._restore_before(client, cnc_id)
             mode0, why0 = carto_m00.effective_mode(wanted, self.settings, cnc_id, launch_on=launch_on)
             if why0:
                 self.said.emit(why0)
@@ -1924,7 +1978,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                     finally:
                         cap0.release()
                 cap = self._capture(settle)
-                watch = self._watch(client, say)
+                watch = self._offline_watch(cap, say) if offline else self._watch(client, say)
                 watch.origin = origin or 0.0
                 watch.split = holder["mode"] == "split"
                 launch = None

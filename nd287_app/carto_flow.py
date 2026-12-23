@@ -174,6 +174,60 @@ class MachineWatch:
             self.say(f"最初の測定点: 機械 {pos:g}°（ターゲット {first:g}°）で合っています")
 
 
+class NoMachineWatch:
+    """機械につながない通し（オークマ・ブラザー等。2026-12-23 ゆうさん「ブラザーとかオークマだとプログラム送れない」）。
+    機械の状態は読めないので、段の終わりは CARTO の表示「テストを完了しました」で決める。人が機械を起動し、
+    ホイール→ウォーム→再現の間は機械がドゥエルで待つ（そのあいだにアプリが次の条件を CARTO へ入れる）。
+    MachineWatch と同じ口（wait・in_dwell・machine_position・属性）だけを持つ。"""
+
+    axis = ""
+    origin = 0.0
+    stop_at = None
+    split = False
+    first_tolerance = 0.3
+
+    def __init__(self, capture, clock=time.monotonic, sleep=time.sleep, say=None):
+        self.capture, self.clock, self.sleep, self.say = capture, clock, sleep, say
+
+    def in_dwell(self):
+        return None, None
+
+    def machine_position(self):
+        return None
+
+    def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
+             on_points=None, first=None, on_tick=None, done=None):
+        """戻り値は常に "switch"（CARTO が測り終えた）。機械が起動されない・測れない時は、start_limit 秒で CartoError。"""
+        began = self.clock()
+        told = None
+        while True:
+            if stop_requested():
+                raise CartoError("stopped", "中止しました")
+            st = ""
+            try:
+                st = (self.capture.status() or {}).get("state") or ""
+            except Exception:
+                pass
+            if DONE_TEXT in st:
+                return "switch"
+            if on_tick is not None:
+                on_tick(_count_in(st))
+            now = self.clock()
+            if now - began > start_limit:
+                raise CartoError("not_started", "CARTO が測り終えません（機械が起動されていないか、点が取れていません）")
+            if self.say and (told is None or now - told >= 60.0) and now - began >= 60.0 and "オーバーラン" in st:
+                told = now
+                self.say("★まだ点が取れていません。機械の起動ボタンを押したか、レーザーが戻っているかを見てください")
+            self.sleep(1.0)
+
+
+def _count_in(state):
+    """CARTO の状態表示に「12/40」のような数があれば、その前の数（点数）。無ければ 0（実機の表示は未確認なので進みの目安だけ）。"""
+    import re
+    m = re.search(r"(\d+)\s*/\s*\d+", state or "")
+    return int(m.group(1)) if m else 0
+
+
 def _trouble(s):
     """止めるべき状態を言葉で返す。無ければ ""。「電池低下」は警告、「書込許可のみ」は故障ではないので止めない。"""
     bad = [v for v, ok in ((s.get("alarm"), ("なし", "電池低下", "書込許可のみ（SW0100）")), (s.get("emergency"), ("なし",)))

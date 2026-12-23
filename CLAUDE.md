@@ -105,6 +105,9 @@ python tests/run_tests.py focas            # 名前に focas を含むファイ�
   入れる処理・前のフォルダからの引き継ぎ・ショートカット（IShellLink を ctypes で）は全部 exe 自身がやる。
 - exe は **`nd287_exe_entry.py` から作る。** `nd287_app\__main__.py` を直接 PyInstaller に渡すと相対 import で
   起動直後に落ちる exe になる（それまでの exeを作る.bat がそうだった）。
+- 入れる時（`install.copy_app`）: **中身が同じファイルは開かずに飛ばす**。断られても残りを続け、最後に「どのファイルが断られたか・替わった物・替えていない物」を
+  窓と install.log に出す。本体（exe）は最後に置き換え、ほかで断られた時は前のままにする。「アプリが開いています」と決めつけない
+  （2026-12-23 CR0579: アプリは開いていないのに `focas\python32\python.exe` の1つだけ「別のプロセスが使用中」で2回断られた。つかんでいた物は未特定）。
 - 32bit Python と fwlib*.dll はアプリの隣の `focas\` に入り、`focas_client.resolve_python32 / resolve_dll_dir` が
   設定の次に見る。更新しても settings.json・測定データ・控えは消さない。マスタは**無いファイルだけ**入れる。
 - 初めて入れるときだけ、前のやり方のフォルダ（settings.json の隣に ND287分割測定.bat 等）を探し、

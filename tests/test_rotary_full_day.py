@@ -24,7 +24,7 @@ STEM = "RTT-457,WB_266493CRY_フルクロ_"
 class Day:
     """朝の場面の一式。photo(名前, 窓) を渡すと、場面ごとに呼ぶ（写真の道具用）。"""
 
-    def __init__(self, folder, photo=lambda name, widget: None, leftover=True):
+    def __init__(self, folder, photo=lambda name, widget: None, leftover=True, wait="dwell"):
         from nd287_app import gui, nd287
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         self.folder, self.photo = Path(folder), photo
@@ -55,6 +55,7 @@ class Day:
         d.s_points.setValue(4)
         d.s_runs.setValue(7)
         d.x_launch.setChecked(True)
+        d.c_switch_mode.setCurrentIndex(d.c_switch_mode.findData(wait))
         d.said.connect(self.said.append)
         d._confirm = lambda text: True
         d._connect = lambda: self.machine

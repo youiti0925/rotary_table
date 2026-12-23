@@ -767,6 +767,8 @@ class TestSplitLaunch(unittest.TestCase):
         d.set_stage("セミクロ", True)
         d.e_axis.setText("Z")
         n = int(d.s_number.value())
+        self.assertEqual(d.numbers(), [n, n + 1, n + 2, n + 3])        # 初めに選んであるのは「プログラムを分ける」（2026-12-23）
+        d.c_switch_mode.setCurrentIndex(d.c_switch_mode.findData("dwell"))
         self.assertEqual(d.numbers(), [n])
         data, shots = d.program()
         progs = focas_ops.split_programs(data, "\n\r\r")

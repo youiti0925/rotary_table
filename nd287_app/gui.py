@@ -141,6 +141,7 @@ from . import param_build
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find, no_estop
 from . import sent_cleanup_ui, sent_programs
+from . import swap_go
 from . import wizard_steps as W
 from . import flow_guide
 from . import main_top
@@ -3563,9 +3564,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, settings, plan_fn, *, subtitle="", seiban="", client_factory=None,
                  basic_text=None, product_axes=(), auto=False, keep_motor=False, motor_id="",
-                 expect_unit="", auto_backup=False, semi_note="", rule_ctx=None, undo_only=False):
+                 expect_unit="", auto_backup=False, semi_note="", rule_ctx=None, undo_only=False, expect_cnc=""):
         super().__init__(parent)
         self.settings = settings
+        self._expect_cnc = str(expect_cnc or "")  # フルクロを入れた機械（CNC ID）。違う機械なら書けない（swap_go）
         # 元に戻すだけの窓（測り終えたあと、書く前の値に戻す。2026-12-12 利用者）。書く内容は作らない
         self._undo_only = bool(undo_only)
         self._eff = no_estop.enabled(settings) and not self._undo_only      # 効率モード: 非常停止なしで書く（通った番号だけ）
@@ -4844,6 +4846,9 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
     def _unit_mismatch(self):
         """かんたん作成で選んだ号機と、つないだ機械の号機（台帳・人が選んだもの）が違うときの文。違わなければ ''。"""
+        cnc = str((self._ident or {}).get("cnc_id") or "")
+        if self._expect_cnc and cnc and cnc != self._expect_cnc:
+            return "フルクロの値を入れた機械と、違う機械につながっています。LAN ケーブルのつなぎ先を確かめてください"
         if not self._expect_unit:
             return ""
         have = str(self.cmb_unit.currentData() or "").strip()
@@ -5012,6 +5017,9 @@ class FocasWriteDialog(QtWidgets.QDialog):
         ctx, log = self._ctx(), self._log_path()
         dd_once = bool((self._rule_ctx or {}).get("dd"))
         rule = self._write_rule()
+        # 1815 を変えると原点のアラーム（DS0300）が出ることがある。そこで止めると、フルとセミが半分ずつ混ざった値のまま機械に残るので、
+        # この書込で出た物なら最後まで書く（はじめてモードと同じ。書く前から出ていれば今までどおり断る。2026-12-23）
+        own = any(int(it["no"]) == no_estop.LOOP_NO for it in items)
         self._cancel = False
         self._result = None
         for i in range(self.tbl.rowCount()):
@@ -5024,7 +5032,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 ctx=ctx, newtext=plan["newtext"], types=types, cancel=lambda: self._cancel,
                 progress=progress, on_item=lambda i, it: self.item_done.emit(i, dict(it)),
                 log_path=log, job_path=str(Path(folder) / focas_ops.JOB_NAME),
-                expected=expected, unwritable=unwritable, dd_once=dd_once, rule=rule)
+                expected=expected, unwritable=unwritable, dd_once=dd_once, rule=rule, allow_own_power_alarms=own)
 
         self._run(work, self._write_ok, self._write_failed, mode="write")
 
@@ -5197,6 +5205,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
 
     def _undo_ok(self, out):
         self._show_items(out, undo=True)
+        if any(it["status"] == "ok" for it in out.items):
+            self.write_finished.emit(False)          # 書いた値はもう機械に無い（「書き終えた」扱いで先へ進めない）
         if out.state == "done":
             self._undone = True
             self._undone_once = True             # 控えを取り直すと _undone は戻る。窓を閉じたあとの「その前の分も」に使う
@@ -7211,11 +7221,16 @@ class ParamWizardDialog(QtWidgets.QDialog):
         title.setFont(_tf)
         hrow = QtWidgets.QHBoxLayout()
         hrow.addWidget(title, 1)
+        self.lbl_swap = QtWidgets.QLabel("")        # フルクロのあとの入れ替え（swap_go）の案内。使わないときは出さない
+        self.lbl_swap.setWordWrap(True)
+        self.lbl_swap.setStyleSheet("background:#fffbeb; color:#92400e; padding:5px 8px; border-radius:4px; font-weight:bold;")
+        self.lbl_swap.setVisible(False)
         self.b_mode = QtWidgets.QPushButton("全部表示")
         self.b_mode.setToolTip("全部の項目が見える画面に切り替えます（もう一度押すと、1つずつ進む画面に戻ります）")
         self.b_mode.clicked.connect(self._toggle_mode)
         hrow.addWidget(self.b_mode)
         v.addLayout(hrow)
+        v.addWidget(self.lbl_swap)
         from . import window_parts as _WPs
         self.lbl_steps = _WPs.CircleSteps()            # ①〜④ の丸の印（通しの窓の段と同じ）
         v.addWidget(self.lbl_steps)
@@ -7620,6 +7635,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_go_driver.clicked.connect(self._driver_go)
         row.insertWidget(row.indexOf(self.b_next), self.b_go_driver)
         self.handoff = None                        # 測定の画面へ渡すもの（WP.handoff。機械に入れ終えたときだけ）
+        self.ref_needed = False                    # 書いた結果として原点のアラーム（DS0300）が出た
         self.power_cycled = False                  # 書いたあと、電源の入れ直しが要った（はじめてモードが原点復帰を案内する）
         self.embedded = False                      # はじめてモードの中に入れてある（長い説明は出さない。絵と短い言葉はあちらが出す）
         self.now_kind, self.now_raw = "", ""
@@ -7665,6 +7681,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._refresh_basic_dir_note()
         self._refresh_cidx_note()
         self._step = 1
+        self._expect_cnc = ""            # この機械（CNC ID）にだけ書く（swap_go がフルクロを入れた機械を入れる）
+        self.machine_job = None          # 機械に入れ終えた物の控え（swap_go.memo）
         self._params_ok = False          # 段③でパラメータを書き終えて、読み戻しも合った
         self._mode = "full" if str(settings.get("wizard_mode", "simple")) == "full" else "simple"
         self._update_guide()
@@ -8223,6 +8241,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
             if r["stop"]:
                 return r["stop"][0]
         return ""
+
+    def show_swap_note(self, text):
+        """フルクロのあとの入れ替えの案内（swap_go）。空なら消す。"""
+        self.lbl_swap.setText(text or "")
+        self.lbl_swap.setVisible(bool(text))
 
     def _semi_choice(self):
         return self.cmb_semi.currentData() == "semi"
@@ -10153,7 +10176,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         kw = dict(
             seiban=seiban, basic_text=raw,
             product_axes=sorted(axis_values), auto=True, keep_motor=(motor == "temp"),
-            expect_unit=str(ctl.unit), auto_backup=True,
+            expect_unit=str(ctl.unit), auto_backup=True, expect_cnc=self._expect_cnc,
             motor_id=(self.e_motor_id.text().strip() if motor == "temp" and len(axis_values) == 1 else ""),
             rule_ctx=self._rule_context(motor, g),
             semi_note=(f"セミクロに変換して書きます（製品 {seiban} はフルクロ。モーターの中の検出器だけで位置を読む値に変えています）"
@@ -10443,6 +10466,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         same = bool(g["next"]) and not self._params_ok
         if same != self._params_same:
             self._params_same = same
+            if same:
+                self._keep_machine_job()
             self._apply_mode()
 
     def _tick_now_prog(self):
@@ -10499,13 +10524,24 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._now_timer.stop()
         return True
 
+    def _keep_machine_job(self):
+        """機械に入れ終えた（または、もう同じ値だった）物を覚える。覚えられなくても、書いた結果には関係しない。"""
+        try:
+            self.machine_job = swap_go.memo(self)
+        except Exception:
+            self.machine_job = None
+
     def _on_writer_finished(self, ok):
         """段③の書込が終わった。全部書けて読み戻しも合ったときだけ、段④への案内を出す。"""
         self._params_ok = bool(ok)
         w = self._writer
+        self.machine_job = None
+        if ok:
+            self._keep_machine_job()
         try:
             if w is not None and ((w._result is not None and w._result.power_cycle) or w._stage1_done):
                 self.power_cycled = True
+            self.ref_needed = bool(w is not None and w._result is not None and w._result.ref_return)
         except Exception:
             pass
         self._apply_mode()
@@ -16636,6 +16672,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_machine.setToolTip("押すと「機械と直接つなぐ（FOCAS）」を開いて、自動でつなぎます")
         self.b_machine.clicked.connect(self.show_focas)
         self.statusBar().addPermanentWidget(self.b_machine)
+        from . import prog_slots_ui               # 枠を空けるために消して、まだ戻していないプログラムがあれば赤く出す
+        self.b_slots = prog_slots_ui.PendingBar(settings, self)
+        self.statusBar().addPermanentWidget(self.b_slots)
         self._focas_seen.connect(self._on_focas_seen)
         self._loop_read.connect(self._on_loop_read)
         self._loop_host = ""
@@ -18313,6 +18352,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if kind == "フル・スケール付き":
             self._full_done = (model.upper(), tilt)
             parts.append("フルクロを保存しました。続けてセミクロも測れます。")
+            if swap_go.offered(self.settings) and getattr(self, "_easy_dlg", None) is None:       # 効率モード: 値の入れ替えまで、続けて進む
+                btns.append(("続けてセミクロの値に入れ替える", self.start_semi_swap))
             btns.append(("セミクロを測る", self._note_go_semi))
         elif KR.is_semi(kind) and getattr(self, "_full_done", None) == (model.upper(), tilt):
             parts.append("セミクロも保存しました。機械をフルクロに戻しますか？")
@@ -18344,6 +18385,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._after_save = None
         self.set_measure_kind("セミ・モーター")
         self._flow_saved = False
+        self.easy_carto_stage("セミクロ", self.is_tilt())
         self.statusBar().showMessage("測定の種類をセミクロ（モーター）にしました。機械をセミクロにするときは『機械に入れる』の"
                                      "「位置を読む検出器」で『セミクロにする』を選んで書いてください（駆動装置なら種類を選び直してください）。", 20000)
         self._refresh_note()
@@ -20645,6 +20687,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._carto_stage = (loop_text, bool(tilt))
         dlg = getattr(self, "_carto_run", None)
         if dlg is not None:
+            if dlg.c_loop.currentIndex() and dlg.c_loop.currentText() != loop_text:
+                self._drop_machine_tail()
             dlg.set_stage(loop_text, tilt)
 
     def easy_apply_handoff(self, h):
@@ -23231,18 +23275,66 @@ class MainWindow(QtWidgets.QMainWindow):
             return ""
         return "tilt" if self.is_tilt() else "rotary"
 
-    def show_param_dialog(self):
-        """受注番号から かんたん作成（ガイド付き）。詳細は中の「詳細設定…」から。"""
+    def _drop_machine_tail(self):
+        """フルクロ⇔セミクロが変わる: 取り込みで機番に入った前の末尾（266493CRY の CRY）を外す。残すと、次の結果が前と同じ名前になる。"""
+        from .carto_dialog import bare_machine
+        for edit in (self.e_machine, self._carto_run.e_machine):
+            if bare_machine(edit.text()) != edit.text().strip():
+                edit.setText(bare_machine(edit.text()))
+        self._carto_run._suffix_user = False
+        self.apply_auto_suffix()
+
+    def start_semi_swap(self):
+        """効率モード: フルクロを保存したあと、同じ製品・号機・軸のまま、セミクロの値への入れ替えを開く（swap_go）。
+        機械につないで控えを取り、書く一覧を出すところまで。書くのは人が一覧を見て押したときだけ。"""
+        run = getattr(self, "_carto_run", None)
+        if self.is_capturing() or (run is not None and run.b_stop.isEnabled()):
+            QtWidgets.QMessageBox.information(self, "セミクロの値に入れ替える", "測っている間は入れ替えられません。測り終わってから押してください。")
+            return
+        tilt = self.is_tilt()
+        job, why = swap_go.find(self.settings, self.e_model.text().strip(), tilt)
+        dlg = self.show_param_dialog(job, why, tilt)
+        done = getattr(dlg, "machine_job", None)
+        if not (done and done.get("semi") and ("傾斜" if tilt else "回転") in done["axes"]):
+            return
+        self._after_save = None
+        self._flow_saved = False
+        self.set_measure_kind("セミ・モーター")
+        self.easy_carto_stage("セミクロ", tilt)
+        cycled = bool(getattr(dlg, "power_cycled", False))
+        self._after_save = {"key": self._note_state_key(), "color": "warn" if cycled else "ok",
+                            "text": "機械をセミクロの値にしました。" + ("機械の電源を入れ直してから、" if cycled else "")
+                                    + ("原点のアラーム（DS0300）が残っていたら原点を決めてから、" if getattr(dlg, "ref_needed", False) else "")
+                                    + "続けてセミクロを測ってください（測り方もセミクロにしてあります）。",
+                            "buttons": [("CARTO で測る", self.show_carto_run)] if run is not None else []}
+        self._refresh_note()
+
+    def show_param_dialog(self, swap=None, swap_why="", swap_tilt=False):
+        """受注番号から かんたん作成（ガイド付き）。詳細は中の「詳細設定…」から。
+        swap: フルクロのあとの入れ替え（swap_go の控え）。使えないときは swap_why に理由があり、ふつうに開く。"""
+        swap = swap if isinstance(swap, dict) else None         # ボタンの信号の引数（bool）は使わない
         dlg = ParamWizardDialog(self, self.settings,
                                 model=self.e_model.text().strip(), probe_machine=True,
                                 kind=self.active_kind(), kind_table=self.kind_table,
                                 normal=True, chosen_kind=self.chosen_kind(), which=self._which_for_wizard())
+        if swap or swap_why:
+            dlg.setWindowTitle("セミクロの値に入れ替える")
+            dlg.show_swap_note(swap_why and swap_why + "。伝票番号から選んで、「位置を読む検出器」で『セミクロにする』を選んでください")
+        if swap:
+            swap_go.prefill(dlg, swap, swap_tilt, dlg.show_swap_note)
         dlg.exec()
+        if dlg.machine_job:
+            self.settings[swap_go.KEY] = dlg.machine_job
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
         self._take_wizard_rows(dlg)
         self._take_wizard_motor(dlg)
         if hasattr(self, "flow_bar"):
             self._apply_wizard_handoff(getattr(dlg, "handoff", None))
         self._take_wizard_kind(dlg)
+        return dlg
 
     def _take_wizard_kind(self, dlg):
         """かんたん作成の①で選んだ測定の種類（モーター／駆動装置／フルクロ）を、測定の画面にも入れる（同じ1つの値にする）。"""
@@ -23697,6 +23789,8 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     shared_ui.attach(win, settings, shared_rep)
     win.fit_before_show()  # 低い画面では、最大にする前に最低の高さを画面に入る高さまで下げる
     win.showMaximized()  # 画面いっぱいで開く（グラフに十分な高さを確保）
+    from . import prog_slots_ui                        # 前に消して、まだ戻していないプログラムがあれば知らせる
+    QtCore.QTimer.singleShot(1500, lambda: prog_slots_ui.tell_at_start(win, settings))
     from . import single_instance                      # 2つ目を開こうとされたら、この窓を前に出す
     win._single_server = single_instance.listen(lambda: single_instance.bring_to_front(win), kind=single_instance.CURRENT_KIND)
     sys.exit(app.exec())

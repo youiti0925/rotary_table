@@ -233,7 +233,7 @@ def patch_time(clk):
 class Base(unittest.TestCase):
     def make(self, w):
         QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-        d = D.CartoRunDialog(None, {"carto_jog_wait": 300.0}, "RT-283,F", "266492")
+        d = D.CartoRunDialog(None, {"carto_jog_wait": 300.0, "carto_wait": "dwell"}, "RT-283,F", "266492")
         d.c_kind.setCurrentText("傾斜")
         d.c_loop.setCurrentText("セミクロ")
         d.e_axis.setText("Z")

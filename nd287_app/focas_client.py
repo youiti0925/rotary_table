@@ -43,6 +43,7 @@ DEFAULT_TIMEOUTS = {
     "prog_read": 75,        # ヘルパー側の上限（既定 60 秒）より長く待つ。短いとヘルパーの終わりを待たずに止めてしまう
     "pmc_dump": 60,         # 控えの PMC（D は 10000 バイト）。5 秒だと 35号機（0i-F Plus）で打ち切られて控えが止まった（2026-12-18）
     "prog_list": 60,
+    "prog_delete_same": 90,  # 消す前に中身を読む
     "prog_write": 90,       # ヘルパー側の上限（PROG_WRITE_LIMIT 60 秒）より長く待つ
     "param_info": 60,
     "param_read_many": 30,

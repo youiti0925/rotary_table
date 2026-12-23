@@ -481,7 +481,7 @@ def encode_param_value(kind, text, dec=None):
     raise FocasError("bad_args", message=f"知らない型です: {kind}")
 
 
-_APP_COMMENT = re.compile(r"^(ND287|MEASURE|CARTO MEASURE|CARTO REPEAT|CENTER HEIGHT)\b|BUNKATSU|SAIGEN")
+_APP_COMMENT = re.compile(r"^(ND287|MEASURE|CARTO MEASURE|CARTO REPEAT|CARTO RETURN ZERO|CENTER HEIGHT)\b|BUNKATSU|SAIGEN")
 
 
 def app_head_comment(data):
@@ -1129,6 +1129,34 @@ class Helper:
         fam.prog_delete(self, folder, exist["name"])
         return {"deleted": True, "name": exist["name"], "comment": head}
 
+    def cmd_prog_delete_same(self, a, emit):
+        """人が選んだプログラムを1本だけ消す（枠を空けて、後で戻すため。2026-12-23）。機械から読み直した中身が、
+        控えの sha256 と同じときだけ消す。O8000 以上・運転中・動作中・非常停止中・選ばれている番号は消さない。"""
+        fam = self.need_family()
+        folder = _check_path(a.get("folder"))
+        if not folder.endswith("/") or folder.count("/") < 4:
+            raise FocasError("bad_args", message="場所は //CNC_MEM/USER/PATH1/ のようなフォルダで指定してください")
+        number, want = a.get("number"), a.get("sha256")
+        if not isinstance(number, int) or isinstance(number, bool) or not 1 <= number < 8000:
+            raise FocasError("bad_args", message="消せるのは O1〜O7999 だけです")
+        if not isinstance(want, str) or not re.fullmatch(r"[0-9a-f]{64}", want):
+            raise FocasError("bad_args", message="控えの中身の印（sha256）を渡してください")
+        exist = fam.prog_name_exists(self, folder, number)
+        if exist is None:
+            return {"deleted": False, "missing": True, "name": f"O{number}"}
+        data, _last, _end = fam.upload(self, 0, folder + exist["name"], float(PROG_READ_LIMIT), emit, exist["name"])
+        if hashlib.sha256(data).hexdigest() != want:
+            raise FocasError("refused", message=f"O{number} の中身が控えと違うので消しません")
+        if self.cmd_prog_number({}, emit).get("main") == number:
+            raise FocasError("refused", message=f"O{number} はいま選ばれているので消しません")
+        st = (ctypes.c_short * 16)()                     # 読むのに時間がかかるので、状態は消す直前に見る
+        self.check("cnc_statinfo", self.read_rc("cnc_statinfo", self.h, st))
+        v = parse_statinfo(list(st))["values"]
+        if v["run"] != 0 or v["motion"] != 0 or v["emergency"] != 0:
+            raise FocasError("refused", message="機械が運転中・動作中・非常停止中です。消しません", values=v)
+        fam.prog_delete(self, folder, exist["name"])
+        return {"deleted": True, "name": exist["name"]}
+
     def cmd_param_info(self, a, emit):
         fam = self.need_family()
         count = max(1, min(int(a.get("count", 100)), 100))
@@ -1660,6 +1688,7 @@ class Helper:
         "prog_list": cmd_prog_list, "prog_read": cmd_prog_read,
         "prog_write": cmd_prog_write,
         "prog_delete_app": cmd_prog_delete_app,
+        "prog_delete_same": cmd_prog_delete_same,
         "param_info": cmd_param_info, "param_read": cmd_param_read,
         "param_read_many": cmd_param_read_many, "param_write": cmd_param_write,
         "param_dump": cmd_param_dump,

@@ -140,6 +140,7 @@ DEFAULTS = dict(
     # マスタは共有が正（起動時と1分ごとに写す）。このPCで直したものは、つながったときに送る。新しい版があれば下に「入れ直す」
     shared_enabled=True,
     shared_root=r"\\svn03\文書共有\工機部内\作業\生産\4344清水\分割測定管理",
+    last_param_job=None,              # かんたん作成で最後に機械へ入れた製品（swap_go.py。フルクロのあとの入れ替えに使う）
     efficiency_mode=False,            # 効率モード: 非常停止なしで書く事などを通常画面に出す（no_estop.py）。はじめてモードには出さない
     param_write_detach_axes="",       # param_write_estop=detached_only のとき、取り外しでなければ書けない軸の文字（例 "X"。複数はカンマ）
     param_write_estop="estop_only",   # パラメータを書くときの非常停止: estop_only（既定。社内の手順）/ released_only / either / detached_only
@@ -214,7 +215,8 @@ DEFAULTS = dict(
     carto_dwell=4.0,                       # 同: 測定点の停止[秒]（2.2〜8）。ゆうさん 12-22「取得0.5秒でドゥエル4秒」
     carto_big_dwell=6.0,                   # 同: 前の点から carto_big_deg 以上動いた後の停止[秒]。ゆうさん 12-22「失敗率下がる」
     carto_big_deg=30.0,                    # 同: 「大きく動いた」と見る角度[°]
-    carto_switch_mode="dwell",             # 同: 段の切り替え "dwell"=決めた秒数だけ待つ(A)／"m00"=M00で止めてアプリが再開(B)
+    carto_wait="split",                    # 同: 段の間の待ち方 "split"=プログラムを分ける(C・既定。2026-12-23 ゆうさん)／"dwell"=決めた秒数待つ(A)。
+                                           # 前の名前 carto_switch_mode は読まない（人が選んだ A か、既定のまま残った A か見分けられないため）
     carto_m00_result={},                   # 同: 号機(CNC ID)ごとの「Bが効いたか」
     carto_jog_memory={},                   # 同: XR20 のジョグの向きと動く量（直近）。次に最初に使う
     carto_switch_dwell=150.0,              # 同: 区切り（ホイール→ウォーム→再現）の切り替えの停止[秒]（60〜300）。実測は 条件入れ→開始待ち 60〜66 秒＋停止の検出 10 秒＋保存

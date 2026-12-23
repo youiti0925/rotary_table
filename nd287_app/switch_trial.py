@@ -38,7 +38,7 @@ ITEMS = (
     ("g10_same", "5 G10で同じ値を書く", True),
     ("reset_sw0100", "6 リセットでSW0100を消す→起動", True),
     ("bot_power", "7 ボットで電源の入り切り", True),
-    ("split", "8 この機械でCを試す（2本を続けて起動）", True),
+    ("split", "8 プログラムを分ける形を試す（2本を続けて起動）", True),
     ("numbers", "9 入れ替えの番号を同じ値で1つずつ試す", True),
 )
 # 項目ごとの説明（確認の窓に出す。何が起きるか）
@@ -282,7 +282,7 @@ def split_trial(client, send, say=lambda t: None, sleep=time.sleep, clock=time.m
     done, _seen = wait_finished(client, limit=60.0, sleep=sleep, clock=clock)
     if not done:
         return _fail(lines, "2本目の運転が終わりません（機械の状態を見て、止めるなら送り停止→リセット）", gap=gap)
-    lines.append("2本とも終わりました。この機械は待ち方Cで続けられます（軸の動かない試しでの結果です）")
+    lines.append("2本とも終わりました。この機械は、プログラムを分ける形で続けられます（軸の動かない試しでの結果です）")
     return {"ok": True, "lines": lines, "detail": {"gap": round(gap, 2)}}
 
 

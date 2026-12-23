@@ -15335,6 +15335,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # 入力欄は短く（枠が無駄に伸びないように上限を付ける）
         self.e_model.setMaximumWidth(160)
         self.e_machine.setMaximumWidth(130)
+        # 末尾つきの機番（266492CRY など10字）が切れない幅を必ず取る（会社PCの字で、再現性の画面だけ「I2CRY」と先頭が切れた。2026-12-23）
+        self.e_machine.setMinimumWidth(min(130, self.e_machine.fontMetrics().horizontalAdvance("266492CRYK") + 18))
         self.e_date.setMaximumWidth(112)
         self.e_date.setMinimumWidth(self.e_date.fontMetrics().horizontalAdvance("2026-11-25") + 40)     # 150% の画面で「2026-11-2」と切れた
         self.e_operator.setMaximumWidth(90)
@@ -17212,7 +17214,7 @@ class MainWindow(QtWidgets.QMainWindow):
             undecided = not self.chosen_kind() and not getattr(self, "suffix_semi", False) and not getattr(self, "_suffix_confirmed", False)
             tail = "種類を選ぶと決まります" if undecided and not self.suffix_sel.suffix() else (self.suffix_sel.suffix() or 'なし')
             if attached:
-                text = f"保存する名前: {name}（末尾 {attached} は機番に付いています）"
+                text = f"保存する名前: {name}（末尾 {attached} は機番に入っています）" if len(name) > 24 else f"保存する名前: {name}（末尾 {attached} 付き）"      # 短く（2行に折れて下が切れた。2026-12-23 会社PC）
             elif not self.e_machine.text().strip():
                 text = "保存する名前: （機番を入れてください）"       # 短く（左の列は細い。末尾のことは上の「末尾」のボタンに出ている）
                 raise _NoSerial(text)
@@ -18657,6 +18659,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._wheel_title = (("位置決め精度（ISO 230-2 / JIS B 6190-2）" if self.is_iso()
                               else "再現性（ブロックごとのばらつき）　○ CW　× CCW") if is_repeat else "ホイール")
         self.plot_wheel.setTitle(self._wheel_title)
+        if getattr(self, "_plot_hints", None):
+            self._plot_hints[0].setText("測ると、ここに再現性のグラフが出ます" if is_repeat else "測ると、ここにホイールのグラフが出ます")
         # モードを変えたら取込中の測定はキャンセル
         self.view_kind = "repeat" if is_repeat else ("combined" if is_combined else "indexing")
         self.discard_measurement()
@@ -21808,6 +21812,14 @@ class MainWindow(QtWidgets.QMainWindow):
         sc = getattr(self, "cond_scroll", None)
         if side is None or sc is None:
             return
+        # 数字の欄は、縦に詰められても字に要る高さより低くしない（会社PCで 25 要る所が 22 になった。2026-12-23）
+        for sp in self.cond_group.findChildren(QtWidgets.QAbstractSpinBox):
+            h = sp.sizeHint().height()
+            if sp.minimumHeight() != h:
+                sp.setMinimumHeight(h)
+        # 細い並べ方（範囲と開始を別の行・測定順を名前の下）は縦に2行ぶん増える。縦に入りきらない画面では、元の1行の並べ方に戻す
+        if self._cond_narrow and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height():
+            self._arrange_cond(False)
         need = self.cond_group.minimumSizeHint().width()
         if self.cond_group.sizeHint().height() > sc.height():       # 縦の動かし棒が出るときだけ、そのぶんを足す（出ないのに空けていた。2026-12-23）
             need += (sc.verticalScrollBar().sizeHint().width() or 12) + 2
@@ -22605,6 +22617,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._loaded_csv = path                            # 「保存した作業の記録を見る」が開くファイル
         self._show_loaded(meta, kind, payload, path)
+        self._refresh_verdict()                            # 「測ると、ここに…」の一言をすぐ消す（0.7秒ごとの見直しを待たない）
 
     def _show_loaded(self, meta, kind, payload, path, rep=None):
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""

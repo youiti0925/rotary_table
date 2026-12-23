@@ -306,6 +306,20 @@ class TestRemeasureOnScreen(unittest.TestCase):
         self.assertEqual(w.table_series.rowCount(), 4)
         self.assertEqual(w.table_series.horizontalHeaderItem(4).text(), "LM")
 
+    def test_work_pc_findings_20261223(self):
+        """会社PCの字で描いた画面で見つかった3つ: 末尾つきの機番が切れる・保存する名前が2行に折れる・数字の欄が要る高さより低い。"""
+        w = self.w
+        w.e_machine.setText("266492CRY")
+        self.app.processEvents()
+        fm = w.e_machine.fontMetrics()
+        self.assertGreaterEqual(w.e_machine.minimumWidth(), fm.horizontalAdvance("266492CRY") + 12)
+        self.assertEqual(w.lbl_save_name.text(), "保存する名前: 266492CRY（末尾 CRY 付き）")
+        w._fit_side_width()
+        for sp in w.cond_group.findChildren(QtWidgets.QAbstractSpinBox):
+            self.assertGreaterEqual(sp.minimumHeight(), sp.sizeHint().height())
+        w.mode_combo.setCurrentText("回転再現性")
+        self.assertIn("再現性", w._plot_hints[0].text())
+
     def test_ng_series_are_read_from_red_cells(self):
         w = self.w
         self.measure_all()

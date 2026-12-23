@@ -366,6 +366,9 @@ class TrialDialog(QtWidgets.QDialog):
             self.accept()
 
     def _bad(self, text):
+        if text is TRIAL_WRONG_AXIS:                    # 軸を直して打ち直すので、試しは1つめからやり直す
+            self.step = 1
+            self._render()
         self.lbl_result.setStyleSheet("color:#B02A20; font-weight:bold;")
         self.lbl_result.setText(text)
 

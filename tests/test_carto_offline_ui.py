@@ -98,7 +98,10 @@ class TestTrial(unittest.TestCase):
 
     def test_wrong_axis_and_no_move_keep_a_way_forward(self):
         self.dlg.e_angle.setText("0")
+        self.dlg.b_ok.click()                                # 2つめまで進んでから別の軸が動いたら、1つめからやり直す
+        self.assertEqual(self.dlg.step, 2)
         self.dlg.b_wrong.click()
+        self.assertEqual(self.dlg.step, 1)
         self.assertIn("軸の文字が違います", self.dlg.lbl_result.text())
         self.assertTrue(self.dlg.b_ok.isEnabled())           # もう一回試せる（行き止まりにしない）
         self.dlg.b_none.click()

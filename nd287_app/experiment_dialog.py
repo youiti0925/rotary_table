@@ -2,13 +2,15 @@
 書く・押すボタンは「有効にする」にチェックを入れるまで押せない。実機での使い方は docs/電源とモードと起動の実験_手順.md。"""
 from __future__ import annotations
 
+import re
 import threading
 
 from PySide6 import QtCore, QtWidgets
 
 from . import carto_m00
 from . import experiment_ops as E
-from . import focas_client, switch_trial as T, switchbot
+from . import focas_client, no_estop, switch_trial as T, switchbot
+from . import window_parts as WP
 from .settings import app_dir, save_settings
 
 
@@ -20,6 +22,8 @@ class ExperimentDialog(QtWidgets.QDialog):
     def __init__(self, parent, settings):
         super().__init__(parent)
         self.settings = settings
+        self._eff = no_estop.enabled(settings)
+        self._last = "9" if self._eff else "8"        # 項目のいちばん後ろの番号（案内の文に使う）
         self.rows = []
         self.setWindowTitle("電源・モード・起動の実験")
         self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
@@ -136,7 +140,9 @@ class ExperimentDialog(QtWidgets.QDialog):
         v7.addWidget(self.c_saved)
         self.trial_btn, self.trial_lbl = {}, {}
         for item, title, writes in T.ITEMS:
-            row = QtWidgets.QHBoxLayout()
+            box = WP.plain(QtWidgets.QWidget())
+            row = QtWidgets.QHBoxLayout(box)
+            row.setContentsMargins(0, 0, 0, 0)
             lab = QtWidgets.QLabel(title)
             st = QtWidgets.QLabel("未")
             st.setMinimumWidth(96)
@@ -144,9 +150,23 @@ class ExperimentDialog(QtWidgets.QDialog):
             row.addWidget(lab, 1)
             row.addWidget(st)
             row.addWidget(b)
-            v7.addLayout(row)
+            v7.addWidget(box)
+            box.setVisible(item != "numbers" or self._eff)       # 9 は効率モードを入れた時だけ
             self.trial_btn[item], self.trial_lbl[item] = b, st
             b.clicked.connect(lambda _=False, it=item, w=writes, t=title: self._trial_click(it, w, t))
+        nbox = WP.plain(QtWidgets.QWidget())
+        rn = QtWidgets.QHBoxLayout(nbox)              # 9 で試す軸と番号
+        rn.setContentsMargins(0, 0, 0, 0)
+        self.e_axis = QtWidgets.QLineEdit()
+        self.e_axis.setPlaceholderText("例 X")
+        self.e_axis.setMaximumWidth(60)
+        self.e_numbers = QtWidgets.QLineEdit(" ".join(str(n) for n in no_estop.SWITCH_NUMBERS))
+        rn.addWidget(QtWidgets.QLabel("9 の軸"))
+        rn.addWidget(self.e_axis)
+        rn.addWidget(QtWidgets.QLabel("番号"))
+        rn.addWidget(self.e_numbers, 1)
+        v7.addWidget(nbox)
+        nbox.setVisible(self._eff)
         self.lbl_now = QtWidgets.QLabel("")          # いま何をしているか・押せない理由（押しても黙っている、を無くす。2026-12-23）
         self.lbl_now.setWordWrap(True)
         self.lbl_now.setStyleSheet("background:#eff6ff; color:#1e3a8a; padding:5px; border:1px solid #93c5fd; font-weight:bold;")
@@ -218,11 +238,11 @@ class ExperimentDialog(QtWidgets.QDialog):
             self.lbl_now.setText(self._doing or "動いています。終わるまで、ほかのボタンは押せません")
         elif not T.can_run(rec, "m00"):
             self.lbl_now.setText("まず 1 の「確かめる」を押してください（つなぐボタンは要りません。押すと自分でつなぎます）。"
-                                 "2〜8 は、1 が通ると押せます")
+                                 f"2〜{self._last} は、1 が通ると押せます")
         elif not self.c_on.isChecked():
-            self.lbl_now.setText("2〜8 は、上の「書く・押すボタンを有効にする」にチェックを入れると押せます")
+            self.lbl_now.setText(f"2〜{self._last} は、上の「書く・押すボタンを有効にする」にチェックを入れると押せます")
         else:
-            self.lbl_now.setText("1〜8 のどれでも押せます")
+            self.lbl_now.setText(f"1〜{self._last} のどれでも押せます")
 
     def _trial_show(self, rec):
         self._trial_rec = rec if rec and "items" in rec else {"items": {}}
@@ -245,16 +265,25 @@ class ExperimentDialog(QtWidgets.QDialog):
             self.said.emit(f"設定を保存できませんでした: {e}")
 
     def _trial_click(self, item, writes, title):
+        if item == "numbers" and not (self.e_axis.text().strip() and self._numbers()):
+            self.log.appendPlainText("9 の軸（例 X）と番号を入れてください。何もしていません")
+            return
         if writes:
             what = T.WHAT[item]
+            if item == "numbers":
+                what = f"{self.e_axis.text().strip().upper()}軸: {'・'.join(map(str, self._numbers()))}\n{what}"
             ask = f"{title}\n\n{what}\n\n機械の前にいて、押しても安全ですか？"
             if QtWidgets.QMessageBox.question(self, "確かめの確認", ask) != QtWidgets.QMessageBox.Yes:
                 self.log.appendPlainText(f"{title}: やめました（何もしていません）")
                 return
         self._trial_run(item)
 
+    def _numbers(self):
+        return [int(n) for n in re.findall(r"\d+", self.e_numbers.text())]
+
     def _trial_run(self, item):
         saved = self.c_saved.isChecked()
+        self._try = (self.e_axis.text().strip().upper(), self._numbers())
         self._doing = f"{T.TITLE[item]} を動かしています。{self._connect_text()}"
         self.log.appendPlainText(f"── {T.TITLE[item]} ──\n{self._connect_text()}")       # 押した瞬間に出す
         self._busy(True)
@@ -274,9 +303,11 @@ class ExperimentDialog(QtWidgets.QDialog):
                         c, n, lambda data: T.send_program(c, self.settings, data, {n}, n, say=self.said.emit),
                         say=self.said.emit, settings=self.settings, cnc_id=cnc_id,
                         remember=lambda: save_settings(self.settings))
-                ctx = {"say": self.said.emit, "saved_ok": saved, "m00": m00,
+                ctx = {"say": self.said.emit, "saved_ok": saved, "m00": m00, "axis": self._try[0], "numbers": self._try[1],
                        "power_fn": lambda: E.restart_check(self.settings, self._client)}
                 r = T.run_item(item, client, self.settings, ctx)
+                if item == "numbers":
+                    save_settings(self.settings)          # 確かめた型を残す
                 for l in r["lines"]:
                     self.said.emit(l)
                 self.said.emit(("通りました: " if r["ok"] else "★通りませんでした: ") + T.TITLE[item].split("（")[0])

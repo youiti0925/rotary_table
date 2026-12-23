@@ -17,7 +17,7 @@
 import re
 import time
 
-from . import (controllers, fanuc, focas_backup, focas_client, focas_find, focas_ops, machine_decide, masters,
+from . import (controllers, fanuc, focas_backup, focas_client, focas_find, focas_ops, machine_decide, masters, no_estop,
                wizard_probe)
 from . import wizard_programs as WP
 
@@ -684,8 +684,7 @@ def ready_reasons(client, job, settings, ignore_unit):
     al = client.call("alarms")["alarms"]
     w = focas_ops.writable_state(st, al, allowed_alarms=focas_ops.allowed_codes(settings, ignore_unit),
                                  backup_info=job["backup_info"], cnc_id=ident.get("cnc_id"), pwe_by_alarm=False,
-                                 detach=focas_ops.read_detach(client, items=job.get("items"))
-                                 if focas_ops.estop_mode() == "detached_only" else None)
+                                 mode=focas_ops.easy_estop_mode())
     return list(w["reasons"])
 
 
@@ -715,7 +714,8 @@ def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
     for it in trial_targets(job):
         try:
             out = focas_ops.write_trial(client, it, cnc_id=job["cnc_id"], backup_info=job["backup_info"], settings=settings,
-                                        family=job["family"], ctx=ctx, log_path=log_path, ignore_unit=ignore_unit)
+                                        family=job["family"], ctx=ctx, log_path=log_path, ignore_unit=ignore_unit,
+                                        rule=no_estop.Rule("trial", mode=focas_ops.easy_estop_mode()))
         except focas_ops.WriteRefused as e:
             return {"state": "not_ready", "reasons": e.reasons, "text": "いまは書けません: " + "／".join(e.reasons[:3])}
         if out.get("protected"):
@@ -746,7 +746,7 @@ def run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None
             job_path=str(__import__("pathlib").Path(job["backup_folder"]) / focas_ops.JOB_NAME), cancel=cancel,
             expected=job["expected"], unwritable=[tuple(x) for x in job["unwritable"]],
             allow_own_power_alarms=True, pwe_by_alarm=False, ignore_unit=ignore_unit,
-            dd_once=bool(job.get("dd")))
+            dd_once=bool(job.get("dd")), rule=no_estop.Rule("write", mode=focas_ops.easy_estop_mode()))
     except focas_ops.WriteRefused as e:
         return {"state": "not_ready", "text": "書けません: " + "／".join(e.reasons[:3]), "res": None}
     if res.protected:

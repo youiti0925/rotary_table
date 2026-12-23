@@ -139,7 +139,7 @@ from . import fanuc_param
 from . import fanuc_pcorr, meldas_pcorr, pcorr_print, pcorr_sheet
 from . import param_build
 from . import ftpserver
-from . import focas_backup, focas_client, focas_ops, focas_find
+from . import focas_backup, focas_client, focas_ops, focas_find, no_estop
 from . import sent_cleanup_ui, sent_programs
 from . import wizard_steps as W
 from . import flow_guide
@@ -723,7 +723,18 @@ class SettingsDialog(QtWidgets.QDialog):
         f_write = QtWidgets.QVBoxLayout()
         f_write.addWidget(self.cmb_estop)
         f_write.addWidget(self.lbl_estop_note)
-        self.tabs.addTab(page(titled("パラメータを書く時の条件", f_write)), "機械へ書く")
+        self.chk_eff = QtWidgets.QCheckBox("効率モードを使う（非常停止を押さずに書く）")
+        self.chk_eff.setChecked(bool(settings.get("efficiency_mode")))
+        n_eff = QtWidgets.QLabel(
+            "通常画面の「機械へ直接書く」で、非常停止を押さずに、メモリ運転のまま書けます。書くのは、その号機で同じ値の試しが通った番号だけです"
+            "（試しは同じ窓と、「電源・モード・起動の実験」の 9）。\n"
+            "モーターに電気が入ったまま書いて安全、と書いた資料は見つかっていません。はじめてモードは変わりません。")
+        n_eff.setWordWrap(True)
+        n_eff.setStyleSheet("color:#475569;")
+        f_eff = QtWidgets.QVBoxLayout()
+        f_eff.addWidget(self.chk_eff)
+        f_eff.addWidget(n_eff)
+        self.tabs.addTab(page(titled("パラメータを書く時の条件", f_write), titled("効率モード", f_eff)), "機械へ書く")
         self._estop_note()
 
         buttons = QtWidgets.QHBoxLayout()
@@ -933,6 +944,7 @@ class SettingsDialog(QtWidgets.QDialog):
             auto_max_precision_retries=self.sp_sb_prec.value(),
             auto_wait_before_press=self.sp_sb_wait.value(),
             param_write_estop=self.cmb_estop.currentData(),
+            efficiency_mode=self.chk_eff.isChecked(),
         )
 
 
@@ -3556,6 +3568,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.settings = settings
         # 元に戻すだけの窓（測り終えたあと、書く前の値に戻す。2026-12-12 利用者）。書く内容は作らない
         self._undo_only = bool(undo_only)
+        self._eff = no_estop.enabled(settings) and not self._undo_only      # 効率モード: 非常停止なしで書く（通った番号だけ）
         self._rule_ctx = dict(rule_ctx or {})     # 規則の結果記録に残す（モーター型式・使った規則）
         # auto: 入れた IP に居なければ LAN の中を探す・台帳（CNC ID→号機）を使う（FocasDialog と同じ）。
         # 書く窓なので、開いただけでは つながない（「つなぐ」は人が押す）
@@ -3695,6 +3708,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
         v.addWidget(box)
         v.addWidget(self.lbl_estop)
         v.addWidget(self.lbl_detach)
+        self.noestop_box = WP.plain(QtWidgets.QWidget())          # 「非常停止なしで書く」を選んである時だけ出る（no_estop.py）
+        nel = QtWidgets.QHBoxLayout(self.noestop_box)
+        nel.setContentsMargins(0, 0, 0, 0)
+        self.b_try_numbers = QtWidgets.QPushButton("")
+        self.b_try_numbers.clicked.connect(self.try_numbers)
+        self.chk_first = QtWidgets.QCheckBox("")
+        self.chk_first.setToolTip(no_estop.FIRST_TEXT)
+        self.chk_first.toggled.connect(lambda *_: self._refresh_enabled())
+        nel.addWidget(self.b_try_numbers)
+        nel.addWidget(self.chk_first)
+        nel.addStretch(1)
+        self.noestop_box.setVisible(False)
+        v.addWidget(self.noestop_box)
         v.addWidget(self.lbl_status)
         # 左に段の一覧、右に選んだ段だけ（縦1本をやめる）。控えが取れたら② へ、書き始めたら③ へ自動で移る
         self.steps = QtWidgets.QListWidget()
@@ -4201,7 +4227,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
     def _show_estop(self, v):
         """つないだ直後に、機械の状態で書けない理由（非常停止・運転中・許していないアラーム）を赤で最初に出す。"""
         reasons = []
-        mode = focas_ops.estop_mode(True)
+        mode = no_estop.MODE if self._eff else focas_ops.estop_mode(True)
         if v.get("emergency") not in (None, 0) and mode == "released_only":
             reasons.append("非常停止がかかっています。非常停止を解除して、リセットの状態にしてください。")
         elif v.get("emergency") == 0 and mode == "estop_only":
@@ -4737,6 +4763,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
             w = focas_ops.writable_state(
                 self._status, self._alarms, allowed_alarms=focas_ops.param_allowed_codes(self.settings),
                 backup_info=info, cnc_id=(self._ident or {}).get("cnc_id"),
+                mode=no_estop.MODE if self._eff else None,
+                noestop=self._write_rule().reasons(self._wplan["items"]) if self._eff else None,
                 detach=focas_ops.DETACH_LATER)       # 取り外しは、書く直前に focas_ops._gate が機械から読む
             reasons += w["reasons"]
         return not reasons, reasons
@@ -4831,8 +4859,58 @@ class FocasWriteDialog(QtWidgets.QDialog):
         w = focas_ops.writable_state(
             self._status, self._alarms, allowed_alarms=focas_ops.param_allowed_codes(self.settings),
             backup_info=self._backup[1] if self._backup else None,
-            cnc_id=(self._ident or {}).get("cnc_id"), detach=focas_ops.DETACH_LATER)
+            cnc_id=(self._ident or {}).get("cnc_id"), detach=focas_ops.DETACH_LATER,
+            mode=no_estop.MODE if self._eff else None, noestop=[])
         return w["ok"]
+
+    def _noestop_rec(self):
+        return no_estop.load(self.settings, (self._ident or {}).get("cnc_id"))
+
+    def _write_rule(self):
+        return no_estop.Rule("write", self._noestop_rec(), self._first_ok()) if self._eff else None
+
+    def _first_ok(self):
+        """人が印を付けた「試していない番号」（1815 など）。非常停止なしで書く設定のときだけ使う。"""
+        if not self.chk_first.isChecked() or not self._wplan:
+            return []
+        return [no_estop.key_of(i) for i in no_estop.first_items(self._wplan["items"])]
+
+    def _refresh_noestop(self, idle):
+        on = (self._eff and bool(self._wplan)
+              and ((self._status or {}).get("values") or {}).get("emergency") == 0)
+        self.noestop_box.setVisible(on)
+        if not on:
+            return
+        items = self._wplan["items"]
+        n, first = len(no_estop.trial_items(items, self._noestop_rec())), no_estop.first_items(items)
+        self.b_try_numbers.setText(f"同じ値で1つずつ試す（{n} 件）" if n else "この号機で、試しは全部通っています")
+        self.b_try_numbers.setEnabled(idle and n > 0 and self._gate_only())
+        self.chk_first.setVisible(bool(first))
+        self.chk_first.setText("、".join(map(no_estop.name_of, first)) + " も書く（試していない番号。原点の決め直しが要ることがあります）")
+
+    def try_numbers(self):
+        """書く番号を、非常停止なしで、今と同じ値で1つずつ書いて確かめる（値は変わらない）。通った番号だけ、あとで書ける。"""
+        if self._busy or self._wplan is None or self.client is None or not self._gate_only():
+            return
+        client, info = self.client, self._backup[1]
+        cnc_id, family = self._ident.get("cnc_id"), self._family()
+        items, ctx, log = no_estop.trial_items(self._wplan["items"], self._noestop_rec()), self._ctx(), self._log_path()
+        self.txt_result.setPlainText("今と同じ値を、1つずつ書いて確かめています…")
+
+        def work(progress):
+            return no_estop.run_numbers(client, items, cnc_id=cnc_id, backup_info=info, settings=self.settings, family=family,
+                                        ctx=ctx, log_path=log, on_kind=lambda k: focas_ops.add_verified_kind(self.settings, family, k))
+
+        def ok(out):
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
+            self._rebuild_wplan()
+            self.txt_result.setPlainText("\n".join(out["lines"] + [out["text"]]))
+            self._refresh_enabled()
+
+        self._run(work, ok, self._write_failed, mode="verify")
 
     def _refresh_enabled(self):
         idle = not self._busy
@@ -4856,10 +4934,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_write.setVisible(not self._undo_only)
         self.b_g10.setVisible(not self._undo_only)
         self.b_g10.setEnabled(idle and c and n > 0 and not self._rewrite_blocked and not self._unit_mismatch())
-        det = focas_ops.estop_mode() == "detached_only"
+        det = focas_ops.estop_mode() == "detached_only" and not self._eff
         self.lbl_detach.setText("設定で「書く軸を取り外しにして書く」を選んでいます。書く軸を操作盤で取り外しにしてください。"
                                 "取り外しでなければ書きません（書く直前に機械から読みます）。" if det else "")
         self.lbl_detach.setVisible(det)
+        self._refresh_noestop(idle)
         for w in (self.chk_zero_all, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
             w.setVisible(not self._undo_only)
         if ok:
@@ -4932,6 +5011,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         cnc_id, family = self._ident.get("cnc_id"), self._family()
         ctx, log = self._ctx(), self._log_path()
         dd_once = bool((self._rule_ctx or {}).get("dd"))
+        rule = self._write_rule()
         self._cancel = False
         self._result = None
         for i in range(self.tbl.rowCount()):
@@ -4944,7 +5024,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 ctx=ctx, newtext=plan["newtext"], types=types, cancel=lambda: self._cancel,
                 progress=progress, on_item=lambda i, it: self.item_done.emit(i, dict(it)),
                 log_path=log, job_path=str(Path(folder) / focas_ops.JOB_NAME),
-                expected=expected, unwritable=unwritable, dd_once=dd_once)
+                expected=expected, unwritable=unwritable, dd_once=dd_once, rule=rule)
 
         self._run(work, self._write_ok, self._write_failed, mode="write")
 
@@ -5084,6 +5164,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         def work(progress):
             return focas_ops.run_undo(
                 client, res, cnc_id=cnc_id, backup_info=info, settings=self.settings, family=family,
+                rule=no_estop.Rule("undo") if self._eff else None,
                 ctx=ctx, cancel=lambda: self._cancel, progress=progress, log_path=log,
                 job_path=str(jdir / ("元に戻す_" + focas_ops.JOB_NAME)), allow_completed=completed)
 
@@ -5147,6 +5228,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         def work(progress):
             return focas_ops.run_undo(
                 client, res, cnc_id=cnc_id, backup_info=info, settings=self.settings, family=family,
+                rule=no_estop.Rule("undo") if self._eff else None,
                 ctx=ctx, cancel=lambda: self._cancel, progress=progress, log_path=log,
                 job_path=str(Path(folder) / ("元に戻す_同じ値の確認_" + focas_ops.JOB_NAME)),
                 verified_extra=keys)
@@ -5268,9 +5350,12 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.txt_result.setPlainText(
             f"型 {focas_ops.kind_label(key)} を確かめています: N{it['no']:05d} {it['label'] or '-'} に、今と同じ値を書きます…")
 
+        pressed = ((self._status or {}).get("values") or {}).get("emergency") == 1
+        rule = no_estop.Rule("trial") if self._eff and not pressed else None
+
         def work(progress):
             return focas_ops.verify_kind(client, it, cnc_id=cnc_id, backup_info=info,
-                                         settings=self.settings, family=family, ctx=ctx, log_path=log)
+                                         settings=self.settings, family=family, ctx=ctx, log_path=log, rule=rule)
 
         def ok(out):
             if out["ok"]:

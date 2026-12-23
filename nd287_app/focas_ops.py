@@ -21,6 +21,7 @@ from . import fanuc_param
 from . import focas_backup as B
 from . import focas_client as C
 from . import focas_helper as H
+from . import no_estop
 from . import param_build
 
 kind_label = H.kind_label       # 画面に出す型の名前（byte/none → バイト）
@@ -119,8 +120,13 @@ def estop_mode(for_params=True):
     return _ESTOP_MODE if for_params else "released_only"
 
 
+def easy_estop_mode():
+    """はじめてモードの書き方。「取り外しにして書く」を選んでいても、はじめてモードは非常停止を押して書く（2026-12-23 ゆうさん）。"""
+    return "estop_only" if _ESTOP_MODE == "detached_only" else _ESTOP_MODE
+
+
 def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, backup_info=None,
-                   cnc_id=None, for_params=True, pwe_by_alarm=True, detach=None):
+                   cnc_id=None, for_params=True, pwe_by_alarm=True, detach=None, noestop=None, mode=None):
     """いま機械に書けるか。戻り値 {"ok", "reasons", "pwe"}。理由は全部並べる。
 
     - 運転: run==0（リセット）かつ motion==0。非常停止: パラメータは既定で「非常停止がかかっているときだけ」（estop_mode）。
@@ -146,7 +152,7 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
                            "リセットの状態にしてください")
         if v.get("motion") != 0:
             reasons.append(f"軸が動いています（動作: {t.get('motion')}・機械の返事の数 {v.get('motion')}）")
-        mode = estop_mode(for_params)
+        mode = (mode if for_params else None) or estop_mode(for_params)
         if mode == "estop_only":
             if v.get("emergency") != 1:
                 reasons.append("パラメータは非常停止にして書きます（社内の手順）。機械の非常停止ボタンを押してください"
@@ -155,6 +161,13 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
             reasons.append(f"非常停止です（機械の返事の数 {v.get('emergency')}）")
         elif mode == "detached_only" and detach != DETACH_LATER:
             reasons += detach_reasons(detach)
+        elif mode == no_estop.MODE and v.get("emergency") != 1:      # noestop: 番号ごとの決まりで書けない理由の並び（no_estop.Rule）
+            if v.get("emergency") != 0:
+                reasons.append(f"非常停止の状態が読めません（機械の返事の数 {v.get('emergency')}）")
+            elif noestop is None:
+                reasons.append("どの番号を書くのか分からないので、非常停止なしでは書きません")
+            else:
+                reasons += list(noestop)
     codes = [a.get("code") for a in (alarms or [])]
     others = [a for a in (alarms or []) if a.get("code") not in allowed_alarms]
     if others:
@@ -636,14 +649,25 @@ def servo_init_reasons(client, items, *, dd_once=False, read=None):
     return out
 
 
-def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True, items=None):
+def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True, items=None, rule=None, started=False):
     """書く直前の確認（確認ボタンの瞬間と、1件ごとの直前）。戻り値 (理由の並び, アラーム)。
     つながっている機械の機械ごとの番号（CNC ID）が控えのものと同じこと（取れない機械には書かない）・リセット・非常停止なし・アラームは許したものだけ
-    （SW0100＝PWE が出ていること）・控えが完全なこと。"""
+    （SW0100＝PWE が出ていること）・控えが完全なこと。
+    rule（no_estop.Rule）: 非常停止なしで書くときの番号ごとの決まり。そのときのアラームは SW0100 だけ
+    （started=True＝自分の書込を始めたあとは、その書込で出る PW0000・DS0300 も）。"""
     ident = client.call("identify")
     st = client.call("status")
     al = client.call("alarms")["alarms"]
     reasons = []
+    mode = rule.mode if rule is not None else estop_mode()
+    noestop = None
+    if mode == no_estop.MODE:
+        pressed = ((st or {}).get("values") or {}).get("emergency") == 1
+        if pressed and rule.purpose == "trial":
+            reasons.append("非常停止が押されています。この試しは、押さずに書けるかを見るものです")
+        elif not pressed:
+            noestop = rule.reasons(items)
+            allowed = tuple(c for c in allowed if c in DEFAULT_ALLOWED_ALARMS + (OWN_ALARMS if started else ()))
     if not cnc_id or not ident.get("cnc_id"):
         reasons.append("機械ごとの番号（CNC ID）が読めていません。どの機械か確かめられないので、この機械には書きません")
     elif ident.get("cnc_id") != cnc_id:
@@ -651,8 +675,8 @@ def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True, items=None
     if not ident.get("supported"):
         reasons.append("この機種はまだ対応していません")
     w = writable_state(st, al, allowed_alarms=allowed, backup_info=backup_info,
-                       cnc_id=ident.get("cnc_id"), pwe_by_alarm=pwe_by_alarm,
-                       detach=read_detach(client, items=items) if estop_mode() == "detached_only" else None)
+                       cnc_id=ident.get("cnc_id"), pwe_by_alarm=pwe_by_alarm, mode=mode, noestop=noestop,
+                       detach=read_detach(client, items=items) if mode == "detached_only" else None)
     reasons += [r for r in w["reasons"] if r not in reasons]
     return reasons, al
 
@@ -774,7 +798,7 @@ def apz_dropped(no, before, value, now):
 
 
 def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, backup_info,
-               base_alarms, own_alarms=False, pwe_by_alarm=True):
+               base_alarms, own_alarms=False, pwe_by_alarm=True, rule=None):
     """1件の流れ。戻り値 (結果, 説明, 増えたアラーム)。結果は ok / alarm / stale / failed /
     mismatch / unknown / refused。it に before / after / rc / touched を書き込む。
 
@@ -788,7 +812,7 @@ def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, b
     # own_alarms=True のときは DS0300（原点復帰が要る）も出てよい。ただし**この書込を始める前からあったもの**は許さない
     ok_codes = tuple(allowed) + ((POWER_ALARM,) if not own_alarms else OWN_ALARMS)
     reasons, al_now = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=ok_codes,
-                            pwe_by_alarm=pwe_by_alarm, items=[it])
+                            pwe_by_alarm=pwe_by_alarm, items=[it], rule=rule, started=True)
     base = {_alarm_key(a) for a in base_alarms}
     if own_alarms:
         old = [a for a in al_now if a.get("code") in OWN_ALARMS and _alarm_key(a) in base
@@ -885,7 +909,7 @@ def _finish_alarms(client, res):
 def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None, newtext=None,
               types=None, cancel=None, progress=None, on_item=None, log_path=None, job_path=None,
               full_check=True, expected=None, unwritable=None,
-              allow_own_power_alarms=False, pwe_by_alarm=True, ignore_unit=None, dd_once=False):
+              allow_own_power_alarms=False, pwe_by_alarm=True, ignore_unit=None, dd_once=False, rule=None):
     """書込の一覧 items（plan_writes の items）を1件ずつ書く。戻り値は WriteResult。
 
     書く前に、確認済みでない型・書けない値・書ける状態でないことがあれば、機械に1度も書かずに
@@ -900,6 +924,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
     pwe_by_alarm=False: 書込の許可を SW0100 の有無では判断しない。書いてみて、機械が断ったら（戻り値 7）止めて protected=True。
     ignore_unit: 渡すと、settings の alarm_ignore（その号機と "*"）のアラームは、許したアラームとして扱う（既定 None＝無視しない）。
     dd_once: 特注の「DD初期設定」を1回で書くとき（servo_init_reasons の説明）。
+    rule: 非常停止の扱いを、設定と違う形にするとき（no_estop.Rule）。
     どれも既定は今までどおり（ほかの呼び出しは変わらない）。
     """
     ctx = dict(ctx or {})
@@ -926,7 +951,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
     if bad:
         raise WriteRefused(bad)
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=allowed,
-                         pwe_by_alarm=pwe_by_alarm, items=items)
+                         pwe_by_alarm=pwe_by_alarm, items=items, rule=rule)
     reasons += servo_init_reasons(client, items, dd_once=dd_once)
     if reasons:
         raise WriteRefused(reasons)
@@ -943,7 +968,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
         result, note, new = _safe_write_one(
             client, it, it["new"], verified=ver, expect_before=it["old"], allowed=allowed,
             cnc_id=cnc_id, backup_info=backup_info, base_alarms=res.alarms_before,
-            own_alarms=allow_own_power_alarms, pwe_by_alarm=pwe_by_alarm)
+            own_alarms=allow_own_power_alarms, pwe_by_alarm=pwe_by_alarm, rule=rule)
         _add_new(res.new_alarms, new)
         it["status"] = "ok" if result == "alarm" else result
         it["note"] = note
@@ -1005,7 +1030,7 @@ def verify_all(client, newtext, types, items, *, progress=None):
 
 def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None, cancel=None,
              progress=None, on_item=None, log_path=None, job_path=None, verified_extra=(),
-             allow_completed=False):
+             allow_completed=False, rule=None):
     """書いた分（touched）を、逆の順で旧値に書き戻す。自動では呼ばない（ボタンから）。
 
     allow_completed=True: 前回の、最後まで成功した書込（電源を入れ直したあと・画面を閉じたあと）も戻す。
@@ -1037,7 +1062,7 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
     # 書いたあとに PW0000（電源の入れ直しの要求）が出ているのは普通。出ていても元に戻せる
     # （1件ごとの _write_one も同じ。ここだけ断ると、書いた値が機械に残ったままになる）
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info,
-                         allowed=tuple(allowed) + (POWER_ALARM,), items=targets)
+                         allowed=tuple(allowed) + OWN_ALARMS[:1], items=targets, rule=rule, started=True)
     if reasons:
         raise WriteRefused(reasons)
     out = WriteResult([dict(it, old=it["new"], new=it["old"], undo_of=it) for it in targets], cnc_id)
@@ -1077,7 +1102,7 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
             break
         result_, note, new = _safe_write_one(
             client, it, it["new"], verified=ver, expect_before=cur, allowed=allowed, cnc_id=cnc_id,
-            backup_info=backup_info, base_alarms=out.alarms_before)
+            backup_info=backup_info, base_alarms=out.alarms_before, rule=rule)
         _add_new(out.new_alarms, new)
         _log_item(log_path, ctx, cnc_id, it,
                   "元に戻した" if result_ == "ok" else f"元に戻せない({result_})")
@@ -1096,7 +1121,7 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
 
 
 def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, log_path=None,
-                pwe_by_alarm=True, ignore_unit=None):
+                pwe_by_alarm=True, ignore_unit=None, rule=None, started=False):
     """同じ値を書く確認。it の番号の今の値を、そのまま書いて、読み戻して、アラームが増えないことを見る。
 
     値は変わらない。ただし書込なので、呼ぶ側は利用者の確認ボタンを通すこと。通ったら
@@ -1108,7 +1133,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
     if not key or it.get("problems"):
         raise WriteRefused(["この番号は確かめられません（型が分からない・書けない行です）"])
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=allowed,
-                         pwe_by_alarm=pwe_by_alarm, items=[it])
+                         pwe_by_alarm=pwe_by_alarm, items=[it], rule=rule, started=started)
     reasons += servo_init_reasons(client, [dict(it, new=it.get("old"))])
     if reasons:
         raise WriteRefused(reasons)
@@ -1124,10 +1149,10 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
         probe["before"] = cur
         _log_item(log_path, ctx, cnc_id, probe, f"同値書込の確認 {key}: 通らない(控えと違う)")
         return dict(base, ok=False, result="stale", note=note)
-    result, note, _new = _safe_write_one(
+    result, note, new = _safe_write_one(
         client, probe, cur, verified=verified_list(settings, family) + [key], expect_before=cur,
         allowed=allowed, cnc_id=cnc_id, backup_info=backup_info, base_alarms=al0,
-        pwe_by_alarm=pwe_by_alarm)
+        pwe_by_alarm=pwe_by_alarm, rule=rule)
     ok = result == "ok"
     probe["status"] = "ok" if ok else result
     probe["note"] = note
@@ -1135,7 +1160,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
               f"同値書込の確認 {key}: " + ("通った" if ok else f"通らない({result})"))
     after = probe.get("after")
     changed = bool(probe["touched"] and after is not None and not _same(kind, after, cur))
-    return dict(base, ok=ok, result=result, note=note, touched=probe["touched"], changed=changed,
+    return dict(base, ok=ok, result=result, note=note, new_alarms=new, touched=probe["touched"], changed=changed,
                 now=after, rc=probe.get("rc"), protected=(not ok and probe.get("rc") == RC_PROTECTED))
 
 
@@ -1895,11 +1920,11 @@ def describe_program_send(res):
     return out
 
 
-def write_trial(client, it, *, cnc_id, backup_info, settings, family, ctx=None, log_path=None, ignore_unit=None):
+def write_trial(client, it, *, cnc_id, backup_info, settings, family, ctx=None, log_path=None, ignore_unit=None, rule=None):
     """書き試し: 1件の今の値をそのまま書いて読み戻す（値は変わらない）。SW0100 では判断せず、機械が断るか（戻り値 7）で決める。
 
     it は plan_writes の1行（型が分かって問題の無いもの）。呼ぶ側は人の確認ボタンを通すこと。
     戻り値は verify_kind と同じ dict（protected=True なら機械が書込を断った）。
     """
     return verify_kind(client, it, cnc_id=cnc_id, backup_info=backup_info, settings=settings, family=family,
-                       ctx=ctx, log_path=log_path, pwe_by_alarm=False, ignore_unit=ignore_unit)
+                       ctx=ctx, log_path=log_path, pwe_by_alarm=False, ignore_unit=ignore_unit, rule=rule)

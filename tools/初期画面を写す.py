@@ -18,6 +18,7 @@ from nd287_app.settings import DEFAULTS
 from tests.test_carto_whole import World, FakeClient, FakeCap, patch_time, wrap
 
 D.fit_size = lambda dlg, w, h, margin=40: (dlg.resize(w, min(h, 612)), (w, h))[1]      # 書き出し用の仮の画面は 800×600 なので、会社PCの使える所 1280×672 のつもりで大きさを決める
+SIZE = tuple(int(v) for v in os.environ.get('SHOT_SIZE', '1280x672').split('x'))      # 広い画面でも写す時は SHOT_SIZE=1920x1040
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "模擬_画面"
 OUT.mkdir(parents=True, exist_ok=True)
 lines = []
@@ -133,7 +134,7 @@ def plain_main():
     win.flow_timer.stop()
     win.statusBar().setSizeGripEnabled(False)          # 最大にしない写真用の窓だけに出る右下の白い四角（最大の窓には出ない）
     win.fit_before_show()
-    win.resize(1280, 672)
+    win.resize(*SIZE)
     win.show(); pump(10)
     return win
 

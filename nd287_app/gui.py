@@ -15158,11 +15158,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_temp.setPlaceholderText("23.5")
         self.e_temp.setValidator(QtGui.QDoubleValidator(-20.0, 60.0, 2))
         # 入力欄は短く（枠が無駄に伸びないように上限を付ける）
-        self.e_model.setMaximumWidth(120)
-        self.e_machine.setMaximumWidth(96)
+        self.e_model.setMaximumWidth(160)
+        self.e_machine.setMaximumWidth(130)
         self.e_date.setMaximumWidth(112)
         self.e_date.setMinimumWidth(self.e_date.fontMetrics().horizontalAdvance("2026-11-25") + 40)     # 150% の画面で「2026-11-2」と切れた
         self.e_operator.setMaximumWidth(90)
+        self.e_operator.setMinimumWidth(self.e_operator.fontMetrics().horizontalAdvance("shimizu00") + 16)      # 左の列を細くしても、名前が「…」にならない幅
         self.e_temp.setMaximumWidth(52)
 
         self.info_group = info_group = QtWidgets.QGroupBox("製品")
@@ -15181,7 +15182,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_suffix_form.setToolTip("社内の表から機番の末尾を選びます。末尾が無いときは、表の窓で「末尾なし」を押します。")
         self.b_suffix_form.clicked.connect(lambda: self._open_suffix_dialog(True))
         info_grid.addWidget(QtWidgets.QLabel("末尾"), 1, 0)
-        info_grid.addWidget(self.b_suffix_form, 1, 1, 1, 3)
+        # 末尾のボタンは字の幅（枠いっぱいに伸ばさない。2026-12-23 ゆうさん「末尾も無駄に長い」）
+        self.b_suffix_form.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Fixed)
+        info_grid.addWidget(self.b_suffix_form, 1, 1, 1, 3, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
         # 「測る人」（日付・名前・温度）は別の枠（2026-12-21 初期画面の設計 7-2: 左の列 = 製品 / 測る人 / 測定条件）
         self.who_group = QtWidgets.QGroupBox("測る人")
         who_grid = QtWidgets.QGridLayout(self.who_group)
@@ -15235,7 +15238,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.measure_kind = ""        # 今の軸（回転/傾斜）の、選んだ測定の種類（kind_conditions の種類名。""=選ばない）
         self.measure_scale = ""
         self.kind_table = {"rotary": [], "tilt": [], "plan": [], "problems": []}
-        info_grid.setColumnStretch(2, 1)  # 右に余白を作って左へ寄せる
+        # 余った幅は入力欄（型式・機番）が使う。前は「機番」の字の列を伸ばしていて、字と欄の間が大きく空いた（2026-12-23 ゆうさん）
+        info_grid.setColumnStretch(1, 3)
+        info_grid.setColumnStretch(3, 2)
 
         # ===== 測定条件グループ =====
         self.mode_combo = QtWidgets.QComboBox()
@@ -15437,7 +15442,8 @@ class MainWindow(QtWidgets.QMainWindow):
             h.setStyleSheet("color:#1e3a8a; background:transparent; border-bottom:1px solid #cbd5e1; padding:0;")
             return h
 
-        LABEL_W = 70                         # 行の名前の幅（どの群でも左端・入力欄の左端をそろえる）
+        # 行の名前の幅（どの群でも左端・入力欄の左端をそろえる）。いちばん長い名前が入る幅（70 の決め打ちだと、字が広い環境で主点評価の段だけ右へずれた）
+        LABEL_W = max(70, QtGui.QFontMetrics(self.mode_combo.font()).horizontalAdvance("バックラッシ補正") + 2)
 
         def _grid(widget):
             g = QtWidgets.QGridLayout(widget)
@@ -15468,10 +15474,9 @@ class MainWindow(QtWidgets.QMainWindow):
         wmg = _grid(self.worm_group)
         wmg.addWidget(QtWidgets.QLabel("ウォーム刻み"), 0, 0)
         wmg.addWidget(self.e_worm, 0, 1)
-        wmg.addWidget(QtWidgets.QLabel("範囲"), 1, 0)
-        wmg.addWidget(self.e_range, 1, 1)
-        wmg.addWidget(QtWidgets.QLabel("開始"), 1, 2)
-        wmg.addWidget(self.e_start, 1, 3)
+        self._wmg = wmg
+        self.l_range = QtWidgets.QLabel("範囲")
+        self.l_wstart_worm = QtWidgets.QLabel("開始")
         for _sp in (self.e_range, self.e_start):
             _sp.setMaximumWidth(88)
         wmg.setColumnStretch(4, 1)
@@ -15502,7 +15507,8 @@ class MainWindow(QtWidgets.QMainWindow):
         og.setContentsMargins(0, 0, 0, 0)
         og.setHorizontalSpacing(6)
         og.setVerticalSpacing(2)
-        og.addWidget(QtWidgets.QLabel("測定順"), 0, 0, QtCore.Qt.AlignTop)
+        self._og = og
+        self.l_order = QtWidgets.QLabel("測定順")
         self.order_list = QtWidgets.QListWidget()
         self.order_list.setToolTip(
             "上から順に測定します。チェックを外すとその系列は測りません。\n"
@@ -15513,22 +15519,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self.order_list.setWrapping(True)
         self.order_list.setResizeMode(QtWidgets.QListView.Fixed)
         self.order_list.setSpacing(0)
-        self.order_list.setStyleSheet("QListWidget{background:transparent; border:none;}")      # 他の行と同じ地（灰色の箱をやめる）
-        og.addWidget(self.order_list, 0, 1, 3, 2)
+        self.order_list.setStyleSheet("QListWidget{background:transparent; border:none;}")      # 他の行と同じ地（灰色の箱をやめる。チェックの四角の見た目は themes.py）
         b_up = QtWidgets.QToolButton(); b_up.setText("↑")
         b_up.setToolTip("選んだ系列を前へ動かします（先に測ります）")
         b_up.clicked.connect(lambda: self._move_order(-1))
         b_dn = QtWidgets.QToolButton(); b_dn.setText("↓")
         b_dn.setToolTip("選んだ系列を後ろへ動かします（後で測ります）")
         b_dn.clicked.connect(lambda: self._move_order(1))
-        _ud = QtWidgets.QHBoxLayout()                  # ↑↓は名前の下（リストの左）に小さく並べる
+        self.order_ud = QtWidgets.QWidget()            # ↑↓ の小さい組
+        _ud = QtWidgets.QHBoxLayout(self.order_ud)
         _ud.setContentsMargins(0, 0, 0, 0)
         _ud.setSpacing(2)
         _ud.addWidget(b_up)
         _ud.addWidget(b_dn)
         _ud.addStretch(1)
-        og.addLayout(_ud, 1, 0, QtCore.Qt.AlignTop)
-        og.setColumnMinimumWidth(0, 44)       # 測定順の行だけは名前の幅を詰める（この行が左の列でいちばん広い。2026-12-22）
+        self._cond_narrow = None
+        self._arrange_cond(True)
+        og.setColumnMinimumWidth(0, 36)       # 測定順の行だけは名前の幅を詰める（この行が左の列でいちばん広い。2026-12-22）
         og.setColumnStretch(3, 1)
         self._populate_order_list()
 
@@ -15888,17 +15895,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plots_grid.setHorizontalSpacing(4)
         self.plots_grid.setVerticalSpacing(0)
         wheel_leg = QtWidgets.QWidget()
-        hl = QtWidgets.QHBoxLayout(wheel_leg)          # 件数は、広いホイールの側の凡例の行の右に（ウォームの側は細いので凡例だけ。受信は上のボタンの帯の右）
+        hl = QtWidgets.QHBoxLayout(wheel_leg)          # 件数は、広いホイールの側の凡例の行の右に（ウォームの側は細いので凡例だけ。受信はウォームの側の凡例の右。_place_live）
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(6)
         hl.addWidget(self.legend_wheel, 0)
         self.counts.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)     # 入る幅に合わせて、件数は自分で縮む
         self.counts.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         hl.addWidget(self.counts, 1)
-        for _w in (wheel_leg, self.legend_worm, self.plot_wheel, self.plot_worm):      # 7:3 は中身の幅に引きずられないように（凡例の字の長さで割合が変わらない）
+        self._wheel_leg_lay = hl
+        self.worm_leg = QtWidgets.QWidget()            # ウォームの凡例（短い「CW CCW」）と、その右の空きに「受信」
+        self._worm_leg_lay = QtWidgets.QHBoxLayout(self.worm_leg)
+        self._worm_leg_lay.setContentsMargins(0, 0, 0, 0)
+        self._worm_leg_lay.setSpacing(6)
+        self._worm_leg_lay.addWidget(self.legend_worm, 0)
+        self._worm_leg_lay.addStretch(1)
+        self.live.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        self._live_in_worm = None
+        self._place_live(True)
+        for _w in (wheel_leg, self.worm_leg, self.plot_wheel, self.plot_worm):      # 7:3 は中身の幅に引きずられないように（凡例の字の長さで割合が変わらない）
             _w.setSizePolicy(QtWidgets.QSizePolicy.Ignored, _w.sizePolicy().verticalPolicy())
         self.plots_grid.addWidget(wheel_leg, 0, 0)
-        self.plots_grid.addWidget(self.legend_worm, 0, 1)
+        self.plots_grid.addWidget(self.worm_leg, 0, 1)
         self.plots_grid.addWidget(self.plot_wheel, 1, 0)
         self.plots_grid.addWidget(self.plot_worm, 1, 1)
         self.plots_grid.setRowStretch(1, 1)
@@ -16054,8 +16071,6 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(self.b_jis)           # JIS B 6190-2 評価（再現データがあるとき）
         bar.addWidget(self.b_adjmark)       # 隣接位置マークの表示トグル
         bar.addStretch(1)                   # データ数は、グラフの凡例の行の右へ移した
-        self.live.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-        bar.addWidget(self.live, 0)         # 受信は、このボタンの帯の右の空き（2026-12-22 グラフを横並びにして凡例の行が細くなった）
         # 操作バーもスクロール領域に入れる。ボタンが並ぶこの帯の最小幅がそのまま
         # 左カラムの最小幅になり、大きいフォント・狭い画面で右の測定結果を画面外へ
         # 押し出してしまうため。入りきらないときは横スクロールで出す（潰さない）。
@@ -16180,9 +16195,12 @@ class MainWindow(QtWidgets.QMainWindow):
         for _sp in cond_group.findChildren(QtWidgets.QAbstractSpinBox):      # 左の細い列では、数字の欄を値が読める幅まで詰める（+22 の余白は他の画面のため）
             _sp.setMinimumWidth(88)
             _sp.setMaximumWidth(92)
-        for _sp in (self.e_range, self.e_start):         # 「範囲・開始」は1行に2つ並ぶ。単位が ° だけで短いので、もう少し詰める
-            _sp.setMinimumWidth(68)
-            _sp.setMaximumWidth(76)
+        self._spin_w = (88, 92)
+        for _sp in (self.e_wstart, self.e_wend):         # 傾斜の「角度 開始〜終了」も1行に2つ並ぶ。この行が左の列を広げないように少し詰める（-180.00 ° は入る）
+            _sp.setMinimumWidth(80)
+            _sp.setMaximumWidth(84)
+        _narrow, self._cond_narrow = self._cond_narrow, None
+        self._arrange_cond(_narrow)                      # 「範囲・開始」の幅を、今の並べ方に合わせ直す
         from . import window_parts as _WP
         for _g in (self.wheel_group, self.worm_group, self.repeat_group, self.order_group, self.eval_group, self.worm_eval_col, self.kind_btn_box):
             _WP.plain(_g)                            # 灰色の地色を出さない（テーマが plain QWidget に付ける薄い色）
@@ -18319,6 +18337,53 @@ class MainWindow(QtWidgets.QMainWindow):
     def is_combined(self):
         return "+再現" in self.current_mode()
 
+    def _place_live(self, in_worm):
+        """「受信」の置き場所。分割=ウォームの凡例の右の空き／再現性だけ（ウォームのグラフなし）=ホイールの凡例の行の右。
+        上のボタンの帯に置くと、帯が中の列より広くなって横の動かし棒が出た（2026-12-23）。"""
+        if in_worm == self._live_in_worm:
+            return
+        self._live_in_worm = in_worm
+        (self._wheel_leg_lay if in_worm else self._worm_leg_lay).removeWidget(self.live)
+        (self._worm_leg_lay if in_worm else self._wheel_leg_lay).addWidget(self.live, 0)
+
+    def _arrange_cond(self, narrow):
+        """測定条件の並べ方を、回転（細い）と傾斜（広い）で変える（2026-12-23 ゆうさん「測定条件も無駄に横に長い」）。
+
+        左の列の幅は、いちばん広い1行で決まる。回転では「範囲・開始」の行と「測定順」の行だけが広く、列全体を広げていた。
+          細い（回転）: 範囲と開始は別の行。測定順は「名前と↑↓」の下に2×2。縦は2行ぶん増える
+          広い（傾斜）: 範囲と開始は1行。測定順は名前の右に2×2（角度の「開始〜終了」の行がどうせ同じ幅を使うので、縦を詰める）"""
+        if narrow == self._cond_narrow:
+            return
+        self._cond_narrow = narrow
+        g = self._wmg
+        for w in (self.l_range, self.e_range, self.l_wstart_worm, self.e_start):
+            g.removeWidget(w)
+        g.addWidget(self.l_range, 1, 0)
+        g.addWidget(self.e_range, 1, 1)
+        if narrow:
+            g.addWidget(self.l_wstart_worm, 2, 0)
+            g.addWidget(self.e_start, 2, 1)
+        else:
+            g.addWidget(self.l_wstart_worm, 1, 2)
+            g.addWidget(self.e_start, 1, 3)
+        for _sp in (self.e_range, self.e_start):         # 1行に2つ並べる時だけ詰める（単位が ° だけで短い）。別の行の時は、ほかの欄と同じ幅
+            lo, hi = getattr(self, "_spin_w", (88, 92)) if narrow else (68, 76)
+            _sp.setMinimumWidth(lo)
+            _sp.setMaximumWidth(hi)
+        og = self._og
+        for w in (self.l_order, self.order_ud, self.order_list):
+            og.removeWidget(w)
+        if narrow:
+            og.addWidget(self.l_order, 0, 0)
+            og.addWidget(self.order_ud, 0, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+            og.addWidget(self.order_list, 1, 0, 1, 3)
+        else:
+            og.addWidget(self.l_order, 0, 0, QtCore.Qt.AlignTop)
+            og.addWidget(self.order_ud, 1, 0, QtCore.Qt.AlignTop)
+            og.addWidget(self.order_list, 0, 1, 3, 2)
+        if hasattr(self, "side_col"):
+            QtCore.QTimer.singleShot(0, self._fit_side_width)
+
     def _arrange_repeat(self, stacked, force=False):
         """再現の入力欄の並べ方。横2×縦2（ふつう）／縦4（分割+再現のとき。横が足りない画面で測定条件の枠が
         左の列より広くなり、右が切れた。会社PC 150%）。"""
@@ -18358,6 +18423,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.order_group.setVisible(show_division)   # 測定順（分割系のみ）
         self.repeat_group.setVisible(show_repeat)
         self._arrange_repeat(show_division and show_repeat)     # 分割+再現は縦に並べて幅を詰める
+        self._arrange_cond(not is_tilt and not (show_division and show_repeat))      # 分割+再現は行が多いので、細くすると縦に入りきらない
         # ホイールの開始/終了角度は傾斜分割のときだけ（回転は0〜360固定）
         for w in (self.l_wstart2, self.e_wstart, self.l_wend2, self.e_wend):
             w.setVisible(is_tilt)
@@ -18369,6 +18435,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.legend_worm.setVisible(show_division)
         if hasattr(self, "plots_grid"):
             self.plots_grid.setColumnStretch(1, 3 if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
+            self.worm_leg.setVisible(show_division)
+            self._place_live(show_division)
         if hasattr(self, "side_col"):
             QtCore.QTimer.singleShot(0, self._fit_side_width)      # 出る欄が変わったら、左の列の幅を中身に合わせ直す
         self.update_legends()
@@ -20367,12 +20435,17 @@ class MainWindow(QtWidgets.QMainWindow):
         lst = getattr(self, "order_list", None)
         if lst is None or lst.count() == 0:
             return
+        ref = getattr(self, "e_wheel", None)
+        if ref is not None and lst.font() != ref.font():
+            lst.setFont(ref.font())      # Windows は一覧だけ別の字（大きめ）になる。測定条件のほかの欄と同じ字にそろえる（2026-12-23）
         fm = lst.fontMetrics()
         rows = [lst.sizeHintForRow(i) for i in range(lst.count())]
         row_h = max(max(rows), fm.height() + 6, 16)
         frame = 2 * lst.frameWidth()
         text_w = max(fm.horizontalAdvance(SERIES_LABELS[k]) for k in SERIES_KEYS)
-        cell_w = text_w + 34                # チェックボックス＋余白ぶん
+        cell_w = text_w + 40                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
+        for i in range(lst.count()):        # 1つぶんの幅を一覧に言い渡す（任せると、枠つきの四角にした時に字の場所が足りず、名前が「…」で切れた。2026-12-23）
+            lst.item(i).setSizeHint(QtCore.QSize(cell_w, row_h))
         lst.setGridSize(QtCore.QSize(cell_w, row_h))
         n_rows = (lst.count() + 1) // 2
         lst.setFixedSize(cell_w * 2 + frame + 4, row_h * n_rows + frame + 4)
@@ -21369,8 +21442,9 @@ class MainWindow(QtWidgets.QMainWindow):
         sc = getattr(self, "cond_scroll", None)
         if side is None or sc is None:
             return
-        bar = sc.verticalScrollBar().sizeHint().width() or 12       # 縦の動かし棒が出ても、欄の右が隠れないぶん
-        need = self.cond_group.minimumSizeHint().width() + bar + 2
+        need = self.cond_group.minimumSizeHint().width()
+        if self.cond_group.sizeHint().height() > sc.height():       # 縦の動かし棒が出るときだけ、そのぶんを足す（出ないのに空けていた。2026-12-23）
+            need += (sc.verticalScrollBar().sizeHint().width() or 12) + 2
         for g in (self.info_group, self.who_group):
             need = max(need, g.minimumSizeHint().width())
         want = max(self.SIDE_W_MIN, min(self.SIDE_W_MAX, need))

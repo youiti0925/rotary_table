@@ -98,6 +98,35 @@ def basic_diff(text, unit, axes, letter_of):
     return axis_diff_lines("BASIC", unit, dict(basic_axis_caps(text)), mach, order)
 
 
+def read_detached(client, names):
+    """PMC G0124・F0110（操作盤の軸取り外し）から、取り外し中の軸の文字のリスト。読めなければ None（読むだけ）。"""
+    if not names:
+        return None
+    try:
+        from . import easy_flow
+        g = (client.call("pmc_read", {"area": "G", "start": 124, "end": 124}) or {}).get("bytes") or [0]
+        f = (client.call("pmc_read", {"area": "F", "start": 110, "end": 110}) or {}).get("bytes") or [0]
+        return easy_flow.detached_axes(names, g[0], f[0])
+    except Exception:
+        return None
+
+
+def prefer_attached(cands, probe):
+    """同じ容量の軸が2つ以上残ったとき、操作盤で取り外されていない軸を優先する（読めていないときは何もしない）。
+    取り外されていない軸が1つも残らないときも絞らない（取り外しは書く・測る前に人が直すことがあるため）。
+    戻り値 (候補, 絞った軸の文字のリスト)。"""
+    det = (probe or {}).get("detached")
+    names = [str(n).upper() for n in ((probe or {}).get("axis_names") or [])]
+    if not det or len(cands) <= 1:
+        return list(cands), []
+    off = {str(a).upper() for a in det}
+    gone = [k for k in cands if 1 <= int(k) <= len(names) and names[int(k) - 1] in off]
+    keep = [k for k in cands if k not in gone]
+    if not gone or not keep:
+        return list(cands), []
+    return keep, [names[int(k) - 1] for k in gone]
+
+
 def read_machine(settings, client_factory, *, port_open=None, on_client=None):
     """機械を読む。つながらない・読めないときは None（静かに諦める）。
 
@@ -149,7 +178,8 @@ def read_machine(settings, client_factory, *, port_open=None, on_client=None):
             unit = focas_find.unit_for(reg, cnc_id)
             unit_from = "registry" if unit else ""
         guess = []
-        return {"host": host, "unit": unit, "unit_from": unit_from, "unit_guess": guess,
+        detached = read_detached(client, list(names))
+        return {"detached": detached, "host": host, "unit": unit, "unit_from": unit_from, "unit_guess": guess,
                 "cnc_type": str(ident.get("cnc_type") or "").strip(),
                 "mt_type": str(ident.get("mt_type") or "").strip(), "cnc_id": cnc_id,
                 "axis_names": list(names), "axes": axes}

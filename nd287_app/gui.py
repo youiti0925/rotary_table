@@ -15341,7 +15341,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.e_date.setMinimumWidth(self.e_date.fontMetrics().horizontalAdvance("2026-11-25") + 40)     # 150% の画面で「2026-11-2」と切れた
         self.e_operator.setMaximumWidth(90)
         self.e_operator.setMinimumWidth(self.e_operator.fontMetrics().horizontalAdvance("shimizu00") + 16)      # 左の列を細くしても、名前が「…」にならない幅
-        self.e_temp.setMaximumWidth(52)
+        _tw = self.e_temp.fontMetrics().horizontalAdvance("23.5") + 22        # 薄い字の「23.5」が「…」に切れない幅（会社PCの字。2026-12-23）
+        self.e_temp.setMinimumWidth(_tw)
+        self.e_temp.setMaximumWidth(max(52, _tw))
 
         self.info_group = info_group = QtWidgets.QGroupBox("製品")
         info_grid = QtWidgets.QGridLayout(info_group)
@@ -18597,13 +18599,18 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "side_col"):
             QtCore.QTimer.singleShot(0, self._fit_side_width)
 
-    def _arrange_repeat(self, stacked, force=False):
+    def _arrange_repeat(self, stacked, force=False, compact=False):
         """再現の入力欄の並べ方。横2×縦2（ふつう）／縦4（分割+再現のとき。横が足りない画面で測定条件の枠が
-        左の列より広くなり、右が切れた。会社PC 150%）。"""
-        stacked = True                       # 左の列は細いので、再現の欄はいつも縦4（2026-12-21 初期画面）
+        左の列より広くなり、右が切れた。会社PC 150%）。
+        compact=True: 縦に入りきらない時だけ横2×縦2（欄を 70 に細くして、左の列の幅に収める。2026-12-23 会社PCの字で、
+        分割+再現の測定条件が 39 足りず、縦の動かし棒が出て測定順の③④が隠れた）。"""
+        stacked = not compact                # 左の列は細いので、再現の欄はふつう縦4（2026-12-21 初期画面）
         if stacked == self._rg_stacked and not force:
             return
         self._rg_stacked = stacked
+        for _lab, _ed in self._rg_fields:
+            if isinstance(_ed, QtWidgets.QAbstractSpinBox):
+                _ed.setFixedWidth(90 if stacked else 70)
         rg = self._rg
         for w in [self._rg_head] + [x for pair in self._rg_fields for x in pair] + [getattr(self, "_rg_iso", None)]:
             if w is not None:
@@ -19272,6 +19279,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rep_curves = {} if not combined else {
             k: self.plot_rep.plot([], [], **rep_curve_style(k))
             for k in ("cw", "ccw")}
+        if combined:
+            rep_axis(self.plot_rep, None, None)        # 測る前から、横の名前は「回数」（前は「指令角度」と出ていた）
         if self.is_repeat():
             self.curves = {
                 "rep_cw": self.plot_wheel.plot([], [], name="CW", **rep_curve_style("cw")),
@@ -21821,6 +21830,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # 細い並べ方（範囲と開始を別の行・測定順を名前の下）は縦に2行ぶん増える。縦に入りきらない画面では、元の1行の並べ方に戻す
         if self._cond_narrow and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height():
             self._arrange_cond(False)
+        # 分割+再現で、まだ縦に入りきらない時は、再現の4つの欄を横2×縦2にして2行ぶん詰める
+        if (self.is_combined() and getattr(self, "_rg_stacked", False) and sc.height() > 60
+                and self.cond_group.sizeHint().height() > sc.height()):
+            self._arrange_repeat(False, compact=True)
+            QtCore.QTimer.singleShot(0, self._fit_side_width)      # 並べ直した後の大きさで、幅を決め直す
+            return
         need = self.cond_group.minimumSizeHint().width()
         if self.cond_group.sizeHint().height() > sc.height():       # 縦の動かし棒が出るときだけ、そのぶんを足す（出ないのに空けていた。2026-12-23）
             need += (sc.verticalScrollBar().sizeHint().width() or 12) + 2

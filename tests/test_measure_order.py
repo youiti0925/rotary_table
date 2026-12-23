@@ -320,6 +320,23 @@ class TestRemeasureOnScreen(unittest.TestCase):
         w.mode_combo.setCurrentText("回転再現性")
         self.assertIn("再現性", w._plot_hints[0].text())
 
+    def test_combined_conditions_fold_to_two_columns_when_too_tall(self):
+        """分割+再現の測定条件が縦に入りきらない時は、再現の4つの欄を横2×縦2にして、縦の動かし棒を出さない
+        （会社PCの字で 39 足りず、測定順の③④が隠れた。2026-12-23）。"""
+        w = self.w
+        w.resize(1280, 630)
+        w.mode_combo.setCurrentText("回転分割+再現")
+        for _ in range(30):
+            self.app.processEvents()
+        if w.cond_group.sizeHint().height() > w.cond_scroll.height() and w._rg_stacked:
+            self.fail("縦に入りきらないのに、再現の欄が縦4のまま")
+        self.assertFalse(w._rg_stacked)
+        for ed in (w.e_blocks, w.e_repeats, w.e_rstart, w.e_rend):
+            self.assertTrue(ed.isVisibleTo(w))
+            self.assertEqual(ed.width(), 70)
+        self.assertLessEqual(w.side_col.width(), 330)
+        self.assertEqual(w.plot_rep.getAxis("bottom").labelText, "回数")
+
     def test_ng_series_are_read_from_red_cells(self):
         w = self.w
         self.measure_all()

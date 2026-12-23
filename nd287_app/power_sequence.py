@@ -125,6 +125,7 @@ def restart_and_check(deps, times=None, one_button=False, on_by_person=False):
     except Exception as e:                      # つながったのに読めない
         log.append(f"NG つながったあとに状態を読めません: {e}")
         return False, log, todo
+    log += [str(n) for n in st.get("notes") or []]
     emergency = st.get("emergency") not in (None, "", "なし")
     alarms = list(st.get("alarms") or [])
     if emergency:

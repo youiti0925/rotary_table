@@ -15341,6 +15341,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle("ND287 分割測定" + (f"　版 {_b}" if _b else ""))
         fit_to_screen(self, 1200, 800)
         self.setStatusBar(main_top.ElidedStatusBar())     # 長い知らせは「…」に省く（右の接続先に重ならない）
+        # 版を、下の帯の右にも常に出す（アイコンから開いた窓がどの版か、写真で見るため。2026-12-23）
+        self.lbl_build = QtWidgets.QLabel(f"版 {_b}" if _b else "版 （ソースから）")
+        self.lbl_build.setObjectName("lblBuild")
+        self.lbl_build.setToolTip("この窓の版。入れ替えた版と同じか確かめる印")
+        self.statusBar().addPermanentWidget(self.lbl_build)
         # この窓には大きさの上限を付けない（fit_to_screen は上限を「画面の使える所」にする。ダイアログ用）。
         # 上限があると Windows は「最大」の窓の中身をその大きさ（画面の使える所と同じ高さ）にするので、題名の帯の
         # ぶん（会社PCの 150% 表示で 23）下へはみ出し、一番下の帯が画面の外へ出た（2026-11-25 会社PCで測った:
@@ -15877,8 +15882,11 @@ class MainWindow(QtWidgets.QMainWindow):
         _ab.setContentsMargins(0, 0, 0, 0)
         _ab.setSpacing(2)
         _abh.addLayout(_ab, 1)
-        self.lbl_axis_caution = QtWidgets.QLabel(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
+        self.lbl_axis_caution = QtWidgets.QLabel(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}))
         self.lbl_axis_caution.setWordWrap(True)
+        # 2行の見出しを「　」でつなげて1行にすると、最後の「い」だけが次の行に落ちた（2026-12-23）。改行は見出しのまま残し、
+        # 横幅は列の幅に任せる（文字の幅から決めた幅と実際の幅がずれて折り返しが1字ぶん早く起きるのを防ぐ）
+        self.lbl_axis_caution.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Minimum)
         _f = self.lbl_axis_caution.font()
         _f.setPointSizeF(_f.pointSizeF() * 1.35)
         _f.setBold(True)
@@ -18498,7 +18506,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception:
                     readable = False
                 if not readable:      # 読めない（機械が見えない・駆動装置）: 目で確かめてもらう（赤）
-                    self.lbl_axis_caution.setText(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}).replace("\n", "　"))
+                    self.lbl_axis_caution.setText(axis_gate.headline({"state": axis_gate.UNKNOWN, "left": [], "enabled": []}))
                     self.lbl_axis_caution.setStyleSheet("color:#b91c1c; background:transparent; border:none;")
                 else:                                       # 機械が見えていて、まだ読んでいない: 赤い警告にしない（2026-12-21 18号機で Z だけ有効なのに赤が出た）
                     self.lbl_axis_caution.setText("機械を読んで、測らない軸を確かめています…")
@@ -18569,7 +18577,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _show_axis_state(self, g):
         self._axis_shown = g
-        self.lbl_axis_caution.setText(axis_gate.headline(g).replace("\n", "　"))
+        self.lbl_axis_caution.setText(axis_gate.headline(g))
         ok = g["state"] == axis_gate.OK
         self.lbl_axis_caution.setStyleSheet(("color:#166534;" if ok else "color:#b91c1c;") + " background:transparent; border:none;")
         self.lbl_axis_state.setText(axis_gate.detail(g))
@@ -23556,6 +23564,27 @@ def install_japanese_standard_buttons(app):
     except Exception:
         pass
     return False
+
+
+def stale_copy_text(path):
+    """古い写しから開いたときの、大きく出す文（stale_copy.MESSAGE ＋ 動いている場所）。"""
+    from . import stale_copy
+    return stale_copy.MESSAGE + f"\n\n動いている場所:\n{path}"
+
+
+def show_stale_copy(path):
+    """古い写しの exe を開いたとき: 機械につながず、大きな窓で知らせて終わる（呼ぶ側が exit する）。"""
+    import sys
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+    install_japanese_standard_buttons(app)
+    apply_font(app, 16)
+    box = QtWidgets.QMessageBox()
+    box.setIcon(QtWidgets.QMessageBox.Critical)
+    box.setWindowTitle("古い写しです")
+    box.setText(stale_copy_text(path))
+    box.setStandardButtons(QtWidgets.QMessageBox.Ok)
+    box.setMinimumWidth(640)
+    box.exec()
 
 
 def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):

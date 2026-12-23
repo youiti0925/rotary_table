@@ -101,6 +101,26 @@ class TestRestartCheck(unittest.TestCase):
                                    side_effect=lambda deps, **kw: seen.update(deps["read_state"]()) or (True, [], [])):
                 E.restart_check({}, lambda: c)
             self.assertEqual(seen["alarm"] == "なし", ok, text)
+            self.assertTrue(any("8900#0" in n for n in seen["notes"]))
+            self.assertEqual(any("書込可の表示" in n for n in seen["notes"]), ok)
+
+    def test_pwe_is_read_from_the_last_bit(self):
+        for raw, want in (("00000001", 1), ("00000000", 0), (None, None)):
+            c = mock.Mock()
+            c.call.return_value = {"value": raw}
+            self.assertEqual(E.read_pwe(c), want)
+        c.call.side_effect = RuntimeError
+        self.assertIsNone(E.read_pwe(c))
+
+    def test_whole_restart_passes_with_only_write_enable_showing(self):
+        for text, ok in (("書込許可のみ（SW0100）", True), ("アラーム", False)):
+            log = []
+            deps = {"read_state": lambda t=text: {"alarm": "なし" if ok else t, "emergency": "なし", "alarms": [] if ok else ["SV0417"],
+                                                  "notes": ["書込可の表示"]}}
+            with mock.patch.object(E.power_sequence, "cnc_power_cycle", return_value=(True, log)):
+                got = E.power_sequence.restart_and_check(deps)
+            self.assertEqual(got[0], ok)
+            self.assertIn("書込可の表示", got[1])
 
     def test_pressing_failure_stops(self):
         ok, log, todo = E.restart_check({"focas_host": "127.0.0.1", "focas_port": 1},

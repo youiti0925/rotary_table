@@ -207,6 +207,19 @@ def save_record(rows, folder):
     return str(path)
 
 
+def read_pwe(client):
+    """書込許可（8900 の #0）。1／0、読めなければ None。読むだけ。"""
+    try:
+        v = str(client.call("param_read", {"no": 8900, "label": ""}).get("value"))
+        return int(v[-1]) if v[-1:] in ("0", "1") else None
+    except Exception:
+        return None
+
+
+def pwe_text(v):
+    return {1: "1（書ける）", 0: "0（書けない）"}.get(v, "読めません")
+
+
 def restart_check(settings, client_factory, press=None):
     """再起動（電源OFF→待ち→ON→つながるまで）→状態とアラームの確認。戻り (成功か, ログ, 人がすること)。
     client_factory() は FOCAS に接続済みの client を返す（確認のときだけ作る）。"""
@@ -216,15 +229,17 @@ def restart_check(settings, client_factory, press=None):
             st = client.call("status")
             txt = st.get("text") or {}
             alarms = []
+            notes = [f"入れ直したあとの書込許可（8900#0）: {pwe_text(read_pwe(client))}"]
             if txt.get("alarm") == "書込許可のみ（SW0100）":     # 書込許可が入ったままなだけ（故障ではない）
-                return {"alarm": "なし", "emergency": txt.get("emergency"), "alarms": []}
+                return {"alarm": "なし", "emergency": txt.get("emergency"), "alarms": [],
+                        "notes": notes + ["書込可の表示（SW0100）が出ています。故障ではありません"]}
             if txt.get("alarm") not in (None, "", "なし"):
                 try:
                     raw = client.call("alarms").get("alarms") or []
                     alarms = [str(a.get("text") or a.get("code") or a) for a in raw]
                 except Exception:
                     alarms = []
-            return {"alarm": txt.get("alarm"), "emergency": txt.get("emergency"), "alarms": alarms}
+            return {"alarm": txt.get("alarm"), "emergency": txt.get("emergency"), "alarms": alarms, "notes": notes}
         finally:
             client.close()
     deps = power_deps(settings, press)

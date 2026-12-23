@@ -428,11 +428,12 @@ def bot_power(client, settings, power_fn, saved_ok, say=lambda t: None):
     miss = [switchbot.role_label(r) for r in dict.fromkeys(roles) if not switchbot.role_configured(settings, r)]
     if miss:
         return _fail([], "電源は切りません: ボットが登録されていません（" + "・".join(miss) + "）。設定の「ほかの用途のボット」に登録してください")
+    pwe = E.read_pwe(client)                            # 入れ直しても書込許可が残るかを、前後で比べる
     client.close()                                      # 切る前に、こちらのつなぎを外す
     ok, log, todo = power_fn()
-    lines = list(log) + ["人がすること: " + t for t in todo]
+    lines = [f"電源を切る前の書込許可（8900#0）: {E.pwe_text(pwe)}"] + list(log) + ["人がすること: " + t for t in todo]
     return {"ok": bool(ok), "lines": lines + ["電源の入れ直しが通りました" if ok else "電源の入れ直しは通りませんでした（上のログ）"],
-            "detail": {"todo": todo, "mode": (settings or {}).get("power_bot_mode", "two")}}
+            "detail": {"todo": todo, "log": list(log), "pwe_before": pwe, "mode": (settings or {}).get("power_bot_mode", "two")}}
 
 
 # ------------------------------------------------------------------ 窓から1つ動かす
@@ -450,6 +451,8 @@ def run_item(item, client, settings, ctx):
     if not can_run(rec, item):
         return {"ok": False, "lines": ["先に「1 信号と状態を読む」を通してください（機械が読めて、号機が分かってから）"], "detail": {}, "rec": rec}
     send = ctx.get("send") or (lambda data, nums, number: send_program(client, settings, data, nums, number, say=say))
+    if item not in ITEM_IDS:
+        raise ValueError(item)
     got = []
     try:
         if item == "read":
@@ -467,10 +470,6 @@ def run_item(item, client, settings, ctx):
             r = reset_sw0100(client, settings, send, say, sleep, clock, lines=got)
         elif item == "bot_power":
             r = bot_power(client, settings, ctx["power_fn"], bool(ctx.get("saved_ok")), say)
-        else:
-            raise ValueError(item)
-    except ValueError:
-        raise
     except Exception as e:                      # 途中で止まっても、そこまでの行と、そのときの信号を残して「だめ」と記録する
         snap, sl = snapshot(client)
         r = _fail(got + [f"途中で止まりました: {getattr(e, 'message', None) or e}", "そのときの信号:"] + sl,

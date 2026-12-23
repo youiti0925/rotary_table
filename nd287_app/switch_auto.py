@@ -5,13 +5,13 @@
 （switch_trial.auto_allowed）。まだ画面（easy_switch_ui）には繋いでいない。呼ぶ側が関数を渡す形（ctx）。
 
 流れ（どの段も失敗したらそこで止まり、後の段へ進まない）:
-  0 使ってよいか（設定・この号機の確かめ）／メモリ運転・リセット状態・非常停止なし／測定データ保存済み／書込許可(SW0100)が出ている
+  0 使ってよいか（設定・この号機の確かめ）／メモリ運転・リセット状態・非常停止なし／測定データ保存済み／書込許可が 1（8900#0）。SW0100 の表示の有無は問わない
   1 機械の今の値が、切替前か切替後のどちらかと合うか（どちらでもなければ書かない）
   2 控えを取る（取れなければ何も書かない）
   3 G10 L52 のプログラムを作って送り、起動して終わるまで待つ（書くのはこれだけ。FOCAS の書込はしない）
   4 読み戻して、切替後の値と全部合うか（合わなければ電源を切らずに止める。戻すのは控えから、人が）
   5 電源の入れ直し（ボット2個か1個）。切る前に保存済みと停止を確かめる
-  6 つながり直したら、値をもう一度読む。SW0100 が出ていれば、確かめが通っているときだけリセットで消す
+  6 つながり直したら、値をもう一度読む。SW0100 が出ていればリセットで消し、消えなければ人の手（CAN+RESET）を知らせる
 原点（DS0300）は決め直さない（12-18 のゆうさんの決定: 任意）。出ていれば知らせるだけ。
 """
 import json
@@ -117,8 +117,10 @@ def run(client, settings, *, targets, axis_no, to_stage, ctx):
     ok, why = T.safe_to_cut(client, ctx.get("saved_ok"))
     if not ok:
         return stop("0", "始められません（あとで電源を切るため）: " + why)
-    if "SW0100" not in T._alarm_codes(client):
-        return stop("0", "書込許可が入っていません（SW0100 が出ていません）。セッティング画面の PARAMETER WRITE を 1 にしてください。アプリは触りません")
+    if not T.write_enabled(client):
+        return stop("0", "書込許可が入っていません。セッティング画面の PARAMETER WRITE を 1 にして、CAN を押しながら RESET を押してください。アプリは触りません")
+    if "SW0100" in T._alarm_codes(client):            # 出ている間に起動できるかは未確定（23号機）。断らず、書いておく。起動しなければ 3 で止まる
+        lines.append("書込許可の表示（SW0100）が出ています。このまま進めます")
     # 1 今の値
     now = _read_all(client, targets, axis_no)
     state = _classify(now, targets)
@@ -178,12 +180,11 @@ def run(client, settings, *, targets, axis_no, to_stage, ctx):
         if "DS0300" in codes:
             lines.append("DS0300（原点が要る）が出ています。決め直さない選び方のときは、このまま測れるか確かめてください")
         if "SW0100" in codes:
-            if T.passed(rec, "reset_sw0100"):
-                client.call("reset", {"approved": True})
-                left = T._alarm_codes(client)
-                lines.append("SW0100: " + ("リセットで消えました" if "SW0100" not in left else "リセットしても残っています"))
+            client.call("reset", {"approved": True})
+            if "SW0100" in T._alarm_codes(client):   # このままだと次の測定をアプリが起動できない。切替は済んでいるので、残りの人の手を言う
+                lines.append("人がすること: " + T.E.PWE_START_HINT)
             else:
-                lines.append("SW0100 が出たままです（この号機はリセットで消えるか未確認）")
+                lines.append("SW0100: リセットで消えました")
         extra = [t for t in T._alarm_texts(client) if t.split()[0] not in ("SW0100", "DS0300")]
         if extra:
             return stop("6", "アラームが出ています: " + " / ".join(extra))

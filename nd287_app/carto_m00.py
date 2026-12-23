@@ -49,13 +49,16 @@ def result_text(entry):
 
 def effective_mode(wanted, settings, cnc_id, *, launch_on=True):
     """窓で選んだ待ち方 → 今回実際に使う待ち方と、変えたときの理由。"""
-    if carto_nc.switch_mode_value(wanted) != "m00":
+    wanted = carto_nc.switch_mode_value(wanted)
+    if wanted == "dwell":
         return "dwell", ""
     if not launch_on:
         return "dwell", "「アプリが機械を起動する」が切れているので、秒数待ち（A）で測ります"
+    if wanted == "split":
+        return "split", ""
     entry = result_of(settings, cnc_id)
     if entry.get("result") == "ng":
-        return "dwell", (f"この機械は {str(entry.get('date'))[:10]} に M00 から再開できなかったので、秒数待ち（A）で測ります"
+        return "split", (f"この機械は {str(entry.get('date'))[:10]} に M00 から再開できなかったので、段ごとにプログラムを分ける形（C）で測ります"
                          "（窓の「この機械でBを試す」で通れば戻ります）")
     return "m00", ""
 
@@ -143,6 +146,8 @@ def resume(client, number, angle, *, axis="", origin=0.0, say=lambda t: None, st
             return True, msg
         if not r:                                      # ヘルパーが断った（何も書いていない）
             return False, msg
+        if r.get("unsure") and not r.get("blk_moved"):   # 始まったか分からない: 2度目は入れない
+            return False, msg
         if r.get("blk_moved"):                         # 受け付けられたが1行で止まった（シングルブロックの形）: 入れ直さない
             return False, "起動は受け付けられましたが、1行でまた止まりました。" + msg
     record_result(settings, cnc_id, False, why=msg, remember=remember)
@@ -162,6 +167,28 @@ def resume(client, number, angle, *, axis="", origin=0.0, say=lambda t: None, st
                 pass
             sleep(0.5)
     return False, "起動の信号を入れても動きません。" + msg
+
+
+def start_next(client, number, angle, *, axis="", origin=0.0, say=lambda t: None, stop_requested=lambda: False,
+               sleep=time.sleep):
+    """段ごとに分けた形（C）: 前の段のプログラムが M30 で終わったリセット状態から、次の段の O{number} を選んで起動する（2026-12-23）。
+    リセット状態で、前の段が終わるはずの角度にいる時だけ起動する。書くのは起動の信号（G7.2）だけ。戻り (動き出したか, 一言)。"""
+    if stop_requested():
+        return False, "中止しました"
+    run, motion, _ = _read(client)
+    if run != 0 or motion != 0:
+        return False, "前の段のプログラムが終わっていません（リセット状態ではありません）。起動の信号は入れていません"
+    raw = carto_reset.read_position(client, axis)
+    pos = None if raw is None else raw - origin
+    if not at_angle(pos, angle):
+        where = "位置が読めません" if pos is None else f"{pos:g}°"
+        return False, f"機械が、前の段の終わりの角度にいません（{where}。はずは {angle:g}°。許す差 {M00_TOL}°）。起動の信号は入れていません"
+    ok, msg = E.select_program(client, number)
+    if not ok:
+        return False, msg
+    if stop_requested():
+        return False, "中止しました"
+    return E.start_with_retry(client, expect_program=number, say=say, sleep=sleep)
 
 
 def test_resume(client, number, send, *, say=lambda t: None, settings=None, cnc_id="", remember=lambda: None,
@@ -205,4 +232,4 @@ def test_resume(client, number, send, *, say=lambda t: None, settings=None, cnc_
         passed, why = False, "最後まで走ってもリセット状態になりません"
     carto_reset.reset(client, say)
     record_result(settings, cnc_id, False, why=why, remember=remember)
-    return False, "この機械はパターンBが使えません。秒数待ち（A）で測ります。" + why
+    return False, "この機械はパターンBが使えません。Bを選んでいても、段ごとに分ける形（C）で測ります。" + why

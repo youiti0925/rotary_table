@@ -140,7 +140,9 @@ class TestProgram(unittest.TestCase):
 
     def test_mode_falls_back_to_a(self):
         st = {carto_m00.RESULT_KEY: {"X": {"result": "ng", "date": "2026-12-22 10:00"}}}
-        self.assertEqual(carto_m00.effective_mode("m00", st, "X")[0], "dwell")
+        self.assertEqual(carto_m00.effective_mode("m00", st, "X")[0], "split")      # M00 から再開できない機械は、段ごとに分ける形
+        self.assertEqual(carto_m00.effective_mode("split", {}, "X"), ("split", ""))
+        self.assertEqual(carto_m00.effective_mode("split", {}, "X", launch_on=False)[0], "dwell")
         self.assertEqual(carto_m00.effective_mode("m00", st, "Y")[0], "m00")
         self.assertEqual(carto_m00.effective_mode("m00", {}, "Y", launch_on=False)[0], "dwell")
         self.assertEqual(carto_nc.switch_mode_value("zzz"), "dwell")
@@ -187,7 +189,7 @@ class TestRotaryB(Case):
         self.assertNotIn(b"M00", day.machine.programs[7920])
         self.assertEqual(day.d.settings[carto_m00.RESULT_KEY]["SIM35"]["result"], "ng")
         self.assertTrue(self.said(day, "正式に保存しました"), day.said[-8:])
-        # 次の開始は、B を選んでいても A
+        # 次の開始は、B を選んでいても、M00 を使わない C
         day.machine.st_writes = 0
         day.carto.saved.clear()
         self.assertIsNone(self.go(day), day.said[-12:])
@@ -262,6 +264,101 @@ class TestRotaryB(Case):
         day = self.day()
         day.d.x_launch.setChecked(False)
         self.assertNotIn(b"M00", day.d.program()[0])
+
+
+class TestSplit(Case):
+    """C: 段ごとに別のプログラム（M30 で終わる）にし、リセット状態から次をアプリが起動する（2026-12-23 23号機は M00 から再開できなかった）。"""
+    ALL = [STEM + k for k in ("ホイール", "ウォーム", "再現性")]
+
+    def test_programs_keep_every_line_but_m00(self):
+        lines, _ = carto_nc.build(TestProgram.sections(), number=7920, axis="A", switch_mode="m00")
+        parts = carto_nc.split_sections(lines, 7920)
+        self.assertEqual([p[0].split("(")[0] for p in parts], ["O7920", "O7921", "O7922"])
+        for p in parts:
+            self.assertEqual((p[1], p[-1], p.count("M30"), p.count("M00")), ("G91", "M30", 1, 0))
+        move = lambda ls: [ln for ln in ls if ln.startswith(("G0", "G90"))]      # noqa: E731
+        self.assertEqual([ln for p in parts for ln in move(p)], move(lines))
+        secs = [R.tilt_wheel(-40, 40, 20), R.worm(5, 5), R.tilt_repeat(-40, 40, 3, 7)]
+        lines, _ = carto_nc.build_tilt(secs, number=100, axis="Z", return_to=0.0, switch_mode="m00")
+        parts = carto_nc.split_sections(lines, 100)
+        self.assertEqual(len(parts), 4)                                          # 開始角へ／ホイール／ウォーム／再現性
+        self.assertEqual([p[1:3] for p in parts[1:]], [["G94", "G91"]] * 3)
+        self.assertEqual([ln for p in parts for ln in move(p)], move(lines))
+
+    def test_rotary_runs_three_programs_in_order_and_saves(self):
+        day = self.day(mode="split")
+        self.assertIsNone(self.go(day), day.said[-12:])
+        m = day.machine
+        self.assertEqual((m.started, m.resumes, m.from_middle, m.resets), ([7920, 7921, 7922], 0, 0, 0))
+        self.assertNotIn(b"M00", m.programs[7920])
+        self.assertEqual(self.saved(day), self.ALL)
+        self.assertTrue(self.said(day, "正式に保存しました"), day.said[-8:])
+
+    def test_b_on_a_machine_that_cannot_resume_uses_split(self):
+        day = self.day(settings={carto_m00.RESULT_KEY: {"SIM35": {"result": "ng", "date": "2026-12-23 19:05"}}})
+        self.assertIsNone(self.go(day), day.said[-12:])
+        self.assertEqual((day.machine.started, day.machine.st_writes), ([7920, 7921, 7922], 0))
+        self.assertTrue(self.said(day, "段ごとにプログラムを分ける形"))
+
+    def test_read_worm_in_split(self):
+        day = self.day(mode="split", read=True)
+        day.d.s_span.setValue(0.020)
+        day.d.s_div.setValue(10)
+        day.d.x_read.setChecked(True)
+        self.assertIsNone(self.go(day), day.said[-12:])
+        self.assertEqual(day.machine.started, [7920, 7921, 7922])
+        self.assertTrue(self.said(day, "正式に保存しました"), day.said[-8:])
+
+    def test_tilt_runs_four_programs(self):
+        day = self.day(mode="split", tilt=True)
+        self.assertIsNone(self.go(day), day.said[-14:])
+        self.assertEqual((day.machine.started, day.machine.from_middle), ([7920, 7921, 7922, 7923], 0))
+        self.assertEqual(self.saved(day), [TILT + k for k in ("ホイール", "ウォーム", "再現性")])
+        self.assertTrue(self.said(day, "正式に保存しました"), day.said[-8:])
+
+    def test_missing_point_does_not_start_the_next_program(self):
+        day = self.day(mode="split")
+        day.carto.miss = 1
+        err = self.go(day)
+        self.assertEqual(getattr(err, "kind", ""), "points", day.said[-8:])
+        self.assertEqual(day.machine.started, [7920])
+        self.assertFalse(self.said(day, "正式に保存しました"))
+
+    def test_a_reset_by_a_person_does_not_start_the_next_program(self):
+        day = self.day(mode="split")
+        m, orig, hit = day.machine, day.machine.call, []
+
+        def call(cmd, args=None, **kw):
+            got = m.now()
+            if cmd == "status" and not hit and got is not None and got[2] > 95.0:      # 100° あたりで人がリセット
+                hit.append(1)
+                m.pos, m.t0, m.pending = got[2], None, []
+            return orig(cmd, args, **kw)
+        m.call = call
+        err = self.go(day)
+        self.assertEqual(getattr(err, "kind", ""), "machine", day.said[-8:])
+        self.assertIn("リセットされたようです", str(err))
+        self.assertEqual(m.started, [7920])
+
+    def test_next_not_started_is_reported_and_stops(self):
+        day = self.day(mode="split")
+        day.machine.refuse_from = 1
+        err = self.go(day)
+        self.assertIsNotNone(err)
+        self.assertEqual(day.machine.started, [7920])
+        self.assertEqual(self.saved(day), self.ALL[:1])                          # 済んだ段は残る
+        self.assertFalse(self.said(day, "正式に保存しました"))
+
+    def test_start_next_refuses_other_angle_or_running_machine(self):
+        for run, pos in ((1, 0.0), (2, 0.0), (3, 0.0), (0, 5.0)):
+            calls = []
+
+            def call(cmd, args=None, run=run, pos=pos, calls=calls, **kw):
+                calls.append(cmd)
+                return {"status": {"values": {"run": run, "motion": 0}, "blk": 1}, "position": {"value": {"A": pos}}}[cmd]
+            ok, _ = carto_m00.start_next(type("C", (), {"call": staticmethod(call)})(), 7921, 0.0, axis="A")
+            self.assertFalse(ok)
+            self.assertFalse(set(calls) - {"status", "position"}, (run, pos))
 
 
 class TestTryButton(Case):

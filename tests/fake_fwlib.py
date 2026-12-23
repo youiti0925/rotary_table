@@ -377,6 +377,9 @@ class FakeFwlib:
         if size is not None and e >= size:
             return 5                    # EW_DATA: 範囲の外
         data = bytes(self.m.pmc.get((area, n), 0) for n in range(s, e + 1))
+        if area == "F" and s == 0 and getattr(self, "flash", 0) > 0:
+            self.flash -= 1
+            data = bytes([data[0] | 0xA0]) + data[1:]
         _put(buf, struct.pack("<hhHH", _val(adr), _val(dtype), s, e) + data)
         return 0
 
@@ -395,6 +398,7 @@ class FakeFwlib:
         self.m.pmc[(area, s)] = value
         if (area, s) == ("G", 7) and value & 4:
             self.start_polls = int(self.sc.get("start_polls", 2))
+            self.flash = int(self.sc.get("flash_reads", 0))     # M30だけの短いプログラム: 運転中の印（F0.7）が見えるのは、この回数の読みだけ
         return 0
 
     def _cnc_reset(self, h):

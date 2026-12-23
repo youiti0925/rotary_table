@@ -72,9 +72,25 @@ def flags_text(flags):
     return "　スイッチ: " + "・".join(f"{FLAG_NAMES[k]}={'入' if flags.get(k) else ('不明' if flags.get(k) is None else '切')}" for k in FLAG_NAMES)
 
 
+# 2026-12-23 23号機(31i-A): SW0100 が出ている間は、アプリでも操作盤のボタンでも運転が見えず、CAN+RESET で表示だけ消した後は同じボタンで
+# 始まった（書込許可は 1 のまま）。ただし出ている間の運転を見逃していた疑いが残り、SW0100 が起動を止めるかは**未確定**。だから断らず、知らせるだけ。
+# cnc_reset では SW0100 は消えなかった（3116=0）。
+# 同じ日の 19:04〜19:07: M00 で止まると *SP(G8.5) が 0 になり、リセットしても 0 のままで、アプリの起動は効かなかった。操作盤の起動ボタンで 1 に戻った。
+HOLD_START_HINT = ("送り停止の信号が入ったままです。23号機では、この間はアプリから起動できず、操作盤の起動ボタンを押すと外れました。"
+                   "安全の信号なので、アプリは外しません")
+PWE_START_HINT = ("「書込可」（SW0100）の表示が出たままです。これが起動を止めているかは確かめていませんが、"
+                  "23号機では消した後に起動できました。操作盤で CAN を押しながら RESET を押すと、書込許可は入れたまま表示だけ消えます")
+
+
+UNSURE_TEXT = ("始まったか確かめられませんでした（一瞬で終わる運転は、読みが遅いと見えないことがあります）。"
+               "2度走らせないため、起動は送り直していません。機械の位置と値を見てください")
+
+
 def start_with_retry(client, expect_program=None, say=lambda t: None, sleep=time.sleep):
     """起動して、始まらなければ（ラダーが ST を打ち消す機械・リセット直後）数秒待って ST を書き続ける形で1回だけ入れ直す。
-    戻り (ok, 一言)。それでも始まらなければ、呼ぶ側が人に起動ボタンを頼む。実機未確認。"""
+    戻り (ok, 一言)。それでも始まらなければ、呼ぶ側が人に起動ボタンを頼む。
+    **入れ直すのは「始まっていない」と確かめられた時だけ。** 始まったか分からない時（UNSURE_TEXT）は入れ直さず、止めて知らせる
+    （2026-12-23 23号機: 0.17秒で終わる運転を見逃して入れ直し、同じプログラムが3回走った）。"""
     ok, msg = cycle_start(client, expect_program=expect_program, require_reset=True)
     if ok or "運転は始まっていません" not in msg:
         return ok, msg
@@ -108,7 +124,8 @@ def cycle_start(client, resume_program=None, expect_program=None, burst=False, r
     msg = f"{r.get('address')} を立てて戻しました"
     if not r.get("seen_on"):
         msg += "。※立てた信号が読み戻せません（ラダーが上書きしている可能性）"
-    msg += "。起動を確認" if r.get("started") else "。※運転は始まっていません（ラダーが受け付けていない可能性）"
+    msg += ("。起動を確認" if r.get("started") else "。※" + UNSURE_TEXT if r.get("unsure")
+            else "。※運転は始まっていません（ラダーが受け付けていない可能性）")
     d = r.get("diag") or {}
     if d and not r.get("started"):          # 受け付けなかったとき: 後から原因を決められるよう、PMC の値を文に残す（G7=ST 等・G8=*SP 等・F0=STL/OP 等）
         def hx(v):
@@ -116,6 +133,11 @@ def cycle_start(client, resume_program=None, expect_program=None, burst=False, r
         msg += (f"［診断 G7,G8: 前 {hx(d.get('g_before'))}／書いた直後 {hx(d.get('g_on'))}／保持中 {hx(d.get('g_hold'))}／戻した後 {hx(d.get('g_after'))}"
                 f"　F0,F1: 前 {hx(d.get('f_before'))}／後 {hx(d.get('f_after'))}"
                 f"　G12(オーバーライド) {hx(d.get('g12'))}・G44 {hx(d.get('g44'))}・G124 {hx(d.get('g124'))}・F110 {hx(d.get('f110'))}］")
+    g = d.get("g_before") or []
+    if not r.get("started") and len(g) > 1 and not g[1] & 0x20:      # G8.5=*SP が 0（人の送り停止か、M00 の止まりで機械が落とした物）。アプリは書かない
+        msg += "。" + HOLD_START_HINT
+    if r.get("pwe_shown") and not r.get("started"):
+        msg += "。" + PWE_START_HINT
     if not r.get("started"):
         msg += flags_text((r.get("diag") or {}).get("flags"))
     if resume_program is not None and not r.get("started"):

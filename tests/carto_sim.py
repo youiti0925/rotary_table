@@ -26,8 +26,17 @@ class SimMachine:
         self.t0, self.steps, self.starts, self.calls = None, [], 0, []
         self.chunks, self.pending, self.resumes = [], [], 0      # M00 で区切った実行済みの塊（始めた時刻, 手順）・まだ実行していない塊・再開の数
         self.resume_mode = "ok"          # M00 からの起動: "ok"／"no"（受けない）／"burst"（続けて書いた時だけ）／"one_line"（受けて1行で止まる）
+        self.started, self.refuse_from = [], None      # 起動した番号の順・何回目より後を受け付けないか
         self.press_after = None          # 人が M00 で止まってから何秒で起動ボタンを押すか
         self.stopped_at, self.blk_base, self.st_writes, self.from_middle, self.resets = None, 0, 0, 0, 0
+
+    def _program(self, number):
+        """送られた物の中から O{number} だけを取り出す（段ごとに分けた形は、1回で何本も送る）。"""
+        for data in self.programs.values():
+            for m in re.finditer(rb"O(\d+)[^\n]*\n.*?(?=\n\r*O\d|\Z)", data, re.S):
+                if int(m.group(1)) == number:
+                    return m.group(0)
+        raise Refused(f"O{number} がありません")
 
     def _compile(self, data):
         out, pos, last, rel = [], self.pos, 1, False
@@ -159,9 +168,15 @@ class SimMachine:
                     raise Refused("起動しません: 機械がリセット状態ではありません")
                 self.from_middle += 1                          # 本物なら、止まったプログラムが途中から動く（あってはならない）
                 raise Refused("偽の機械: 止まったままの機械を起動した")
-            first, *self.pending = self._split(self._compile(self.programs[self.selected]))
+            self.started.append(self.selected)
+            if self.refuse_from is not None and len(self.started) > self.refuse_from:       # この回より後の普通の起動を受け付けない
+                self.st_writes += 1
+                self.started.pop()
+                self.clk.sleep(5.0)
+                return {"address": "G7.2", "seen_on": False, "started": False, "blk_moved": False, "diag": {}}
+            first, *self.pending = self._split(self._compile(self._program(self.selected)))
             self.steps, self.t0 = first, self.clk.t
-            self.chunks = [(self.clk.t, self.steps)]
+            self.chunks.append((self.clk.t, self.steps))
             self.start_time = self.clk.t
             self.starts += 1
             self.clk.sleep(0.5)

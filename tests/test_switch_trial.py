@@ -50,7 +50,7 @@ class Sim(DirectClient):
         lines = [l.strip() for l in text.split("\n") if l.strip()]
         if "G10L52" not in lines:
             return
-        pwe = any(a[0] == 100 and a[1] == 0 for a in m.alarms)
+        pwe = m.params.get((8900, ""), "0")[-1] == "1"            # 書込許可は 8900#0。表示（SW0100）が消えていても書ける
         for l in lines[lines.index("G10L52") + 1:]:
             if l.startswith("G11"):
                 break
@@ -75,6 +75,7 @@ def make(scenario=None, pwe=True, status=None):
         sc["status"] = status
         sc.setdefault("pmc", {("G", 43): int(status.get("aut", 0)) & 7})        # つまみの位置と G0043 を合わせておく
     c = Sim(scenario=sc)
+    c.lib.m.params[(8900, "")] = "00000001" if pwe else "00000000"
     c.connect()
     return c
 

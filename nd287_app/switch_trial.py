@@ -25,7 +25,7 @@ from .focas_helper import label_kind
 FOLDER = "切替の確かめ"
 VERSION = 1
 TEST_NUMBER = 7998              # G10 の試しプログラム（O7600〜O7999 は空きの範囲）
-NOP_NUMBER = 7997               # 何もしないプログラム（6 でリセットのあとに起動できるかを見る）
+NOP_NUMBER = 7997               # 5秒待つだけのプログラム（6 でリセットのあとに起動できるかを見る。M30だけだと一瞬で終わり、始まったかを見落とす）
 SAME_PARAM = (20, "")           # 同じ値を書く試しの番号と軸の指し方。0020（入出力チャンネル）は 11-22 に31i実機で書けて戻せた
 
 # (id, 画面の見出し, 機械に書く・動かす項目か)。番号は窓の「詳しい操作」の ①〜⑥ と重ならないよう、丸なしの 1〜7
@@ -45,7 +45,7 @@ WHAT = {
     "mode": "モードを MDI→メモリ運転に切り替えます（G0043）。",
     "write_same": "控えを取ってから、0020 に今と同じ値を、非常停止なしで書きます。",
     "g10_same": "控えを取り、O7998 を送り、G10 で 0020 に今と同じ値を書きます（メモリ運転のまま）。",
-    "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、何もしない O7997 を起動します。",
+    "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、5秒待つだけの O7997 を起動します（軸は動きません）。",
     "bot_power": "制御装置の電源をボットで切って入れ直します。",
 }
 ITEM_IDS = tuple(i for i, _t, _w in ITEMS)
@@ -218,8 +218,9 @@ def send_program(client, settings, data, nums, number, *, confirm_overwrite=lamb
 
 
 def g10_lines(number, entries, comment="G10 TEST"):
-    """G10 L52 のプログラム。entries は [(番号, 軸の番号か None, 値の文字)]。G10 は1ブロックだけで書く。"""
-    out = ["%", f"O{int(number)}({comment})", "G10L52"]
+    """G10 L52 のプログラム。entries は [(番号, 軸の番号か None, 値の文字)]。G10 は1ブロックだけで書く。
+    頭で3秒待つ: 起動の信号を入れている間（最長1秒）に終わってしまうと、続けて入れた信号でもう一度走る（2026-12-23 23号機で3回走った）。"""
+    out = ["%", f"O{int(number)}({comment})", "G04X3.", "G10L52"]
     for no, axis, val in entries:
         out.append(f"N{int(no):05d}" + (f"P{int(axis)}" if axis else "") + f"R{val}")
     out += ["G11", "M30", "%"]
@@ -371,22 +372,32 @@ def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock
 
 
 # ------------------------------------------------------------------ 6 リセットで SW0100 が消えるか
+def write_enabled(client, codes=None):
+    """書込許可が入っているか。8900#0 を読む。読めない機械は、SW0100 が出ていれば入っているとみなす。
+    表示（SW0100）は CAN+RESET で消せるので、出ていないだけで「許可なし」とは言えない（2026-12-23 23号機）。"""
+    v = E.read_pwe(client)
+    return v == 1 if v is not None else "SW0100" in (_alarm_codes(client) if codes is None else codes)
+
+
 def reset_sw0100(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, lines=None):
     lines = [] if lines is None else lines             # 途中で止まっても、呼ぶ側（run_item）に行が残る
     codes = _alarm_codes(client)
-    if "SW0100" not in codes:
-        return _fail(lines, "SW0100 が出ていません。書込許可を 1 にしてからやり直してください")
-    lines.append("SW0100 が出ています。リセットします（SW0100 を消す試しだけで送ります）")
-    r = client.call("reset", {"approved": True})
-    lines.append(f"リセット: {'止まりました' if r.get('reset_done') else '機械が止まった状態になっていません'}")
+    if not write_enabled(client, codes):
+        return _fail(lines, "書込許可が 1 ではありません。1 にしてからやり直してください")
+    if "SW0100" in codes:
+        lines.append("SW0100 が出ています。リセットします（SW0100 を消す試しだけで送ります）")
+        r = client.call("reset", {"approved": True})
+        lines.append(f"リセット: {'止まりました' if r.get('reset_done') else '機械が止まった状態になっていません'}")
+    else:
+        lines.append("書込許可は 1 で、SW0100 の表示はもう消えています（CAN を押しながら RESET で消した形）。リセットは送らず、起動だけ確かめます")
     cleared = "SW0100" not in _alarm_codes(client)
     lines.append("リセットのあとの SW0100: " + ("消えました" if cleared else "まだ出ています（書込許可を 0 に戻してからでないと消えない機械。または 3116 の設定）"))
     ok, why = stopped_in_memory(client)
     if not ok:
         return _fail(lines, "リセットのあと、起動できる状態ではありません: " + why, cleared=cleared)
-    data = carto_nc.nc_bytes(["%", f"O{NOP_NUMBER}(NOP)", "M30", "%"])
+    data = carto_nc.nc_bytes(["%", f"O{NOP_NUMBER}(NOP)", "G04X5.", "M30", "%"])
     ok, msg = send(data, {NOP_NUMBER}, NOP_NUMBER)
-    lines.append("何もしないプログラムを送る: " + msg)
+    lines.append("5秒待つだけのプログラムを送る: " + msg)
     if not ok:
         return _fail(lines, "試しのプログラムを送れませんでした", cleared=cleared)
     ok, msg = run_program(client, NOP_NUMBER, say=say, sleep=sleep, clock=clock)
@@ -400,7 +411,9 @@ def reset_sw0100(client, settings, send, say=lambda t: None, sleep=time.sleep, c
         snap, sl = snapshot(client)
         detail["signals"] = snap
         return _fail(lines + ["そのときの信号:"] + sl, "起動はできましたが、SW0100 はリセットだけでは消えませんでした", **detail)
-    return {"ok": True, "lines": lines + ["リセットだけで SW0100 が消え、その後に起動できました"], "detail": detail}
+    detail["by_reset"] = "SW0100" in codes                 # リセットだけで消えた機械か（前から消えていたなら、分からない）
+    last = "リセットだけで SW0100 が消え、その後に起動できました" if detail["by_reset"] else "書込許可 1 のまま（SW0100 の表示なし）で、アプリから起動できました"
+    return {"ok": True, "lines": lines + [last], "detail": detail}
 
 
 # ------------------------------------------------------------------ 7 ボットで電源の入り切り

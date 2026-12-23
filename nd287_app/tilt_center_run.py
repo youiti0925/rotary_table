@@ -134,6 +134,9 @@ class Runner:
             return "manual", f"FOCASで起動できませんでした（{msg}）。起動ボタンを押してください", False
         if res.get("started"):
             return "focas", f"FOCASで起動の信号（{res.get('address', '')}）を入れました", True
+        if res.get("unsure"):
+            return "manual", ("始まったか確かめられませんでした。起動は送り直していません。機械の角度を見て、"
+                              "まだ動いていない時だけ起動ボタンを押してください"), False
         why = ("信号は入りましたが動きませんでした" if res.get("seen_on")
                else "信号が入りませんでした（ラダーが上書きしている機械かもしれません）")
         return "manual", f"FOCASの起動は効きませんでした（{why}）。起動ボタンを押してください", False

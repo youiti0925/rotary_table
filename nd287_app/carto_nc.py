@@ -151,12 +151,12 @@ def settle_value(value):
 
 CARTO_MARGIN_RANGE = (1.5, 5.0)
 MIN_POINT_DWELL = 2.2          # 見張り（carto_flow.POINT_DWELL = 1.5）が、読みの遅れ0.3秒を引いても測定点と数えられる下限
-SWITCH_MODES = ("dwell", "m00")
+SWITCH_MODES = ("dwell", "m00", "split")
 SWITCH_DWELL_RANGE = (60.0, 300.0)
 
 
 def switch_mode_value(value):
-    """設定の値 → "dwell"（固定の待ち）か "m00"。読めなければ "dwell"。"""
+    """設定の値 → "dwell"（固定の待ち）・"m00"・"split"（段ごとに分ける）。読めなければ "dwell"。"""
     return value if value in SWITCH_MODES else "dwell"
 
 
@@ -258,6 +258,31 @@ def split_at_start_m00(lines, number2, comment="CARTO MEASURE 2"):
     first = lines[:cut] + ["M30", "%"]
     second = ["%", f"O{number2}({comment})", "G94"] + lines[cut + 1:]
     return first, second
+
+
+def split_sections(lines, number, comment="CARTO MEASURE"):
+    """M00 で区切った測定プログラム（switch_mode="m00" の形）を、M00 の所で O{number}・O{number+1}… の別々のプログラムに分ける（2026-12-23）。
+    23号機（31i-A）では M00 で止まると機械側が *SP（送り停止の信号）を 0 にし、起動の信号では再開できなかった。*SP は安全の信号なので
+    アプリは書かない。そこで各段を M30 で終わらせ、リセット状態から次の番号をアプリが起動する。
+    M00 の行のほかは1行も変えない。M30 で送り・差分の指定が戻るので、2本目からは頭で指定し直す。戻り [行の並び, …]。"""
+    body = [ln for ln in lines if ln != "%"]
+    parts, cur = [], []
+    for ln in body[1:]:
+        if ln == "M00":
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(ln)
+    parts.append([ln for ln in cur if ln != "M30"])
+    tilt = any("G94" in ln for ln in lines)
+    head = ["G94", "G91"] if tilt else ["G91"]
+    out = []
+    for i, part in enumerate(parts):
+        name = f"O{int(number) + i}({comment}{f' {i + 1}' if i else ''})"
+        if i and part[:1] == ["G91"]:
+            part = part[1:]
+        out.append([name] + (head if i else []) + part + ["M30"])
+    return out
 
 
 def split_for_alignment(lines, number, comment="CARTO MEASURE"):

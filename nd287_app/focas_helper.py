@@ -124,6 +124,7 @@ PWE_ONLY_TEXT = "書込許可のみ（SW0100）"      # 状態の alarm が 1 �
 CYCLE_START_CONFIRM = "CYCLE_START_ST"   # cycle_start を呼ぶ側が付ける確認の印（付けなければ何も書かない）
 RUN_FLAG_NAMES = {"sbk": "シングルブロック", "dry": "ドライラン", "mlk": "機械ロック", "skip": "ブロックスキップ"}
 PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3, "T": 6, "K": 7, "C": 8, "D": 9}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書の知識。G F X Y は実機で確認、T K C D は2026-12-17に足した・実機未確認）
+START_GAP = 0.12              # 運転中の印の読みがこれより長く空いたら、一瞬の運転を見逃したかもしれない[秒]（実測の一番短い運転は約0.17秒。2026-12-23 23号機）
 DLL_NAME = "Fwlib32.dll"
 DLL_SEARCH = (r"C:\Program Files (x86)\FANUC SERVO GUIDE", r"C:\Windows\SysWOW64")
 
@@ -1358,19 +1359,29 @@ class Helper:
         seen_on = False
         burst = bool(a.get("burst"))
         burst_n = 0
+        # 起動前は消えていた運転中の印（F0.5 STL・F0.7 OP）が立つのを、信号を入れてから見終わるまで細かく読み続ける。
+        # M00 の止まりでは OP がもう 1 なので、新しく立った分だけを数える。gap=読みが空いた最長の秒数（空きが長いと、一瞬の運転を見逃す）
+        f0_before = self._auto_bits()
+        seen = {"ran": False, "last": self.clock(), "gap": 0.0}
+
+        def look():
+            bits = self._auto_bits()
+            if bits is not None and f0_before is not None:
+                now = self.clock()
+                seen["gap"], seen["last"] = max(seen["gap"], now - seen["last"]), now
+                seen["ran"] = seen["ran"] or bool(bits & ~f0_before)
+            return seen["ran"]
         diag = {"g_before": self._diag_range("G", 7, 8), "f_before": self._diag_range("F", 0, 1)}
         try:
             self._pmc_write_g_byte(byte, before | mask)
             seen_on = bool(self._pmc_read_byte(byte) & mask)
             diag["g_on"] = self._diag_range("G", 7, 8)        # 書いた直後（ラダーが上書きしていれば ST が 0 に戻っている）
-            if burst:                                          # ラダーが毎スキャン G7.2 を書き直す機械: 書き直されても、立った所を CNC が拾うまで何度も書く（立ち上がりを何度も作る）
-                t_end = self.clock() + hold
-                while self.clock() < t_end:
-                    self.sleep(0.02)
+            t_end = self.clock() + hold
+            while not look() and self.clock() < t_end:         # 始まったのを見たら、すぐ信号を戻す（続けて書く形で、短いプログラムが2度走った。2026-12-23 23号機）
+                self.sleep(0.02 if burst else min(0.05, hold))
+                if burst and not look():                       # ラダーが毎スキャン G7.2 を書き直す機械: CNC が拾うまで何度も書く
                     self._pmc_write_g_byte(byte, before | mask)
                     burst_n += 1
-            else:
-                self.sleep(hold)
             diag["g_hold"] = self._diag_range("G", 7, 8)
         finally:
             try:
@@ -1381,18 +1392,23 @@ class Helper:
                                  detail=e.as_dict())
         started = False
         blk_moved = False
-        t0 = self.clock()
+        t0, asked = self.clock(), None
         while True:
-            got = self.cmd_status({}, emit)
-            st = got["values"]
-            if blk_before is not None and got.get("blk") is not None and got["blk"] != blk_before:
-                blk_moved = True                          # 信号は受け付けられた（すぐまた止まっても分かる）
-            if st["run"] == 3 or st["motion"] == 1:
-                started = True
-                break
+            look()                                        # 信号を戻した時に始まる機械もあるので、戻した後も細かく読む
+            if asked is None or seen["ran"] or self.clock() - asked >= 0.2:
+                asked = self.clock()
+                got = self.cmd_status({}, emit)
+                st = got["values"]
+                if blk_before is not None and got.get("blk") is not None and got["blk"] != blk_before:
+                    blk_moved = True                      # 信号は受け付けられた（すぐまた止まっても分かる）
+                if seen["ran"] or st["run"] == 3 or st["motion"] == 1:
+                    started = True
+                    break
             if self.clock() - t0 >= wait:
                 break
-            self.sleep(0.2)
+            self.sleep(0.05)
+        # 始まったのを見ていないが、「始まっていない」とも言い切れない（読みが空いた・印が読めない・ブロックが進んだ跡がある）
+        unsure = not started and (blk_moved or f0_before is None or max(seen["gap"], self.clock() - seen["last"]) > START_GAP)
         diag["g_after"] = self._diag_range("G", 7, 8)
         diag["g12"] = self._diag_range("G", 12, 12)               # 送りオーバーライド（255−％）
         diag["g44"] = self._diag_range("G", 44, 44)               # G44.1 マシンロック
@@ -1401,8 +1417,19 @@ class Helper:
         diag["f_after"] = self._diag_range("F", 0, 1)           # F0.5=STL（起動中ランプ）・F0.7=OP（自動運転中）
         diag["flags"] = flags
         diag["burst_writes"] = burst_n
+        diag["read_gap"] = round(seen["gap"], 3)
         return {"address": f"G{byte:04d}.{bit}", "seen_on": seen_on, "started": started, "blk_moved": blk_moved,
+                "unsure": unsure,                     # True なら、呼ぶ側は起動を自動で送り直さない（同じプログラムが2度走る）
+                "pwe_shown": v["alarm"] == 1,         # ここまで来て alarm=1 なら、出ているのは SW0100 だけ
                 "status": st, "diag": diag}
+
+    def _auto_bits(self):
+        """自動運転の印（F0.5=STL・F0.7=OP）だけを取り出す（読むだけ）。読めなければ None。
+        M30だけのプログラムでは STL は見えず OP だけが約0.2秒立った（2026-12-23 23号機 F0=40→C0）。"""
+        try:
+            return self._pmc_read_f_byte(0) & 0xA0
+        except FocasError:
+            return None
 
     def _run_flags(self):
         """運転に効く操作盤のスイッチを PMC から読む（読むだけ）。読めなければ None。

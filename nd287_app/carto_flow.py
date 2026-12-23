@@ -59,6 +59,8 @@ class MachineWatch:
 
     stop_at = None               # M00 のプログラム: この区切りの後の M00 で止まるはずの角度[°]。あれば「停止」が区切り（長い停止は見ない）
 
+    split = False                # 段ごとに別のプログラム: 区切りは「停止」でなく、プログラムの終わり（リセット）。stop_at の角度で終わったときだけ
+
     def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
              on_points=None, first=None, on_tick=None, done=None):
         """戻り値 "switch"（長い停止・M00 に入った）／"end"（プログラムが終わった）。
@@ -129,9 +131,19 @@ class MachineWatch:
                 else:
                     dwell_from, old, counted = None, False, False
             elif ran and s.get("run") == "リセット":
-                return "end"
+                if not self.split or not m00:
+                    return "end"
+                # 段のプログラムが終わった。人のリセットと取り違えないよう、着くはずの角度にいて、CARTO が測り終えている時だけ次へ進む
+                if not at_angle(self.machine_position(), self.stop_at):
+                    raise CartoError("machine", "機械のプログラムが、段の終わりの角度でない所で終わりました（リセットされたようです）。次の段は起動しません")
+                stops += 1
+                stop_from = now if stop_from is None else stop_from
+                if stops >= STOP_CONFIRM and (done is None or done()):
+                    return "switch"
+                if now - stop_from >= STOP_POINTS_LOST:
+                    raise CartoError("points", "機械はこの段を終えましたが、CARTO が測り終えていません（点が欠けたようです）")
             elif m00 and s.get("run") in ("停止", "一時停止"):
-                if s.get("run") == "停止" and at_angle(self.machine_position(), self.stop_at):
+                if not self.split and s.get("run") == "停止" and at_angle(self.machine_position(), self.stop_at):
                     stops += 1
                     stop_from = now if stop_from is None else stop_from
                     if stops >= STOP_CONFIRM and (done is None or done()):
@@ -247,6 +259,8 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         k = i + lead                                      # この段の後の M00。最後の段の後には無い（リセットで終わる）
         if watch is not None:
             watch.stop_at = None if resume is None or not stops else (stops[k] if k < len(stops) else stops[-1])
+            if watch.stop_at is not None and k >= len(stops) and getattr(watch, "split", False):
+                watch.stop_at = None                         # 段ごとに分けた形の最後の段: ふつうの終わり（リセット）を待つ
         if t_done is not None:                           # 前の区切りが終わってから、次の準備ができるまで（切り替えの待ち 150 秒を詰める材料）
             say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
         try:
@@ -317,11 +331,11 @@ def _launch(launch, say):
 
 
 def _resume(resume, angle, say):
-    say("CARTO の準備ができました。M00 で止まっている機械を、アプリが再開します")
+    say("CARTO の準備ができました。止まって待っている機械の続きを、アプリが起動します")
     ok, msg = resume(angle)
     say(("再開: " if ok else "★再開できませんでした: ") + msg)
     if not ok:
-        raise CartoError("resume", "M00 のあと、機械を再開できませんでした: " + msg)
+        raise CartoError("resume", "段と段のあいだで、機械の続きを起動できませんでした: " + msg)
 
 
 def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None,

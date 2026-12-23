@@ -944,6 +944,55 @@ class TestCycleStart(unittest.TestCase):
         self.assertEqual([w[2] for w in lib.pmc_writes], [0b0100_0101, 0b0100_0001])
         self.assertEqual(lib.called("cnc_start"), 0)
 
+    def test_short_program_that_ends_while_st_is_held_counts_as_started(self):
+        """M30だけのプログラムは、信号を戻す前に終わる。保っているあいだに運転中を見たら、起動したとする（2026-12-23 23号機の判定の穴）。"""
+        for extra in ({}, {"burst": True, "hold": 1.0}):
+            lib, hp, run = connected(dict(self.SC, start_polls=0, flash_reads=1))
+            self.assertTrue(run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0, **extra)["started"], extra)
+            lib, hp, run = connected(dict(self.SC, start_polls=0, flash_reads=0))
+            self.assertFalse(run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0, **extra)["started"], extra)
+
+    def test_burst_stops_writing_as_soon_as_it_has_started(self):
+        """続けて書く形は、始まったのを見た瞬間にやめる（短いプログラムが2度走った。2026-12-23 23号機）。"""
+        lib, hp, run = connected(dict(self.SC, start_polls=0, flash_reads=1))
+        r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, burst=True, hold=1.0)
+        self.assertTrue(r["started"])
+        self.assertEqual(len([w for w in lib.pmc_writes if w[2] & 4]), 1)
+
+    def test_not_sure_when_reads_were_too_far_apart(self):
+        """読みが空いた間に一瞬の運転があったかもしれない時は「始まっていない」と言わない。"""
+        now = [0.0]
+
+        def slow(self_, s, real=H.Helper._pmc_read_f_byte):
+            now[0] += 0.3
+            return real(self_, s)
+        for lag, unsure in ((False, False), (True, True)):
+            lib = FakeFwlib(scenario=dict(self.SC, st_ignored=True))
+            hp = H.Helper(lib, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+            run = Run(hp)
+            run.ok("connect", host="127.0.0.1", port=8193, timeout=1)
+            with mock.patch.object(H.Helper, "_pmc_read_f_byte", slow if lag else H.Helper._pmc_read_f_byte):
+                r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0)
+            self.assertEqual((r["started"], r["unsure"]), (False, unsure))
+
+    def test_resume_from_m00_does_not_count_op_that_was_already_on(self):
+        """M00 の止まりでは OP(F0.7) がもう立っている。それだけで「再開した」としない。"""
+        lib, hp, run = connected({"status": {"aut": 1, "run": 1}, "exeprg_name": "O7920", "st_ignored": True,
+                                  "pmc": {("F", 0): 0xC0, ("G", 8): 0x20, ("G", 12): 155}})
+        r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0, resume_program=7920)
+        self.assertFalse(r["started"])
+
+    def test_not_started_with_sw0100_tells_how_to_clear_it(self):
+        lib, hp, run = connected(dict(self.SC, st_ignored=True, alarms=[(100, 0, 0, "PARAMETER ENABLE SWITCH ON")]))
+        r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0)
+        self.assertTrue(r["pwe_shown"])
+        from nd287_app import experiment_ops as E
+        ok, msg = E.cycle_start(type("C", (), {"call": lambda s, c, a=None, **k: r})())
+        self.assertFalse(ok)
+        self.assertIn("CAN を押しながら RESET", msg)
+        lib, hp, run = connected(dict(self.SC, st_ignored=True))
+        self.assertFalse(run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0)["pwe_shown"])
+
     def test_ladder_overwrites_means_not_started_and_says_so(self):
         lib, hp, run = connected(dict(self.SC, st_ignored=True))
         r = run.ok("cycle_start", confirm=H.CYCLE_START_CONFIRM, wait=1.0)

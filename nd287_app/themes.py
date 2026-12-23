@@ -104,9 +104,9 @@ QPushButton#primary:hover {{ background: {accent_press}; }}
 QPushButton#primary:disabled {{ background: {border}; color: {muted}; }}
 
 /* チェックの四角・丸ボタンの丸は、選んでいないときも枠が見えるようにする（会社PC 150% で、枠が無く文字だけに見えた） */
-QCheckBox::indicator, QGroupBox::indicator {{ width: 13px; height: 13px; border: 1px solid {muted};
+QCheckBox::indicator, QGroupBox::indicator, QListView::indicator {{ width: 13px; height: 13px; border: 1px solid {muted};
     border-radius: 3px; background: #ffffff; }}
-QCheckBox::indicator:checked, QGroupBox::indicator:checked {{ background: {accent}; border-color: {accent};
+QCheckBox::indicator:checked, QGroupBox::indicator:checked, QListView::indicator:checked {{ background: {accent}; border-color: {accent};
     image: url("{check}"); }}
 QCheckBox::indicator:disabled, QGroupBox::indicator:disabled {{ background: {bg}; border-color: {border}; }}
 QRadioButton::indicator {{ width: 13px; height: 13px; border: 1px solid {muted}; border-radius: 7px; background: #ffffff; }}

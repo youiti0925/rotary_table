@@ -293,7 +293,8 @@ class TestLowScreen(TestTopRows):
         self.assertTrue(w._rg_stacked)                        # 左の列は細いので、再現の欄はいつも縦（2026-12-21 初期画面）
         w.mode_combo.setCurrentText("傾斜分割+再現")
         self.app.processEvents()
-        self.assertTrue(w._rg_stacked)
+        # 縦に入りきらない時だけ、再現の欄は横2×縦2（欄を細くして幅は増やさない。2026-12-23 会社PCで縦の動かし棒が出た）
+        self.assertLessEqual(w.cond_group.minimumSizeHint().width(), rot + 60)
         for ed in (w.e_blocks, w.e_repeats, w.e_rstart, w.e_rend):
             self.assertTrue(ed.isVisibleTo(w), ed)
 

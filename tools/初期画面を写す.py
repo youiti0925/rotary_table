@@ -18,6 +18,7 @@ from nd287_app.settings import DEFAULTS
 from tests.test_carto_whole import World, FakeClient, FakeCap, patch_time, wrap
 
 D.fit_size = lambda dlg, w, h, margin=40: (dlg.resize(w, min(h, 612)), (w, h))[1]      # 書き出し用の仮の画面は 800×600 なので、会社PCの使える所 1280×672 のつもりで大きさを決める
+SIZE = tuple(int(v) for v in os.environ.get('SHOT_SIZE', '1280x672').split('x'))      # 広い画面でも写す時は SHOT_SIZE=1920x1040
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "模擬_画面"
 OUT.mkdir(parents=True, exist_ok=True)
 lines = []
@@ -133,7 +134,7 @@ def plain_main():
     win.flow_timer.stop()
     win.statusBar().setSizeGripEnabled(False)          # 最大にしない写真用の窓だけに出る右下の白い四角（最大の窓には出ない）
     win.fit_before_show()
-    win.resize(1280, 672)
+    win.resize(*SIZE)
     win.show(); pump(10)
     return win
 
@@ -192,5 +193,73 @@ win = plain_main()
 win.mode_combo.setCurrentText("回転再現性"); pump(10)
 shot(win, "7f_再現性だけ_始める前")
 say(f"  再現性だけ: plot_wheel {win.plot_wheel.width()} / plots_widget {win.plots_widget.width()} / side_col {win.side_col.width()}")
+# 再現性だけ・測り終わり（横=測った順 1〜28、CW ○・CCW ×。2026-12-23 今までのソフトと同じ表示）と、成績表（印刷）の絵
+def report_png(w, name):
+    from PySide6 import QtGui, QtCore
+    doc = w.build_report_document()
+    sz = doc.pageSize() if doc.pageSize().width() > 0 else doc.size()
+    img = QtGui.QImage(int(sz.width() * 1.5), int(sz.height() * 1.5), QtGui.QImage.Format_RGB32)
+    img.fill(QtCore.Qt.white)
+    p = QtGui.QPainter(img); p.scale(1.5, 1.5); doc.drawContents(p, QtCore.QRectF(0, 0, sz.width(), sz.height())); p.end()
+    img.save(str(OUT / f"{name}.png")); say(f"{name}.png: {img.width()}x{img.height()} 枚数 {doc.pageCount()}")
+win.e_model.setText("RTT-457,WB"); win.e_machine.setText("266492CRY"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+win.e_blocks.setValue(4); win.e_repeats.setValue(7)
+win.start()
+_n = 0
+while not win.seq.done() and _n < 500:
+    win.take_manual(); _n += 1
+pump(10)
+win._refresh_verdict(); pump()
+shot(win, "7g_再現性だけ_測り終わり")
+report_png(win, "8a_成績表_再現性")
+win.close()
+win = plain_main()
+win.mode_combo.setCurrentText("回転分割+再現")
+win.e_model.setText("RTT-457,WB"); win.e_machine.setText("266493CRY"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+win.e_wheel.setValue(10); win.e_worm.setValue(0.002); win.e_range.setValue(0.02); win.e_blocks.setValue(4); win.e_repeats.setValue(7)
+win.start()
+_n = 0
+while not win.seq.done() and _n < 5000:
+    win.take_manual(); _n += 1
+pump(10)
+report_png(win, "8b_成績表_分割と再現")
+# 測定順の番号・「ここだけ測り直す」の窓・機械の動きが合わない時の赤い帯（2026-12-23）
+from nd287_app import fanuc as _fanuc
+from tests import nc_walk as _walk
+win.close()
+win = plain_main()
+win.e_model.setText("RTT-457,WB"); win.e_machine.setText("266493CRY"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+win.e_wheel.setValue(10); win.e_worm.setValue(0.5); win.e_range.setValue(5)
+win.start()
+_n = 0
+while not win.seq.done() and _n < 5000:
+    win.take_manual(); _n += 1
+pump(10)
+win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
+shot(win, "9a_測り終わり_測定順の番号と測り直しの入口")
+_dlg = G.PartialRemeasureDialog(win, ["worm_ccw"])
+_dlg.show(); pump()
+shot(_dlg, "9b_一部の系列だけ測り直す窓")
+_dlg.c_ready.setChecked(True); pump()
+shot(_dlg, "9c_一部の系列だけ測り直す窓_プログラムを確かめた後")
+_dlg.close()
+# 測り直しは「ウォーム CCW だけ」。機械は全部を測るプログラムのまま → 赤い帯で止まる
+_kw = dict(rotary=True, include_division=True, include_repeat=False, wheel_pitch=10.0, worm_pitch=0.5, worm_range=5.0, worm_start=0.0)
+_vals = _walk.positions(_fanuc.generate(_fanuc.FanucConfig(), **_kw))
+
+
+class _Feed(type(win.dev)):
+    q = []
+
+    def poll_received(self):
+        out, type(self).q = type(self).q, []
+        return out
+win.dev.__class__ = _Feed
+win.start_partial(["worm_ccw"])
+_Feed.q = list(_vals[:4]); win.poll_serial(); pump()
+say(f"  赤い帯: 出ている={win.order_box.isVisible()} 文={win.lbl_order_stop.text()}")
+shot(win, "9d_機械の動きが合わない時の赤い帯")
+win.b_order_abort.click(); pump()
+say(f"  やめた後: 前のデータに戻った={bool(win.data and len(win.data['worm_ccw'][0]) == 11)} 表の行={win.table_series.rowCount()}")
 (OUT / "結果.txt").write_text("\n".join(lines), encoding="utf-8")
 os._exit(0)

@@ -286,13 +286,20 @@ def repeatability_summary(points, data):
     全ブロックで一番大きいものを再現性の結果にする。
     """
     blocks = []
+    bl_all = []
     for i, angle in enumerate(points):
         row = dict(angle=float(angle))
+        devs = {}
         for dirn in ("cw", "ccw"):
             vals = data.get((dirn, i)) or []
             # 0/360またぎだけ折り返してから最大−最小（またがない値はビット同一）
             vals = [rep_unwrap(angle, v) for v in vals]
             row[dirn] = (max(vals) - min(vals)) * 3600.0 if len(vals) >= 2 else None
+            devs[dirn] = [(v - angle) * 3600.0 for v in vals]
+        # LM（ロストモーション）= その位置の CCW の平均 − CW の平均。今までのソフトの表・.RS のブロック行と同じ計算（rs_format.block_stats）
+        row["lm"] = (sum(devs["ccw"]) / len(devs["ccw"]) - sum(devs["cw"]) / len(devs["cw"])
+                     if devs["cw"] and devs["ccw"] else None)
+        bl_all += [b - a for a, b in zip(devs["cw"], devs["ccw"])]      # 1回ごとの CCW − CW（.RS の MIN・MAX と同じ）
         blocks.append(row)
 
     def worst(dirn):
@@ -302,7 +309,8 @@ def repeatability_summary(points, data):
     cw, ccw = worst("cw"), worst("ccw")
     candidates = [v for v in (cw, ccw) if v is not None]
     return dict(
-        blocks=blocks, cw=cw, ccw=ccw, overall=max(candidates) if candidates else None
+        blocks=blocks, cw=cw, ccw=ccw, overall=max(candidates) if candidates else None,
+        bl_min=min(bl_all) if bl_all else None, bl_max=max(bl_all) if bl_all else None,
     )
 
 

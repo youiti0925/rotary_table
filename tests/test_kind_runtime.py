@@ -311,7 +311,10 @@ class TestHost(unittest.TestCase):
         w.on_model_entered()
         # 種類がまだ決まっていない（今まで）ときは C と決めつけない（2026-12-12 写真の矛盾 C3）
         self.assertEqual(w.suffix_sel.kinds, [])
+        _was = w.e_machine.text()
+        w.e_machine.setText("555")                          # 機番が空の時の文は短い「機番を入れてください」だけ（2026-12-23 左の列が細いので）
         self.assertIn("種類を選ぶと決まります", w.lbl_save_name.text())
+        w.e_machine.setText(_was)
         for mode in ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性"):
             w.mode_combo.setCurrentText(mode)
             w.easy_set_kind("フル・スケール付き")

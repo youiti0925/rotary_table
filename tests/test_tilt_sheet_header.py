@@ -46,7 +46,7 @@ class TestTiltSheetHeader(unittest.TestCase):
         self.assertEqual(w.attached_suffix(), "ITY")
         self.assertNotIn(w.b_suffix_form, w.needs_input())
         self.assertEqual(w.save_file_no(), "261166ITY")
-        self.assertIn("末尾 ITY は機番に付いています", w.lbl_save_name.text())
+        self.assertIn("末尾 ITY", w.lbl_save_name.text())
         w.e_machine.setText("261166")
         self.assertIn(w.b_suffix_form, w.needs_input())
 

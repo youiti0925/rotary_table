@@ -3,6 +3,7 @@
 import copy
 import tempfile
 import unittest
+from PySide6 import QtCore, QtWidgets
 from pathlib import Path
 
 
@@ -95,6 +96,56 @@ class TestThreeColumns(unittest.TestCase):
             self.assertGreaterEqual(w.cond_scroll.viewport().width(), w.cond_group.minimumSizeHint().width(), mode)   # 欄は切れない
             self.assertFalse(w.cond_scroll.horizontalScrollBar().isVisible(), mode)
 
+    def test_left_column_2026_12_23(self):
+        """2026-12-23 ゆうさん「左側おかしい」: 機番の字と欄の間が空く・末尾が枠いっぱい・測定条件が横に長い。"""
+        w = self.w
+        x = lambda wd: wd.mapTo(w, wd.rect().topLeft()).x()
+        lay = w.info_group.layout()
+        lab = next(lay.itemAt(i).widget() for i in range(lay.count())
+                   if isinstance(lay.itemAt(i).widget(), QtWidgets.QLabel) and lay.itemAt(i).widget().text() == "機番")
+        self.assertLessEqual(x(w.e_machine) - (x(lab) + lab.sizeHint().width()), 12)       # 字のすぐ右に欄（前は字の列を伸ばしていて大きく空いた）
+        self.assertLessEqual(w.b_suffix_form.width(), w.b_suffix_form.sizeHint().width() + 2)    # 末尾のボタンは字の幅（枠いっぱいに伸ばさない）
+        self.assertLess(w.b_suffix_form.width(), w.info_group.width() * 0.6)
+        # 回転分割: 範囲と開始は別の行・測定順は名前の下 → 左の列が細い
+        w.mode_combo.setCurrentText("回転分割")
+        for _ in range(5):
+            self.app.processEvents()
+        w._fit_cond_box()
+        for _ in range(5):
+            self.app.processEvents()
+        self.assertLess(w.e_range.mapTo(w, QtCore.QPoint(0, 0)).y(), w.e_start.mapTo(w, QtCore.QPoint(0, 0)).y())
+        self.assertEqual(x(w.e_range), x(w.e_start))
+        self.assertLessEqual(w.side_col.width(), 280)                                      # 前は 304
+        self.assertFalse(w.cond_scroll.verticalScrollBar().isVisible())                    # 細くしても縦には入る
+        # 傾斜・分割+再現は行が多いので、今までどおり1行（縦に入りきらなくなるため）
+        for mode in ("傾斜分割", "回転分割+再現"):
+            w.mode_combo.setCurrentText(mode)
+            for _ in range(5):
+                self.app.processEvents()
+            self.assertEqual(w.e_range.mapTo(w, QtCore.QPoint(0, 0)).y(), w.e_start.mapTo(w, QtCore.QPoint(0, 0)).y(), mode)
+            self.assertLessEqual(w.side_col.width(), 304, mode)
+
+    def test_order_list_names_are_not_cut_and_font_matches(self):
+        w = self.w
+        lst = w.order_list
+        self.assertEqual(lst.font(), w.e_wheel.font())                                     # 一覧だけ字が大きくならない
+        fm = lst.fontMetrics()
+        for i in range(lst.count()):
+            r = lst.visualRect(lst.model().index(i, 0))
+            self.assertGreaterEqual(r.width(), fm.horizontalAdvance(lst.item(i).text()) + 30, lst.item(i).text())   # 四角＋名前が入る（「…」にならない）
+            self.assertTrue(lst.viewport().rect().contains(r), lst.item(i).text())
+
+    def test_live_reading_is_not_in_the_button_bar(self):
+        """「受信」を上のボタンの帯に置くと、帯が中の列より広くなって横の動かし棒が出た。"""
+        w = self.w
+        self.assertIs(w.live.parentWidget(), w.worm_leg)
+        self.assertFalse(w.bar_scroll.horizontalScrollBar().isVisible())
+        w.mode_combo.setCurrentText("回転再現性")
+        for _ in range(5):
+            self.app.processEvents()
+        self.assertIsNot(w.live.parentWidget(), w.worm_leg)                                # ウォームのグラフが無い時は、ホイールの凡例の行へ
+        self.assertTrue(w.live.isVisibleTo(w))
+
     def test_nothing_is_cut_at_the_bottom_or_side(self):
         w = self.w
         for wd in (w.info_group, w.who_group, w.plots_widget, w.right_scroll, w.cond_scroll):
@@ -186,6 +237,9 @@ class TestThreeColumns(unittest.TestCase):
         ys = {w._kind_btns[k].mapTo(w, w._kind_btns[k].rect().topLeft()).y() for k in ks}
         self.assertEqual(len(ys), 1, "種類のボタンが1行に並んでいない")
         self.assertIn("", w._kind_btns)                       # 「今の値のまま」は小さな札として残る（機能は消さない）
+        nb = w._kind_btns[""]                                 # 選んだ時（太字）でも字が切れない幅（会社PCの本物の絵で「今の値のま」と切れた）
+        bf = G.QtGui.QFont(nb.font()); bf.setBold(True)
+        self.assertGreaterEqual(nb.width(), G.QtGui.QFontMetrics(bf).horizontalAdvance("今の値のまま") + 20)
 
     def test_toolbar_has_no_horizontal_scrollbar_and_short_labels(self):
         self._tilt_division()

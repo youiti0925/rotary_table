@@ -944,6 +944,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         elif self.page == "prog":
             if self.prog_sent and M.prog_all_in(self.prog_plan, self.prog_rd["states"] if self.prog_rd else {}, self.prog_results):
                 self._finish()
+            elif self._prog_later():
+                self._prog_skip()
             else:
                 self._prog_do_send()
 
@@ -4118,6 +4120,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _alert_full(self, reasons, res=None):
         """プログラムの登録数がいっぱいなら、大きな赤い窓で知らせる（消すのは人が選ぶ）。窓は描き直しのあとに出す。"""
         from . import full_alert
+        if self._prog_later():                               # CARTO: ここでは送らずに進める（測る時に、通しの窓が聞く）
+            return
         text = full_alert.full_reason(reasons) or full_alert.result_text(res)
         if text:
             QtCore.QTimer.singleShot(0, lambda: full_alert.show(self, text))
@@ -4171,6 +4175,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         rd = self.prog_rd
         return bool(self.prog_sent and not self._busy
                     and M.prog_all_in(self.prog_plan, rd["states"] if rd else {}, self.prog_results))
+
+    def _prog_later(self):
+        """CARTO のプログラムで枠が足りない: ここでは送らない。通しの窓が、消して後で戻す物を聞いてから送る（prog_slots）。"""
+        rd = self.prog_rd or {}
+        return bool((self.prog_plan or {}).get("carto") and rd.get("short") and not self.prog_sent
+                    and all(r.startswith(focas_ops.FULL_TEXT) for r in rd["chk"]["reasons"]))        # ほかの理由（非常停止など）があれば、先にそれを出す
 
     def _page_prog(self):
         plan = self.prog_plan
@@ -4273,11 +4283,16 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             return
         elif rd is not None and not self.prog_sent:
             reasons = rd["chk"]["reasons"]
-            if reasons:
+            if reasons and not self._prog_later():
                 self._lab("いまは送れません:\n・" + "\n・".join(reasons), RED)
                 if any("非常停止" in r for r in reasons):
                     self._lab("プログラムは、非常停止をもどしてから送ります。", AMBER)
                 self._btn("もう一度確かめる", self._prog_reread, "back")
+            elif self._prog_later():
+                self._lab(f"機械にプログラムを入れる場所が、あと {rd['short']} 本分足りません。ここでは送らずに進みます。"
+                          "測る時に CARTO の窓が、一度消して後で戻すプログラムを聞いてから、自分で送ります。", AMBER)
+                self.b_main.setText("送らずに次へ ▶")
+                self.b_main.setEnabled(not self._busy)
             else:
                 self._lab("プログラムは、非常停止をもどした状態で送ります（機械の運転はしません）。", GREY)
                 self.b_main.setEnabled(not self._busy)

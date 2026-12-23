@@ -235,6 +235,14 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         self._host = Host()
         self._check(lambda st: G.PartialRemeasureDialog(self._host))
 
+    def test_slot_choice_dialog(self):
+        """枠が足りない時に、消して後で戻すプログラムを選ぶ窓（2026-12-23）。"""
+        from nd287_app import prog_slots_ui as U
+        need = {"new": [7920, 7921, 7922], "left": 0, "short": 3}
+        items = [dict(number=n, app=n >= 3000, comment="RT-135 TEST") for n in (3000, 2300, 2200, 2100, 2000)]
+        notes = ["呼び出し先を調べ切れないプログラム（O9010）があるので、このアプリが作った測定プログラムだけを出しています"]
+        self.assertEqual(self._check(lambda s: U.SlotChoice(None, need, {"items": items, "notes": notes}, can_one=True, unit="23号機")), [])
+
     def test_tilt_center_dialog(self):
         """一般精度: ±90°へ送る（センタハイト用）。結果と軸が入った状態でも収まる。"""
         from pathlib import Path

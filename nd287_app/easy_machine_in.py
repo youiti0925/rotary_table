@@ -907,7 +907,12 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
     chk = focas_ops.check_program_send(client, nc, fanuc.DEFAULT_EOB, folder=folder, cnc_id=ident["cnc_id"], backup_info=info,
                                        allowed=allowed or prog_allowed(settings, unit))
     states = focas_ops.inspect_programs(client, nc, fanuc.DEFAULT_EOB, folder=folder) if not chk["reasons"] else {}
-    return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder,
+    try:                                                      # 新しく入る本数が、機械の残りの枠より何本多いか（読めなければ 0＝今までどおり送ってみる）
+        from . import prog_slots
+        short = prog_slots.shortage(client, nc, fanuc.DEFAULT_EOB, folder)["short"]
+    except Exception:                                         # noqa: BLE001
+        short = 0
+    return {"info": info, "cnc_id": ident["cnc_id"], "chk": chk, "states": states, "folder": folder, "short": short,
             "backup_folder": str(res.folder), "full_folder": full or str(res.folder)}
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from . import prog_slots, prog_slots_ui, sent_cleanup_ui, sent_programs
+from . import prog_slots, prog_slots_ui, sent_cleanup_ui, sent_programs, swap_go
 from . import carto_reset
 from . import serial_suffix as SS
 from . import carto_app, carto_m00, carto_unit, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
@@ -20,6 +20,11 @@ from .window_parts import (Chip, FoldBox, NowBand, StageList, danger_button, fit
 
 
 _TYPED_TAIL = re.compile(r"(?<=\d)[A-Za-z]+(?:-X\d+)?$")
+
+
+def bare_machine(machine):
+    """機番から末尾（CRY など）を外す。フルクロ⇔セミクロで続けて測るとき、前の末尾のまま保存しないため。"""
+    return _TYPED_TAIL.sub("", (machine or "").strip())
 
 
 def with_tail(machine, tail, picked=False):
@@ -371,6 +376,7 @@ def program_for(dialog, loop_text, tilt, axis=""):
             getattr(copy, name).setValue(getattr(dialog, name).value())
         copy.e_axis.setText(axis or dialog.e_axis.text())
         copy.c_switch_mode.setCurrentIndex(dialog.c_switch_mode.currentIndex())
+        copy.x_launch.setChecked(dialog.x_launch.isChecked())
         copy.set_stage(loop_text, tilt)
         data, _shots = copy.program()
         return int(copy.s_number.value()), data
@@ -653,7 +659,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         f4 = QtWidgets.QFormLayout(inner)
         f4.addRow("次の測定への進み方", pair((None, field(self.c_switch_mode, "model"))))
         f4.addRow("", self.lbl_m00)
-        f4.addRow("切り替えの待ち [秒]", pair((None, field(self.s_switch)), ("ジョグの待ち [秒]", field(self.s_jog_wait))))
+        f4.addRow("切り替えの待ち [秒]", field(self.s_switch))            # 「決めた秒数待つ」の時だけ出す
+        self._switch_row = (f4, f4.rowCount() - 1)
+        f4.addRow("ジョグの待ち [秒]", field(self.s_jog_wait))
         f4.addRow("測定点の停止 [秒]", pair((None, field(self.s_dwell)), ("CARTOの安定時間 [秒]", field(self.s_settle))))
         f4.addRow("大きく動いた後 [秒]", pair((None, field(self.s_big_dwell)), ("大きいと見る角度 [°]", field(self.s_big_deg))))
         f4.addRow("", self.x_read)
@@ -738,6 +746,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_slots.busy = lambda: not self.b_start.isEnabled()      # 測っている間は出さない（終わったらアプリが戻す）
         box.addWidget(self.lbl_hands_off)
         box.addWidget(self.b_slots)
+        self.b_swap = QtWidgets.QPushButton("続けてセミクロの値に入れ替える ▶")   # 効率モードで、フルクロを正式に保存したあとだけ出す（swap_go）
+        self.b_swap.setObjectName("primary")
+        self.b_swap.setVisible(False)
+        self.b_swap.clicked.connect(self._go_swap)
+        box.addWidget(self.b_swap)
         box.addLayout(top)
         box.addLayout(body, 1)
         box.addWidget(line)
@@ -802,7 +815,9 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def _switch_changed(self, *_):
         self.settings["carto_wait"] = self._switch_mode()
-        self.s_switch.setEnabled(self._switch_mode() == "dwell" or not self.x_launch.isChecked())
+        fixed = self._switch_mode() == "dwell" or not self.x_launch.isChecked()
+        self.s_switch.setEnabled(fixed)
+        self._switch_row[0].setRowVisible(self._switch_row[1], fixed)
         self._show_m00_result()
         self._refresh_header()
 
@@ -1249,7 +1264,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         return data, shots
 
     # --- 実行 ------------------------------------------------------------------
+    def _go_swap(self):
+        self.b_swap.setVisible(False)
+        self.parent().start_semi_swap()
+
     def _busy(self, on):
+        if on:
+            self.b_swap.setVisible(False)
         self.b_send.setEnabled(not on)
         self.b_start.setEnabled(not on)
         self.b_export.setEnabled(not on)
@@ -2174,6 +2195,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             text = "判定: 規格なし・判定していません"
             self.said.emit(text)
         self.now_band.show_text("保存しました。" + text, "fail" if ng else "done")
+        if self.c_loop.currentText() == "フルクロ" and not ng and swap_go.offered(self.settings) and getattr(main, "_easy_dlg", None) is None:
+            self.b_swap.setVisible(True)
 
     # --- 裏の糸から人に聞く ------------------------------------------------------
     pick_titles = QtCore.Signal(list, object)

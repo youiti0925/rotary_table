@@ -70,8 +70,11 @@ class SlotChoice(QtWidgets.QDialog):
         for b in (self.b_free, self.b_one):
             row.addWidget(b)
         row.addStretch(1)
-        row.addWidget(self.b_stop)
         v.addLayout(row)
+        last = QtWidgets.QHBoxLayout()                    # 字を大きくしても 1024 の画面に収まるよう、「やめる」は下の段
+        last.addStretch(1)
+        last.addWidget(self.b_stop)
+        v.addLayout(last)
         for b in (self.b_free, self.b_one):
             b.setAutoDefault(False)
         self.b_stop.setDefault(True)                          # うっかり Enter で消さない

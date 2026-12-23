@@ -140,6 +140,7 @@ DEFAULTS = dict(
     # マスタは共有が正（起動時と1分ごとに写す）。このPCで直したものは、つながったときに送る。新しい版があれば下に「入れ直す」
     shared_enabled=True,
     shared_root=r"\\svn03\文書共有\工機部内\作業\生産\4344清水\分割測定管理",
+    last_param_job=None,              # かんたん作成で最後に機械へ入れた製品（swap_go.py。フルクロのあとの入れ替えに使う）
     efficiency_mode=False,            # 効率モード: 非常停止なしで書く事などを通常画面に出す（no_estop.py）。はじめてモードには出さない
     param_write_detach_axes="",       # param_write_estop=detached_only のとき、取り外しでなければ書けない軸の文字（例 "X"。複数はカンマ）
     param_write_estop="estop_only",   # パラメータを書くときの非常停止: estop_only（既定。社内の手順）/ released_only / either / detached_only

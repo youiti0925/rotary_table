@@ -482,7 +482,8 @@ class TestCarto(PanelFlow):
         self.assertIsNotNone(plan)
         number, data = self.carto("セミクロ", False, "Z")
         self.assertEqual(plan["programs"][0]["nc"], data)
-        self.assertEqual(plan["programs"][0]["numbers"], [number])
+        nums = [number, number + 1, number + 2]                      # プログラムを分ける形（ホイール・ウォーム・再現性で1本ずつ）
+        self.assertEqual(plan["programs"][0]["numbers"], nums)
         p = self.switch_panel(**extra)
         p._main()
         self.write_and_read(p, ds0300=True)
@@ -491,7 +492,7 @@ class TestCarto(PanelFlow):
         p._main()
         self.assertEqual(p.page, "prog")
         self.assertIn("CARTO", self.texts(p))
-        self.assertEqual(M.prog_numbers(p.prog_plan), [number])
+        self.assertEqual(M.prog_numbers(p.prog_plan), nums)
         down = self.lib.calls.count("cnc_download4")
         self.assertEqual(down, 0)                                     # ［送る］の前は送らない
         p._main()
@@ -499,7 +500,7 @@ class TestCarto(PanelFlow):
         self.assertGreater(self.lib.calls.count("cnc_download4"), 0)
         self.assertNotIn("program_handoff", p.result())
         from nd287_app import sent_programs as SP                    # 送った番号は記録に残る（測定のあとに消す）
-        self.assertEqual([r["number"] for r in SP.pending(self.settings)], [number])
+        self.assertEqual([r["number"] for r in SP.pending(self.settings)], nums)
 
     def test_changed_program_file_is_not_used(self):
         self.first_full(carto_program=self.carto)

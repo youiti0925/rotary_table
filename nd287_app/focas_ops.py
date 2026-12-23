@@ -1052,6 +1052,8 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
     # verified_extra: 同じ値を書く確認が通らなかった型を、その1件だけ元に戻すときに渡す
     ver = verified_list(settings, family) + [k for k in verified_extra if k]
     allowed = allowed_codes(settings)
+    if any(a.get("code") == APC_ALARM for a in getattr(result, "new_alarms", None) or []):
+        allowed = tuple(allowed) + (APC_ALARM,)      # この書込で出た DS0300 なら、出たまま元の値に戻せる（書いた値を残さない）
     targets = [it for it in reversed(result.items) if it.get("touched")]
     if not targets:
         raise WriteRefused(["元に戻すものがありません"])

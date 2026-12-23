@@ -83,6 +83,11 @@ class Machine23(SimMachine):
             res = SimMachine.call(self, cmd, args, **kw)
             if cmd == "status" and "values" in res:
                 res["values"]["alarm"] = 1                           # SW0100
+                if self.back.connected:                              # 非常停止・つまみは DLL の側が正。動きは模擬の側
+                    real = self.back.call("status")
+                    for k in ("values", "text"):
+                        res[k] = dict(real[k], **{n: v for n, v in res[k].items() if n in ("run", "motion")})
+                    res["values"]["alarm"] = 1
             return res
         return self.back.call(cmd, args)
 

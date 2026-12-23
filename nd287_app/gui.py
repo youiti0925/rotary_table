@@ -230,12 +230,20 @@ class _CenterHint(QtCore.QObject):
         self.label.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
         self.label.setStyleSheet("color:#8a97a8; font-weight:bold; background:transparent;")
         self.label.setAlignment(QtCore.Qt.AlignCenter)
+        self.label.setWordWrap(True)
         plot.installEventFilter(self)
         self.place()
 
+    AXIS_W = 44          # 左の目盛りの字ぶん。一言はこの右（グラフの升目の中）に置く
+
     def place(self):
-        self.label.adjustSize()
-        self.label.move((self.plot.width() - self.label.width()) // 2, (self.plot.height() - self.label.height()) // 2)
+        """升目の真ん中に置く。細いグラフ（ウォーム）では折り返して、左の目盛りの字に重ねない（2026-12-23）。"""
+        room = max(40, self.plot.width() - self.AXIS_W - 12)
+        fm = self.label.fontMetrics()
+        w = min(room, fm.horizontalAdvance(self.label.text()) + 8)
+        self.label.setFixedWidth(w)
+        self.label.setFixedHeight(self.label.heightForWidth(w))
+        self.label.move(self.AXIS_W + (room - w) // 2 + 6, (self.plot.height() - self.label.height()) // 2)
 
     def eventFilter(self, obj, ev):
         if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
@@ -15400,7 +15408,8 @@ class MainWindow(QtWidgets.QMainWindow):
             spin.valueChanged.connect(self.refresh_results)
 
         self.e_comment = QtWidgets.QLineEdit()
-        self.e_comment.setPlaceholderText("コメント（任意。セーブ時に保存されます）")
+        self.e_comment.setPlaceholderText("コメント（任意）")
+        self.e_comment.setToolTip("書いておくと、セーブの時に一緒に保存されます（書かなくてもよい）")
 
         # 入力欄は幅をそろえてサイドをコンパクトに保つ
         for sp in (self.e_wstart, self.e_wend, self.e_wheel, self.e_worm,
@@ -15415,8 +15424,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # モードとコメントは同じ行に置く（1行ぶん詰めてグラフに場所を回す）
         mode_row = QtWidgets.QHBoxLayout()
         mode_row.setContentsMargins(0, 0, 0, 0)
+        # 行の名前の幅（どの群でも左端・入力欄の左端をそろえる）。いちばん長い名前が入る幅（70 の決め打ちだと、字が広い環境で主点評価の段だけ右へずれた）
+        LABEL_W = max(70, QtGui.QFontMetrics(self.mode_combo.font()).horizontalAdvance("バックラッシ補正") + 2)
         lbl_mode = QtWidgets.QLabel("モード")
-        lbl_mode.setMinimumWidth(52)
+        lbl_mode.setMinimumWidth(LABEL_W)      # モード・コメントの欄の左端も、下の数字の欄の左端にそろえる
         mode_row.addWidget(lbl_mode)
         mode_row.addWidget(self.mode_combo, 2)
         # 同じ型式・同じ種類で名前を付けて登録した特殊な条件（2026-12-12 利用者）。名前つきの登録があるときだけ出る（初めは標準）
@@ -15424,13 +15435,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cmb_variant.setToolTip("同じ型式・同じ種類で、名前を付けて登録した特殊な条件です。選ぶと、その条件が入ります（ふだんは標準です）。")
         self.cmb_variant.activated.connect(lambda _i: self._on_variant(self.cmb_variant.currentData() or ""))
         self.cmb_variant.setVisible(False)
-        mode_row.addSpacing(6)
+        mode_row.setSpacing(6)                 # 名前つきの条件の欄が出ていない時は、モードの欄が右端まで（固定の空きを置くと右端がコメント欄とずれた）
         mode_row.addWidget(self.cmb_variant, 0)
         lbl_comment = QtWidgets.QLabel("コメント")
         cond_v.addLayout(mode_row)
         comment_row = QtWidgets.QHBoxLayout()          # 左の列は細いので、コメントは次の行
         comment_row.setContentsMargins(0, 0, 0, 0)
-        lbl_comment.setMinimumWidth(52)
+        lbl_comment.setMinimumWidth(LABEL_W)
         comment_row.addWidget(lbl_comment)
         comment_row.addWidget(self.e_comment, 1)
         # ホイール／ウォーム／再現（2026-12-21 初期画面: 灰色の箱をやめ、左端をそろえた「名前 入力」の行で縦に並べる）
@@ -15442,8 +15453,6 @@ class MainWindow(QtWidgets.QMainWindow):
             h.setStyleSheet("color:#1e3a8a; background:transparent; border-bottom:1px solid #cbd5e1; padding:0;")
             return h
 
-        # 行の名前の幅（どの群でも左端・入力欄の左端をそろえる）。いちばん長い名前が入る幅（70 の決め打ちだと、字が広い環境で主点評価の段だけ右へずれた）
-        LABEL_W = max(70, QtGui.QFontMetrics(self.mode_combo.font()).horizontalAdvance("バックラッシ補正") + 2)
 
         def _grid(widget):
             g = QtWidgets.QGridLayout(widget)
@@ -15556,11 +15565,11 @@ class MainWindow(QtWidgets.QMainWindow):
         _wec.setContentsMargins(0, 0, 0, 0)
         _wec.setSpacing(3)
         _wec.addWidget(self.worm_group)
-        groups_grid.addWidget(self.worm_eval_col, 1, 0, _tl)           # 細い左の列では、ホイール→ウォーム→再現→測定順を縦に並べる
+        groups_grid.addWidget(self.worm_eval_col, 1, 0, QtCore.Qt.AlignTop)       # 横は列いっぱい（「補正適用」の右端をモードの欄にそろえるため）           # 細い左の列では、ホイール→ウォーム→再現→測定順を縦に並べる
         # 測定順は4行ぶん縦に高いので2段にまたがらせる（上段に空白を作らない）
         groups_grid.addWidget(self.repeat_group, 2, 0, _tl)
         groups_grid.addWidget(self.order_group, 3, 0, _tl)
-        groups_grid.setColumnStretch(1, 1)
+        groups_grid.setColumnStretch(0, 1)
         groups_grid.addItem(QtWidgets.QSpacerItem(0, 0, QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Expanding), 4, 0)
         groups_grid.setRowStretch(4, 1)           # 余った高さは下へ（行の間に隙間を作らない）
         cond_v.addLayout(groups_grid, 1)
@@ -15573,9 +15582,11 @@ class MainWindow(QtWidgets.QMainWindow):
         eg.addWidget(QtWidgets.QLabel("バックラッシ補正"), 1, 0)
         eg.addWidget(self.e_blcorr, 1, 1)
         self.b_corr.setMinimumWidth(0)
+        self.b_corr.setMaximumWidth(84)
+        self.b_corr.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)     # 細い並べ方では、右端をモード・コメントの欄にそろえる
         eg.addWidget(self.b_corr, 1, 2, 1, 2)
         self.e_blcorr.setMaximumWidth(96)
-        eg.setColumnStretch(4, 1)
+        eg.setColumnStretch(3, 1)
         # 主点評価・バックラッシ補正はウォームの真下（分割系のみ表示）。
         _wec.addWidget(self.eval_group)
 
@@ -15925,7 +15936,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
         plots.addWidget(self.rep_box, 2)
         self._plot_hints = []
-        for _plot, _text in ((self.plot_wheel, "測ると、ここにホイールのグラフが出ます"), (self.plot_worm, "測ると、ここにウォームのグラフが出ます")):
+        for _plot, _text in ((self.plot_wheel, "測ると、ここにホイールのグラフが出ます"), (self.plot_worm, "測ると、ここに\nウォームのグラフが出ます")):
             _hint = _CenterHint(_plot, _text)
             _hint.label.hide()
             self._plot_hints.append(_hint.label)
@@ -16101,6 +16112,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # 機番の末尾（社内の表）。保存する名前を、いつも見える所で選べる（機番の欄の下）
         self.lbl_save_name = QtWidgets.QLabel("")
         self.lbl_save_name.setStyleSheet("font-weight:bold;")
+        self.lbl_save_name.setWordWrap(True)             # 左の列は細い。長い文は2行にして全部読めるようにする（1行だと右が切れた。2026-12-23）
+        self.lbl_save_name.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Minimum)
         # 小さい画面では「機番の末尾」の表を別の窓で開く。そのときは、保存する名前の横のボタンにして1段ぶん詰める
         self.b_suffix = QtWidgets.QPushButton("機番の末尾を選ぶ…")
         self.b_suffix.setToolTip("社内の表から機番の末尾を選びます（別の窓で開きます）")
@@ -16109,9 +16122,8 @@ class MainWindow(QtWidgets.QMainWindow):
         save_row = QtWidgets.QHBoxLayout()
         save_row.setContentsMargins(2, 4, 0, 0)
         save_row.setSpacing(8)
-        save_row.addWidget(self.lbl_save_name, 0)
+        save_row.addWidget(self.lbl_save_name, 1)
         save_row.addWidget(self.b_suffix, 0)
-        save_row.addStretch(1)
         self.suffix_panel = self.make_suffix_panel(left_col, tight=True)
         lv.addWidget(self.suffix_panel, 0)
         self._suffix_fit_pending = True      # 開いたままで画面に収まらないときだけ、最初に畳む（_fit_suffix_panel）
@@ -16195,7 +16207,10 @@ class MainWindow(QtWidgets.QMainWindow):
         for _sp in cond_group.findChildren(QtWidgets.QAbstractSpinBox):      # 左の細い列では、数字の欄を値が読める幅まで詰める（+22 の余白は他の画面のため）
             _sp.setMinimumWidth(88)
             _sp.setMaximumWidth(92)
-        self._spin_w = (88, 92)
+        self._spin_w = (90, 90)                          # 数字の欄は同じ幅（88〜92 の間で1つずつ違い、右端がそろわなかった。2026-12-23）
+        for _sp in cond_group.findChildren(QtWidgets.QAbstractSpinBox):
+            _sp.setMinimumWidth(90)
+            _sp.setMaximumWidth(90)
         for _sp in (self.e_wstart, self.e_wend):         # 傾斜の「角度 開始〜終了」も1行に2つ並ぶ。この行が左の列を広げないように少し詰める（-180.00 ° は入る）
             _sp.setMinimumWidth(80)
             _sp.setMaximumWidth(84)
@@ -17004,10 +17019,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if attached:
                 text = f"保存する名前: {name}（末尾 {attached} は機番に付いています）"
             elif not self.e_machine.text().strip():
-                text = f"保存する名前: （機番を入れてください。末尾は {tail}）"
+                text = "保存する名前: （機番を入れてください）"       # 短く（左の列は細い。末尾のことは上の「末尾」のボタンに出ている）
                 raise _NoSerial(text)
             elif undecided and not self.suffix_sel.suffix():
-                text = f"保存する名前: {name}（機番 {self.e_machine.text().strip() or '未入力'} ＋ 末尾は 種類を選ぶと決まります）"
+                text = f"保存する名前: {name}（末尾は 種類を選ぶと決まります）"
             else:
                 text = f"保存する名前: {name}（機番 {self.e_machine.text().strip() or '未入力'} ＋ 末尾 {self.suffix_sel.suffix() or 'なし'}）"
         except _NoSerial as e:

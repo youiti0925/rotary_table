@@ -15751,8 +15751,23 @@ class MainWindow(QtWidgets.QMainWindow):
         # 主点評価・バックラッシ補正（分割系のみ）。補正適用は行の右に小さく
         self.eval_group = QtWidgets.QWidget()
         eg = _grid(self.eval_group)
-        eg.addWidget(QtWidgets.QLabel("主点評価"), 0, 0)
+        self._eg = eg
+        self._wg = wg
+        self._groups_grid = groups_grid
+        self.l_evald_row = QtWidgets.QLabel("主点評価")
+        eg.addWidget(self.l_evald_row, 0, 0)
         eg.addWidget(self.e_evald, 0, 1)
+        # ぎゅっと詰めた並べ方（_arrange_tight）の時だけ、主点評価をホイール刻みの右へ置くための入れ物
+        self.evald_inline = QtWidgets.QWidget()
+        _ei = QtWidgets.QHBoxLayout(self.evald_inline)
+        _ei.setContentsMargins(0, 0, 0, 0)
+        _ei.setSpacing(4)
+        self.l_evald_short = QtWidgets.QLabel("主点")
+        self.l_evald_short.setToolTip("主点評価")
+        _ei.addWidget(self.l_evald_short)
+        self._ei = _ei
+        self.evald_inline.setVisible(False)
+        self._cond_tight = 0
         eg.addWidget(QtWidgets.QLabel("バックラッシ補正"), 1, 0)
         eg.addWidget(self.e_blcorr, 1, 1)
         self.b_corr.setMinimumWidth(0)
@@ -18629,6 +18644,40 @@ class MainWindow(QtWidgets.QMainWindow):
         if iso is not None:
             rg.addWidget(iso, 5 if stacked else 3, 0, 1, 4)
 
+    def _arrange_tight(self, tight):
+        """傾斜の分割+再現で、再現の欄を横2×縦2にしてもまだ縦に入りきらない時の、いちばん詰めた並べ方
+        （2026-12-23 会社PCの字で、傾斜分割+再現の測定条件が 35〜54 足りず、縦の動かし棒が出て評価範囲2が隠れた）。
+          1: 主点評価は、ホイール刻みの右へ「主点」の名前で置く（1行ぶん）。「再現」の見出しの行を出さない
+             （下の「再現開始・再現終了」で分かる）。行の間を 3 → 2
+          2: それでも足りない時だけ、行の間を 1・枠の上下の空きを 0
+        欄そのものは1つも隠さない。入りきる画面・ほかのモードでは、今までの並べ方のまま（0）。"""
+        tight = int(tight)
+        if tight == int(getattr(self, "_cond_tight", 0)) or not hasattr(self, "evald_inline"):
+            return
+        self._cond_tight = tight
+        self._eg.removeWidget(self.e_evald)
+        self._ei.removeWidget(self.e_evald)
+        self._wg.removeWidget(self.evald_inline)
+        if tight:
+            self._ei.addWidget(self.e_evald, 1)
+            self._wg.addWidget(self.evald_inline, 0, 2, 1, 2)
+        else:
+            self._eg.addWidget(self.e_evald, 0, 1)
+        self.evald_inline.setVisible(bool(tight))
+        self.l_evald_row.setVisible(not tight)
+        self._rg_head.setVisible(not tight)
+        gap = (3, 2, 1)[tight]
+        for g in (self._wg, self._wmg, self._eg, self._rg, self._groups_grid):
+            g.setVerticalSpacing(gap)
+        self.worm_eval_col.layout().setSpacing(gap)
+        self.box_ranges.layout().setSpacing(gap)
+        self._og.setVerticalSpacing(0 if tight == 2 else 2)
+        cv = self.cond_group.layout()
+        cv.setSpacing(1 if tight == 2 else 2)
+        cv.setContentsMargins(6, 0 if tight == 2 else 2, 6, 0 if tight == 2 else 2)
+        for g in (self._wg, self._eg, self._rg, self._groups_grid, cv):
+            g.invalidate()
+
     def on_mode_changed(self, mode):
         if hasattr(self, "now"):                    # 今回測る軸・測るものを、1か所の入れ物にも入れる
             self.now.set(tilt=self.is_tilt(),
@@ -18647,6 +18696,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.eval_group.setVisible(show_division)
         self.order_group.setVisible(show_division)   # 測定順（分割系のみ）
         self.repeat_group.setVisible(show_repeat)
+        self._arrange_tight(0)                                   # いちばん詰めた並べ方は、入りきらない時だけ（_fit_side_width が決める）
         self._arrange_repeat(show_division and show_repeat)     # 分割+再現は縦に並べて幅を詰める
         self._arrange_cond(not is_tilt and not (show_division and show_repeat))      # 分割+再現は行が多いので、細くすると縦に入りきらない
         # ホイールの開始/終了角度は傾斜分割のときだけ（回転は0〜360固定）
@@ -21840,6 +21890,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 and self.cond_group.sizeHint().height() > sc.height()):
             self._arrange_repeat(False, compact=True)
             QtCore.QTimer.singleShot(0, self._fit_side_width)      # 並べ直した後の大きさで、幅を決め直す
+            return
+        # それでも入りきらない時（傾斜分割+再現。評価範囲の2行ぶん多い）は、いちばん詰めた並べ方にする（1 → 足りなければ 2）
+        _t = int(getattr(self, "_cond_tight", 0))
+        if (self.is_combined() and self.is_tilt() and not getattr(self, "_rg_stacked", True) and _t < 2
+                and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height()):
+            self._arrange_tight(_t + 1)
+            QtCore.QTimer.singleShot(0, self._fit_side_width)
             return
         need = self.cond_group.minimumSizeHint().width()
         if self.cond_group.sizeHint().height() > sc.height():       # 縦の動かし棒が出るときだけ、そのぶんを足す（出ないのに空けていた。2026-12-23）

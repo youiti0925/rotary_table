@@ -309,6 +309,36 @@ class TestRemeasureOnScreen(unittest.TestCase):
         fm = w.e_temp.fontMetrics()                                # 薄い字「23.5」が「2…」にならない幅（会社PCで +22 では足りなかった）
         self.assertGreaterEqual(w.e_temp.minimumWidth(), fm.horizontalAdvance("23.5") + 28)
 
+    def test_tilt_combined_tight_layout_hides_no_field(self):
+        """傾斜の分割+再現で縦に入りきらない時の、いちばん詰めた並べ方（会社PCの字で縦の動かし棒が出て評価範囲2が隠れた）。
+        欄は1つも隠さない。主点評価はホイール刻みの右へ移るだけ。ほかのモードへ変えると元に戻る。"""
+        w = self.w
+        w.mode_combo.setCurrentText("傾斜分割+再現")
+        self.app.processEvents()
+        w._arrange_repeat(False, compact=True)
+        before = w.cond_group.sizeHint().height()
+        w._arrange_tight(1)
+        self.app.processEvents()
+        one = w.cond_group.sizeHint().height()
+        self.assertLess(one, before - 15)                       # 1行と見出しのぶん低くなる（試験の字で 25）
+        self.assertIs(w.e_evald.parentWidget(), w.evald_inline)
+        for sp in (w.e_evald, w.e_blcorr, w.e_wheel, w.e_wstart, w.e_wend, w.e_worm, w.e_range, w.e_start,
+                   w.e_blocks, w.e_repeats, w.e_rstart, w.e_rend, w.e_r1s, w.e_r1e, w.e_r2s, w.e_r2e, w.e_comment):
+            self.assertTrue(sp.isVisibleTo(w), sp.objectName() or type(sp).__name__)
+        self.assertFalse(w._rg_head.isVisibleTo(w))
+        w._arrange_tight(2)
+        self.app.processEvents()
+        self.assertLess(w.cond_group.sizeHint().height(), one)
+        w.mode_combo.setCurrentText("回転分割+再現")              # ほかのモードでは、今までの並べ方
+        self.app.processEvents()
+        self.assertEqual(w._cond_tight, 0)
+        self.assertIsNot(w.e_evald.parentWidget(), w.evald_inline)
+        self.assertTrue(w.l_evald_row.isVisibleTo(w))
+        self.assertTrue(w._rg_head.isVisibleTo(w))
+        w._fit_side_width()
+        self.app.processEvents()
+        self.assertEqual(w._cond_tight, 0)                       # 回転は詰めた並べ方にしない
+
     def test_work_pc_findings_20261223(self):
         """会社PCの字で描いた画面で見つかった3つ: 末尾つきの機番が切れる・保存する名前が2行に折れる・数字の欄が要る高さより低い。"""
         w = self.w

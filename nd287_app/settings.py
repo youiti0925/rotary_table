@@ -6,6 +6,8 @@
 
 import copy
 import json
+import os
+import threading
 import time
 import sys
 from pathlib import Path
@@ -381,6 +383,9 @@ def _migrate_prog_numbers(settings: dict, raw: dict):
     settings["prog_numbers_7900_all"] = True
 
 
+_SAVE_LOCK = threading.Lock()
+
+
 def save_settings(settings: dict, path=None):
     """設定を保存する。書きかけで壊さないよう、別名に書いてから置き換える。
 
@@ -390,14 +395,23 @@ def save_settings(settings: dict, path=None):
     p = Path(path) if path else settings_path()
     data = {k: v for k, v in settings.items() if not str(k).startswith("_")}
     text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    if p.exists():
+    # 別名は呼び出しごとに変える。固定の名前だと、通しの糸と画面の糸（または同じ場所で動く別の process）が同時に保存して、
+    # 片方が置き換えたあとにもう片方の置き換えが「ファイルが無い」で落ちる（2026-12-23 test_slots_whole の1回落ち）
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    with _SAVE_LOCK:
         try:
-            p.replace(p.with_name(p.name + ".bak"))   # 直前の1世代を残す
-        except OSError:
-            pass
-    tmp.replace(p)
+            tmp.write_text(text, encoding="utf-8")
+            if p.exists():
+                try:
+                    p.replace(p.with_name(p.name + ".bak"))   # 直前の1世代を残す
+                except OSError:
+                    pass
+            tmp.replace(p)
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def resolve_save_root(settings: dict) -> Path:

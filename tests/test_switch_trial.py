@@ -118,6 +118,8 @@ class TestTrialPass(Base):
         for item in T.ITEM_IDS:
             r = self.run_item(item, c)
             self.assertTrue(r["ok"], (item, r["lines"]))
+            if item == "bot_power":
+                c.connect()                                # 電源を切る前に、つなぎは外してある
         rec = T.load(self.path(c))
         self.assertEqual(T.next_item(rec), "")
         self.assertTrue(all(T.passed(rec, i) for i in T.ITEM_IDS))
@@ -170,7 +172,7 @@ class TestIndependent(Base):
         rec = T.load(self.path(c))
         self.assertEqual({i: T.passed(rec, i) for i in T.ITEM_IDS},
                          {"read": True, "m00": False, "mode": False, "write_same": True, "g10_same": True,
-                          "reset_sw0100": True, "bot_power": True})
+                          "reset_sw0100": True, "bot_power": True, "split": False})
         self.assertEqual(len(rec["history"]), 7)                      # だめな結果も履歴に残る
         ok, why = T.auto_allowed({"g10_switch_enabled": True}, rec, self.CNC_ID)
         self.assertTrue(ok, why)                                      # 自動に要る 1・5・6・7 だけで使える
@@ -350,6 +352,45 @@ class TestAutoGate(Base):
         self.assertFalse(T.auto_allowed({"g10_switch_enabled": True}, rec, "OTHER")[0])
         rec["items"]["bot_power"]["passed"] = False
         self.assertFalse(T.auto_allowed({"g10_switch_enabled": True}, rec)[0])
+
+
+class TestSplitTrial(Base):
+    """8: 待ち方C を軸なしで試す（2026-12-23。23号機は M00 からアプリで再開できないため）。"""
+
+    def ready(self, scenario=None):
+        c = make(scenario, status={"aut": 1})
+        self.assertTrue(self.run_item("read", c)["ok"])
+        self.started = []
+        real = c.call
+
+        def call(cmd, args=None, **kw):
+            if cmd == "cycle_start":
+                self.started.append(c.lib.sc.get("main_prog"))
+            return real(cmd, args, **kw)
+        c.call = call
+        return c
+
+    def test_two_programs_run_in_order_without_axis_moves(self):
+        c = self.ready()
+        r = self.run_item("split", c)
+        self.assertTrue(r["ok"], r["lines"])
+        self.assertEqual(self.started, [7993, 7994])
+        self.assertIn("gap", r["detail"])
+        self.assertFalse([l for l in T.split_trial_lines() if re.search(r"G0?[01][A-Z]|[XYZABC]-?\d", l.replace("G04X5.", ""))])
+
+    def test_feed_hold_left_sends_and_starts_nothing(self):
+        c = self.ready({"pmc": {("G", 8): 0x11, ("G", 43): 1}})
+        r = self.run_item("split", c)
+        self.assertFalse(r["ok"])
+        self.assertIn("起動ボタンを1回押してください", " ".join(r["lines"]))
+        self.assertEqual((self.started, c.lib.dwn_n), ([], 0))
+        self.assertFalse([w for w in c.lib.pmc_writes if w[1] in (7, 8)])
+
+    def test_when_the_first_start_is_not_confirmed_the_second_is_not_started(self):
+        c = self.ready({"st_ignored": True})
+        r = self.run_item("split", c)
+        self.assertFalse(r["ok"])
+        self.assertNotIn(7994, self.started)
 
 
 class TestAutoSwitch(Base):

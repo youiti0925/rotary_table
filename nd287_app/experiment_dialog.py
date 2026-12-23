@@ -218,11 +218,11 @@ class ExperimentDialog(QtWidgets.QDialog):
             self.lbl_now.setText(self._doing or "動いています。終わるまで、ほかのボタンは押せません")
         elif not T.can_run(rec, "m00"):
             self.lbl_now.setText("まず 1 の「確かめる」を押してください（つなぐボタンは要りません。押すと自分でつなぎます）。"
-                                 "2〜7 は、1 が通ると押せます")
+                                 "2〜8 は、1 が通ると押せます")
         elif not self.c_on.isChecked():
-            self.lbl_now.setText("2〜7 は、上の「書く・押すボタンを有効にする」にチェックを入れると押せます")
+            self.lbl_now.setText("2〜8 は、上の「書く・押すボタンを有効にする」にチェックを入れると押せます")
         else:
-            self.lbl_now.setText("1〜7 のどれでも押せます")
+            self.lbl_now.setText("1〜8 のどれでも押せます")
 
     def _trial_show(self, rec):
         self._trial_rec = rec if rec and "items" in rec else {"items": {}}

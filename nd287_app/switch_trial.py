@@ -20,12 +20,13 @@ from pathlib import Path
 
 from . import carto_nc, focas_backup, focas_client as C, focas_ops
 from . import experiment_ops as E
-from .focas_helper import label_kind
+from .focas_helper import HOLD_LEFT_TEXT, label_kind
 
 FOLDER = "切替の確かめ"
 VERSION = 1
 TEST_NUMBER = 7998              # G10 の試しプログラム（O7600〜O7999 は空きの範囲）
 NOP_NUMBER = 7997               # 5秒待つだけのプログラム（6 でリセットのあとに起動できるかを見る。M30だけだと一瞬で終わり、始まったかを見落とす）
+SPLIT_NUMBERS = (7993, 7994)    # 待ち方C（段ごとに分けて、終わったらアプリがすぐ次を起動）の試し。5秒待つだけの2本
 SAME_PARAM = (20, "")           # 同じ値を書く試しの番号と軸の指し方。0020（入出力チャンネル）は 11-22 に31i実機で書けて戻せた
 
 # (id, 画面の見出し, 機械に書く・動かす項目か)。番号は窓の「詳しい操作」の ①〜⑥ と重ならないよう、丸なしの 1〜7
@@ -37,6 +38,7 @@ ITEMS = (
     ("g10_same", "5 G10で同じ値を書く", True),
     ("reset_sw0100", "6 リセットでSW0100を消す→起動", True),
     ("bot_power", "7 ボットで電源の入り切り", True),
+    ("split", "8 この機械でCを試す（2本を続けて起動）", True),
 )
 # 項目ごとの説明（確認の窓に出す。何が起きるか）
 WHAT = {
@@ -47,6 +49,7 @@ WHAT = {
     "g10_same": "控えを取り、O7998 を送り、G10 で 0020 に今と同じ値を書きます（メモリ運転のまま）。",
     "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、5秒待つだけの O7997 を起動します（軸は動きません）。",
     "bot_power": "制御装置の電源をボットで切って入れ直します。",
+    "split": "控えを取り、5秒待つだけのプログラム2本(O7993・O7994)を送ります。1本目をアプリが起動し、終わったらすぐ2本目を起動します（軸は動きません）。",
 }
 ITEM_IDS = tuple(i for i, _t, _w in ITEMS)
 TITLE = {i: t for i, t, _w in ITEMS}
@@ -239,6 +242,44 @@ def run_program(client, number, *, say, sleep=time.sleep, clock=time.monotonic, 
     if not done:
         return False, "運転が終わりません（機械の状態を見て、止めるなら送り停止→リセット）"
     return True, "運転が終わりました" + ("" if seen else "（運転中の状態は見えませんでした。短いプログラムのときは普通です）")
+
+
+def split_trial_lines():
+    """待ち方Cの試しの2本。軸の指令は1行も無い。"""
+    a, b = SPLIT_NUMBERS
+    return ["%", f"O{a}(SPLIT TEST 1)", "G04X5.", "M30", f"O{b}(SPLIT TEST 2)", "G04X5.", "M30", "%"]
+
+
+def split_trial(client, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, lines=None):
+    """待ち方Cの試し: 1本目を起動 → 終わる（リセット状態）→ すぐ2本目を選んで起動 → 終わる。間の秒数も残す。
+    始まったか分からない時・終わらない時は、そこで止めて次を起動しない。"""
+    from . import carto_m00
+    lines = [] if lines is None else lines
+    a, b = SPLIT_NUMBERS
+    if E.hold_left(client):                             # 送る前に分かる事は、送る前に言う
+        return _fail(lines, "起動しません: " + HOLD_LEFT_TEXT + "。何も送っていません")
+    ok, msg = send(carto_nc.nc_bytes(split_trial_lines()), set(SPLIT_NUMBERS), a)
+    lines.append("送る: " + msg)
+    if not ok:
+        return _fail(lines, "試しのプログラムを送れませんでした")
+    say(f"1本目 O{a} を起動します")
+    ok, msg = run_program(client, a, say=say, sleep=sleep, clock=clock)
+    lines.append(f"1本目 O{a}: {msg}")
+    if not ok:
+        return _fail(lines, "2本目は起動していません")
+    t0 = clock()
+    say(f"1本目が終わりました。すぐ2本目 O{b} を起動します")
+    ok, msg = carto_m00.start_next(client, b, None, say=say, sleep=sleep)
+    gap = clock() - t0
+    lines.append(f"2本目 O{b}: {msg}")
+    if not ok:
+        return _fail(lines, "2本目を起動できませんでした", gap=gap)
+    lines.append(f"1本目の終わりを見てから、2本目の動き出しを見るまで {gap:.1f} 秒")
+    done, _seen = wait_finished(client, limit=60.0, sleep=sleep, clock=clock)
+    if not done:
+        return _fail(lines, "2本目の運転が終わりません（機械の状態を見て、止めるなら送り停止→リセット）", gap=gap)
+    lines.append("2本とも終わりました。この機械は待ち方Cで続けられます（軸の動かない試しでの結果です）")
+    return {"ok": True, "lines": lines, "detail": {"gap": round(gap, 2)}}
 
 
 # ------------------------------------------------------------------ ① 読む
@@ -481,6 +522,8 @@ def run_item(item, client, settings, ctx):
             r = g10_same(client, settings, send, say, sleep, clock, lines=got)
         elif item == "reset_sw0100":
             r = reset_sw0100(client, settings, send, say, sleep, clock, lines=got)
+        elif item == "split":
+            r = split_trial(client, send, say, sleep, clock, lines=got)
         elif item == "bot_power":
             r = bot_power(client, settings, ctx["power_fn"], bool(ctx.get("saved_ok")), say)
     except Exception as e:                      # 途中で止まっても、そこまでの行と、そのときの信号を残して「だめ」と記録する

@@ -99,6 +99,14 @@ def start_with_retry(client, expect_program=None, say=lambda t: None, sleep=time
     return cycle_start(client, expect_program=expect_program, burst=True, require_reset=True)
 
 
+def hold_left(client):
+    """送り停止の信号が残っている（G8.5=*SP が 0）か。読むだけ。読めなければ False（起動の時にヘルパーがもう一度見る）。"""
+    try:
+        return not client.call("pmc_read", {"area": "G", "start": 8, "end": 8})["bytes"][0] & 0x20
+    except Exception:
+        return False
+
+
 def cycle_start(client, resume_program=None, expect_program=None, burst=False, require_reset=False, result=None):
     """ヘルパーの cycle_start（STを1回入れて戻し、動き出したかを読む）。人が画面で許した後にだけ呼ぶ。
     resume_program: M00 などの止まりからの続き。実行中のプログラムがこの番号のときだけ、止まり中でも起動を許す。"""

@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 """起動は、始まったか分からない時に送り直さない（2026-12-23 23号機: 0.17秒で終わる運転を見逃して、同じプログラムが3回走った）。"""
+import sys
 import unittest
+from pathlib import Path
 
-from nd287_app import carto_nc, experiment_ops as E, switch_trial as T, tilt_center_run
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from nd287_app import carto_nc, experiment_ops as E, switch_trial as T, tilt_center_run      # noqa: E402
+from fake_client import DirectClient        # noqa: E402
 
 
 class Client:
@@ -51,6 +56,19 @@ class TestStartOnce(unittest.TestCase):
         mode, msg, moved = run._focas_start(me)
         self.assertEqual((mode, moved, len(c.sent)), ("manual", False, 1))
         self.assertIn("まだ動いていない時だけ", msg)
+
+
+
+class TestHoldLeft(unittest.TestCase):
+    """*SP(G8.5)=0 の時は、起動の信号を入れる前に断る。*SP は書かない（2026-12-23 23号機 19:14）。"""
+
+    def test_refused_before_writing(self):
+        c = DirectClient(scenario={"status": {"aut": 1}, "pmc": {("G", 8): 0x11}})
+        c.connect()
+        ok, msg = E.start_with_retry(c, sleep=lambda s: None)
+        self.assertFalse(ok)
+        self.assertIn("操作盤の起動ボタンを1回押してください", msg)
+        self.assertEqual(c.lib.pmc_writes, [])
 
 
 if __name__ == "__main__":

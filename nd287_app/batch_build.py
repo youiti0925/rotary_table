@@ -33,8 +33,16 @@ def safe_name(model: str) -> str:
     return s or "MODEL"
 
 
+def cond_order(cond: dict):
+    """測定条件（マスタ）の測定順（HR/WR/WL/HL）を、プログラムを作る時の系列の並びにする。順の登録が無ければ None（既定の順）。
+    主画面の測定順はこのマスタの順で入るので、プログラムも同じ順で作る（2026-12-23: プログラムだけ既定の順で、画面の順と食い違った）。"""
+    from .bs_format import SECTION_TO_SERIES
+    keys = [SECTION_TO_SERIES[s] for s in (cond.get("order") or []) if s in SECTION_TO_SERIES]
+    return keys or None
+
+
 def program_for_model(cond: dict, cfg, *, rotary=True, repeats=0,
-                      blocks=None, title=None, include_division=True) -> str:
+                      blocks=None, title=None, include_division=True, order="cond") -> str:
     """測定条件1件から測定プログラム（Gコード）を作る。
 
     分割のみが既定。再現も入れるなら blocks と repeats を渡す。
@@ -54,7 +62,8 @@ def program_for_model(cond: dict, cfg, *, rotary=True, repeats=0,
         wheel_pitch=p.get("wheel_pitch") or 10.0, wheel_start=0.0, wheel_end=360.0,
         worm_pitch=worm_pitch, worm_range=worm_range, worm_start=0.0,
         blocks=list(blocks or []), repeats=int(repeats or 0),
-        include_division=bool(include_division), include_repeat=bool(blocks and repeats))
+        include_division=bool(include_division), include_repeat=bool(blocks and repeats),
+        order=cond_order(cond) if order == "cond" else order)
 
 
 def _out_path(base: Path, model: str, ext: str, layout: str, used: set) -> Path:

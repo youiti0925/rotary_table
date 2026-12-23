@@ -220,6 +220,21 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         themes.apply_font(self.app, 7)
         return bad
 
+    def test_partial_remeasure_dialog_fits(self):
+        """一部の系列だけ測り直す窓（2026-12-23）。"""
+        from PySide6 import QtWidgets
+        import nd287_app.gui as G
+
+        class Host(QtWidgets.QWidget):
+            ORDER_MARKS = G.MainWindow.ORDER_MARKS
+            data = {k: ([0.0, 1.0], [0.0, 1.0]) for k in G.SERIES_KEYS}
+            settings = {}
+
+            def _ng_series(self):
+                return list(G.SERIES_KEYS)
+        self._host = Host()
+        self._check(lambda st: G.PartialRemeasureDialog(self._host))
+
     def test_tilt_center_dialog(self):
         """一般精度: ±90°へ送る（センタハイト用）。結果と軸が入った状態でも収まる。"""
         from pathlib import Path

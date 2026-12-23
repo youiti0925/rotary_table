@@ -263,11 +263,21 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
              wheel_pitch=10.0, wheel_start=0.0, wheel_end=360.0,
              worm_pitch=0.5, worm_range=5.0, worm_start=0.0,
              blocks=None, repeats=7,
-             include_division=True, include_repeat=True) -> str:
-    """測定プログラム（Gコードテキスト）を生成する。"""
+             include_division=True, include_repeat=True, order=None) -> str:
+    """測定プログラム（Gコードテキスト）を生成する。
+
+    order: 分割で測る系列と順番（"wheel_cw" "wheel_ccw" "worm_cw" "worm_ccw" の並び）。None なら今までどおり
+    ホイールCW→ホイールCCW→ウォームCW→ウォームCCW（出力は1バイトも変えない）。画面の測定順や、測り直しで選んだ
+    系列だけを渡すと、その系列だけをその順に動かす（2026-12-23: 画面の順・測り直す系列とプログラムが合っていなかった）。"""
     blocks = list(blocks or [])
     n_wheel = round((wheel_end - wheel_start) / wheel_pitch) + 1 if include_division else 0
     n_worm = round(worm_range / worm_pitch) + 1 if (include_division and worm_pitch) else 0
+    if order is not None:
+        order = [k for k in order if k in DIV_SUB_KEYS and (n_worm or not k.startswith("worm"))]
+        if list(order) == [k for k in DIV_SUB_KEYS if (n_worm or not k.startswith("worm"))]:
+            order = None                    # 既定の順と同じなら、今までの作り方をそのまま通す
+        elif include_division and not order:
+            raise ValueError("測る系列が1つも選ばれていません")
 
     # プログラムは 0°（カウンターの基準＝リセット位置）から始まる前提
     main = []
@@ -280,7 +290,25 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
     else:
         main.append("G91 (INCREMENTAL)")
 
-    if include_division:
+    if include_division and order is not None:
+        main.append("(--- BUNKATSU ---)")
+        # 系列ごとに (始めの角度, 終わりの角度, 点数, 刻み, 向き, 見出し)。始めの角度へ動いてから1パス測る
+        passes = {
+            "wheel_cw": (wheel_start, wheel_end, n_wheel, wheel_pitch, +1, "(WHEEL CW)"),
+            "wheel_ccw": (wheel_end, wheel_start, n_wheel, wheel_pitch, -1, "(WHEEL CCW)"),
+            "worm_cw": (worm_start, worm_start + worm_range, n_worm, worm_pitch, +1, "(WORM CW)"),
+            "worm_ccw": (worm_start + worm_range, worm_start, n_worm, worm_pitch, -1, "(WORM CCW)"),
+        }
+        for key in order:
+            begin, end, n, pitch, direction, head = passes[key]
+            delta = begin - cur
+            if rotary:
+                delta = _normalize_rotary(delta)        # 回転は 360°=0°。1周ぶんの空の移動はしない
+            main += _goto(cfg, delta)
+            main.append(head)
+            main += _division_pass(cfg, n, pitch, direction, div_subs, key)
+            cur = end
+    elif include_division:
         main.append("(--- BUNKATSU ---)")
         # 0°（リセット位置）から測定開始角度へ（回転は0なので移動なし、傾斜は例 X-30）
         main += _goto(cfg, wheel_start - cur)

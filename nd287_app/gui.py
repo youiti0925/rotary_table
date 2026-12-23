@@ -257,18 +257,101 @@ def _legend_html(pairs):
         f'<span style="color:{c};">●</span> {name}' for name, c in pairs)
 
 
+def _legend_text(pairs):
+    """[(印つきの名前, 色)] → 凡例（印そのものを色つきで出す。例 ○ CW　× CCW）。"""
+    return "　".join(f'<span style="color:{c}; font-weight:bold;">{name}</span>' for name, c in pairs)
+
+
+def rep_per_block(rep_data):
+    """再現の1か所あたりの回数（読みが一番多い所の数。測っている途中は今までに取れた数）。"""
+    return max([len(v) for v in (rep_data or {}).values()] or [0])
+
+
 def rep_scatter_xy(rep_points, rep_data):
-    """再現の読みを、グラフの点 {"cw": (x, y), "ccw": (x, y)} にする（x=指令角度、y=偏差["]）。"""
+    """再現の読みを、グラフの点 {"cw": (x, y), "ccw": (x, y)} にする（x=測った順の通し番号 1〜、y=偏差["]）。
+
+    今までのソフト（IK220回転再現精度）と同じ表示（2026-12-23 ゆうさん「同じ表示にできるように直して」「印刷も含め」）:
+    横は 1か所目の1〜7回目が 1〜7、2か所目が 8〜14 …（4か所×7回なら 1〜28）。CW と CCW は同じ番号に並ぶ。
+    前は横が角度で、同じ角度の7点が縦に重なり、1回ごとの動きが見えなかった。"""
     xs = {"cw": [], "ccw": []}
     ys = {"cw": [], "ccw": []}
+    per = rep_per_block(rep_data)
     for (dirn, i), vals in (rep_data or {}).items():
         if rep_points is None or i >= len(rep_points) or dirn not in xs:
             continue
         angle = rep_points[i]
-        for v in vals:
-            xs[dirn].append(angle)
+        for j, v in enumerate(vals):
+            xs[dirn].append(i * per + j + 1)
             ys[dirn].append((rep_unwrap(angle, v) - angle) * 3600.0)
     return {k: (xs[k], ys[k]) for k in xs}
+
+
+def rep_curve_style(k, size=8):
+    """再現のグラフの点（今までのソフトと同じ形）: CW=○（中は空）、CCW=×（赤）。"""
+    if k == "cw":
+        return dict(pen=None, symbol="o", symbolSize=size, symbolBrush=None, symbolPen=pg.mkPen(REP_COLORS["cw"], width=1.6))
+    return dict(pen=None, symbol="x", symbolSize=size, symbolBrush=REP_COLORS["ccw"], symbolPen=pg.mkPen(REP_COLORS["ccw"], width=1.0))
+
+
+REP_LEGEND = [("○ CW", "#1f77b4"), ("× CCW", "#d62728")]
+
+
+def rep_axis(plot, rep_points, rep_data):
+    """再現のグラフの横軸を「回数」（測った順の通し番号）にする。下=回数の番号、上=その区切りの角度（0°・90° …）、
+    区切りごとに縦の線。番号は幅に入るだけ出す（細い目盛りと方眼は1回ごと）。大きさが変わったら出し直す（印刷の時も）。"""
+    per = rep_per_block(rep_data)
+    blocks = len(rep_points) if rep_points is not None else 0
+    plot._rep_axis_args = (rep_points, rep_data)
+    if not getattr(plot, "_rep_axis_hooked", False):
+        plot._rep_axis_hooked = True
+        plot.getViewBox().sigResized.connect(
+            lambda *_a, _p=plot: rep_axis(_p, *_p._rep_axis_args) if getattr(_p, "_rep_axis_args", None) else None)
+    for it in getattr(plot, "_rep_lines", []):
+        try:
+            plot.removeItem(it)
+        except Exception:
+            pass
+    plot._rep_lines = []
+    bottom = plot.getAxis("bottom")
+    plot.setLabel("bottom", "回数", units=None)
+    if not per or not blocks:
+        bottom.setTicks(None)
+        plot.showAxis("top", False)
+        return
+    n = per * blocks
+    fm = QtGui.QFontMetrics(bottom.style.get("tickFont") or plot.font())
+    room = max(1, plot.getViewBox().width())
+    step = 1
+    while step < n and (n / step) * (fm.horizontalAdvance(str(n)) + 8) > room:
+        step += 1
+    # 番号は区切りの先頭（1・8・15…）から step おきに出す（次の区切りの先頭とくっつく番号は出さない）
+    major = [(x, str(x)) for x in range(1, n + 1)
+             if ((x - 1) % per) % step == 0 and ((x - 1) % per == 0 or per - (x - 1) % per >= step)]
+    bottom.setTicks([major, [(x, "") for x in range(1, n + 1)]])
+    top = plot.getAxis("top")
+    plot.showAxis("top", True)
+    top.setStyle(tickLength=0)
+    top.setTicks([[(i * per + (per + 1) / 2.0, f"{float(rep_points[i]):g}°") for i in range(blocks)], []])
+    for i in range(1, blocks):
+        ln = pg.InfiniteLine(pos=i * per + 0.5, angle=90, movable=False,
+                             pen=pg.mkPen("#64748b", width=1, style=QtCore.Qt.DashLine))
+        plot.addItem(ln, ignoreBounds=True)
+        plot._rep_lines.append(ln)
+    plot.setXRange(0.5, n + 0.5, padding=0)
+
+
+def rep_axis_off(plot):
+    """再現の横軸（回数）をやめて、ふつうの角度の軸へ戻す。"""
+    plot._rep_axis_args = None
+    for it in getattr(plot, "_rep_lines", []):
+        try:
+            plot.removeItem(it)
+        except Exception:
+            pass
+    plot._rep_lines = []
+    plot.showAxis("top", False)
+    plot.getAxis("bottom").setTicks(None)
+    plot.setLabel("bottom", "指令角度", units="°")
 
 
 REP_COLORS = {"cw": "#1f77b4", "ccw": "#d62728"}
@@ -1199,6 +1282,83 @@ def fit_to_screen(dialog, want_w, want_h, margin=60):
     return w, h
 
 
+class PartialRemeasureDialog(QtWidgets.QDialog):
+    """一部の系列だけ測り直す窓（主画面の show_partial_remeasure から）。host は MainWindow。"""
+
+    def __init__(self, host, preselect=None):
+        super().__init__(host)
+        self.host = host
+        self.setWindowTitle("一部の系列だけ測り直す")
+        present = [k for k in SERIES_KEYS if host.data.get(k) and host.data[k][0]]
+        ng = host._ng_series()
+        pre = [k for k in (preselect if preselect is not None else ng) if k in present]
+        v = QtWidgets.QVBoxLayout(self)
+        v.setSpacing(8)
+        head = QtWidgets.QLabel("① 測り直す系列にチェックを入れます。チェックしない系列のデータは、そのまま残ります。")
+        head.setWordWrap(True)
+        v.addWidget(head)
+        self.checks = {}
+        for key in present:
+            row = QtWidgets.QHBoxLayout()
+            cb = QtWidgets.QCheckBox(SERIES_LABELS[key])
+            cb.setChecked(key in pre)
+            cb.toggled.connect(self._changed)
+            self.checks[key] = cb
+            row.addWidget(cb, 0)
+            note = QtWidgets.QLabel("規格から外れた値があります" if key in ng else "")
+            note.setStyleSheet("color:#b91c1c; font-weight:bold;")
+            row.addWidget(note, 1)
+            v.addLayout(row)
+        self.lbl_order = QtWidgets.QLabel("")
+        self.lbl_order.setStyleSheet("font-weight:bold;")
+        self.lbl_order.setWordWrap(True)
+        v.addWidget(self.lbl_order)
+        box = QtWidgets.QGroupBox("② 機械のプログラム")
+        bv = QtWidgets.QVBoxLayout(box)
+        why = QtWidgets.QLabel(
+            "機械では、チェックした系列だけを、上の順に動かすプログラムを流します。\n"
+            "いつものプログラム（全部を測る物）を流すと、別の系列の値が入ってしまいます。")
+        why.setWordWrap(True)
+        bv.addWidget(why)
+        self.b_program = QtWidgets.QPushButton("この系列だけのプログラムを作る…")
+        self.b_program.setToolTip("チェックした系列だけを動かす測定プログラムを作ります（中身を見て、保存するか機械へ送ります）")
+        self.b_program.clicked.connect(self.open_program)
+        bv.addWidget(self.b_program, 0, QtCore.Qt.AlignLeft)
+        self.c_ready = QtWidgets.QCheckBox("機械のプログラムを、チェックした系列だけの物にした")
+        self.c_ready.toggled.connect(self._changed)
+        bv.addWidget(self.c_ready)
+        v.addWidget(box)
+        tail = QtWidgets.QLabel("③「測り直しを始める」を押してから、機械を起動します。機械の動きが待っている順番と合わなければ、取り込みを止めて知らせます。")
+        tail.setWordWrap(True)
+        v.addWidget(tail)
+        self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        self.b_ok = self.buttons.button(QtWidgets.QDialogButtonBox.Ok)
+        self.b_ok.setText("測り直しを始める")
+        self.buttons.button(QtWidgets.QDialogButtonBox.Cancel).setText("やめる")
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        v.addWidget(self.buttons)
+        self.setMinimumWidth(460)
+        self._changed()
+
+    def selected(self):
+        return [k for k, cb in self.checks.items() if cb.isChecked()]
+
+    def _changed(self, *_):
+        sel = self.selected()
+        if self.sender() in self.checks.values():
+            self.c_ready.setChecked(False)          # 選ぶ系列を変えたら、プログラムの確かめはやり直し
+        marks = self.host.ORDER_MARKS
+        self.lbl_order.setText("測る順: " + "　".join(f"{marks[i]} {SERIES_LABELS[k]}" for i, k in enumerate(sel))
+                               if sel else "測り直す系列にチェックを入れてください")
+        self.b_program.setEnabled(bool(sel))
+        self.c_ready.setEnabled(bool(sel))
+        self.b_ok.setEnabled(bool(sel) and self.c_ready.isChecked())
+
+    def open_program(self):
+        ProgramDialog(self, self.host.settings, self.host.partial_program_params(self.selected())).exec()
+
+
 class ProgramDialog(QtWidgets.QDialog):
     """FANUC測定プログラム生成ダイアログ（設定→プレビュー→保存）"""
 
@@ -1576,6 +1736,7 @@ class ProgramDialog(QtWidgets.QDialog):
             blocks=p["blocks"], repeats=p["repeats"],
             include_division=self.c_div.isChecked(),
             include_repeat=self.c_rep.isChecked(),
+            order=p.get("order"),               # 主画面の測定順（測る系列と順番）。測り直しでは選んだ系列だけ
         )
 
     def refresh(self):
@@ -14605,10 +14766,10 @@ class GraphZoomDialog(QtWidgets.QDialog):
             plot = pg.PlotWidget()
             style_plot(plot, "再現性（ブロックごとのばらつき）")
             for k in ("cw", "ccw"):
-                self._rep_curves[k] = plot.plot([], [], pen=None, symbol="o", symbolBrush=REP_COLORS[k],
-                                                symbolSize=8, name=k.upper())
+                self._rep_curves[k] = plot.plot([], [], name=k.upper(), **rep_curve_style(k, 10))
+            self._rep_plot = plot
             leg = _legend_label()
-            leg.setText(_legend_html([("CW", REP_COLORS["cw"]), ("CCW", REP_COLORS["ccw"])]))
+            leg.setText(_legend_text(REP_LEGEND))
             layout.addWidget(_plot_box(leg, plot), 1)
             self.wheel = self.worm = self.rp = None
         else:
@@ -14631,10 +14792,9 @@ class GraphZoomDialog(QtWidgets.QDialog):
             self.rp = pg.PlotWidget()
             style_plot(self.rp, "再現")
             for k in ("cw", "ccw"):
-                self._rep_curves[k] = self.rp.plot([], [], pen=None, symbol=("o" if k == "cw" else "t"),
-                                                   symbolBrush=REP_COLORS[k], symbolSize=8)
+                self._rep_curves[k] = self.rp.plot([], [], **rep_curve_style(k, 9))
             leg_rep = _legend_label()
-            leg_rep.setText(_legend_html([("再現 CW", REP_COLORS["cw"]), ("再現 CCW", REP_COLORS["ccw"])]))
+            leg_rep.setText(_legend_text(REP_LEGEND))
             self.rep_box = _plot_box(leg_rep, self.rp)
             row.addWidget(self.rep_box, 3)
             layout.addLayout(row, 1)
@@ -14658,6 +14818,7 @@ class GraphZoomDialog(QtWidgets.QDialog):
             pts = rep_scatter_xy(win.rep_points, win.rep_data)
             for k, c in self._rep_curves.items():
                 c.setData(*pts[k])
+            rep_axis(self._rep_plot, win.rep_points, win.rep_data)
             return
         devs = win.display_series_devs() or {}
         for it in self._marks:
@@ -14686,6 +14847,7 @@ class GraphZoomDialog(QtWidgets.QDialog):
             pts = rep_scatter_xy(win.rep_points, win.rep_data)
             for k, c in self._rep_curves.items():
                 c.setData(*pts[k])
+            rep_axis(self.rp, win.rep_points, win.rep_data)
 
 
 class Iso230Dialog(QtWidgets.QDialog):
@@ -15520,8 +15682,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.l_order = QtWidgets.QLabel("測定順")
         self.order_list = QtWidgets.QListWidget()
         self.order_list.setToolTip(
-            "上から順に測定します。チェックを外すとその系列は測りません。\n"
-            "↑↓で並べ替えます。型式マスタに測定順があれば初期値に入ります。")
+            "①②③④ の番号の順に測ります。チェックを外した系列（－）は測りません。\n"
+            "名前を押して選んでから ↑↓ で順番を変えます。型式マスタに測定順があれば初期値に入ります。\n"
+            "機械のプログラムも同じ順で動く物にしてください（アプリで作るプログラムは、この順になります）。")
         self.order_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.order_list.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.order_list.setFlow(QtWidgets.QListView.LeftToRight)       # 左から右・折り返して2×2
@@ -15876,7 +16039,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # ===== グラフ（分割: 左ホイール/右ウォーム 7:3。再現性: 左のみ）=====
         self.plot_wheel = pg.PlotWidget(title="ホイール")
         self.plot_worm = pg.PlotWidget(title="ウォーム")
-        self.plot_rep = pg.PlotWidget(title="再現")          # 分割+再現のときだけ出す（2026-12-05 再現のグラフが無かった）
+        self.plot_rep = pg.PlotWidget()              # 題は凡例の行に出す（低いグラフなので題の行を取らない）        # 分割+再現のときだけ出す（2026-12-05 再現のグラフが無かった）
         self.rep_curves = {}
         for plot in (self.plot_wheel, self.plot_worm, self.plot_rep):
             # 凡例はグラフ内に置くとカーブに被るので addLegend は使わず、各グラフの上に
@@ -15891,7 +16054,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.legend_wheel = _legend_label()
         self.legend_worm = _legend_label()
         self.legend_rep = _legend_label()
-        self.legend_rep.setText(_legend_html([("再現 CW", REP_COLORS["cw"]), ("再現 CCW", REP_COLORS["ccw"])]))
+        self.legend_rep.setText("<b>再現</b>　" + _legend_text(REP_LEGEND))
         self.curves = {}
         self.main_markers = {}  # 主点（1/N）グリッドの強調マーカー
         plots_widget = QtWidgets.QWidget()
@@ -15932,9 +16095,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plots_grid.setRowStretch(1, 1)
         self.plots_grid.setColumnStretch(0, 7)
         self.plots_grid.setColumnStretch(1, 3)
-        plots.addLayout(self.plots_grid, 5)
+        plots.addLayout(self.plots_grid, 3)
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
-        plots.addWidget(self.rep_box, 2)
+        plots.addWidget(self.rep_box, 2)        # 縦 3:2（前は 5:2 で再現が低すぎ、点の上下が読めなかった。2026-12-23）
         self._plot_hints = []
         for _plot, _text in ((self.plot_wheel, "測ると、ここにホイールのグラフが出ます"), (self.plot_worm, "測ると、ここに\nウォームのグラフが出ます")):
             _hint = _CenterHint(_plot, _text)
@@ -16109,6 +16272,27 @@ class MainWindow(QtWidgets.QMainWindow):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(4)
         lv.addWidget(self.axis_box, 0)      # 2軸テーブルの赤い帯（測定条件の真下・スクロールの外）
+        # 機械の動きが、アプリが待っている系列・順番と合わない時の赤い帯（取り込みを止めて、人に聞く。2026-12-23）
+        self.order_box = QtWidgets.QFrame()
+        self.order_box.setObjectName("orderStop")
+        self.order_box.setStyleSheet("QFrame#orderStop { background:#fef2f2; border:2px solid #dc2626; border-radius:6px; }")
+        _obh = QtWidgets.QHBoxLayout(self.order_box)
+        _obh.setContentsMargins(8, 4, 8, 4)
+        _obh.setSpacing(8)
+        self.lbl_order_stop = QtWidgets.QLabel("")
+        self.lbl_order_stop.setWordWrap(True)
+        self.lbl_order_stop.setStyleSheet("color:#b91c1c; font-weight:bold; background:transparent; border:none;")
+        _obh.addWidget(self.lbl_order_stop, 1)
+        self.b_order_abort = QtWidgets.QPushButton("取り込みをやめる")
+        self.b_order_abort.setToolTip("この取り込みをやめます。測り直しの時は、前のデータに戻します")
+        self.b_order_abort.clicked.connect(lambda: self._order_answer(False))
+        self.b_order_go = QtWidgets.QPushButton("合っている。このまま続ける")
+        self.b_order_go.setToolTip("機械の動きは合っている時だけ押します。この測定の間は、もう見比べません")
+        self.b_order_go.clicked.connect(lambda: self._order_answer(True))
+        _obh.addWidget(self.b_order_abort, 0)
+        _obh.addWidget(self.b_order_go, 0)
+        self.order_box.setVisible(False)
+        lv.addWidget(self.order_box, 0)
         # 機番の末尾（社内の表）。保存する名前を、いつも見える所で選べる（機番の欄の下）
         self.lbl_save_name = QtWidgets.QLabel("")
         self.lbl_save_name.setStyleSheet("font-weight:bold;")
@@ -16153,6 +16337,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_verdict.setWordWrap(True)
         self.lbl_verdict.setVisible(False)
         rv.addWidget(self.lbl_verdict, 0)
+        # 測り終わった結果の場所から、そのまま「ここだけ測り直す」へ（上の「部分再測定」と同じ機能。2026-12-23）
+        self.b_remeasure_here = QtWidgets.QPushButton("一部の系列だけ測り直す…")
+        self.b_remeasure_here.setToolTip("選んだ系列（例: ウォーム CCW だけ）を測り直します。ほかの系列のデータはそのまま残ります")
+        self.b_remeasure_here.clicked.connect(lambda: self.show_partial_remeasure())
+        self.b_remeasure_here.setVisible(False)
+        rv.addWidget(self.b_remeasure_here, 0)
         rv.addWidget(self._build_note_band(), 0)
         rv.addWidget(self.lbl_no_result, 0)  # まだ結果が無いとき（空の表の枠は出さない）
         self.lbl_type_banner = QtWidgets.QLabel("")       # 傾斜: フルクロ/セミクロ・モーター（2026-12-18 利用者）
@@ -18460,7 +18650,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.is_iso():
             self._apply_iso_defaults()
         self._wheel_title = (("位置決め精度（ISO 230-2 / JIS B 6190-2）" if self.is_iso()
-                              else "再現性（ブロックごとのばらつき）") if is_repeat else "ホイール")
+                              else "再現性（ブロックごとのばらつき）　○ CW　× CCW") if is_repeat else "ホイール")
         self.plot_wheel.setTitle(self._wheel_title)
         # モードを変えたら取込中の測定はキャンセル
         self.view_kind = "repeat" if is_repeat else ("combined" if is_combined else "indexing")
@@ -18541,9 +18731,43 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.auto_mode = False
         taken = self.seq.idx
+        old = getattr(self, "_partial_old", None)
+        self._order_reset()
+        if old is not None and not self.seq.done():
+            # 一部の系列の測り直しをやめた: 測り直す前のデータへ全部戻す（前は、残すはずの系列まで消えた。2026-12-23）
+            self._partial_old = None
+            self._restore_partial(old)
+            self.statusBar().showMessage(f"測り直しをやめました（{taken}点を捨てて、測り直す前のデータに戻しました）")
+            return
         self._link_abort()                  # 検査アプリと連動中なら「中止」を知らせる（製品検査はやり直しを修正作業にする）
         self.discard_measurement()
         self.statusBar().showMessage(f"取込を中止しました（{taken}点を捨てました）")
+
+    def _order_reset(self):
+        self._last_in = None
+        self._order_check_off = False
+        self._order_held = None
+        if hasattr(self, "order_box"):
+            self.order_box.setVisible(False)
+
+    def _restore_partial(self, old):
+        """測り直しを始める前のデータ（全部の系列）を画面に戻し、結果を出し直す。"""
+        seq = IndexingSequence(
+            wheel_pitch=self.e_wheel.value(), worm_pitch=self.e_worm.value(), worm_range=self.e_range.value(),
+            worm_start=self.e_start.value(),
+            wheel_start=self.e_wstart.value() if self.is_tilt() else 0.0,
+            wheel_end=self.e_wend.value() if self.is_tilt() else 360.0,
+            order=[k for k in SERIES_KEYS if old.get(k) and old[k][0]])
+        for key in SERIES_KEYS:
+            if key in old:
+                seq.data[key] = (list(old[key][0]), list(old[key][1]))
+        seq.idx = len(seq.steps)
+        self.seq = seq
+        self.data = seq.data
+        self.rebuild_curves()
+        self.finish()
+        self._sync_start_button()
+        self._flow_measured = True
 
     # ----- Webモニタ -----
 
@@ -18629,8 +18853,46 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----- 自動測定（SwitchBotで機械起動 + 傾きNG自動再測定） -----
 
-    def show_partial_remeasure(self):
-        """部分再測定: 系列を選んで測り直す（他の系列はそのまま残す）。"""
+    def _ng_series(self):
+        """規格から外れた値（右の表の赤い字）がある系列。右の表を読むだけ（新しい合否の決め方は作らない）。"""
+        out = []
+        names = {}
+        for key in SERIES_KEYS:
+            names[SERIES_LABELS[key]] = key
+            names[SERIES_LABELS[key].replace("ホイール", "傾斜")] = key
+        for tbl in (self.table_series, self.table_series2):
+            for i in range(tbl.rowCount()):
+                first = tbl.item(i, 0).text().strip() if tbl.item(i, 0) is not None else ""
+                key = names.get(first)
+                if not key or key in out:
+                    continue
+                for j in range(1, tbl.columnCount()):
+                    it = tbl.item(i, j)
+                    if it is not None and it.foreground().color().name().lower() == "#dc2626":
+                        out.append(key)
+                        break
+        return [k for k in SERIES_KEYS if k in out]
+
+    def partial_program_params(self, selected):
+        """選んだ系列だけを、その順に動かす測定プログラムの条件（ProgramDialog に渡す形）。"""
+        tilt = self.is_tilt()
+        ws, we = (self.e_wstart.value(), self.e_wend.value()) if tilt else (0.0, 360.0)
+        model = self.e_model.text().strip()
+        return dict(
+            rotary=not tilt, include_division=True, include_repeat=False,
+            wheel_pitch=self.e_wheel.value(), wheel_start=ws, wheel_end=we,
+            worm_pitch=self.e_worm.value(), worm_range=self.e_range.value(), worm_start=self.e_start.value(),
+            blocks=[], repeats=0, order=list(selected),
+            title=" ".join(x for x in ("ND287", model, "REMEASURE") if x),
+            machine=self.e_machine.text().strip())
+
+    def show_partial_remeasure(self, preselect=None):
+        """一部の系列だけ測り直す（ほかの系列はそのまま残す）。結果の場所の「…だけ測り直す」と、上の「部分再測定」から開く。
+
+        2026-12-23 ゆうさん「測り直しでそこだけ測りたいってどうやってできる？わかりづら」:
+          ・規格から外れた系列に、先に印を付けておく
+          ・測る順番を番号で出す
+          ・機械のプログラムを、選んだ系列だけの物にしたと人が言うまで始めない（全部を測るプログラムのまま始めると、別の系列の値が入る）"""
         if self.view_kind not in ("indexing", "combined") or not (
                 self.data and any(t for t, _ in self.data.values())):
             self.statusBar().showMessage(
@@ -18639,27 +18901,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.seq is not None and not self.seq.done():
             self.statusBar().showMessage("取込中は部分再測定できません（終わるのを待つか、先に中止してください）")
             return
-        present = [k for k in SERIES_KEYS if self.data.get(k) and self.data[k][0]]
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("部分再測定")
-        layout = QtWidgets.QVBoxLayout(dlg)
-        layout.addWidget(QtWidgets.QLabel(
-            "測り直す系列を選んでください（チェックした系列だけ測り直し、\n"
-            "他のデータはそのまま残ります）:"))
-        checks = {}
-        for key in present:
-            cb = QtWidgets.QCheckBox(SERIES_LABELS[key])
-            checks[key] = cb
-            layout.addWidget(cb)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("再測定開始")
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        layout.addWidget(buttons)
+        dlg = PartialRemeasureDialog(self, preselect)
+        self._partial_dialog = dlg
         if dlg.exec() != QtWidgets.QDialog.Accepted:
             return
-        selected = [k for k in present if checks[k].isChecked()]
+        selected = dlg.selected()
         if not selected:
             self.statusBar().showMessage("系列が選ばれていません")
             return
@@ -18674,6 +18920,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 "次の項目を入力してください:\n  " + "、".join(missing))
             return
         old = {k: (list(t), list(m)) for k, (t, m) in self.data.items()}
+        self._order_reset()
+        self._partial_old = old                 # やめた時・機械の動きが合わなかった時に戻すため
         seq = IndexingSequence(
             wheel_pitch=self.e_wheel.value(),
             worm_pitch=self.e_worm.value(),
@@ -18993,8 +19241,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def update_legends(self):
         """凡例ラベルの内容をモードに合わせて更新（色はカーブと一致）。"""
         if self.is_repeat():
-            self.legend_wheel.setText(_legend_html([("再現性 CW", "#1f77b4"),
-                                                    ("再現性 CCW", "#d62728")]))
+            self.legend_wheel.setText(_legend_text([("○ 再現性 CW", "#1f77b4"), ("× 再現性 CCW", "#d62728")]))
             self.legend_worm.setText("")
         else:
             self.legend_wheel.setText(_legend_html([
@@ -19013,22 +19260,16 @@ class MainWindow(QtWidgets.QMainWindow):
         combined = self.is_combined()
         self.rep_box.setVisible(combined)
         self.rep_curves = {} if not combined else {
-            k: self.plot_rep.plot([], [], pen=None, symbol=("o" if k == "cw" else "t"), symbolSize=7,
-                                  symbolBrush=REP_COLORS[k])
+            k: self.plot_rep.plot([], [], **rep_curve_style(k))
             for k in ("cw", "ccw")}
         if self.is_repeat():
             self.curves = {
-                "rep_cw": self.plot_wheel.plot(
-                    [], [], pen=None, symbol="o", symbolSize=7,
-                    symbolBrush="#1f77b4", name="CW",
-                ),
-                "rep_ccw": self.plot_wheel.plot(
-                    [], [], pen=None, symbol="t", symbolSize=7,
-                    symbolBrush="#d62728", name="CCW",
-                ),
+                "rep_cw": self.plot_wheel.plot([], [], name="CW", **rep_curve_style("cw")),
+                "rep_ccw": self.plot_wheel.plot([], [], name="CCW", **rep_curve_style("ccw")),
             }
             self.main_markers = {}
         else:
+            rep_axis_off(self.plot_wheel)           # 再現性だけの表示（横=回数）から戻った時
             self.curves = {
                 key: (self.plot_wheel if key.startswith("wheel") else self.plot_worm).plot(
                     name=SERIES_LABELS[key], **style
@@ -19485,6 +19726,13 @@ class MainWindow(QtWidgets.QMainWindow):
                                        % (self.font().pointSize() + 4 if self.font().pointSize() > 0 else 12,
                                           "background:#e8f5ec; color:#15803d; border:1px solid #bbe3c8;" if ok
                                           else "background:#fdecec; color:#b91c1c; border:1px solid #f3bcbc;"))
+            btn = getattr(self, "b_remeasure_here", None)
+            if btn is not None:
+                can = bool((not capturing) and self.view_kind in ("indexing", "combined")
+                           and self.data and any(t for t, _ in self.data.values()) and self.table_series.rowCount())
+                btn.setVisible(can)
+                if can:
+                    btn.setText("規格から外れた系列だけ測り直す…" if self._ng_series() else "一部の系列だけ測り直す…")
             empty = not self.has_view_data() and not capturing
             for lab in getattr(self, "_plot_hints", ()):
                 lab.setVisible(empty and lab.parent() is not None and lab.parent().isVisible())
@@ -20443,7 +20691,31 @@ class MainWindow(QtWidgets.QMainWindow):
             it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
             it.setCheckState(QtCore.Qt.Checked if key in order else QtCore.Qt.Unchecked)
             self.order_list.addItem(it)
+        if not getattr(self, "_order_number_hooked", False):
+            self._order_number_hooked = True
+            self.order_list.itemChanged.connect(lambda _it: self._renumber_order())
+        self._renumber_order()
         self._fit_order_list()
+
+    ORDER_MARKS = "①②③④"
+
+    def _renumber_order(self):
+        """測定順の名前の前に、測る順番の番号を出す（①②③④）。チェックを外した系列は「－」（測らない）。
+        2×2 に並ぶので、番号が無いとどの順に測るのか分からなかった（2026-12-23 ゆうさん「これ測定順わかる？」）。"""
+        lst = self.order_list
+        lst.blockSignals(True)
+        try:
+            n = 0
+            for i in range(lst.count()):
+                it = lst.item(i)
+                label = SERIES_LABELS[it.data(QtCore.Qt.UserRole)]
+                if it.checkState() == QtCore.Qt.Checked:
+                    it.setText(f"{self.ORDER_MARKS[n]}{label}")
+                    n += 1
+                else:
+                    it.setText(f"－{label}")
+        finally:
+            lst.blockSignals(False)
 
     def _fit_order_list(self):
         """測定順リストを「4つが2×2で必ず全部見える」大きさに確定させる（行の高さ・文字幅は実フォントから測る）。"""
@@ -20457,8 +20729,8 @@ class MainWindow(QtWidgets.QMainWindow):
         rows = [lst.sizeHintForRow(i) for i in range(lst.count())]
         row_h = max(max(rows), fm.height() + 6, 16)
         frame = 2 * lst.frameWidth()
-        text_w = max(fm.horizontalAdvance(SERIES_LABELS[k]) for k in SERIES_KEYS)
-        cell_w = text_w + 40                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
+        text_w = max(fm.horizontalAdvance("④" + SERIES_LABELS[k]) for k in SERIES_KEYS)      # 番号つきの名前の幅
+        cell_w = text_w + 36                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
         for i in range(lst.count()):        # 1つぶんの幅を一覧に言い渡す（任せると、枠つきの四角にした時に字の場所が足りず、名前が「…」で切れた。2026-12-23）
             lst.item(i).setSizeHint(QtCore.QSize(cell_w, row_h))
         lst.setGridSize(QtCore.QSize(cell_w, row_h))
@@ -20468,12 +20740,15 @@ class MainWindow(QtWidgets.QMainWindow):
     def _move_order(self, delta):
         row = self.order_list.currentRow()
         if row < 0:
+            self.statusBar().showMessage("先に、順番を変えたい系列の名前を押して選んでから、↑ ↓ を押してください", 8000)     # 前は押しても何も起きなかった
             return
         new = row + delta
         if not (0 <= new < self.order_list.count()):
             return
         self.order_list.insertItem(new, self.order_list.takeItem(row))
         self.order_list.setCurrentRow(new)
+        self._renumber_order()
+        self._fit_order_list()
 
     def current_measure_order(self):
         """画面の測定順のうちチェックされた系列キー列（分割系）。空なら既定順。"""
@@ -20562,6 +20837,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._start_refused = "測らない方の軸が有効のままか、機械から読めませんでした。操作盤で測らない軸を取り外してから、もう一度やり直してください"
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
+        self._order_reset()
+        self._partial_old = None                # ふつうの取込開始は、測り直しではない
         link_re = self._link_manual_remeasure_reason()   # 前の測定がNGのまま、同じ台を手で測り直すか（はじめてモード・通常の取込開始）
         self._data_kind = None                  # これから測るデータは、いま選んでいる種類
         self.seq = self.build_sequence()
@@ -20635,6 +20912,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """ND287側から送信された値を受け取り、順番どおりに箱へ入れる"""
         if self._connecting:
             return
+        if getattr(self, "_order_held", None) is not None:
+            return                          # 赤い帯で答えを待っている間は、届いた値を読まずに置いておく
         if self.seq is None or self.seq.done():
             # 取込中でなくても受信値はモニタ表示する（記録はしない）。
             # 配線確認: ND287のPRINTキーを押してここに値が出れば受信経路はOK
@@ -20651,8 +20930,69 @@ class MainWindow(QtWidgets.QMainWindow):
             # 取込中の受信エラーは見えるようにする（USB抜け・ポート消失など）
             self.statusBar().showMessage(f"受信エラー: {e} → ケーブルとポートを確認して、再接続してください")
             return
-        for angle in angles:
+        for i, angle in enumerate(angles):
             if self.seq.done():
+                break
+            why = self._order_mismatch(angle)
+            if why:
+                self._order_hold(why, list(angles[i:]))     # 取り込まずに止めて、人に聞く（残りの値は預かる）
+                return
+            self.accept_point(angle)
+
+    ORDER_TOL_DEG = 0.05        # 1点前からの動きが、待っている動きとこれ以上違えば「合っていない」（0.05°=180″。精度の誤差ではここまで違わない）
+
+    def _order_mismatch(self, angle):
+        """機械の動きが、アプリが待っている系列・順番と合っているかを、1点前からの動いた量で見る（合わなければ理由の文）。
+
+        アプリは届いた値を、待っている順に箱へ入れるだけなので、機械のプログラムが別の順・別の系列で動くと、違う系列の値が
+        そのまま入る（例: ウォームだけ測り直すつもりで、全部を測るプログラムを流す）。カウンターの0合わせがずれていても
+        見られるように、絶対の角度でなく「前の点からの差」を比べる。ウォームの刻みが 0.05° より細かい時の CW/CCW の
+        取り違えは、この見方では分からない（刻みが許す幅より小さい）。"""
+        seq = self.seq
+        div = getattr(seq, "division", seq)
+        if not isinstance(div, IndexingSequence) or div.done() or getattr(self, "_order_check_off", False):
+            return ""
+        last = getattr(self, "_last_in", None)
+        key, target, _d = div.current()
+        wrap = lambda x: (x + 180.0) % 360.0 - 180.0
+        if last is None:
+            # 測り直しの最初の点は、前に測った時の同じ角度の値と比べる（前の点が無いので、動いた量では見られない）
+            old = (getattr(self, "_partial_old", None) or {}).get(key)
+            if old and div.idx == 0:
+                for t, m in zip(old[0], old[1]):
+                    if abs(wrap(t - target)) < 1e-6:
+                        if abs(wrap(float(angle) - m)) > self.ORDER_TOL_DEG:
+                            return (f"機械の位置が、アプリが待っている所と合いません。いま待っているのは「{SERIES_LABELS[key]}」の {target:g}° ですが、"
+                                    f"届いた値は {float(angle):.4f}° でした（前に測った時は {m:.4f}°）。"
+                                    "機械のプログラムが、選んだ系列だけの物か確かめてください。")
+                        break
+            return ""
+        want = wrap(target - last[0])
+        got = wrap(float(angle) - last[1])
+        if abs(wrap(got - want)) <= self.ORDER_TOL_DEG:
+            return ""
+        return (f"機械の動きが、アプリが待っている順番と合いません。いま待っているのは「{SERIES_LABELS[key]}」の {target:g}° で、"
+                f"前の点から {want:+.4f}° 動くはずですが、実際は {got:+.4f}° 動きました。"
+                "機械のプログラムが、画面の測定順（測り直しなら、選んだ系列だけ）と同じ物か確かめてください。")
+
+    def _order_hold(self, why, held):
+        self._order_held = list(held)
+        self.lbl_order_stop.setText(why)
+        self.order_box.setVisible(True)
+        self.statusBar().showMessage("取り込みを止めています: 機械の動きが、待っている順番と合いません")
+
+    def _order_answer(self, go_on):
+        """赤い帯の答え。やめる=取り込みをやめる（測り直しは前のデータへ戻す）／続ける=この測定の間は見比べず、預かった値から続ける。"""
+        held = getattr(self, "_order_held", None) or []
+        self._order_held = None
+        self.order_box.setVisible(False)
+        if not go_on:
+            self.cancel()
+            return
+        self._order_check_off = True
+        self.statusBar().showMessage("このまま続けます（この測定の間は、機械の動きを見比べません）")
+        for angle in held:
+            if self.seq is None or self.seq.done():
                 break
             self.accept_point(angle)
 
@@ -20678,6 +21018,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def accept_point(self, angle):
         self.live.setText(f"受信: {deg_to_dms(angle)}")
+        _div = getattr(self.seq, "division", self.seq)
+        _cur = _div.current() if isinstance(_div, IndexingSequence) and not _div.done() else None
+        self._last_in = (_cur[1], float(angle)) if _cur else None      # 次の点で、前の点からの動きを見比べる（_order_mismatch）
         self.seq.record(angle)
         self.b_undo.setEnabled(True)
         self.update_counts()
@@ -20698,6 +21041,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def undo(self):
         if self.seq and self.seq.undo():
+            self._last_in = None            # 1点戻したら、次の点は見比べない（前の点が分からない）
             for t in (self.table_series, self.table_series2, self.table_misc):
                 t.clearSpans()
                 t.setRowCount(0)
@@ -20831,15 +21175,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _redraw_main(self):
         if self.view_kind == "repeat":
-            xs = {"cw": [], "ccw": []}
-            ys = {"cw": [], "ccw": []}
-            for (dirn, i), vals in (self.rep_data or {}).items():
-                angle = self.rep_points[i]
-                for v in vals:
-                    xs[dirn].append(angle)
-                    ys[dirn].append((rep_unwrap(angle, v) - angle) * 3600.0)
-            self.curves["rep_cw"].setData(xs["cw"], ys["cw"])
-            self.curves["rep_ccw"].setData(xs["ccw"], ys["ccw"])
+            pts = rep_scatter_xy(self.rep_points, self.rep_data)      # 横=測った順の通し番号（今までのソフトと同じ）
+            self.curves["rep_cw"].setData(*pts["cw"])
+            self.curves["rep_ccw"].setData(*pts["ccw"])
+            rep_axis(self.plot_wheel, self.rep_points, self.rep_data)
             return
         devs = self.display_series_devs()
         for key, curve in self.curves.items():
@@ -20854,12 +21193,7 @@ class MainWindow(QtWidgets.QMainWindow):
             pts = rep_scatter_xy(self.rep_points, self.rep_data)
             for k, c in self.rep_curves.items():
                 c.setData(*pts[k])
-            # 横の目盛りは再現の位置（0・90・180・270° など）だけにし、両端の点が枠にかからないよう少し空ける
-            xs = sorted({float(x) for k in pts for x in pts[k][0]})
-            if xs:
-                pad = max(10.0, (xs[-1] - xs[0]) * 0.08)
-                self.plot_rep.getAxis("bottom").setTicks([[(x, f"{x:g}") for x in xs], []])
-                self.plot_rep.setXRange(xs[0] - pad, xs[-1] + pad, padding=0)
+            rep_axis(self.plot_rep, self.rep_points, self.rep_data)     # 横=回数、上に角度、区切りの線
 
     def _update_adjacent_markers(self, devs):
         """各系列の隣接誤差が最大の点を◆でマーク（トグルON時）。本画面は値ラベル無し。"""
@@ -22599,6 +22933,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 worm_start=self.e_start.value(),
                 blocks=self.repeat_blocks() if self.is_combined() else [],
                 repeats=self.e_repeats.value(),
+                order=self.current_measure_order(),      # 画面の測定順のとおりに動くプログラムを作る（順が食い違うと、別の系列の値が入る）
             )
         model = self.e_model.text().strip()
         # FANUCのコメントは英数字のみ。モード名はローマ字にしておく
@@ -22791,6 +23126,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if size:
                 plot.resize(int(size[0]), int(size[1]))
             QtWidgets.QApplication.sendPostedEvents(plot)
+            if getattr(plot, "_rep_axis_args", None):
+                plot.grab()                                  # 一度描かせて大きさを決めてから、回数の番号をその幅で出し直す
+                rep_axis(plot, *plot._rep_axis_args)
             return plot.grab().toImage()
         finally:
             if yrange:
@@ -22938,7 +23276,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._combined_on_one_page():
             # 分割+再現: 1枚に収める。左にグラフ（上にホイール、下にウォームと再現）、右に結果の表（再現性の値も入る）
             rw, rh = self.REPORT_SIDE_SIZE
-            rep_img = self._plot_image(self.plot_rep, (rw * 1.3, rh * 1.3))
+            self.plot_rep.setTitle("再現性（○ CW　× CCW）")                 # 画面では題を凡例の行に出している。紙には凡例の行が無いので題を付ける
+            try:
+                rep_img = self._plot_image(self.plot_rep, (rw * 1.3, rh * 1.3))
+            finally:
+                self.plot_rep.setTitle(None)
             document.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl("rep.png"), rep_img)
             if has_worm:
                 worm_img = self._plot_image(self.plot_worm, (rw * 1.3, rh * 1.3), worm_yr)

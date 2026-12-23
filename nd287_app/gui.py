@@ -17362,7 +17362,10 @@ class MainWindow(QtWidgets.QMainWindow):
         none_b.setFlat(False)
         none_b.setStyleSheet("QPushButton{padding:0px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f1f5f9; color:#475569;}"
                              "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold; border:1px solid #14296b;}")
-        none_b.setMinimumWidth(none_b.fontMetrics().horizontalAdvance("今の値のまま") + 16)      # 字が切れた（会社PCの字で 実際44・必要61。2026-12-23）
+        # 字が切れた（会社PCの字で 実際44・必要61。2026-12-23）。選んだ時は太字で広くなるので、太字の幅で測る
+        # （ふつうの字の幅+16 では、本物の exe の絵で「今の値のま」と切れた）
+        _bf = QtGui.QFont(none_b.font()); _bf.setBold(True)
+        none_b.setMinimumWidth(QtGui.QFontMetrics(_bf).horizontalAdvance("今の値のまま") + 20)
         none_b.setChecked(self.measure_kind == "")
         none_b.setToolTip("測定の種類: " + (KR.HINT.get("") or "種類を選ばず、今までの登録で測ります。"))
         none_b.clicked.connect(lambda _c=False: self._on_kind_button(""))

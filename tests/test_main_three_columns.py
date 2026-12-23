@@ -237,6 +237,9 @@ class TestThreeColumns(unittest.TestCase):
         ys = {w._kind_btns[k].mapTo(w, w._kind_btns[k].rect().topLeft()).y() for k in ks}
         self.assertEqual(len(ys), 1, "種類のボタンが1行に並んでいない")
         self.assertIn("", w._kind_btns)                       # 「今の値のまま」は小さな札として残る（機能は消さない）
+        nb = w._kind_btns[""]                                 # 選んだ時（太字）でも字が切れない幅（会社PCの本物の絵で「今の値のま」と切れた）
+        bf = G.QtGui.QFont(nb.font()); bf.setBold(True)
+        self.assertGreaterEqual(nb.width(), G.QtGui.QFontMetrics(bf).horizontalAdvance("今の値のまま") + 20)
 
     def test_toolbar_has_no_horizontal_scrollbar_and_short_labels(self):
         self._tilt_division()

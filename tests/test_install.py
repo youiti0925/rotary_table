@@ -220,6 +220,62 @@ class TestUpdate(Base):
         self.assertEqual((self.dst / "マスタ" / "制御装置マスタ.csv").read_bytes(), b"bundled")
 
 
+class TestRefusedFile(Base):
+    """2026-12-23 会社PC: アプリは開いていないのに focas\\python32\\python.exe の1つだけ「別のプロセスが使用中」で断られた。
+    記録にファイル名が出ず、本体と focas_helper.py だけ替わって止まった（その python.exe の中身は新しい物と同じだった）。"""
+
+    def _lock(self, *names):
+        real = shutil.copy2
+
+        def copy2(frm, to, *a, **k):
+            if Path(to).name in names:
+                raise PermissionError(32, "プロセスはファイルにアクセスできません。別のプロセスが使用中です。", str(to))
+            return real(frm, to, *a, **k)
+        I.shutil.copy2 = copy2
+        self.addCleanup(lambda: setattr(I.shutil, "copy2", real))
+
+    def test_same_content_file_is_skipped_even_if_in_use(self):
+        self.run_install()
+        touch(self.src / I.EXE_NAME, b"newer-exe")
+        touch(self.src / "focas_helper.py", b"newer-helper")
+        self._lock("python.exe")                                   # 使われているが、中身は同じ
+        lines = self.run_install()
+        self.assertEqual((self.dst / I.EXE_NAME).read_bytes(), b"newer-exe")
+        self.assertEqual((self.dst / "focas_helper.py").read_bytes(), b"newer-helper")
+        self.assertTrue(any("替えた 2 件" in ln and "触らなかった 2 件" in ln for ln in lines), lines)
+
+    def test_refused_file_is_named_and_exe_is_left_as_before(self):
+        self.run_install()
+        touch(self.src / I.EXE_NAME, b"newer-exe")
+        touch(self.src / "focas_helper.py", b"newer-helper")
+        touch(self.src / "focas" / "python32" / "python.exe", b"newer-python")
+        self._lock("python.exe")
+        rep = {}
+        with self.assertRaises(I.InstallError) as cm:
+            I.copy_app(self.src, self.dst, rep)
+        text = str(cm.exception)
+        self.assertIn(str(Path("focas") / "python32" / "python.exe"), text)     # どのファイルか
+        self.assertIn("別のプロセスが使用中", text)
+        self.assertNotIn("アプリが開いています。", text)                          # 開いていると決めつけない
+        self.assertFalse(cm.exception.exe_in_use)
+        self.assertEqual(rep["replaced"], ["focas_helper.py"])                  # 替わった物
+        self.assertEqual(rep["pending"], [I.EXE_NAME])                          # 替えていない物
+        self.assertIn("focas_helper.py", text)
+        self.assertIn(I.EXE_NAME, text)
+        self.assertEqual((self.dst / I.EXE_NAME).read_bytes(), b"new-exe")      # 本体は前のまま
+        self.assertEqual((self.dst / "focas_helper.py").read_bytes(), b"newer-helper")   # 残りは続けて写す
+
+    def test_exe_in_use_says_so_and_can_be_retried(self):
+        self.run_install()
+        touch(self.src / I.EXE_NAME, b"newer-exe")
+        self._lock(I.EXE_NAME)
+        with self.assertRaises(I.InstallError) as cm:
+            I.copy_app(self.src, self.dst)
+        self.assertTrue(cm.exception.exe_in_use)
+        self.assertIn("閉じてから", str(cm.exception))
+        self.assertEqual((self.dst / I.EXE_NAME).read_bytes(), b"new-exe")
+
+
 class TestErrors(Base):
     def test_no_exe_in_bundle(self):
         (self.src / I.EXE_NAME).unlink()

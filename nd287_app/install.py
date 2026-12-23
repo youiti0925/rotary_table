@@ -162,25 +162,92 @@ def copy_missing(src, dst):
     return n
 
 
-def copy_app(src, dst):
-    """app\\ の中身をマスタ以外すべて写す（同じ名前は新しいもので置き換え）。写したファイル数。"""
+def same_file(a, b, chunk=1 << 20):
+    """2つのファイルの中身が同じか（大きさ → 中身の順に比べる。読めなければ False）。"""
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                x, y = fa.read(chunk), fb.read(chunk)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+    except OSError:
+        return False
+
+
+def _refused_text(replaced, refused, pending):
+    """置き換えを断られた時の知らせ（どのファイルか・何が替わって何が替わっていないか）。"""
+    names = [name for name, _err in refused]
+    exe = any(Path(n).name.lower() == EXE_NAME for n in names)
+    out = ["置き換えられないファイルがあります（ほかの物が使っています）:"]
+    out += [f"  ・{name}（{err}）" for name, err in refused[:20]]
+    if len(refused) > 20:
+        out.append(f"  …ほか {len(refused) - 20} 件")
+    if exe:
+        out.append("アプリの本体（nd287_bunkatsu.exe）を置き換えられません。ND287 分割測定アプリが開いていたら、閉じてから、もう一度入れてください。"
+                   "開いていないのに出る時は、ほかの物（ウイルス対策の検査など）が使っています。少し待ってから、もう一度入れてください。")
+    else:
+        out.append("アプリは開いていなくても、ほかの物（前の回の残り・ウイルス対策の検査など）がこのファイルを使っていると出ます。"
+                   "少し待ってから、もう一度入れてください。")
+    out.append(f"新しい物に替わったファイル: {len(replaced)} 件" + ("（" + "、".join(replaced[:10]) + ("…" if len(replaced) > 10 else "") + "）" if replaced else ""))
+    if pending:
+        out.append("まだ替えていないファイル: " + "、".join(pending)
+                   + "（ほかのファイルを置き換えられなかったので、アプリの本体は前のままにしてあります）")
+    return "\n".join(out)
+
+
+def copy_app(src, dst, report=None):
+    """app\\ の中身をマスタ以外すべて写す（同じ名前は新しいもので置き換え）。置き換えたファイル数。
+
+    2026-12-23 会社PCで、アプリは開いていないのに focas\\python32\\python.exe の1つだけ「別のプロセスが使用中」で断られ、
+    記録にはファイル名が出ず、本体と focas_helper.py だけ替わった所で止まった（その python.exe の中身は新しい物と同じだった）。
+      ・中身が同じファイルは、開かずに飛ばす（使われていても困らない）
+      ・断られても残りを続け、最後に「どのファイルが断られたか・何が替わったか」を知らせる（InstallError）
+      ・アプリの本体は最後に置き換える。ほかのファイルで断られた時は、本体を前のままにする
+    report（辞書）を渡すと、replaced・same・refused・pending の一覧を入れる。"""
     src, dst = Path(src), Path(dst)
-    n = 0
+    replaced, same, refused, exe_job = [], [], [], None
     for root, dirs, files in os.walk(src):
         rel = Path(root).relative_to(src)
         if rel == Path("."):
             dirs[:] = [d for d in dirs if d not in KEEP_DIRS]
         (dst / rel).mkdir(parents=True, exist_ok=True)
         for f in files:
-            to = dst / rel / f
+            frm, to = Path(root) / f, dst / rel / f
+            name = str(rel / f) if rel != Path(".") else f
+            if to.is_file() and same_file(frm, to):
+                same.append(name)
+                continue
+            if rel == Path(".") and f.lower() == EXE_NAME:
+                exe_job = (frm, to, name)                # 本体は最後
+                continue
             try:
-                shutil.copy2(Path(root) / f, to)
-            except PermissionError:
-                if f.lower() == EXE_NAME:
-                    raise InstallError("ND287 分割測定アプリが開いています。閉じてから、もう一度入れてください。")
-                raise
-            n += 1
-    return n
+                shutil.copy2(frm, to)
+                replaced.append(name)
+            except OSError as e:                         # PermissionError（使用中）など。残りを続ける
+                refused.append((name, f"{type(e).__name__}: {e}"))
+    pending = []
+    if exe_job is not None:
+        frm, to, name = exe_job
+        if refused:
+            pending.append(name)
+        else:
+            try:
+                shutil.copy2(frm, to)
+                replaced.append(name)
+            except OSError as e:
+                refused.append((name, f"{type(e).__name__}: {e}"))
+    if report is not None:
+        report.update(replaced=replaced, same=same, refused=refused, pending=pending)
+    if refused:
+        err = InstallError(_refused_text(replaced, refused, pending))
+        err.refused = [n for n, _e in refused]
+        err.exe_in_use = any(Path(n).name.lower() == EXE_NAME for n in err.refused)
+        raise err
+    return len(replaced)
 
 
 # ---------------------------------------------------------------------------
@@ -392,7 +459,9 @@ def install(src, dst=None, *, roots=None, shortcuts=True, make_shortcut=None, pr
         old = find_old_install(roots, exclude=(dst, src, src.parent))
         if old is not None:
             lines += migrate(old, dst)
-    copy_app(src, dst)
+    rep = {}
+    copy_app(src, dst, rep)
+    lines.append(f"アプリのファイル: 新しい物に替えた {len(rep.get('replaced', []))} 件・中身が同じで触らなかった {len(rep.get('same', []))} 件")
     added = copy_missing(src / MASTER, dst / MASTER)
     lines.append(f"マスタ: 新しく入れたもの {added} 件" if added else "マスタ: このPCのものをそのまま使います")
     if (src / BASIC).is_dir():
@@ -488,7 +557,7 @@ def main(argv=None):
             break
         except InstallError as e:
             text, ok = f"入れられませんでした。\n\n{e}", False
-            if not pid or "開いています" not in str(e):
+            if not pid or not getattr(e, "exe_in_use", False):     # 本体が使用中の時だけ待ってやり直す（閉じた直後）
                 break
             time.sleep(2)
         except Exception as e:                           # 想定外も、窓で知らせる（黙って落ちない）

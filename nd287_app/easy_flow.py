@@ -464,6 +464,16 @@ for _s in STEPS:                      # 各手順が、どの流れの何章目�
         _s["fl"]["home"] = 0
 RN_TILT_ONLY = ("rn_prepare", "rn_mount_t", "rn_layout_t", "rn_shutter_t", "rn_interf_t", "rn_face_t", "rn_flip_t")
 RN_ROT_ONLY = ("rn_prepare_r", "rn_layout_r", "rn_shutter_r", "rn_interf_r", "rn_face_r", "rn_flip_r")
+# つながない道（オークマ・ブラザー・メルダス・客先の制御装置）で CARTO を測るときの「通し測定をはじめる」頁の文（2026-12-23 ゆうさん）
+RN_RUN_OFFLINE = [
+    "「通し測定を開く」を押すと、CARTO を起動します。終わるまで、CARTO の画面に触らないでください。",
+    "ホイール → ウォーム → 再現性を、1本のプログラムで続けて測ります。",
+    "機械の起動ボタンは、人が押します。試し用で2回、測定で1回です。測定の起動は、アプリが「機械の起動ボタンを押してください」と出すまで押さないでください。"
+    "CARTO の準備より先に機械が動くと、最初の点が取れないためです。",
+    "段と段のあいだ、機械は 150 秒止まります。故障ではありません。その間にアプリが CARTO を次の条件に替えます。",
+    "測り終わったら、結果は保存して、このアプリに取り込みます。",
+]
+
 RN_CHAPTER = {"rn_start_angle": 4, "rn_rot_start": 4, "rn_settings": 4, "rn_prepare": 4, "rn_prepare_r": 4, "rn_hands_off": 4, "rn_run": 4, "rn_done": 5}
 for _s in STEPS:                      # レニショーの頁は「測る」の流れにも入る（出すのは、レニショーを選んだときだけ）
     if _s["id"].startswith("rn_"):

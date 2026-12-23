@@ -1343,7 +1343,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False, params_in=False,
+            self.ctx.update(handoff=False, skip_machine=False, offline_carto=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False, params_in=False,
                             ws_done=False, ws_skip=False, pre_backups=[], bl_seen={}, how_choice="")
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
@@ -1844,6 +1844,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 worm = True
             lines = list(lines) + ["フルクロ: 内挿が割り切れないときは、ホイールだけの値の大きい方を書きます。割り切れるときは、同じ向きのホイールとウォームを足した値の大きい方を書きます。"
                                    if worm else "フルクロ: ホイールの値の大きい方を書きます（このスケールは、ウォームを測りません）。"]
+        if sid == "rn_run" and self.ctx.get("offline_carto"):
+            lines = list(easy_flow.RN_RUN_OFFLINE)
         if sid == "ws_record" and self.ctx.get("meter") == "carto":
             lines = ["CARTO の結果を「ロード」でこのアプリに読み込んで、出た精度を品質規格とチェックシートに書きます。",
                      "分割: 正と逆があるときは、大きい方を書きます。再現性: 出た再現精度の値を書きます。"]
@@ -3286,7 +3288,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
 
     def _open_carto_run(self):
         try:
-            self.host.easy_open_carto_run(axis=self._carto_axis())
+            self.host.easy_open_carto_run(axis=self._carto_axis(), offline=bool(self.ctx.get("offline_carto")))
         except Exception as e:
             self._notice = f"開けませんでした: {e}"
         self._refresh()
@@ -4489,6 +4491,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return
         self._rz_skip_machine()
         self.ctx["skip_machine"] = True
+        self.ctx["offline_carto"] = bool(res.get("offline_manual")) and self.ctx.get("meter") == "carto"      # つながない道で CARTO を測る: 通しの窓は「機械につながない」で開く
         if res.get("manual_orig"):                           # 手で 0 にした補正の元の値（測り終えたあと、打ち直しを出す）
             self.ctx["manual_orig"] = dict(res["manual_orig"])
         self._keep_wiz_choice(res)
@@ -4566,6 +4569,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
                        skip_machine=lambda: (self.ctx.__setitem__("no_machine", True), QtCore.QTimer.singleShot(0, self._skip_machine)),   # つながらないときの別の道
+                       meter_fn=lambda: self.ctx.get("meter") or "nd287", carto_subs=self.host.easy_carto_subs, carto_axis_fn=self._carto_axis,   # つながない道で、CARTO 用のプログラムを出す
                        params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel),
                        prep=lambda: (self.ctx.get("params") or "auto", self.ctx.get("prog") or "auto"),   # 準備の仕方（号機の頁で聞く）
                        set_prep=lambda k, v: self.ctx.__setitem__(k, v),

@@ -20321,12 +20321,25 @@ class MainWindow(QtWidgets.QMainWindow):
         """保存した結果をえらぶ（通常の「過去データ」と同じ画面）。"""
         PastDataDialog(self).exec()
 
-    def easy_open_carto_run(self, axis=""):
-        """はじめてモード「レニショーで測る」から、CARTO の通し測定の窓を開く。axis＝機械で決まった回す軸（あれば窓に入れる）。"""
+    def easy_open_carto_run(self, axis="", offline=False):
+        """はじめてモード「レニショーで測る」から、CARTO の通し測定の窓を開く。axis＝機械で決まった回す軸（あれば窓に入れる）。
+        offline＝機械につながない道（「機械につながない」の印を入れた状態で開く。2026-12-23）。"""
         self.show_carto_run()
         if axis:
             self._carto_run.set_axis(axis)
+        if offline and not self._carto_run.x_offline.isChecked():
+            self._carto_run.x_offline.setChecked(True)
 
+    def easy_carto_subs(self, axis, reverse):
+        """はじめてモード: 機械につながない時に人が打つ CARTO 用プログラム（通しの窓と同じ物。主画面の測定条件から作る）。作れなければ ValueError。"""
+        dlg = self._carto_run_dialog()
+        if not dlg.b_stop.isEnabled():
+            if self.e_model.text().strip() and not dlg.e_model.text().strip():
+                dlg.e_model.setText(self.e_model.text())
+            self._carto_loop_from_main()
+            self._carto_preset_from_main()
+            dlg.pull_main()
+        return dlg._subs_make(axis, reverse)
     def easy_load_rta(self):
         """はじめてモード「レニショーで測る」から、CARTO の結果（RTA）を読み込む（ロードと同じ）。"""
         self.load()
@@ -22765,8 +22778,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._experiment.show()
         self._experiment.raise_()
 
-    def show_carto_run(self):
-        """CARTO の通し測定の画面（測っているあいだ開いたままにできる）"""
+    def _carto_run_dialog(self):
+        """CARTO の通し測定の窓を（まだ無ければ）作る。見せはしない。"""
         from .carto_dialog import CartoRunDialog
         if getattr(self, "_carto_run", None) is None:
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
@@ -22776,6 +22789,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self._carto_run.judge = self._carto_ng_sections
             if getattr(self, "_carto_stage", None):
                 self._carto_run.set_stage(*self._carto_stage)
+        return self._carto_run
+
+    def show_carto_run(self):
+        """CARTO の通し測定の画面（測っているあいだ開いたままにできる）"""
+        self._carto_run_dialog()
         dlg = self._carto_run
         if not dlg.b_stop.isEnabled():                 # 主画面で型式・機番を変えていたら、窓にも入れる（入れ直しさせない）
             for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):

@@ -1499,6 +1499,73 @@ class TestManualPages(TestPanelPrograms):
         self.assertNotIn("fanuc_division_subs", {k for k, v in p._prog_settings().items() if v})   # PC が送る形は今のまま
 
 
+
+class TestManualCarto(TestManualPages):
+    """つながない道で CARTO（レニショー）を測る: 打つのは CARTO 用のサブありプログラム（ファナックの書き方）。2026-12-23 ゆうさん。"""
+
+    @staticmethod
+    def _subs(axis, reverse):
+        from nd287_app import carto_nc_subs as CS, carto_run as CR
+        return CS.build([CR.wheel(10), CR.worm(10, 10)], axis=axis, reverse=reverse)
+
+    def _carto(self, axis=""):
+        return self._other(meter_fn=lambda: "carto", carto_subs=self._subs, carto_axis_fn=lambda: axis)
+
+    def test_params_page_has_the_already_in_button_and_it_skips_to_programs(self):
+        from PySide6 import QtWidgets
+        p, _ = self._carto()
+        self.assertEqual(p.page, "mparams")
+        texts = [b.text() for b in p.extra.parentWidget().findChildren(QtWidgets.QPushButton)]
+        self.assertTrue([t for t in texts if "もう機械に入っている（打たない）" in t], texts)
+        p._mp_skip_marks()
+        self.assertEqual(p.page, "mprog")
+
+    def test_carto_program_page_shows_cards_without_m_code_or_maker_question(self):
+        p, skipped = self._carto(axis="A")
+        p._go("mprog")
+        self.assertEqual(p.page, "mprog")
+        self.assertIsNotNone(p._mp_carto)
+        self.assertEqual(p._mp_carto.axis(), "A")                  # 機械で決まった軸が入っている（選び直せる）
+        text = self._all_text(p)
+        self.assertIn("全部で 11 本", text)
+        self.assertNotIn("完了信号", text)                         # 分割測定機用の欄は出さない
+        self.assertNotIn("制御装置が違うときは", text)             # ファナックの書き方は同じ。直させない
+        self.assertFalse(p.b_main.isEnabled())
+        for cb in p._mp_carto._checks:
+            cb.setChecked(True)
+        self.assertTrue(p.b_main.isEnabled())
+        p._main()
+        self.assertEqual(skipped, [1])
+        self.assertTrue(p.result()["offline_manual"])
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
+    def test_carto_page_waits_for_an_axis(self):
+        p, _ = self._carto(axis="")
+        p._go("mprog")
+        self.assertFalse(p.b_main.isEnabled())
+        p._mp_carto.set_axis("B")
+        for cb in p._mp_carto._checks:
+            cb.setChecked(True)
+        self.assertTrue(p.b_main.isEnabled())
+
+    def test_nd287_keeps_the_old_program_page(self):
+        p, _ = self._other(meter_fn=lambda: "nd287", carto_subs=self._subs)
+        p._go("mprog")
+        self.assertIsNone(p._mp_carto)
+
+    def test_how_page_says_offline_makers_and_same_writing(self):
+        p = self.panel()
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        p._main()
+        self.assertEqual(p.page, "how")
+        from PySide6 import QtWidgets
+        text = self._all_text(p) + "\n".join(b.text() for b in p.extra.parentWidget().findChildren(QtWidgets.QPushButton))
+        self.assertIn("オークマ・ブラザー・メルダス", text)
+        self.assertIn("書き方はファナックと同じです", text)
+
+
 for _n in dir(TestPanelPrograms):                                # 親の試験は親のクラスで流す（ここでは増やさない）
     if _n.startswith("test_") and _n not in TestManualPages.__dict__:
         setattr(TestManualPages, _n, None)
@@ -1600,3 +1667,7 @@ class TestOneQuestion(PanelBase):
         self.assertEqual(p._how_pre, "temp")
         self.assertNotIn("セミ・駆動装置", p._cond_state()["choices"])
         self.assertEqual(p.result().get("how_choice"), "temp")
+
+for _n in dir(TestManualPages):                                  # TestManualCarto は自分の試験だけ流す
+    if _n.startswith("test_") and _n not in TestManualCarto.__dict__:
+        setattr(TestManualCarto, _n, None)

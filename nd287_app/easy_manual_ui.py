@@ -76,6 +76,7 @@ class ManualPagesMixin:
     def _page_mparams(self):
         self._set_bands([])
         prods = self._manual_products()
+        self._btn("パラメータは、もう機械に入っている（打たない）▶", self._mp_skip_marks, "fallback")      # モーター付きで来た製品・客先の制御装置は、もう入っている。打ち直させない
         self.lbl_title.setText("パラメータを画面で見て、手で打ってください")
         self.lbl_text.setText("機械には何も書きません（LAN でつながないため）。下の表の値を、機械の操作盤の「パラメータ」画面で1行ずつ打ちます。"
                               "機械の今の値は読んでいません。")
@@ -263,7 +264,37 @@ class ManualPagesMixin:
         dlg.exec()
         self._render()
 
+    def _carto_manual(self):
+        """レニショー（CARTO）で測るとき: 打つのは CARTO 用のサブありプログラム（ファナックの書き方。完了信号 M80 は使わない）。"""
+        fn = self.env.get("meter_fn") if isinstance(self.env, dict) else None
+        return bool(fn and fn() == "carto" and self.env.get("carto_subs"))
+
+    def _page_mprog_carto(self):
+        from . import carto_offline_ui as U
+        self._set_bands([])
+        self.art.set_svg(easy_art.prog_manual())
+        self.lbl_title.setText("プログラムを画面で見て、手で打ってください")
+        self.lbl_text.setText("機械には何も送りません。サブプログラム（呼ばれる側）から先に、機械のプログラム編集で1本ずつ打ちます。"
+                              "先に無いと、動かした時にアラームになります。書き方はファナックと同じです。")
+        axis = ""
+        fn = self.env.get("carto_axis_fn")
+        if fn:
+            axis = str(fn() or "").strip().upper()[:1]
+        axis = str(getattr(self, "_prog_axis", "") or axis)[:1]
+        self._mp_checks = []
+        self._mp_carto = U.CartoProgramPanel(self.env["carto_subs"], axis=axis, reverse=bool(self.settings.get("carto_offline_reverse")), fs=self._fs)
+        self._mp_carto.changed.connect(self._mp_prog_refresh)
+        self.extra.addWidget(self._mp_carto)
+        self._lab("このあと測る前に、「試し用」で、ゆっくり 2° だけ動かして、軸の文字と向きを確かめます。",
+                  f"color:#5A6876; font-size:{self._fs(13)}px;")
+        self.b_main.setText("全部打ちました ▶")
+        self._btn("もう機械に入っている（打たない）", lambda: self.env["skip_machine"](), "fallback")
+        self._mp_prog_refresh()
+
     def _page_mprog(self):
+        self._mp_carto = None
+        if self._carto_manual():
+            return self._page_mprog_carto()
         self._set_bands([])
         self.art.set_svg(easy_art.prog_manual())
         self.lbl_title.setText("プログラムを画面で見て、手で打ってください")
@@ -350,6 +381,12 @@ class ManualPagesMixin:
 
     def _mp_prog_refresh(self):
         if self.page != "mprog":
+            return
+        panel = getattr(self, "_mp_carto", None)
+        if panel is not None:
+            if panel.axis():
+                self._prog_axis = panel.axis()
+            self.b_main.setEnabled(panel.all_checked() and not self._busy)
             return
         cbs = getattr(self, "_mp_checks", [])
         self.b_main.setEnabled(bool(cbs) and all(cb.isChecked() for cb in cbs) and not self._busy)

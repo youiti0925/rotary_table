@@ -762,6 +762,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             out["seiban"] = str(self.seiban)
         if getattr(self, "_how_touched", False):            # 2軸の2回目（_how_first_on でない）も、引き継いだ答えを返す
             out["how_choice"] = getattr(self, "_how_pre", "")
+        out["offline_manual"] = bool(getattr(self, "_manual_mode", False))      # 「つながない（機械にもう入っている・客先の制御装置…）」の道で来た
         if getattr(self, "_dp_area", ""):
             out["drive_area"], out["drive_program"] = self._dp_area, int(getattr(self, "_dp_program", 0) or 0)
         out["params_written"] = bool(self._outcome.get("state") == "done" and self.job is not None and not self.params_skipped)   # 書いて読み戻しまで済んだ（1850〜1852 は 0 で書いた＝補正の確かめの頁は要らない）
@@ -2330,8 +2331,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                  "つなぐ → 書く → 送る。モーターは社内のものを付けて回す（次の頁でリストから選ぶ。機番の末尾は I）。"),
                 ("drive", "駆動装置（モーターと制御装置のセット）",
                  "つなぐ・書く・送るはしません。セットなので、社内の号機は使いません。"),
-                ("other", "そのほか（機械にもう入っている・客先の制御装置・ファナック以外）",
-                 "つなぐ・書く・送るはしません。手で打つ値の一覧を見ます。"))
+                ("other", "つながない制御装置（オークマ・ブラザー・メルダス・客先の制御装置など）・機械にもう入っている",
+                 "つなぐ・書く・送るはしません。プログラムは画面に出します。操作盤で打ってください。書き方はファナックと同じです。"))
         self._how_btns = {}
         for key, head, sub in opts:
             b = QtWidgets.QPushButton()

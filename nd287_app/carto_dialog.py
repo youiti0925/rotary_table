@@ -834,6 +834,8 @@ class CartoRunDialog(QtWidgets.QDialog):
     # --- 機械につながない通しの画面（carto_offline_ui。通常画面もはじめてモードも同じ物） ---
     def _subs_make(self, axis, reverse):
         """人が打つサブありプログラム（回す軸と向きは、画面の札で選んだ物）。作れなければ ValueError。"""
+        if self._tilt():
+            raise ValueError("機械につながない通しは、回転だけです（傾斜は、まだ作っていません）")
         comment = fanuc.sanitize_comment(self.e_model.text()) or "CARTO"
         return carto_nc_subs.build(self.sections(), number=int(self.s_number.value()), axis=axis, reverse=reverse,
                                    switch_dwell=self.s_switch.value(), comment=comment, **self._dwell_args())

@@ -104,7 +104,8 @@ class CartoProgramPanel(QtCore.QObject):
             b = QtWidgets.QPushButton(f"{a}軸")
             b.setCheckable(True)
             b.setMinimumSize(64, 34)
-            b.setStyleSheet(f"font-size:{self.fs(15)}px; font-weight:bold;")
+            b.setStyleSheet(f"QPushButton{{font-size:{self.fs(15)}px; font-weight:bold;}}"
+                            "QPushButton:checked{background:#1E3A8A; color:#FFFFFF; border:2px solid #0F2A6B;}")
             b.clicked.connect(lambda _c=False, aa=a: self.set_axis(aa))
             row.addWidget(b)
             self._axis_btns[a] = b

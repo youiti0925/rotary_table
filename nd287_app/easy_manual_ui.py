@@ -272,7 +272,11 @@ class ManualPagesMixin:
     def _page_mprog_carto(self):
         from . import carto_offline_ui as U
         self._set_bands([])
-        self.art.set_svg(easy_art.prog_manual())
+        try:
+            _no = f"O{self.env['carto_subs']('A', False).main}"      # 打つ本体の番号を絵にも出す（O0100 は ND287 用）
+        except Exception:
+            _no = "O7920"
+        self.art.set_svg(easy_art.prog_manual(_no))
         self.lbl_title.setText("プログラムを画面で見て、手で打ってください")
         self.lbl_text.setText("機械には何も送りません。サブプログラム（呼ばれる側）から先に、機械のプログラム編集で1本ずつ打ちます。"
                               "先に無いと、動かした時にアラームになります。書き方はファナックと同じです。")

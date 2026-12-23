@@ -665,15 +665,20 @@ class CartoRunDialog(QtWidgets.QDialog):
         f1.addRow("種類", pair((None, field(self.c_kind, "short")), (None, field(self.c_loop, "pick"))))
         g_range = QtWidgets.QGroupBox("測る範囲")
         f2 = QtWidgets.QFormLayout(g_range)
-        f2.addRow("傾斜の角度 [°]", pair((None, field(self.s_start)), ("〜", field(self.s_end))))
+        self._tilt_row = pair((None, field(self.s_start)), ("〜", field(self.s_end)))
+        self._f2 = f2
+        f2.addRow("傾斜の角度 [°]", self._tilt_row)
         f2.addRow("ホイールの刻み [°]", pair((None, field(self.s_wheel))))
         f2.addRow("ウォーム", pair(("範囲 [°]", field(self.s_span)), ("分割", field(self.s_div, "short"))))
-        f2.addRow("再現性", pair(("位置の数", field(self.s_points, "short")), ("回数", field(self.s_runs, "short"))))
-        f2.addRow("再現性の位置 [°]", self.e_rpos)
+        self._rep_rows = [pair(("位置の数", field(self.s_points, "short")), ("回数", field(self.s_runs, "short"))), self.e_rpos]
+        f2.addRow("再現性", self._rep_rows[0])
+        f2.addRow("再現性の位置 [°]", self._rep_rows[1])
         g_machine = QtWidgets.QGroupBox("機械")
         f3 = QtWidgets.QFormLayout(g_machine)
         f3.addRow("回す軸", pair((None, field(self.e_axis, "short")), ("プログラム番号", field(self.s_number))))
-        f3.addRow("測定中の送り [°/分]", pair((None, field(self.s_feed))))
+        self._feed_row = pair((None, field(self.s_feed)))
+        self._f3 = f3
+        f3.addRow("測定中の送り [°/分]", self._feed_row)
         f3.addRow("どこから測るか", pair((None, field(self.c_from, "model"))))
         f3.addRow("", self.x_launch)
         f3.addRow("", self.x_offline)
@@ -758,6 +763,11 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._menu_actions = [(self.b_retry_step, acts[0]), (self.b_retry_all, acts[1]), (self.b_retry_ng, acts[2]), (self.b_pick, acts2[0])]
         bottom = QtWidgets.QHBoxLayout()
         bottom.addWidget(self.b_reset)
+        self.lbl_reset_hint = QtWidgets.QLabel("止める時は機械のリセット")
+        self.lbl_reset_hint.setToolTip("つながない時、アプリからは機械を止められません。止める時は、機械の操作盤のリセットを押してください")
+        self.lbl_reset_hint.setStyleSheet("color:#64748b;")
+        self.lbl_reset_hint.hide()
+        bottom.addWidget(self.lbl_reset_hint)
         bottom.addStretch(1)
         for b in (self.b_retry_menu, self.b_import_menu, self.b_check, self.b_stop, self.b_start):
             bottom.addWidget(b)
@@ -791,6 +801,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         """右上の表示。号機は「つないだ時に機械を読んで決めた物」だけ。IP からは決めない（2026-12-22）。"""
         host = str(self.settings.get("focas_host") or "").strip()
         unit = getattr(self, "_machine_unit", "")
+        if getattr(self, "x_offline", None) is not None and self.x_offline.isChecked():
+            return "つながない（人が起動）"
         base = f"{unit}号機 {host}" if unit and host else host or "機械が決まっていません"
         return f"{base} {tail}".strip()
 
@@ -832,6 +844,17 @@ class CartoRunDialog(QtWidgets.QDialog):
                               f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から")
         self._sync_stage_rows()
 
+    def _sync_rows(self):
+        """回転の時は「傾斜の角度」「測定中の送り」を隠す。再現性は測らない時に隠す。"""
+        if getattr(self, "_f2", None) is None or getattr(self, "_f3", None) is None:
+            return
+        tilt = self._tilt()
+        self._f2.setRowVisible(self._tilt_row, tilt)
+        self._f3.setRowVisible(self._feed_row, tilt)
+        rep = not self.x_no_repeat.isChecked()
+        for w in self._rep_rows:
+            self._f2.setRowVisible(w, rep)
+
     def _no_repeat_changed(self, on):
         self.settings["carto_no_repeat"] = bool(on)
         if on and self.c_from.currentIndex() > 1:
@@ -839,6 +862,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.e_rpos.setEnabled(not on)
         self.s_points.setEnabled(not on)
         self.s_runs.setEnabled(not on)
+        self._sync_rows()
         self._sync_stage_rows()
         self._refresh_header()
 
@@ -969,6 +993,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_send.setText("見る・印刷…" if on else "送る…")
         self.b_send.setToolTip("機械に人が打つプログラムを画面に出します（印刷もできます）" if on else self._send_tip)
         self.b_m00_test.setEnabled(not on)
+        self.b_reset.setVisible(not on)                     # つながない時は、アプリから機械を止められない。押しても何も起きないボタンは出さない
+        self.lbl_reset_hint.setVisible(on)
+        self.chip.set(self._chip_text(""), "none")
         self._sync_stage_rows()
         self._refresh_header()
 
@@ -1222,6 +1249,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.toggled.connect(self._switch_changed)
         self.x_offline.toggled.connect(self._offline_changed)
         self._offline_changed()
+        self._sync_rows()
         self._no_repeat_changed(self.x_no_repeat.isChecked())
         for n in ("s_feed", "s_settle", "s_dwell", "s_big_dwell", "s_big_deg", "s_switch", "s_jog_wait"):
             getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
@@ -1283,6 +1311,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_start.setEnabled(tilt)
         self.s_end.setEnabled(tilt)
         self.s_feed.setEnabled(tilt)
+        self._sync_rows()                                  # 回転では傾斜の角度・送りの欄は隠す（使えない欄を見せない）
         self.s_points.setValue(5 if tilt else 4)
         if not self._axis_set:
             self.e_axis.setText("B" if tilt else "A")
@@ -1745,6 +1774,10 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def reset_now(self):
         """リセットボタン。測定の最中でも押せる（別につないで機械をリセットする。止めるだけで、0°へは戻さない）。"""
+        if self.x_offline.isChecked():                       # 小さい画面のリセットから来た時
+            self.said.emit("機械につながっていないので、アプリからは止められません。機械の操作盤でリセットを押してください")
+            return
+
         def run():
             try:
                 client = self._connect()

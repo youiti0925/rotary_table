@@ -595,10 +595,10 @@ def backlash(rows=(), back=False):
     return _wide(body, "いまの補正の値（測り終わりました）" if back else "分割は、補正 0 で測る")
 
 
-def prog_manual():
+def prog_manual(number="O0100"):
     body = (_cnc(70, 80) + _t(102, 170, 14, "機械", fill=FG)
             + f'<rect x="250" y="40" width="190" height="200" rx="8" fill="#fff" stroke="{PANEL_EDGE}" stroke-width="2"/>'
-            + _t(345, 76, 20, "O0100", fill=FG)
+            + _t(345, 76, 20, number, fill=FG)
             + "".join(f'<rect x="274" y="{100 + i * 28}" width="{140 - i * 22}" height="6" fill="#DDE2E7"/>' for i in range(4))
             + f'<path d="M244 140 L160 140" stroke="{HERE}" stroke-width="5" stroke-linecap="round"/><path d="M164 131 L150 140 L164 149 Z" fill="{HERE}"/>')
     return _wide(body, "測定プログラムを機械に用意する")

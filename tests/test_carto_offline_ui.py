@@ -282,5 +282,17 @@ class TestConnectedUnchanged(unittest.TestCase):
         self.assertTrue(d.b_send.isEnabled())
 
 
+
+class TestAxisButtonColor(unittest.TestCase):
+    def test_selected_axis_button_has_checked_style(self):
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        from nd287_app import carto_nc_subs as CS, carto_run as R
+        dlg = U.CartoProgramDialog(lambda a, r: CS.build([R.wheel(10)], axis=a, reverse=r), axis="A", parent=None)
+        self.addCleanup(dlg.close)
+        b = dlg.panel._axis_btns["A"]
+        self.assertTrue(b.isChecked())
+        self.assertIn(":checked", b.styleSheet())
+
+
 if __name__ == "__main__":
     unittest.main()

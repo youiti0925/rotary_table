@@ -155,9 +155,6 @@ def types_status(text):
     return types.SimpleNamespace(status=lambda: {"state": text})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestNoRepeatImport(unittest.TestCase):
     def test_wheel_and_worm_only_loads_as_rotary_division_without_repeat(self):
@@ -233,3 +230,48 @@ class TestAutoNoRepeat(unittest.TestCase):
 
 
 from pathlib import Path   # noqa: E402
+
+class TestOfflineScreen(unittest.TestCase):
+    """つながない時の窓の見え方（2026-12-23 絵の見直し）: 回転では傾斜の欄を出さない・右上は「つながない」・押しても何も起きないリセットは出さない。"""
+
+    def make(self):
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        d = D.CartoRunDialog(None, {"carto_wait": "dwell"}, "RBS-250", "100001")
+        self.addCleanup(d.close)
+        d.c_kind.setCurrentText("回転")
+        d.show()
+        return d
+
+    def test_rotation_hides_tilt_rows(self):
+        d = self.make()
+        self.assertTrue(d._f2.isRowVisible(d._tilt_row) is False)
+        self.assertFalse(d._f3.isRowVisible(d._feed_row))
+        d.c_kind.setCurrentText("傾斜")
+        self.assertTrue(d._f2.isRowVisible(d._tilt_row))
+        self.assertTrue(d._f3.isRowVisible(d._feed_row))
+
+    def test_no_repeat_hides_repeat_rows(self):
+        d = self.make()
+        self.assertTrue(d._f2.isRowVisible(d._rep_rows[0]))
+        d.x_no_repeat.setChecked(True)
+        self.assertFalse(d._f2.isRowVisible(d._rep_rows[0]))
+        self.assertFalse(d._f2.isRowVisible(d._rep_rows[1]))
+
+    def test_offline_chip_and_reset(self):
+        d = self.make()
+        self.assertFalse(d.b_reset.isHidden())
+        d.x_offline.setChecked(True)
+        self.assertTrue(d.b_reset.isHidden())
+        self.assertFalse(d.lbl_reset_hint.isHidden())
+        self.assertIn("つながない", d._chip_text(""))
+        said = []
+        d.said.connect(said.append)
+        d.reset_now()                                           # 小さい画面のリセットから来ても、機械には触らない
+        self.assertTrue(any("操作盤でリセット" in t for t in said))
+        d.x_offline.setChecked(False)
+        self.assertFalse(d.b_reset.isHidden())
+        self.assertTrue(d.lbl_reset_hint.isHidden())
+
+
+if __name__ == "__main__":
+    unittest.main()

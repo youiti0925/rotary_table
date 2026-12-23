@@ -1520,6 +1520,16 @@ class TestManualCarto(TestManualPages):
         p._mp_skip_marks()
         self.assertEqual(p.page, "mprog")
 
+    def test_carto_program_page_picture_shows_the_number_to_type(self):
+        from unittest import mock
+        from nd287_app import easy_art
+        calls = []
+        real = easy_art.prog_manual
+        p, _ = self._carto(axis="A")
+        with mock.patch.object(easy_art, "prog_manual", lambda *a: (calls.append(a), real(*a))[1]):
+            p._go("mprog")
+        self.assertEqual(calls[-1], ("O7920",))                    # O0100 は ND287 用。絵の番号と、打つ番号を合わせる
+
     def test_carto_program_page_shows_cards_without_m_code_or_maker_question(self):
         p, skipped = self._carto(axis="A")
         p._go("mprog")

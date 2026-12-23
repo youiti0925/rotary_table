@@ -62,6 +62,8 @@ f.close(); f2.close()
 st = {"carto_wait": "dwell", "ui_font_pt": 7}
 d = D.CartoRunDialog(None, st, "RBS-250", "100001")
 d.c_kind.setCurrentText("回転"); d.c_loop.setCurrentText("セミクロ"); d.e_axis.setText("A")
+d.s_wheel.setValue(10); d.s_span.setValue(10); d.s_div.setValue(10)           # RBS-250 の登録どおり（ホイール 10°・ウォーム 10°を10分割・再現性なし）
+d.x_no_repeat.setChecked(True)
 d.show(); shot(d, "09_通しの窓_つなぐ")
 d.x_offline.setChecked(True)
 shot(d, "10_通しの窓_つながない")

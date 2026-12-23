@@ -15261,7 +15261,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def __init__(self, device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
         super().__init__()
-        self.setWindowTitle("ND287 分割測定")
+        # 題名に版を出す（入れ替えた後、アイコンから開いた窓でどの版かを見るため。2026-12-23。ソースから動かす時は出ない）
+        try:
+            from .shared_sync import own_build as _own_build
+            _b = _own_build()
+        except Exception:
+            _b = ""
+        self.setWindowTitle("ND287 分割測定" + (f"　版 {_b}" if _b else ""))
         fit_to_screen(self, 1200, 800)
         self.setStatusBar(main_top.ElidedStatusBar())     # 長い知らせは「…」に省く（右の接続先に重ならない）
         # この窓には大きさの上限を付けない（fit_to_screen は上限を「画面の使える所」にする。ダイアログ用）。
@@ -22607,6 +22613,10 @@ class MainWindow(QtWidgets.QMainWindow):
         mode = meta.get(MODE_KEY)
         if mode not in MODES:
             mode = "回転再現性" if kind == "repeat" else "回転分割"
+        if kind == "repeat" and "+再現" in mode:
+            # 分割+再現で保存した時の再現だけのファイル（機番_再現.csv）を単独で開いた: 再現性だけの表示にする。
+            # 前は「分割+再現」のまま分割のデータ無しで結果を出そうとして落ちた（2026-12-23 会社PCで 266492CRY_再現.csv）
+            mode = "傾斜再現性" if mode.startswith("傾斜") else "回転再現性"
         self.mode_combo.setCurrentText(mode)
 
         if kind == "repeat":

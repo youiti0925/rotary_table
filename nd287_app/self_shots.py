@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False, flows=False, work_standard=False,
-        tilt_center=False, two_units=False):
+        tilt_center=False, two_units=False, version=False):
     from PySide6 import QtCore, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
@@ -34,6 +34,20 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
     a = scr.availableGeometry()
     say(f"画面: 使える範囲 {a.width()}x{a.height()}　倍率 {scr.devicePixelRatio()}　字 {settings.get('ui_font_pt')}pt　色 {settings.get('ui_theme')}")
     say(f"使っているPython: {sys.executable}")
+    if version:
+        # 入れた exe 自身に、自分の版を写させる（--self-shots <フォルダ> --version。入れ替えの確かめ用。2026-12-23）
+        from .shared_sync import own_build
+        b = own_build() or "（ソースから動かしています。版の印なし）"
+        lab = QtWidgets.QLabel(f"ND287 分割測定\n\nこのアプリの版: {b}\n\n動いている exe:\n{sys.executable}")
+        lab.setMargin(24)
+        lab.setWindowTitle("ND287 分割測定　版 " + b)
+        lab.show()
+        for _ in range(8):
+            app.processEvents()
+        lab.grab().save(str(out / "版.png"))
+        say(f"版: {b}")
+        lab.close()
+        return 0
     nd287.time.sleep = lambda s: None                               # にせ物の表示器の待ち時間を無くす
 
     class Poller:

@@ -286,6 +286,26 @@ class TestRemeasureOnScreen(unittest.TestCase):
         self.assertIsNotNone(w.data)
         self.assertEqual({k: list(v[1]) for k, v in w.data.items()}, before)
 
+    def test_repeat_file_of_a_combined_measurement_opens_alone(self):
+        """分割+再現で保存した「機番_再現.csv」だけを開いても落ちず、再現性だけの表示になる（2026-12-23 会社PCで落ちた）。"""
+        w = self.w
+        w.e_machine.setText("M200")                       # ほかの試験と同じ名前にしない（上書きの確かめの窓が出て止まる）
+        w.mode_combo.setCurrentText("回転分割+再現")
+        w.e_blocks.setValue(4); w.e_repeats.setValue(3)
+        w.start()
+        n = 0
+        while not w.seq.done() and n < 2000:
+            w.take_manual(); n += 1
+        w.save_bs_file = lambda *a, **k: None
+        w.sync_to_webapp = lambda *a, **k: None
+        w.save()
+        rep = list((self.tmp / "s").rglob("M200*_再現.csv"))
+        self.assertTrue(rep)
+        w.load_path(str(rep[0]))
+        self.assertEqual(w.mode_combo.currentText(), "回転再現性")
+        self.assertEqual(w.table_series.rowCount(), 4)
+        self.assertEqual(w.table_series.horizontalHeaderItem(4).text(), "LM")
+
     def test_ng_series_are_read_from_red_cells(self):
         w = self.w
         self.measure_all()

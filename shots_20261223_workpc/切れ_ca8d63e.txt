@@ -1,0 +1,25 @@
+画面 1280x720 倍率 1.5 使える範囲 1280x672
+[main_00_empty] 窓 1280x649  切れ・はみ出し 0 件
+  [main_01_model] 切れ: QPushButton[]「今の値のまま」 実際44x14 必要61x14
+[main_01_model] 窓 1280x649  切れ・はみ出し 1 件
+  [main_02_kind] 切れ: QPushButton[]「今の値のまま」 実際44x14 必要61x14
+  [main_02_kind] 横スクロールバー: QScrollArea[]「」 260x287 余り12
+[main_02_kind] 窓 1280x649  切れ・はみ出し 2 件
+  [main_mode0_回転分割] 切れ: QPushButton[]「今の値のまま」 実際44x14 必要61x14
+  [main_mode0_回転分割] 横スクロールバー: QScrollArea[]「」 260x287 余り12
+[main_mode0_回転分割] 窓 1280x649  切れ・はみ出し 2 件
+  [main_mode1_傾斜分割] 切れ: QDoubleSpinBox[]「6.0000 °」 実際76x25 必要80x25
+  [main_mode1_傾斜分割] 切れ: QDoubleSpinBox[]「0.0000 °」 実際76x25 必要80x25
+[main_mode1_傾斜分割] 窓 1280x649  切れ・はみ出し 2 件
+[main_mode2_回転再現性] 窓 1280x649  切れ・はみ出し 0 件
+[main_mode3_傾斜再現性] 窓 1280x649  切れ・はみ出し 0 件
+  [main_mode4_回転分割+再現] 切れ: QDoubleSpinBox[]「6.0000 °」 実際76x25 必要80x25
+  [main_mode4_回転分割+再現] 切れ: QDoubleSpinBox[]「0.0000 °」 実際76x25 必要80x25
+[main_mode4_回転分割+再現] 窓 1280x649  切れ・はみ出し 2 件
+  [main_mode5_傾斜分割+再現] 切れ: QDoubleSpinBox[]「6.0000 °」 実際76x25 必要80x25
+  [main_mode5_傾斜分割+再現] 切れ: QDoubleSpinBox[]「0.0000 °」 実際76x25 必要80x25
+[main_mode5_傾斜分割+再現] 窓 1280x649  切れ・はみ出し 2 件
+[main_mode6_位置決め精度(ISO230)] 窓 1280x649  切れ・はみ出し 0 件
+[dlg_設定] 窓 680x400  切れ・はみ出し 0 件
+[dlg_はじめてモード] 窓 1260x632  切れ・はみ出し 0 件
+[dlg_種類別の登録] 窓 900x592  切れ・はみ出し 0 件

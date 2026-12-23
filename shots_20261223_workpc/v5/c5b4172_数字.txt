@@ -1,0 +1,23 @@
+[a] 窓1280x672 mode=傾斜分割+再現 side_col幅316 cond_group.sizeHint高351 cond_scroll.viewport高365x幅316 縦棒False(最大0) 横棒False(最大0) _rg_stacked=False _cond_narrow=False
+     info_group y84 高111 下195 / who y199 高53 下252 / cond_scroll y256 高365 下621 / statusBar y645
+   a: _cond_tight=1
+[b] 窓1280x672 mode=傾斜分割+再現 side_col幅316 cond_group.sizeHint高336 cond_scroll.viewport高346x幅316 縦棒False(最大0) 横棒False(最大0) _rg_stacked=False _cond_narrow=False
+     info_group y84 高130 下214 / who y218 高53 下271 / cond_scroll y275 高346 下621 / statusBar y645
+     動かし棒: 288x555 縦True(256) 横False(0)
+   b: _cond_tight=2
+   登録ボタン: [('この型式・種類で登録', False), ('この型式・種類で登録', False), ('この型式・種類で登録', True)]
+[c] 窓1280x672 mode=回転分割+再現 side_col幅300 cond_group.sizeHint高317 cond_scroll.viewport高346x幅300 縦棒False(最大0) 横棒False(最大0) _rg_stacked=False _cond_narrow=False
+     info_group y84 高130 下214 / who y218 高53 下271 / cond_scroll y275 高346 下621 / statusBar y645
+     動かし棒: 256x555 縦True(303) 横False(0)
+   c: _cond_tight=0
+[d1] 窓1280x672 mode=回転分割 side_col幅300 cond_group.sizeHint高295 cond_scroll.viewport高365x幅300 縦棒False(最大0) 横棒False(最大0) _rg_stacked=True _cond_narrow=True
+     info_group y84 高111 下195 / who y199 高53 下252 / cond_scroll y256 高365 下621 / statusBar y645
+   d1: _cond_tight=0
+   [d1] 今の値のまま 幅74 太字字幅54 通常字幅54 checked=True min74 sizeHint68 visible=True
+   kinds: ['', 'セミ・モーター', 'セミ・駆動装置', 'フル・スケール付き'] measure_kind= ''
+[d2 セミ・モーター] 窓1280x672 mode=回転分割 side_col幅300 cond_group.sizeHint高295 cond_scroll.viewport高346x幅300 縦棒False(最大0) 横棒False(最大0) _rg_stacked=True _cond_narrow=True
+     info_group y84 高130 下214 / who y218 高53 下271 / cond_scroll y275 高346 下621 / statusBar y645
+   [d2 セミ・モーター] 今の値のまま 幅74 太字字幅54 通常字幅54 checked=False min74 sizeHint68 visible=True
+[d3] 窓1280x672 mode=回転分割 side_col幅300 cond_group.sizeHint高295 cond_scroll.viewport高365x幅300 縦棒False(最大0) 横棒False(最大0) _rg_stacked=True _cond_narrow=True
+     info_group y84 高111 下195 / who y199 高53 下252 / cond_scroll y256 高365 下621 / statusBar y645
+   [d3] 今の値のまま 幅74 太字字幅54 通常字幅54 checked=True min74 sizeHint68 visible=True

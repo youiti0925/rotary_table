@@ -209,7 +209,7 @@ class TestEasyJob(Base):
 class TestOffMeansAsBefore(unittest.TestCase):
     def test_defaults(self):
         self.assertFalse(DEFAULTS["efficiency_mode"])
-        self.assertEqual(DEFAULTS["carto_switch_mode"], "dwell")
+        self.assertEqual(DEFAULTS["carto_wait"], "split")
         self.assertNotIn(N.MODE, F.ESTOP_MODES)
 
     def test_windows(self):
@@ -217,7 +217,7 @@ class TestOffMeansAsBefore(unittest.TestCase):
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         from nd287_app import carto_dialog, experiment_dialog, gui
         for on in (False, True):
-            st = dict(copy.deepcopy(DEFAULTS), efficiency_mode=on, carto_switch_mode="split")
+            st = dict(copy.deepcopy(DEFAULTS), efficiency_mode=on, carto_switch_mode="dwell")      # 前の名前の設定は読まない
             c = carto_dialog.CartoRunDialog(None, st, "TWA-100", "123")
             e = experiment_dialog.ExperimentDialog(None, st)
             w = gui.FocasWriteDialog(None, st, None)

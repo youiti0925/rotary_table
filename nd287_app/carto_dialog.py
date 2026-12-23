@@ -512,14 +512,12 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_big_deg = spin(float(settings.get("carto_big_deg") or carto_nc.BIG_MOVE_DEG), 5, 180)
         self.s_big_deg.valueChanged.connect(lambda v: self.settings.__setitem__("carto_big_deg", float(v)))
         self.c_switch_mode = QtWidgets.QComboBox()
-        self.c_switch_mode.addItem("A 決めた秒数だけ待つ", "dwell")
-        self.c_switch_mode.addItem("B M00で止めてアプリが再開", "m00")
-        self.c_switch_mode.addItem("C 段ごとに分けてアプリが起動", "split")
-        self.c_switch_mode.setCurrentIndex(max(0, self.c_switch_mode.findData(carto_nc.switch_mode_value(settings.get("carto_switch_mode")))))
-        self.c_switch_mode.setToolTip("A: 機械は決めた秒数が過ぎたら自分で次へ進みます。\n"
-                                      "B: 機械は M00 で止まって待ちます。CARTO の準備と光合わせが済んだら、アプリが起動信号を入れます。\n"
-                                      "C: 段ごとに別のプログラム（続き番号）にします。1つ終わるたびに、CARTO の準備のあとアプリが次を起動します。\n"
-                                      "   M00 から再開できない機械（23号機など）はこれです。")
+        # 選べるのは2つ（2026-12-23 ゆうさん）。M00 で止める形（"m00"）は選ぶ所から外した。前の設定が m00 なら「決めた秒数待つ」
+        self.c_switch_mode.addItem("プログラムを分ける（基本）", "split")
+        self.c_switch_mode.addItem("決めた秒数待つ", "dwell")
+        self.c_switch_mode.setCurrentIndex(0 if settings.get("carto_wait", "split") != "dwell" else 1)
+        self.c_switch_mode.setToolTip("プログラムを分ける: 段ごとに別のプログラム（続き番号）にします。1つ終わるたびに、CARTO の準備ができしだい、アプリが次を起動します。\n"
+                                      "決めた秒数待つ: 1本のプログラムです。機械は決めた秒数が過ぎたら、自分で次へ進みます。")
         self.c_switch_mode.currentIndexChanged.connect(self._switch_changed)
         self.lbl_m00 = QtWidgets.QLabel("")
         self.lbl_m00.setWordWrap(True)
@@ -544,7 +542,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.c_from.addItems(["ホイールから（全部）", "ウォームから", "再現性だけ"])
         self.x_read = QtWidgets.QCheckBox("ウォームは、CARTO の取得でなく画面の角度を読む（0.002°刻みなど）")
         self.x_launch = QtWidgets.QCheckBox("CARTOの準備後、アプリが機械を起動する")
-        self.x_launch.setToolTip("機械はメモリ運転・非常停止なし。チェックが無いときは、今までどおり人が機械の起動ボタンを押します")
+        self.x_launch.setToolTip("機械はメモリ運転・非常停止なし。チェックが無いときは、人が機械の起動ボタンを押します\n"
+                                 "（「プログラムを分ける」は、アプリが起動するときだけ使えます）")
+        self.x_launch.setChecked(self.c_switch_mode.currentData() == "split")      # 分ける形はアプリの起動が要る。前に使った条件があれば、下でその印に戻す
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("送る…")
@@ -649,9 +649,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         f3.addRow("", self.x_launch)
         inner = QtWidgets.QGroupBox()                  # 開いた中身も、上の3かたまりと同じ枠・同じ字下げ
         f4 = QtWidgets.QFormLayout(inner)
-        f4.addRow("切り替えの待ち方", pair((None, field(self.c_switch_mode, "model"))))
+        f4.addRow("次の測定への進み方", pair((None, field(self.c_switch_mode, "model"))))
+        f4.addRow("", self.lbl_m00)
         f4.addRow("切り替えの待ち [秒]", pair((None, field(self.s_switch)), ("ジョグの待ち [秒]", field(self.s_jog_wait))))
-        f4.addRow("Bの確かめ", pair((None, self.b_m00_test), (None, self.lbl_m00)))
         f4.addRow("測定点の停止 [秒]", pair((None, field(self.s_dwell)), ("CARTOの安定時間 [秒]", field(self.s_settle))))
         f4.addRow("大きく動いた後 [秒]", pair((None, field(self.s_big_dwell)), ("大きいと見る角度 [°]", field(self.s_big_deg))))
         f4.addRow("", self.x_read)
@@ -786,7 +786,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             parts.append(f"{self.s_start.value():g}〜{self.s_end.value():g}°")
         parts += [f"{self.s_wheel.value():g}°刻み", f"軸 {self.e_axis.text().strip() or '?'}", f"O{int(self.s_number.value())}"]
         self.lbl_cond.setText("　".join(parts))
-        switch = {"m00": "M00で再開", "split": "段ごとに起動"}.get(self._switch_mode()) or f"切り替え{self.s_switch.value():g}秒"
+        switch = {"m00": "M00で再開", "split": "プログラムを分ける"}.get(self._switch_mode() if self.x_launch.isChecked() else "dwell") or f"切り替え{self.s_switch.value():g}秒"
         self.fold.set_summary(f"安定{self.s_settle.value():g}秒・停止{self.s_dwell.value():g}秒（大{self.s_big_dwell.value():g}秒）・{switch}・"
                               f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から")
         self._sync_stage_rows()
@@ -796,14 +796,18 @@ class CartoRunDialog(QtWidgets.QDialog):
         return carto_nc.switch_mode_value(self.c_switch_mode.currentData())
 
     def _switch_changed(self, *_):
-        self.settings["carto_switch_mode"] = self._switch_mode()
-        self.s_switch.setEnabled(self._switch_mode() == "dwell")
+        self.settings["carto_wait"] = self._switch_mode()
+        self.s_switch.setEnabled(self._switch_mode() == "dwell" or not self.x_launch.isChecked())
         self._show_m00_result()
         self._refresh_header()
 
     def _show_m00_result(self):
         entry = carto_m00.result_of(self.settings, self._m00_cnc)
-        self.lbl_m00.setText(("この機械: " + carto_m00.result_text(entry)) if self._m00_cnc else "")
+        text = ("この機械: " + carto_m00.result_text(entry)) if self._m00_cnc and self._switch_mode() == "m00" else ""
+        if self._switch_mode() == "split" and not self.x_launch.isChecked():
+            text = "「CARTOの準備後、アプリが機械を起動する」に印が無いので、いまは決めた秒数待つ形で測ります。印を付けると、プログラムを分けて測ります"
+        self.lbl_m00.setText(text)
+        self.lbl_m00.setVisible(bool(text))
 
     def _sync_stage_rows(self):
         """いまの条件で実際に通る段だけ見せて、番号を振り直す（回転は ①②③ が無い／フルクロの傾斜はウォームが無い）。"""
@@ -828,7 +832,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                                             settle=self.s_settle.value(), **self._dwell_args())[0]
             else:
                 lines = carto_nc.build([c], number=1, **self._dwell_args())[0]
-            wait = 0.0 if i == 0 else self.M00_SWITCH_SECONDS if self._switch_mode() != "dwell" else self.s_switch.value()
+            wait = 0.0 if i == 0 else self.M00_SWITCH_SECONDS if self._switch_mode() != "dwell" and self.x_launch.isChecked() else self.s_switch.value()
             self._plan[name] = carto_nc.seconds(lines) + wait
 
     def eta_text(self, key, n, total, now=None):
@@ -887,7 +891,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                   "machine": "機械が止まった", "not_zero": "0°にいない", "launch": "起動できない", "send": "送れなかった", "late": "準備が間に合わず",
                   "short_program": "プログラムが途中で終わった", "not_started": "機械が起動されない", "not_saved": "保存されない",
                   "screen": "CARTOの画面が読めない", "reference": "リファレンス失敗", "export": "書き出し失敗", "timeout": "時間切れ",
-                  "stopped": "中止した", "points": "点が足りない", "resume": "M00から再開できない", "unsure": "始まったか不明"}
+                  "stopped": "中止した", "points": "点が足りない", "resume": "次を起動できない", "unsure": "始まったか不明"}
 
     def _set_start_primary(self, on):
         """止まっている間は、濃紺の主ボタンを「失敗した段だけやり直す」に譲る（窓に主ボタンは1つ）。"""
@@ -1029,6 +1033,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.e_rpos.editingFinished.connect(self._conditions_save)
         self.x_launch.toggled.connect(self._conditions_save)
         self.x_launch.toggled.connect(lambda _on: self._sync_stage_rows())
+        self.x_launch.toggled.connect(self._switch_changed)
         for n in ("s_feed", "s_settle", "s_dwell", "s_big_dwell", "s_big_deg", "s_switch", "s_jog_wait"):
             getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
 
@@ -1495,7 +1500,7 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def _on_m00_tested(self, ok):
         if ok:
-            self.c_switch_mode.setCurrentIndex(self.c_switch_mode.findData("m00"))       # 通った機械はBを選んでおく
+            self.c_switch_mode.setCurrentIndex(max(self.c_switch_mode.currentIndex(), self.c_switch_mode.findData("m00")))       # 窓に B は無い（あるのは試験だけ）
         self._show_m00_result()
 
     def _xr20_to_zero(self, capture, say):
@@ -1636,7 +1641,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             angle = f"{sections[0].first:g}"
             m00_note = ("\n\n待ち方はB: 機械は M00 で止まります。CARTO の準備ができるたびに、アプリが起動信号を入れて続きを動かします。"
                         if self._switch_mode() == "m00" else
-                        "\n\n待ち方はC: 段ごとに別のプログラム（" + "・".join(f"O{n}" for n in self.numbers()) + "）です。"
+                        "\n\n段ごとに別のプログラム（" + "・".join(f"O{n}" for n in self.numbers()) + "）です。"
                         "CARTO の準備ができるたびに、アプリが次を起動します。" if self._switch_mode() == "split" else "")
             if not self._confirm(f"XR20 とレーザーを、機械の 0° で合わせ終わりましたか？\n\n"
                                  f"「はい」のあとは、アプリが 測定プログラムを送る（同じ番号は控えを取って入れ替え）→ 機械が 0° でなければ止めて知らせます（アプリは動かしません） → "
@@ -1648,7 +1653,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                                  "テーブルのまわりに人や物がなく、レーザーが 0° の位置に合っていますか？"):
                 return
         elif self._switch_mode() != "dwell" and self.x_launch.isChecked():
-            how = ("待ち方はC: 段ごとに別のプログラム（" + "・".join(f"O{n}" for n in self.numbers()) + "）です。1つ終わって、"
+            how = ("段ごとに別のプログラム（" + "・".join(f"O{n}" for n in self.numbers()) + "）です。1つ終わって、"
                    if self._switch_mode() == "split" else "待ち方はB: 機械は段と段のあいだを M00 で止まります。")
             if not self._confirm(how + "CARTO の準備ができるたびに、アプリが起動信号を入れて"
                                  "続きを動かします。\nテーブルのまわりに人や物がありませんか？"):
@@ -1851,7 +1856,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                         tries += 1
                         self.said.emit(f"★{kind0}: {exc0}")
                         if fallback:
-                            self.said.emit("続きを起動できなかったので、残りは秒数待ち（A）に切り替えて、アプリが測ります（保存済みの段は測り直しません）")
+                            self.said.emit("次のプログラムを起動できなかったので、残りは1本のプログラム（決めた秒数待つ形）に変えて測ります（保存済みの段は測り直しません）")
                             if not second:
                                 ok0, why1 = carto_reset.reset(client, say)
                                 if not ok0:

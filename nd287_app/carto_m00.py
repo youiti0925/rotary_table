@@ -53,7 +53,7 @@ def effective_mode(wanted, settings, cnc_id, *, launch_on=True):
     if wanted == "dwell":
         return "dwell", ""
     if not launch_on:
-        return "dwell", "「アプリが機械を起動する」が切れているので、秒数待ち（A）で測ります"
+        return "dwell", "「アプリが機械を起動する」に印が無いので、1本のプログラム（決めた秒数待つ形）で測ります"
     if wanted == "split":
         return "split", ""
     entry = result_of(settings, cnc_id)

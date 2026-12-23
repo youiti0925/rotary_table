@@ -69,6 +69,8 @@ class Case(unittest.TestCase):
             d.s_div.setValue(5 if tilt else 10)
             d.x_read.setChecked(False)
         d.settings.update(settings or {})
+        if mode == "m00":                                 # M00 で止める形は窓では選べない（2026-12-23）。残してある中身の試験
+            d.c_switch_mode.addItem("M00", "m00")
         d.c_switch_mode.setCurrentIndex(d.c_switch_mode.findData(mode))
         def export(title, day=day):
             """CARTO の書き出しの代わり: その段の条件どおりの点数の RTA を置く（偏差は小さい作り物）。CARTO に保存が無ければ失敗。"""
@@ -446,12 +448,12 @@ class TestTryButton(Case):
                 restore()
         return day
 
-    def test_s17_ok_selects_b(self):
+    def test_s17_ok_is_recorded(self):
         day = self.run_try("ok")
         m = day.machine
         self.assertEqual((m.starts, m.resumes, m.resets), (1, 2, 0), day.said)
-        self.assertEqual(day.d._switch_mode(), "m00")
-        self.assertIn("確かめ済み", day.d.lbl_m00.text())
+        self.assertEqual(day.d._switch_mode(), "dwell")        # 選んである物は変えない。M00 で止める形は窓で選ばせない（2026-12-23）
+        self.assertIn("確かめ済み", carto_m00.result_text(carto_m00.result_of(day.d.settings, day.d._m00_cnc)))
         self.assertIsNone(m.now())
         self.assertTrue((day.folder / carto_m00.LOG_NAME).exists())
 

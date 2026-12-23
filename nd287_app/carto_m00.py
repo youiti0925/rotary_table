@@ -172,15 +172,15 @@ def resume(client, number, angle, *, axis="", origin=0.0, say=lambda t: None, st
 def start_next(client, number, angle, *, axis="", origin=0.0, say=lambda t: None, stop_requested=lambda: False,
                sleep=time.sleep):
     """段ごとに分けた形（C）: 前の段のプログラムが M30 で終わったリセット状態から、次の段の O{number} を選んで起動する（2026-12-23）。
-    リセット状態で、前の段が終わるはずの角度にいる時だけ起動する。書くのは起動の信号（G7.2）だけ。戻り (動き出したか, 一言)。"""
+    リセット状態で、前の段が終わるはずの角度にいる時だけ起動する（angle=None は軸を動かさない試しの時だけ）。書くのは起動の信号（G7.2）だけ。戻り (動き出したか, 一言)。"""
     if stop_requested():
         return False, "中止しました"
     run, motion, _ = _read(client)
     if run != 0 or motion != 0:
         return False, "前の段のプログラムが終わっていません（リセット状態ではありません）。起動の信号は入れていません"
-    raw = carto_reset.read_position(client, axis)
+    raw = None if angle is None else carto_reset.read_position(client, axis)
     pos = None if raw is None else raw - origin
-    if not at_angle(pos, angle):
+    if angle is not None and not at_angle(pos, angle):
         where = "位置が読めません" if pos is None else f"{pos:g}°"
         return False, f"機械が、前の段の終わりの角度にいません（{where}。はずは {angle:g}°。許す差 {M00_TOL}°）。起動の信号は入れていません"
     ok, msg = E.select_program(client, number)

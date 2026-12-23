@@ -152,6 +152,9 @@ def plausible_prog(n):
     return isinstance(n, int) and 0 <= n <= 99999999
 
 
+HOLD_LEFT_TEXT = "操作盤の起動ボタンを1回押してください（送り停止が残っています。G8.5 が 0。選ばれているプログラムが動くので、先に番号を確かめてください）"
+
+
 def parse_exeprgname(raw):
     """cnc_exeprgname の結果（ODBEXEPRG: char name[36]・long o_num）→ プログラム番号。読めなければ None。
     o_num を先に見て、0 や範囲外なら名前の末尾の O＋数字（例 O7920・//CNC_MEM/USER/PATH1/O7920）から取る。名前が空で o_num=0 は 0（選んでいない）。"""
@@ -1333,6 +1336,8 @@ class Helper:
                     why.append(f"実行中のプログラムが O{resume} と確かめられません（{'読めません' if cur is None else f'O{cur}'}）")
         elif v["run"] in (2, 3, 4) or v["motion"] != 0:
             why.append("機械が動いているか、一時停止中です")
+        if resume is None and not self._pmc_read_byte(8) & 0x20:     # *SP=0 の間は、23号機では起動の信号が効かなかった（2026-12-23）。*SP はアプリから書かない
+            why.append(HOLD_LEFT_TEXT)
         if v["aut"] != 1:
             why.append("モードがメモリ（MEM）ではありません")
         if self._pmc_read_byte(12) == 0xFF:        # G0012（送りオーバーライド。255−％）が 0%: 起動しても動かず、運転中のまま止まる（2026-12-21 18号機）

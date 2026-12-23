@@ -109,7 +109,7 @@ class FakeMachine:
         self.macro = (b"%\nG10L85P500(00000000000000000) \nG10L85P501(00000000000000000) \n"
                       b"SETVN549[] \nM02\n%")
         self.tool = b"%\nG10G90P1R0.000 \nG10G90P2R0.000 \n%"
-        self.pmc = dict(sc.get("pmc") or {})   # PMC の信号 {("G", 124): 7, ...}（読むだけ）
+        self.pmc = {("G", 8): 0x20, **(sc.get("pmc") or {})}   # G8.5=*SP は、ふだん 1（0 で送り停止）。 PMC の信号 {("G", 124): 7, ...}（読むだけ）
         self.pitch_data = [0] * int(sc.get("pitch_points", 1536))   # ピッチ誤差補正データ（番号0始まり）
         self.pitch_writes = []          # cnc_wrpitchr で受けた (始め, 値の並び)
         self.writes = []                # cnc_wrparam で受けた (番号, ラベル, 値の文字)

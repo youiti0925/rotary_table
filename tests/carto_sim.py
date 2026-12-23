@@ -26,6 +26,7 @@ class SimMachine:
         self.t0, self.steps, self.starts, self.calls = None, [], 0, []
         self.chunks, self.pending, self.resumes = [], [], 0      # M00 で区切った実行済みの塊（始めた時刻, 手順）・まだ実行していない塊・再開の数
         self.resume_mode = "ok"          # M00 からの起動: "ok"／"no"（受けない）／"burst"（続けて書いた時だけ）／"one_line"（受けて1行で止まる）
+        self.unsure_from = None
         self.started, self.refuse_from = [], None      # 起動した番号の順・何回目より後を受け付けないか
         self.press_after = None          # 人が M00 で止まってから何秒で起動ボタンを押すか
         self.stopped_at, self.blk_base, self.st_writes, self.from_middle, self.resets = None, 0, 0, 0, 0
@@ -160,7 +161,7 @@ class SimMachine:
                 if mode == "one_line":
                     self.blk_base += 1
                     self.clk.sleep(5.0)
-                    return {"address": "G7.2", "seen_on": True, "started": False, "blk_moved": True, "diag": {}}
+                    return {"address": "G7.2", "seen_on": True, "started": False, "blk_moved": True, "unsure": True, "diag": {}}
                 self._next_chunk()
                 return {"address": "G7.2", "seen_on": True, "started": True, "blk_moved": True, "diag": {}}
             if running or stopped:
@@ -169,6 +170,9 @@ class SimMachine:
                 self.from_middle += 1                          # 本物なら、止まったプログラムが途中から動く（あってはならない）
                 raise Refused("偽の機械: 止まったままの機械を起動した")
             self.started.append(self.selected)
+            if self.unsure_from is not None and len(self.started) > self.unsure_from:       # この回より後は、始まったか分からない返事
+                self.clk.sleep(5.0)
+                return {"address": "G7.2", "seen_on": False, "started": False, "unsure": True, "blk_moved": False, "diag": {}}
             if self.refuse_from is not None and len(self.started) > self.refuse_from:       # この回より後の普通の起動を受け付けない
                 self.st_writes += 1
                 self.started.pop()

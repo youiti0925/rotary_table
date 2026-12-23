@@ -124,7 +124,7 @@ from .sequence import (
     rotary_blocks,
     tilt_blocks,
 )
-from .experiment_ops import focas_cycle_start
+from .experiment_ops import focas_cycle_start, is_unsure
 from .settings import (
     PROFILE_LABELS,
     app_dir,
@@ -19167,6 +19167,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     ok, message = focas_cycle_start(settings) if focas else press_bot(settings)
                     self._bot_msg.emit(
                         f"{label} {i}/{total}: {'OK' if ok else 'NG'} {message}")
+                    if focas and not ok and is_unsure(message):       # 始まったか分からない: 次の起動は入れない（2度走らせない）
+                        break
                 if wait_after > 0:
                     time.sleep(wait_after)
 

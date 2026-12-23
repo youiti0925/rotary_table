@@ -42,7 +42,7 @@ shot(dlg, "01_打つプログラム_軸を選ぶ前")
 dlg.panel.set_axis("A")
 dlg.resize(1000, 600)
 shot(dlg, "02_打つプログラム_A軸_上")
-dlg.panel.grab().save(str(OUT / "03_打つプログラム_A軸_全部.png")); print("03 全部", dlg.panel.size())
+dlg.holder.grab().save(str(OUT / "03_打つプログラム_A軸_全部.png")); print("03 全部", dlg.holder.size())
 dlg.close()
 
 t = U.TrialDialog(make("A", False)); t.resize(760, 420); t.show()

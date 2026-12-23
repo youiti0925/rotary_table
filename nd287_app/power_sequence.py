@@ -30,7 +30,7 @@ def _wait_for(deps, want_up, limit, poll):
     return False
 
 
-def cnc_power_cycle(deps, times=None, one_button=False):
+def cnc_power_cycle(deps, times=None, one_button=False, on_by_person=False):
     """制御装置の電源を切って入れ直し、FOCASでつながるまで待つ。
     one_button=True: 切るも入れるも同じ1つのスイッチ（用途 cnc_power）を押す（押すたびに入/切が替わる機械。2026-12-22）。
     戻り: (成功か, ログの一覧)。電源を入れたあとの非常停止の解除・原点復帰は人（自動にしない）。"""
@@ -49,9 +49,13 @@ def cnc_power_cycle(deps, times=None, one_button=False):
         log.append("止まります: 電源が切れた形跡がありません（ボットの位置か押す力を見てください）")
         return False, log
     deps["sleep"](t["off_pause"])
-    ok, msg = deps["press"](on_role)
-    if not step(ok, msg):
-        return False, log
+    if on_by_person:
+        # 切るだけボットが付いている機械: 入れるボタンは押さない（切る用のボットを入れる用に押さない）。人が押すのを待つ
+        log.append("OK 電源を入れるのは人です（入れるボタンを押してください。ボットは押しません）")
+    else:
+        ok, msg = deps["press"](on_role)
+        if not step(ok, msg):
+            return False, log
     if not step(_wait_for(deps, True, t["up_wait"], t["poll"]), "FOCASでつながるのを待つ"):
         log.append("止まります: 電源を入れたのにつながりません（ボット・LAN・起動時間を見てください）")
         return False, log
@@ -107,12 +111,12 @@ def run_program_unattended(deps, number, mode_value=None, finish_wait=3600.0, po
     return False, log
 
 
-def restart_and_check(deps, times=None, one_button=False):
+def restart_and_check(deps, times=None, one_button=False, on_by_person=False):
     """セミ⇔フルの切替などの後の再起動: 電源OFF→待ち→ON→FOCASでつながるまで→状態とアラームを読んで確かめる。
     deps に cnc_power_cycle の関数に加えて read_state()（FOCAS接続して {"alarm": 文, "emergency": 文, "alarms": [文...]} を返す）。
     電源が入った直後は非常停止が出ているのがふつうなので、それは失敗にせず「人が解除する」と知らせる。
     戻り: (成功か, ログ, 人がすること(文の一覧))。アラームがあればログに出して成功にしない。"""
-    ok, log = cnc_power_cycle(deps, times, one_button=one_button)
+    ok, log = cnc_power_cycle(deps, times, one_button=one_button, on_by_person=on_by_person)
     todo = []
     if not ok:
         return False, log, todo

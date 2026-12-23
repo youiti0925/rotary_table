@@ -250,17 +250,23 @@ ROLES = (
 EXTRA_ROLES = tuple(r for r in ROLES if r[0] != "start")
 
 
-POWER_MODES = (("two", "ボット2個（切る用と入れる用）"), ("one", "ボット1個（入り切り兼用のスイッチ）"))
+POWER_MODES = (("two", "ボット2個（切る用と入れる用）"), ("off_only", "ボットは切るだけ（入れるのは人が押す）"), ("one", "ボット1個（入り切り兼用のスイッチ）"))
 
 
 def power_mode(settings: dict) -> str:
     """電源の入れ直しに使うボットの数。"one"=1つのスイッチを押すたびに入/切が替わる機械（cnc_power だけ使う）。既定は "two"。"""
-    return "one" if (settings or {}).get("power_bot_mode") == "one" else "two"
+    m = (settings or {}).get("power_bot_mode")
+    return m if m in ("one", "off_only") else "two"
 
 
 def power_roles(settings: dict) -> tuple:
     """電源の入れ直しで使う用途 (切る用途, 入れる用途)。"""
-    return ("cnc_power", "cnc_power") if power_mode(settings) == "one" else ("cnc_off", "cnc_on")
+    m = power_mode(settings)
+    if m == "one":
+        return ("cnc_power", "cnc_power")
+    if m == "off_only":
+        return ("cnc_off",)       # 入れる用のボットは使わない（人が押す）
+    return ("cnc_off", "cnc_on")
 
 
 def role_label(role: str) -> str:

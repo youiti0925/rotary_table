@@ -179,7 +179,7 @@ class TestMainWindowGate(unittest.TestCase):
         with mock.patch.object(AG.AxisGateDialog, "exec", return_value=QtWidgets.QDialog.Rejected):
             self.w.start()
         self.assertIsNone(self.w.seq)
-        self.assertIn("取込を始めませんでし", self.w.statusBar().currentMessage())
+        self.assertIn("取込を始めませんでし", self.w.statusBar().full_message())
 
 
 class _Poller:

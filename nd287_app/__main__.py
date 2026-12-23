@@ -83,6 +83,14 @@ def main():
     baud = args.baud or settings["baudrate"]
     parity = args.parity or settings["parity"]
 
+    # 古い写し（Packages\…\LocalCache の下）から開いたときは、機械につながず知らせて終わる（stale_copy.py）
+    from . import stale_copy
+    stale = stale_copy.check()
+    if stale:
+        from .gui import show_stale_copy
+        show_stale_copy(stale)
+        sys.exit(2)
+
     device = DummyDevice() if (args.dummy or practice) else ND287Device(port, baud, parity)
 
     from . import single_instance

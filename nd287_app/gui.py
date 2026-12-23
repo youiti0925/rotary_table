@@ -16636,6 +16636,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_machine.setToolTip("押すと「機械と直接つなぐ（FOCAS）」を開いて、自動でつなぎます")
         self.b_machine.clicked.connect(self.show_focas)
         self.statusBar().addPermanentWidget(self.b_machine)
+        from . import prog_slots_ui               # 枠を空けるために消して、まだ戻していないプログラムがあれば赤く出す
+        self.b_slots = prog_slots_ui.PendingBar(settings, self)
+        self.statusBar().addPermanentWidget(self.b_slots)
         self._focas_seen.connect(self._on_focas_seen)
         self._loop_read.connect(self._on_loop_read)
         self._loop_host = ""
@@ -23697,6 +23700,8 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
     shared_ui.attach(win, settings, shared_rep)
     win.fit_before_show()  # 低い画面では、最大にする前に最低の高さを画面に入る高さまで下げる
     win.showMaximized()  # 画面いっぱいで開く（グラフに十分な高さを確保）
+    from . import prog_slots_ui                        # 前に消して、まだ戻していないプログラムがあれば知らせる
+    QtCore.QTimer.singleShot(1500, lambda: prog_slots_ui.tell_at_start(win, settings))
     from . import single_instance                      # 2つ目を開こうとされたら、この窓を前に出す
     win._single_server = single_instance.listen(lambda: single_instance.bring_to_front(win), kind=single_instance.CURRENT_KIND)
     sys.exit(app.exec())

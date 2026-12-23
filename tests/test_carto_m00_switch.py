@@ -379,19 +379,6 @@ class TestSplit(Case):
                     with self.assertRaises(R.CartoError):
                         run()
 
-    def test_not_enough_program_slots_uses_one_program(self):
-        for left, want in ((2, [7920]), (3, [7920, 7921, 7922])):
-            day = self.day(mode="split")
-            orig = day.machine.call
-            day.machine.call = lambda cmd, args=None, orig=orig, left=left, **kw: (
-                {"remaining": left} if cmd == "prog_info" else orig(cmd, args, **kw))
-            new = lambda *a, **k: {7920: "new", 7921: "new", 7922: "new"}      # noqa: E731
-            with mock.patch("nd287_app.focas_ops.inspect_programs", new):
-                self.assertIsNone(self.go(day), day.said[-12:])
-            self.assertEqual(day.machine.started, want)
-            self.assertEqual(self.saved(day), self.ALL)
-            self.assertEqual(bool(self.said(day, "枠が足りないので")), left == 2)
-
     def test_a_reset_by_a_person_does_not_start_the_next_program(self):
         day = self.day(mode="split")
         m, orig, hit = day.machine, day.machine.call, []

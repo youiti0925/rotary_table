@@ -704,7 +704,7 @@ class FakeFwlib:
         if not m:
             return 5
         path = f"{folder}O{int(m.group(1))}"
-        if path in self.m.programs:
+        if path in self.m.programs or self.m.remaining <= 0:      # 枠が無ければ「データ不正」（18号機 2026-12-21）
             return 5
         self.m.add_program(path, b"%" + bytes(data), "")
         self.m.registered += 1

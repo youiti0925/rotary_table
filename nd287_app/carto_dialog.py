@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from . import sent_cleanup_ui, sent_programs
+from . import prog_slots, prog_slots_ui, sent_cleanup_ui, sent_programs
 from . import carto_reset
 from . import serial_suffix as SS
 from . import carto_app, carto_m00, carto_unit, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
@@ -594,6 +594,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.resume_at.connect(self.c_from.setCurrentIndex)
         self._conditions_restore()               # 前回の条件（範囲・刻み・箇所・回数・番号・軸など）を覚えておく。主画面の条件はこのあと上書きする
         self.ask_user.connect(self._on_ask)
+        self.ask_slots.connect(self._on_ask_slots)
+        self.slot_alert.connect(lambda text: prog_slots_ui.warn(self, text))
         self.alert.connect(self._on_alert)
         self.said.connect(self._log_stamped)
         self.said.connect(self._show_if_start)
@@ -732,7 +734,10 @@ class CartoRunDialog(QtWidgets.QDialog):
         line.setFrameShape(QtWidgets.QFrame.HLine)
         line.setStyleSheet("color:#cbd5e1;")
         box = QtWidgets.QVBoxLayout(self)
+        self.b_slots = prog_slots_ui.PendingBar(self.settings, self)
+        self.b_slots.busy = lambda: not self.b_start.isEnabled()      # 測っている間は出さない（終わったらアプリが戻す）
         box.addWidget(self.lbl_hands_off)
+        box.addWidget(self.b_slots)
         box.addLayout(top)
         box.addLayout(body, 1)
         box.addWidget(line)
@@ -1455,6 +1460,95 @@ class CartoRunDialog(QtWidgets.QDialog):
         msg = send_message(result, number)
         return bool(result.get("ok")), msg
 
+    def _make_room(self, client, holder, use, number, nums, freed):
+        """枠（登録できる本数）が足りなければ、消して後で戻すか・1本の形で測るか・やめるかを人に聞く。戻り (送ってよいか, 理由)。
+        「はい」が押されるまで何も消さない（2026-12-23 ゆうさん。中身は prog_slots.py）。"""
+        folder = self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER
+        eob = carto_nc.fanuc.DEFAULT_EOB
+        try:
+            need = prog_slots.shortage(client, holder["data"], eob, folder)
+        except Exception as e:                            # 読めなければ、今までどおり送る時の点検に任せる
+            self.said.emit(f"プログラムの空きを読めませんでした（送る時にもう一度確かめます）: {getattr(e, 'message', e)}")
+            return True, ""
+        if not need["short"]:
+            return True, ""
+        self.said.emit(f"機械に入れられるプログラムは、あと {need['left']} 本です。新しく {len(need['new'])} 本入れるので、{need['short']} 本分足りません")
+        found, cnc_id, main = {"items": [], "notes": []}, "", None
+        try:
+            cnc_id, main = client.call("identify").get("cnc_id"), focas_ops.main_program_number(client)
+            self.said.emit("機械のプログラムを全部読んで、控えを取っています（消してよい物を調べます）")
+            root = focas_backup.resolve_root({"focas_backup_dir": self.settings.get("focas_backup_dir", "")})
+            res = focas_backup.take_backup(client, root, self.settings, purpose="枠を空ける前", host=self.settings.get("focas_host"), dumps=())
+            found = prog_slots.candidates(res.folder, res.info, folder, keep=nums, main=main)
+        except Exception as e:
+            found["notes"].append(f"控えか、消してよい物の確かめができませんでした: {getattr(e, 'message', e)}")
+        can_one = False
+        if holder["mode"] == "split" and holder["forms"]:
+            try:
+                can_one = not prog_slots.shortage(client, holder["forms"]["dwell"][0], eob, folder)["short"]
+            except Exception:
+                pass
+        kind, items = self._ask_slots(need, found, can_one)
+        if kind == "one":
+            use("dwell")
+            self.said.emit("消さずに、1本のプログラム（決めた秒数待つ形）で測ります")
+            return True, ""
+        if kind != "free":
+            return False, "プログラムを入れる場所が足りないので、やめました（何も消していません）"
+        freed.append(1)                                   # 途中で止まっても戻す
+        try:
+            prog_slots.free(client, self.settings, items, cnc_id=cnc_id, folder=folder, temp=need["new"], approved=True,
+                            host=self.settings.get("focas_host"), port=int(self.settings.get("focas_port", 8193) or 8193),
+                            unit=self._machine_unit, say=self.said.emit)
+        except Exception as e:
+            return False, f"プログラムを消す所で止めました: {getattr(e, 'message', e)}"
+        return True, ""
+
+    def _ask_slots(self, need, found, can_one):
+        answer, ready = [("stop", [])], threading.Event()
+        self.ask_slots.emit((need, found, can_one), (answer, ready))
+        ready.wait()
+        return answer[0]
+
+    def _on_ask_slots(self, what, box):
+        answer, ready = box
+        try:
+            unit = f"{self._machine_unit}号機" if getattr(self, "_machine_unit", "") else ""
+            dlg = prog_slots_ui.SlotChoice(self, what[0], what[1], can_one=what[2], unit=unit)
+            dlg.exec()
+            answer[0] = dlg.choice
+        finally:
+            ready.set()
+
+    def _restore_before(self, client, cnc_id):
+        """測り始める前: この機械に、前に消してまだ戻していない物があれば、先に戻すか聞く。"""
+        rec = prog_slots.load(self.settings, cnc_id) if cnc_id else None
+        if rec and rec["items"]:
+            what = prog_slots.names(rec["items"])
+            self.said.emit(f"★前に消した {what} を、まだこの機械に戻していません")
+            if self._confirm(f"前に測るために消した {what} を、まだこの機械に戻していません。\n測る前に戻しますか？（「いいえ」なら、戻さずに測ります。一覧は残ります）"):
+                prog_slots.restore(client, self.settings, cnc_id, say=self.said.emit, wait=0)
+
+    def _restore_slots(self, client):
+        """測り終わり・失敗・中止のあと: 測定用のプログラムを消して、消した物を戻す。切れていたら1回だけつなぎ直す。"""
+        again = None
+        try:
+            try:
+                cnc_id = client.call("identify").get("cnc_id")
+            except Exception:
+                self.said.emit("機械とのつながりが切れているので、つなぎ直して、消したプログラムを戻します")
+                client = again = self._connect()
+                cnc_id = client.call("identify").get("cnc_id")
+            res = prog_slots.restore(client, self.settings, cnc_id, say=self.said.emit)
+            if not res["ok"]:
+                self.slot_alert.emit("消したプログラムを、まだ全部は戻していません。\n" + "\n".join(res["lines"][-3:]))
+        except Exception as e:
+            self.said.emit(f"★消したプログラムを、まだ戻していません: {getattr(e, 'message', e)}")
+            self.slot_alert.emit("消したプログラムを、まだ機械に戻していません。\n機械とつながったら、下の「消したプログラムを、まだ機械に戻していません ▶ 戻す」を押してください。")
+        finally:
+            if again is not None:
+                again.close()
+
     def reset_now(self):
         """リセットボタン。測定の最中でも押せる（別につないで機械をリセットする。止めるだけで、0°へは戻さない）。"""
         def run():
@@ -1702,29 +1796,17 @@ class CartoRunDialog(QtWidgets.QDialog):
             client = self._connect()              # 読むだけ
             saved = []
             moved = []                            # 機械が動き出したか（動いていなければ、止まってもリセットも 0° 戻しもしない）
+            freed = []                            # 枠を空けるために消した番号。終わったら（失敗・中止でも）必ず戻す
             events = []                           # 測っている間に CARTO が出した表示（光線遮断・Data loss・失敗）。出た段とその点
             send0 = lambda data: self._send_data(client, data, {number}, number)
 
-            def slots_short():
-                """C で新しく要る本数が、機械の残り本数より多いか。戻り (足りない, 新しく要る本数, 残り)。読めなければ足りる扱い（送る時にもう一度点検する）。"""
-                folder = self.settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER
-                try:
-                    states = focas_ops.inspect_programs(client, holder["data"], carto_nc.fanuc.DEFAULT_EOB, folder=folder)
-                    new = sum(1 for v in states.values() if v == "new")
-                    left = int((client.call("prog_info") or {}).get("remaining"))
-                except Exception:
-                    return False, 0, None
-                return new > left, new, left
-
             def send_measure():                       # C は段の数だけ続き番号を使う
                 nums = {number + i for i in range(1 + len(holder["stops"]))} if holder["mode"] == "split" else {number}
-                if holder["mode"] == "split":
-                    short, new, left = slots_short()
-                    if short:
-                        use("dwell")
-                        nums = {number}
-                        self.said.emit(f"★機械のプログラムの枠が足りないので（新しく要るのは {new} 本・残り {left} 本）、"
-                                       "段ごとに分けず、1本のプログラム（待ち時間あり）で測ります")
+                if holder["data"] is not None:
+                    go, why = self._make_room(client, holder, use, number, nums, freed)
+                    if not go:
+                        return False, why
+                    nums = {number + i for i in range(1 + len(holder["stops"]))} if holder["mode"] == "split" else {number}
                 return self._send_data(client, holder["data"], nums, number)
 
             try:
@@ -1732,6 +1814,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             except Exception:
                 cnc_id = ""
             self._m00_cnc = cnc_id
+            self._restore_before(client, cnc_id)
             mode0, why0 = carto_m00.effective_mode(wanted, self.settings, cnc_id, launch_on=launch_on)
             if why0:
                 self.said.emit(why0)
@@ -1895,6 +1978,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                                + ("（リセット・0° 戻し・光合わせ・測り直しまでアプリがします）" if second else ""))
                 raise
             finally:
+                if freed:
+                    self._restore_slots(client)
                 client.close()
                 if events:
                     try:
@@ -2093,6 +2178,8 @@ class CartoRunDialog(QtWidgets.QDialog):
     # --- 裏の糸から人に聞く ------------------------------------------------------
     pick_titles = QtCore.Signal(list, object)
     ask_user = QtCore.Signal(str, object)
+    ask_slots = QtCore.Signal(object, object)
+    slot_alert = QtCore.Signal(str)
     alert = QtCore.Signal(str)
 
     def _on_alert(self, text):

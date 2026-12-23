@@ -1717,7 +1717,7 @@ def run_program_send(client, nc, eob, *, approved, overwrite=False, folder=DEFAU
 
 
 APP_MARK = "ND287"
-_APP_WORDS = re.compile(r"^(ND287|MEASURE|CARTO MEASURE|CARTO REPEAT|CENTER HEIGHT)\b|BUNKATSU|SAIGEN")
+_APP_WORDS = re.compile(r"^(ND287|MEASURE|CARTO MEASURE|CARTO REPEAT|CARTO RETURN ZERO|CENTER HEIGHT)\b|BUNKATSU|SAIGEN")
 
 
 def head_comment(data):

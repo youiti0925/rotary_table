@@ -111,11 +111,11 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
 
     subs, order = {}, []                 # 番号 → Prog / 作った順
 
-    def sub(key_number, name, lines):
+    def sub(key_number, name, lines, ja="サブ（呼ばれる側）"):
         n = key_number + shift
         if n >= PROTECTED or n < 1:
             raise ValueError(f"プログラム番号が O{n} になります。O{PROTECTED - 1} 以下になる番号にしてください")
-        subs[n] = Prog(n, name, lines, "sub")
+        subs[n] = Prog(n, name, lines, "sub", ja)
         return n
 
     def call(n, count=1):
@@ -130,7 +130,8 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
             a, b = _APPROACH_POOL[len(approach)]
             nm = "APPROACH" if not approach else f"APPROACH {len(approach) + 1}"
             body = lambda s: [mv(-s * over), dw(carto_nc.OVERRUN_DWELL), mv(s * over), dw(dwell_s), "M99"]   # noqa: E731
-            approach[over] = (sub(a, nm + " +", body(+1)), sub(b, nm + " -", body(-1)))
+            approach[over] = (sub(a, nm + " +", body(+1), "サブ: 手前から入って1点測る（行き過ぎて戻る）"),
+                              sub(b, nm + " -", body(-1), "サブ: 奥から入って1点測る（行き過ぎて戻る）"))
         return approach[over]
 
     def pair_lines(over):                 # 行って戻る1回分（見本は呼び出しにせず、中に並べる）
@@ -144,7 +145,7 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
             if len(steps) >= len(_STEP_POOL):
                 raise ValueError("刻みの種類が多すぎます")
             sec = big_dwell_s if abs(v) >= big_deg else dwell_s
-            steps[key] = sub(_STEP_POOL[len(steps)], f"STEP {v:+g}", [mv(v), dw(sec), "M99"])
+            steps[key] = sub(_STEP_POOL[len(steps)], f"STEP {v:+g}", [mv(v), dw(sec), "M99"], f"サブ: {v:+g}°動いて {sec:g} 秒止まる")
         return steps[key]
 
     shots = 0
@@ -159,7 +160,7 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
             deltas = [(c.positions[t] - c.positions[t - 1]) if c.positions else c.interval for t in range(1, T)]
             if R > 1:
                 if pair_n is None:
-                    pair_n = (c.overrun, sub(_PAIR, "PAIR", pair_lines(c.overrun)))
+                    pair_n = (c.overrun, sub(_PAIR, "PAIR", pair_lines(c.overrun), "サブ: 行って戻る1回分"))
                 elif pair_n[0] != c.overrun:
                     raise ValueError("再現性の行き過ぎ量が段ごとに違います")
             tail = [call(pair_n[1], R - 1)] if R > 1 else []
@@ -171,7 +172,8 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
                 else:
                     groups.append([d, 1])
             for d, n in groups:
-                p = sub(next(pend_n), f"STEP{abs(d):g}" + (f" + {R - 1} PAIR" if R > 1 else ""), [call(step_sub(d)), call(am)] + tail + ["M99"])
+                p = sub(next(pend_n), f"STEP{abs(d):g}" + (f" + {R - 1} PAIR" if R > 1 else ""), [call(step_sub(d)), call(am)] + tail + ["M99"],
+                         f"サブ: {d:+g}°動いて、行って戻る" + (f"を {R} 回" if R > 1 else ""))
                 body.append(call(p, n))
             if c.last and i == len(sections) - 1:
                 body.append(mv(-c.last))                   # 再現性は最後の位置で終わる。0° へ戻して終える（carto_nc.build と同じ）
@@ -184,7 +186,7 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
             if T > 1:
                 one.append(call(step_sub(-c.interval), T - 1))
             if R > 1:
-                rn = sub(next(run_n), "ONE RUN", one + ["M99"])
+                rn = sub(next(run_n), "ONE RUN", one + ["M99"], "サブ: 行って帰る1回分")
                 body = [call(rn, R)]
             else:
                 body = one
@@ -221,8 +223,6 @@ def build(sections, *, number=BASE, axis="A", reverse=False, switch_dwell=carto_
         if p.number >= PROTECTED:
             raise ValueError(f"プログラム番号が O{p.number} になります。O{PROTECTED - 1} 以下になる番号にしてください")
     ordered = tests + [subs[n] for n in sorted(subs)] + [main] + stages
-    for p in subs.values():
-        p.ja = "サブ（呼ばれる側）"
     return SubSet(ordered, shots, int(number), [p.number for p in stages], axis, reverse, len(sections))
 
 
@@ -274,3 +274,19 @@ def flat_events(lines, axis="A"):
         if m:
             events.append(("dwell", float(m.group(1))))
     return events
+
+
+def html_line(line):
+    """1行を画面用の HTML に。測り方で変わる数字（角度・回数・秒・送り）を青い太字にする（番号 O…・M98 P… は黒のまま）。"""
+    import html as _h
+
+    def blue(m):
+        return m.group(1) + '<b style="color:#1F5FBF">' + m.group(2) + "</b>"
+    pat = re.compile(r"(G0[01][A-Z]|G04X|M98P\d+L|F)(-?[0-9.]+)")
+    out, last = [], 0
+    for m in pat.finditer(line):
+        out.append(_h.escape(line[last:m.start()]))
+        out.append(_h.escape(m.group(1)) + '<b style="color:#1F5FBF">' + _h.escape(m.group(2)) + "</b>")
+        last = m.end()
+    out.append(_h.escape(line[last:]))
+    return "".join(out)

@@ -59,6 +59,8 @@ class TestOffline(unittest.TestCase):
         d.said.connect(d.said_log.append)
         d._run = lambda work, hands_off=False: work()
         d._confirm = lambda text: True
+        d._offline_trial = lambda: True                              # 試しの窓は別の試験で通す（ここでは窓を出さない）
+        d._offline_failed = lambda *a: None                          # 失敗の窓も同じ
         d._connect = mock.Mock(side_effect=AssertionError("機械につながない通しで機械へつないだ"))
         d._capture = lambda settle: cap
         d._export_work = lambda: None
@@ -87,7 +89,8 @@ class TestOffline(unittest.TestCase):
         d = self.make(OfflineCarto(clk), clk)
         self.assertFalse(d.x_launch.isChecked())
         self.assertFalse(d.x_launch.isEnabled())
-        self.assertFalse(d.b_send.isEnabled())
+        self.assertTrue(d.b_send.isEnabled())                       # つながない時は「見る・印刷…」になる
+        self.assertEqual(d.b_send.text(), "見る・印刷…")
         self.assertEqual(d._switch_mode(), "dwell")
         self.assertTrue(d.settings["carto_offline"])
 

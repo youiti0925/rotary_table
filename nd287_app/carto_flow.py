@@ -185,6 +185,8 @@ class NoMachineWatch:
     stop_at = None
     split = False
     first_tolerance = 0.3
+    ask_each = False              # True: 段ごとに「起動ボタンを押してください」を出す（段だけの本体で1つずつ測り直す時）
+    start_note = None             # 段の番号 -> 合図に添える文（例「（プログラムは O7922 のウォームだけ）」）
 
     def __init__(self, capture, clock=time.monotonic, sleep=time.sleep, say=None):
         self.capture, self.clock, self.sleep, self.say = capture, clock, sleep, say
@@ -414,7 +416,9 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
         if i == 0 and started:
             say("機械は先に起動してあります。CARTO の測定の合図を待っています")
         else:
-            say("機械の起動ボタンを押してください" if i == 0 else f"{title}: 測っています")
+            ask = i == 0 or getattr(watch, "ask_each", False)         # つながない測り直しは、段ごとに人が起動する
+            note = getattr(watch, "start_note", None)
+            say(("機械の起動ボタンを押してください" + (note(i) if note else "")) if ask else f"{title}: 測っています")
 
     def on_points():
         if empty and _table(capture) == empty:

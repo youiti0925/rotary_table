@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtWidgets
 from . import prog_slots, prog_slots_ui, sent_cleanup_ui, sent_programs, swap_go
 from . import carto_reset
 from . import serial_suffix as SS
-from . import carto_app, carto_m00, carto_unit, carto_export, carto_flow, carto_nc, carto_read, carto_run, focas_backup, focas_client, focas_ops
+from . import carto_app, carto_m00, carto_unit, carto_export, carto_flow, carto_nc, carto_nc_subs, carto_offline_ui, carto_read, carto_run, fanuc, focas_backup, focas_client, focas_ops
 from . import window_parts as WP
 from .window_parts import (Chip, FoldBox, NowBand, StageList, danger_button, fit_size, fix_width, heading, menu_button,
                            pair, primary_button)
@@ -587,7 +587,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_check = QtWidgets.QPushButton("このPCのCARTOを確かめる")
         self.b_check.setToolTip("このPCのCARTOの画面を、アプリが操作できるか確かめます")
         self.b_start.setToolTip("これ1つで全部します: プログラムを送る→つなぐ→（機械が0°でなければ止まって知らせます）→0°でリファレンス→起動→XR20を光に合わせる→ホイール→ウォーム→再現→保存→書き出して取り込む")
-        self.b_send.setToolTip("プログラムだけを個別に送りたいとき用です（「通し測定を始める」でも自動で送ります）")
+        self._send_tip = "プログラムだけを個別に送りたいとき用です（「通し測定を始める」でも自動で送ります）"
+        self.b_send.setToolTip(self._send_tip)
         self.b_export.setToolTip("取り込みだけを個別にやりたいとき用です（通し測定の最後でも自動でします）")
         self.b_check.clicked.connect(self.check_pc)
         self.log = QtWidgets.QPlainTextEdit()
@@ -620,6 +621,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.alert.connect(self._on_alert)
         self.said.connect(self._log_stamped)
         self.said.connect(self._show_if_start)
+        self.said.connect(self._offline_sign)
         self.said.connect(self._say_boundary)
         self.stage.connect(self._on_stage)
         self.failed.connect(self._on_failed)
@@ -829,6 +831,103 @@ class CartoRunDialog(QtWidgets.QDialog):
         """機械につながない通し（回転だけ）。"""
         return self.x_offline.isChecked() and not self._tilt()
 
+    # --- 機械につながない通しの画面（carto_offline_ui。通常画面もはじめてモードも同じ物） ---
+    def _subs_make(self, axis, reverse):
+        """人が打つサブありプログラム（回す軸と向きは、画面の札で選んだ物）。作れなければ ValueError。"""
+        comment = fanuc.sanitize_comment(self.e_model.text()) or "CARTO"
+        return carto_nc_subs.build(self.sections(), number=int(self.s_number.value()), axis=axis, reverse=reverse,
+                                   switch_dwell=self.s_switch.value(), comment=comment, **self._dwell_args())
+
+    def _axis_letter(self):
+        t = self.e_axis.text().strip().upper()
+        return t[:1] if len(t) == 1 and t.isalpha() else ""
+
+    def _show_programs(self, *_):
+        """窓の「見る・印刷…」: 機械に打つプログラムを札で出す。選んだ軸は窓の「回す軸」へ戻す。"""
+        self.pull_main()
+        dlg = carto_offline_ui.CartoProgramDialog(self._subs_make, axis=self._axis_letter(),
+                                                  reverse=bool(self.settings.get("carto_offline_reverse")), parent=self)
+        self._program_dialog = dlg
+        dlg.exec()
+        axis = dlg.panel.axis()
+        if axis and axis != self._axis_letter():
+            self.e_axis.setText(axis)
+        self.settings["carto_offline_reverse"] = dlg.panel.reverse()
+
+    def _offline_trial(self):
+        """全速の前の試し（向き → 1点だけ）。通れば True。書き写した角度は self._offline_angle。やめたら False。"""
+        axis = self._axis_letter()
+        if not axis:
+            self.said.emit("始めません: 回す軸（A・B・C など1文字）を入れてください。「見る・印刷…」でも選べます")
+            return False
+        try:
+            progset = self._subs_make(axis, bool(self.settings.get("carto_offline_reverse")))
+        except ValueError as e:
+            self.said.emit("始めません: " + str(e))
+            return False
+        dlg = carto_offline_ui.TrialDialog(progset, show_programs=self._show_programs, parent=self)
+        self._trial_dialog = dlg
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            self.said.emit("試しの途中でやめました。測っていません")
+            return False
+        self._offline_angle = dlg.angle()
+        self._offline_fails = {}
+        self.said.emit(f"試しが通りました（始める角度 {self._offline_angle:g}°）")
+        return True
+
+    def _offline_notes_for(self, first, count):
+        """つながない通しで、段ごとに合図へ添える文と、段ごとに起動するか。first=最初に測る段の番号（0=ホイール）。"""
+        progset = self._subs_make(self._axis_letter() or "A", bool(self.settings.get("carto_offline_reverse")))
+        names = carto_nc_subs.STAGE_JA
+        if first == 0 and count == len(self.kinds()):
+            return [f"（プログラムは O{progset.main}＝通しの本体）"] + [""] * (count - 1), False
+        notes = []
+        for i in range(count):
+            k = first + i
+            n = progset.stage_numbers[k] if k < len(progset.stage_numbers) else progset.main
+            notes.append(f"（プログラムは O{n}＝{names[k] if k < 3 else str(k + 1) + '段目'}だけ）")
+        return notes, True
+
+    def _offline_sign(self, text):
+        """「機械の起動ボタンを押してください」が出た時（つながない通し）: 緑の帯・音・押す前に見る事。"""
+        if not self.x_offline.isChecked() or not text.startswith("機械の起動ボタンを押してください"):
+            return
+        self.now_band.show_text("CARTO の準備ができました。" + text, "done")
+        QtWidgets.QApplication.beep()
+        for line in ("押す前に見る事: 1. 機械の画面のプログラムが、いま言った番号か（試し用のままだと、試しがもう一度動きます）",
+                     "　2. テーブルのまわりに人と物が無いか（テーブルは1周より多く回ります）",
+                     "　3. XR20 とレーザーのケーブルが、回っても巻き付かないか",
+                     "　4. 早送りのオーバーライド（早送りの速さのつまみ）が 25% か。100% にするのは、オイルが入っているのを確かめた時だけです"):
+            self._log_stamped(line)
+        self._push_mini()
+
+    def _offline_failed(self, key, kind, event):
+        """つながない通しが途中で失敗した時の窓（機械は動き続けるので、人が止めて戻し、失敗した段だけ測り直す）。"""
+        names = ("wheel", "worm", "repeat")
+        idx = names.index(key) if key in names else self.c_from.currentIndex()
+        ja = carto_nc_subs.STAGE_JA
+        saved = [ja[names.index(k)] for k in names if self.stages.rows[k]["visible"] and self.stages.state_of(k) == "done"]
+        try:
+            number = self._subs_make(self._axis_letter() or "A", bool(self.settings.get("carto_offline_reverse"))).stage_numbers[idx]
+        except (ValueError, IndexError):
+            number = int(self.s_number.value()) + 1 + idx
+        fails = self.__dict__.setdefault("_offline_fails", {})
+        fails[idx] = fails.get(idx, 0) + 1
+        point = f"{event['point']}点目付近" if event and event.get("point") else ""
+        detail = self.KIND_SHORT.get(kind, "") + (f"・{point}" if point else "")
+        dlg = carto_offline_ui.FailureDialog(failed_ja=ja[idx], detail=detail, angle=getattr(self, "_offline_angle", None), saved_ja=saved,
+                                             retry_ja=ja[idx], retry_number=number, retry_kind=kind, repeated=fails[idx] >= 2, parent=self)
+        self._failure_dialog = dlg
+        dlg.exec()
+        if dlg.result_code == "retry":
+            self.c_from.setCurrentIndex(idx)
+            self.start(retry="step")
+        elif saved:
+            self._export_limit = len(saved)
+            self.export()
+        else:
+            self.said.emit("保存した段がないので、取り込むものはありません")
+
     def _offline_changed(self, *_):
         on = self.x_offline.isChecked()
         self.settings["carto_offline"] = on
@@ -837,7 +936,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.c_switch_mode.setCurrentIndex(1)           # 「決めた秒数待つ」（機械のプログラムが自分で待つ）
         self.x_launch.setEnabled(not on)
         self.c_switch_mode.setEnabled(not on)
-        self.b_send.setEnabled(not on)
+        self.b_send.setText("見る・印刷…" if on else "送る…")
+        self.b_send.setToolTip("機械に人が打つプログラムを画面に出します（印刷もできます）" if on else self._send_tip)
         self.b_m00_test.setEnabled(not on)
         self._sync_stage_rows()
         self._refresh_header()
@@ -868,8 +968,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         keys = [names[i] for i, _ in self.kinds()] + ["import"]
         if self._tilt():
             keys = ["send", "ref", "align"] + keys
-        elif not self.x_launch.isChecked() and not self.x_offline.isChecked():                      # 起動のチェックが無い回転は、アプリが自動では送らない。「送る…」を見せる（2026-12-22 送れずに困った）
+        elif not self.x_launch.isChecked() or self.x_offline.isChecked():                      # 起動のチェックが無い回転は、アプリが自動では送らない。「送る…」を見せる（2026-12-22 送れずに困った）。つながない時は「見る・印刷…」
             keys = ["send"] + keys
+        self.stages.rows["send"]["title"].setText("機械に打つプログラムを見る（人が打つ）" if self.x_offline.isChecked() else dict(self.STAGES)["send"])
         self.stages.show_only(keys)
 
     IMPORT_SECONDS = 60.0                              # 書き出して取り込む時間の目安
@@ -969,6 +1070,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.fail_row.show()
         self._leave_mini()                                              # 止まったら元の大きさへ戻し、次に押す物を見せる
         self._push_mini()
+        if self.x_offline.isChecked() and kind != "stopped":            # つながない時: 機械は止められないので、止め方と測り直しの窓を出す
+            QtCore.QTimer.singleShot(0, lambda: self._offline_failed(key, kind, event))
 
     def _stage_reset(self, retry, first):
         """始める時の段の初期化。最初から＝全部まだ／途中から＝済んだ段は済のまま。"""
@@ -1422,6 +1525,8 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def send(self):
         self.pull_main()
+        if self.x_offline.isChecked():
+            return self._show_programs()                     # つながない時は送らない。人が打つプログラムを画面に出す
         if not self._conditions_ok():
             return
         data, shots = self.program()
@@ -1692,6 +1797,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         """機械につながない通し: 機械は読まず、CARTO の「テストを完了しました」で段の終わりを決める。"""
         watch = carto_flow.NoMachineWatch(capture, say=say)
         watch.axis = self.e_axis.text().strip().upper()[:1]
+        notes = list(getattr(self, "_offline_notes", []) or [])
+        watch.ask_each = bool(getattr(self, "_offline_each", False))
+        watch.start_note = lambda i: notes[i] if i < len(notes) else ""
         return watch
 
     def _watch(self, client, say):
@@ -1821,11 +1929,19 @@ class CartoRunDialog(QtWidgets.QDialog):
             return
         if offline:
             launch_on = False
-            if not self._confirm("機械につながない通しです。\n"
-                                 "・機械のプログラム（O%d など）は、人が機械に打ち込んであること\n"
-                                 "・アプリが「CARTO の準備ができました。機械の起動ボタンを押してください」と出したら、人が起動すること\n"
-                                 "・ホイール→ウォーム→再現のあいだは、機械がドゥエルで待つこと（その間にアプリが次の条件を CARTO に入れます）\n"
-                                 "XR20・レーザーは 0° で合わせ終わっていますか？" % number):
+            if retry in (None, "all") and not self._offline_trial():          # 全速の前に必ず試す（向き → 1点だけ）。測り直し（失敗のあと）は、すでに通っている
+                return
+            try:
+                self._offline_notes, self._offline_each = self._offline_notes_for(first, len(sections))
+            except ValueError as e:
+                self.said.emit("始めません: " + str(e))
+                return
+            if retry != "step" and not self._confirm(
+                    "機械につながない通しです。\n"
+                    "・機械のプログラム（%s）は、人が機械に打ち込んであること（「見る・印刷…」で出せます）\n"
+                    "・アプリが「CARTO の準備ができました。機械の起動ボタンを押してください」と出したら、人が起動すること。測定の起動は1回です\n"
+                    "・ホイール→ウォーム→再現のあいだは、機械がドゥエルで待つこと（その間にアプリが次の条件を CARTO に入れます）\n"
+                    "XR20・レーザーは 0° で合わせ終わっていますか？" % (self._offline_notes[0].strip("（）").replace("プログラムは ", "") if self._offline_notes else f"O{number}")):
                 return
         paused = False
         second = self._tilt()      # 傾斜は1本のプログラム。アプリが 0° でリファレンス → 起動 → ジョグで合わせる → CARTO の準備、の順に進める
@@ -1916,6 +2032,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                 self.said.emit(text)
                 if text.endswith(": 保存しました"):
                     saved.append(text)
+                    if offline and not getattr(self, "_offline_each", False) and len(saved) < len(sections):
+                        self.said.emit(f"機械は {self.s_switch.value():g} 秒止まります（故障ではありません）。その間に、アプリが CARTO を次の条件に替えています")
 
             def attempt(retry, sections, titles):
                 if not retry:                                     # 前のプログラムが M00 や送り停止で残っていると、途中から動く
@@ -2078,7 +2196,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         carto_app.open_explore(say=self.said.emit)
         explore = carto_export.Explore()
         files = []
-        for c, title in zip(self.sections(), self.titles()):
+        limit, self._export_limit = getattr(self, "_export_limit", None), None          # 失敗してやめた時は、保存した段だけ取り込む
+        for c, title in list(zip(self.sections(), self.titles()))[:limit]:
             if c.read:                                   # 画面を読んで測った段は CARTO には無い。アプリが残したファイルを使う
                 path = self._read_path(title)
                 if path.is_file():

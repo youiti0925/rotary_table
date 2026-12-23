@@ -319,6 +319,24 @@ class TestRepeatGraphLikeOldSoftware(unittest.TestCase):
         self.assertIsNone(G.rep_curve_style("cw")["symbolBrush"])  # ○（中は空）
         self.assertEqual(G.rep_curve_style("ccw")["symbol"], "x")
 
+    def test_lm_min_max_are_the_same_numbers_as_the_rs_file(self):
+        """位置ごとの LM と MIN・MAX は .RS（今までのソフトの表）と同じ計算。"""
+        import random
+        from nd287_app.analysis import repeatability_summary
+        from nd287_app import rs_format
+        rnd = random.Random(3)
+        pts = [0.0, 90.0, 180.0, 270.0]
+        data = {(d, i): [(a + rnd.uniform(-5, 5) / 3600.0) % 360.0 for _ in range(7)]
+                for i, a in enumerate(pts) for d in ("cw", "ccw")}
+        rsum = repeatability_summary(pts, data)
+        lines = rs_format.format_rs(rs_format.data_to_rs_doc(pts, data, model="X")).split("\r\n")
+        total, bl_min, bl_max = lines[3].split(",")
+        self.assertEqual(rs_format._f1(rsum["overall"]), total)
+        self.assertEqual(rs_format._f1(rsum["bl_min"]), bl_min)
+        self.assertEqual(rs_format._f1(rsum["bl_max"]), bl_max)
+        for i, b in enumerate(rsum["blocks"]):
+            self.assertEqual(rs_format._f1(b["lm"]), lines[4 + i].split(",")[3])
+
     def test_axis_shows_count_and_block_angles(self):
         import pyqtgraph as pg
         import nd287_app.gui as G
@@ -339,9 +357,13 @@ class TestRepeatGraphLikeOldSoftware(unittest.TestCase):
         app.processEvents()
         G.rep_axis(plot, pts, data)
         labs = [lab for _x, lab in plot.getAxis("bottom")._tickLevels[0]]
-        for first in ("1", "8", "15", "22"):
-            self.assertIn(first, labs)                             # 狭くても区切りの先頭の番号は出る
         self.assertLess(len(labs), 28)
+        self.assertEqual(labs[-1], "28")                           # 狭くても最後の回の番号は出る
+        nums = [int(x) for x in labs]
+        self.assertEqual(len({b - a for a, b in zip(nums, nums[1:])}), 1)      # 番号は同じ間隔でそろう
+        lo, hi = plot.getViewBox().viewRange()[0]
+        self.assertLessEqual(lo, 0.01)
+        self.assertGreaterEqual(hi, 28.99)                         # 両端の点が枠にかからない
         G.rep_axis_off(plot)
         self.assertEqual(plot.getAxis("bottom").labelText, "指令角度")
         self.assertEqual(plot._rep_lines, [])

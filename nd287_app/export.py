@@ -183,6 +183,8 @@ def repeat_result_rows(rsum, digits=2):
         for dirn, label in (("cw", "CW"), ("ccw", "CCW")):
             if b[dirn] is not None:
                 rows.append((f"ブロック{i + 1} ({b['angle']:g}°) {label}範囲", f'{b[dirn]:.{digits}f}"'))
+        if b.get("lm") is not None:
+            rows.append((f"ブロック{i + 1} ({b['angle']:g}°) LM", f'{b["lm"]:+.{digits}f}"'))
     for key, label in (
         ("cw", "再現性 CW（全ブロック最大）"),
         ("ccw", "再現性 CCW（全ブロック最大）"),
@@ -190,6 +192,10 @@ def repeat_result_rows(rsum, digits=2):
     ):
         if rsum.get(key) is not None:
             rows.append((label, f'{rsum[key]:.{digits}f}"'))
+    # 今までのソフトの MIN・MAX（1回ごとの CCW − CW の一番小さい値・大きい値）
+    for key, label in (("bl_min", "再現 バックラッシ MIN"), ("bl_max", "再現 バックラッシ MAX")):
+        if rsum.get(key) is not None:
+            rows.append((label, f'{rsum[key]:+.{digits}f}"'))
     return rows
 
 

@@ -322,11 +322,10 @@ def rep_axis(plot, rep_points, rep_data):
     fm = QtGui.QFontMetrics(bottom.style.get("tickFont") or plot.font())
     room = max(1, plot.getViewBox().width())
     step = 1
-    while step < n and (n / step) * (fm.horizontalAdvance(str(n)) + 8) > room:
+    while step < n and ((n + 1) / step) * (fm.horizontalAdvance(str(n)) + 5) > room:
         step += 1
-    # 番号は区切りの先頭（1・8・15…）から step おきに出す（次の区切りの先頭とくっつく番号は出さない）
-    major = [(x, str(x)) for x in range(1, n + 1)
-             if ((x - 1) % per) % step == 0 and ((x - 1) % per == 0 or per - (x - 1) % per >= step)]
+    # 番号は最後の回（例 28）から step おきにそろえて出す（区切りは上の角度と点線で分かる）
+    major = [(x, str(x)) for x in range(1, n + 1) if (n - x) % step == 0]
     bottom.setTicks([major, [(x, "") for x in range(1, n + 1)]])
     top = plot.getAxis("top")
     plot.showAxis("top", True)
@@ -337,7 +336,7 @@ def rep_axis(plot, rep_points, rep_data):
                              pen=pg.mkPen("#64748b", width=1, style=QtCore.Qt.DashLine))
         plot.addItem(ln, ignoreBounds=True)
         plot._rep_lines.append(ln)
-    plot.setXRange(0.5, n + 0.5, padding=0)
+    plot.setXRange(0.0, n + 1.0, padding=0)             # 両端の点が枠にかからないよう、1回ぶん空ける
 
 
 def rep_axis_off(plot):
@@ -470,7 +469,7 @@ SINGLE_ADJ_HEADERS = ["系列", "単一誤差", "隣接誤差"]
 # 統一規格[秒]（全型式共通）。単一誤差≦5、隣接誤差≦10。
 SINGLE_SPEC = 5.0
 ADJACENT_SPEC = 10.0
-REPEAT_HEADERS = ["ブロック", "角度", "CW範囲", "CCW範囲"]
+REPEAT_HEADERS = ["No", "角度", "CW範囲", "CCW範囲", "LM"]      # LM = CCW の平均 − CW の平均（今までのソフトの表と同じ。2026-12-23）
 
 
 class SettingsDialog(QtWidgets.QDialog):
@@ -20905,6 +20904,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 parts = [x.replace("ホイール", "傾斜") for x in parts]
         except Exception:
             pass
+        # 分割+再現: 再現の件数は再現のグラフの上（凡例の行）に出す。ホイールの上に6つ並べると、切れて読めなかった（2026-12-23）
+        rep_parts = [x for x in parts if x.startswith("再現 ")]
+        if rep_parts and self.is_combined():
+            parts = [x for x in parts if not x.startswith("再現 ")]
+            self.legend_rep.setText("<b>再現</b>　" + _legend_text(REP_LEGEND) + "　<span style='color:#1d4ed8; font-weight:bold;'>"
+                                    + "　".join(x[len("再現 "):] for x in rep_parts) + "</span>")
+        else:
+            self.legend_rep.setText("<b>再現</b>　" + _legend_text(REP_LEGEND))
         self.counts.setText("データ数:  " + "　".join(parts))
         self._sync_start_button()
 
@@ -21634,10 +21641,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table_series.setRowCount(len(rsum["blocks"]))
         for i, b in enumerate(rsum["blocks"]):
             cells = [
-                f"ブロック{i + 1}",
+                f"{i + 1}",                 # 5列になったので「ブロック1」は入らない（「ブロッ…」と切れた）。今までのソフトと同じ番号だけ
                 f'{b["angle"]:g}°',
                 f'{b["cw"]:.1f}"' if b["cw"] is not None else "―",
                 f'{b["ccw"]:.1f}"' if b["ccw"] is not None else "―",
+                f'{b["lm"]:+.1f}"' if b.get("lm") is not None else "―",
             ]
             for j, text in enumerate(cells):
                 self.table_series.setItem(i, j, QtWidgets.QTableWidgetItem(text))
@@ -21650,6 +21658,9 @@ class MainWindow(QtWidgets.QMainWindow):
         ):
             if rsum.get(key) is not None:
                 rows.append((label, f'{rsum[key]:.1f}"'))
+        for key, label in (("bl_min", "バックラッシ MIN（CCW−CW）"), ("bl_max", "バックラッシ MAX（CCW−CW）")):
+            if rsum.get(key) is not None:
+                rows.append((label, f'{rsum[key]:+.1f}"'))
         # ISO 230-2 モードは規格の主要値も一覧に出す（詳細は「JIS評価」ボタン）
         if self.is_iso():
             axis = iso230.iso_stats(self.rep_points, self.rep_data)["axis"]
@@ -23251,12 +23262,16 @@ class MainWindow(QtWidgets.QMainWindow):
                 return f'{v:.{self.sec_digits()}f}"' if v is not None else "―"
 
             rows = [(f"ブロック{i + 1} ({b['angle']:g}°)",
-                     f'CW {_sec(b["cw"])} / CCW {_sec(b["ccw"])}')
+                     f'CW {_sec(b["cw"])} / CCW {_sec(b["ccw"])}'
+                     + (f' / LM {b["lm"]:+.{self.sec_digits()}f}"' if b.get("lm") is not None else ""))
                     for i, b in enumerate(rsum["blocks"])
                     if b["cw"] is not None or b["ccw"] is not None]
             rows += [("再現性 CW（全ブロック最大）", _sec(rsum["cw"])),
                      ("再現性 CCW（全ブロック最大）", _sec(rsum["ccw"])),
                      ("再現性 総合", _sec(rsum["overall"]))]
+            rows += [(label, f'{rsum[key]:+.{self.sec_digits()}f}"')
+                     for key, label in (("bl_min", "バックラッシ MIN（CCW−CW）"), ("bl_max", "バックラッシ MAX（CCW−CW）"))
+                     if rsum.get(key) is not None]
             # ISO 230-2 モードは成績書提出値（A/R/E/M/B）も載せる
             if self.is_iso():
                 axis = iso230.iso_stats(self.rep_points, self.rep_data)["axis"]

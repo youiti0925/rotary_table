@@ -262,9 +262,10 @@ def read_signals(client, say=lambda t: None):
 
 
 # --- 3 モード
-def mode_switch(client, say=lambda t: None):
+def mode_switch(client, say=lambda t: None, lines=None):
     v = _vals(client)
-    lines = [f"今のモード表示: aut={v.get('aut')}"]
+    lines = [] if lines is None else lines             # 途中で止まっても、呼ぶ側（run_item）に行が残る
+    lines += [f"今のモード表示: aut={v.get('aut')}"]
     if v.get("run") != 0 or v.get("motion") != 0:
         return _fail(lines, "機械がリセット状態ではありません。何も書いていません")
     steps = []
@@ -288,11 +289,11 @@ def mode_switch(client, say=lambda t: None):
 
 
 # ------------------------------------------------------------------ 4 非常停止なしで同じ値をアプリから書く
-def write_same(client, settings, say=lambda t: None):
+def write_same(client, settings, say=lambda t: None, lines=None):
     no, label = SAME_PARAM
     ident = client.call("identify")
     cnc_id = ident.get("cnc_id")
-    lines = []
+    lines = [] if lines is None else lines             # 途中で止まっても、呼ぶ側（run_item）に行が残る
     ok, why = stopped_in_memory(client)
     if not ok and "非常停止" in why:
         return _fail(lines, "非常停止がかかっています。この確かめは非常停止なしでやります。何も書いていません")
@@ -339,9 +340,9 @@ def write_same(client, settings, say=lambda t: None):
 
 
 # ------------------------------------------------------------------ 5 G10 で同じ値を書く
-def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic):
+def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, lines=None):
     no, label = SAME_PARAM
-    lines = []
+    lines = [] if lines is None else lines             # 途中で止まっても、呼ぶ側（run_item）に行が残る
     ok, why = stopped_in_memory(client)
     if not ok:
         return _fail(lines, why + "。何も送っていません")
@@ -370,8 +371,8 @@ def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock
 
 
 # ------------------------------------------------------------------ 6 リセットで SW0100 が消えるか
-def reset_sw0100(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic):
-    lines = []
+def reset_sw0100(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, lines=None):
+    lines = [] if lines is None else lines             # 途中で止まっても、呼ぶ側（run_item）に行が残る
     codes = _alarm_codes(client)
     if "SW0100" not in codes:
         return _fail(lines, "SW0100 が出ていません。書込許可を 1 にしてからやり直してください")
@@ -449,23 +450,31 @@ def run_item(item, client, settings, ctx):
     if not can_run(rec, item):
         return {"ok": False, "lines": ["先に「1 信号と状態を読む」を通してください（機械が読めて、号機が分かってから）"], "detail": {}, "rec": rec}
     send = ctx.get("send") or (lambda data, nums, number: send_program(client, settings, data, nums, number, say=say))
-    if item == "read":
-        r = read_signals(client, say)
-    elif item == "m00":
-        ok, msg = ctx["m00"](client)
-        r = {"ok": ok, "lines": [msg], "detail": {}}
-    elif item == "mode":
-        r = mode_switch(client, say)
-    elif item == "write_same":
-        r = write_same(client, settings, say)
-    elif item == "g10_same":
-        r = g10_same(client, settings, send, say, sleep, clock)
-    elif item == "reset_sw0100":
-        r = reset_sw0100(client, settings, send, say, sleep, clock)
-    elif item == "bot_power":
-        r = bot_power(client, settings, ctx["power_fn"], bool(ctx.get("saved_ok")), say)
-    else:
-        raise ValueError(item)
-    rec = mark(path, cnc_id, item, r["ok"], note=" / ".join(r["lines"][-1:]), detail=r.get("detail"))
+    got = []
+    try:
+        if item == "read":
+            r = read_signals(client, say)
+        elif item == "m00":
+            ok, msg = ctx["m00"](client)
+            r = {"ok": ok, "lines": [msg], "detail": {}}
+        elif item == "mode":
+            r = mode_switch(client, say, lines=got)
+        elif item == "write_same":
+            r = write_same(client, settings, say, lines=got)
+        elif item == "g10_same":
+            r = g10_same(client, settings, send, say, sleep, clock, lines=got)
+        elif item == "reset_sw0100":
+            r = reset_sw0100(client, settings, send, say, sleep, clock, lines=got)
+        elif item == "bot_power":
+            r = bot_power(client, settings, ctx["power_fn"], bool(ctx.get("saved_ok")), say)
+        else:
+            raise ValueError(item)
+    except ValueError:
+        raise
+    except Exception as e:                      # 途中で止まっても、そこまでの行と、そのときの信号を残して「だめ」と記録する
+        snap, sl = snapshot(client)
+        r = _fail(got + [f"途中で止まりました: {getattr(e, 'message', None) or e}", "そのときの信号:"] + sl,
+                  "この項目は通っていません", stopped=str(getattr(e, "message", None) or e), signals=snap)
+    rec = mark(path, cnc_id, item, r["ok"], note=r["detail"].get("stopped") or " / ".join(r["lines"][-1:]), detail=r.get("detail"))
     r["rec"] = rec
     return r

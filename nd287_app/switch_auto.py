@@ -24,7 +24,7 @@ from . import switch_trial as T
 
 PROGRAM_NUMBER = 7996
 BIT_NUMBERS = (1815, 2000, 2209)          # ビット型（R に 8桁の 0/1 を並べる）。ほかは数値
-_NUM = re.compile(r"^-?\d+(\.\d+)?$")
+_NUM = re.compile(r"^-?\d+$")            # R に小数点は使えない（FANUC 30i-B 取扱説明書 18章）
 
 
 class AutoSwitchError(Exception):
@@ -108,6 +108,9 @@ def run(client, settings, *, targets, axis_no, to_stage, ctx):
         entries = build_entries(targets, axis_no)
     except ValueError as e:
         return stop("0", f"G10 で書けない値があります: {e}")
+    init = focas_ops.servo_init_reasons(client, [{"no": n, "label": f"A{int(axis_no)}", "new": v["to"]} for n, v in targets.items()])
+    if init:
+        return stop("0", "始められません: " + "／".join(init))
     ok, why = T.stopped_in_memory(client)
     if not ok:
         return stop("0", "始められません: " + why)

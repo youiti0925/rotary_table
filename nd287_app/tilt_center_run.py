@@ -22,7 +22,10 @@ def read_state(client):
     """機械の状態を {"run","motion","aut","emergency","alarm"} で返す（読むだけ）"""
     res = client.call("status")
     v = res.get("values", res)
-    return {k: int(v.get(k, 0)) for k in ("run", "motion", "aut", "emergency", "alarm")}
+    out = {k: int(v.get(k, 0)) for k in ("run", "motion", "aut", "emergency", "alarm")}
+    if (res.get("text") or {}).get("alarm") == "書込許可のみ（SW0100）":
+        out["alarm"] = 0                       # 書込許可が入っているだけ。故障のアラームではない
+    return out
 
 
 def is_busy(st):

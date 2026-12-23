@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from nd287_app import focas_client as C      # noqa: E402
 from nd287_app import focas_ops, power_sequence, switch_auto as A, switch_trial as T, switchbot   # noqa: E402
 from fake_client import DirectClient                                                              # noqa: E402
 
@@ -268,6 +269,37 @@ class TestTrialRefuses(Base):
         self.assertFalse(r["detail"]["cleared"])
         self.assertTrue(r["detail"]["started"])
         self.assertIn("書込許可を 0 に戻してから", " ".join(r["lines"]))
+
+    def test_unit_23_shape_goes_through_start_with_write_enable_on(self):
+        """23号機 2026-12-23: SW0100 の間 alarm=1・G0043 は書いても戻る・リセットで SW0100 が消えない（3116#2=0）。"""
+        c = make({"pmc_ladder_holds": [("G", 43)], "reset_keeps_pwe": True}, status={"aut": 1})
+        st = c.call("status")
+        self.assertEqual((st["values"]["alarm"], st["text"]["alarm"]), (1, "書込許可のみ（SW0100）"))
+        got = {i: T.run_item(i, c, self.settings, self.ctx(c)) for i in ("read", "write_same", "mode", "g10_same", "reset_sw0100")}
+        self.assertEqual({i: r["ok"] for i, r in got.items()},
+                         {"read": True, "write_same": True, "mode": False, "g10_same": True, "reset_sw0100": False}, got)
+        self.assertTrue(got["reset_sw0100"]["detail"]["started"])          # 消えなくても、起動まで進む
+        self.assertIn("リセットだけでは消えません", got["reset_sw0100"]["lines"][-1])
+
+    def test_exception_in_the_middle_keeps_lines_and_signals_and_records_failure(self):
+        c = make(status={"aut": 1})
+        T.run_item("read", c, self.settings, self.ctx(c))
+        orig = c.call
+
+        def call(cmd, args=None, **kw):
+            if cmd == "prog_select":
+                raise C.FocasError("refused", "呼び出しません（試験）")
+            return orig(cmd, args, **kw)
+        c.call = call
+        r = T.run_item("reset_sw0100", c, self.settings, self.ctx(c))
+        self.assertFalse(r["ok"])
+        text = "\n".join(r["lines"])
+        for w in ("リセットします", "SW0100: 消えました", "送る", "呼び出しません（試験）", "そのときの信号", "アラーム:"):
+            self.assertIn(w, text)
+        it = r["rec"]["items"]["reset_sw0100"]
+        self.assertFalse(it["passed"])
+        self.assertIn("呼び出しません", it["note"])
+        self.assertIn("pmc", it["detail"]["signals"])
 
     def test_reset_item_needs_sw0100_to_be_showing(self):
         c = make(pwe=False, status={"aut": 1})

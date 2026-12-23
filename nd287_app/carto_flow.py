@@ -163,8 +163,8 @@ class MachineWatch:
 
 
 def _trouble(s):
-    """止めるべき状態を言葉で返す。無ければ ""。「電池低下」は警告なので止めない。"""
-    bad = [v for v, ok in ((s.get("alarm"), ("なし", "電池低下")), (s.get("emergency"), ("なし",)))
+    """止めるべき状態を言葉で返す。無ければ ""。「電池低下」は警告、「書込許可のみ」は故障ではないので止めない。"""
+    bad = [v for v, ok in ((s.get("alarm"), ("なし", "電池低下", "書込許可のみ（SW0100）")), (s.get("emergency"), ("なし",)))
            if v not in (None, "") + ok]
     return "・".join(bad)
 

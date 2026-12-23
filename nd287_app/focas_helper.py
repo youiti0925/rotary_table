@@ -120,6 +120,7 @@ DEFAULT_FAMILIES = {"31": "31i"}
 PMC_SET_SPECS = {
     "mode": {"addr": 43, "mask": 0b00000111},
 }
+PWE_ONLY_TEXT = "書込許可のみ（SW0100）"      # 状態の alarm が 1 でも、出ているのが SW0100 だけのときの文（値は 1 のまま）
 CYCLE_START_CONFIRM = "CYCLE_START_ST"   # cycle_start を呼ぶ側が付ける確認の印（付けなければ何も書かない）
 RUN_FLAG_NAMES = {"sbk": "シングルブロック", "dry": "ドライラン", "mlk": "機械ロック", "skip": "ブロックスキップ"}
 PMC_AREAS = {"G": 0, "F": 1, "Y": 2, "X": 3, "T": 6, "K": 7, "C": 8, "D": 9}   # pmc_rdpmcrng の種類の番号（FOCAS の説明書の知識。G F X Y は実機で確認、T K C D は2026-12-17に足した・実機未確認）
@@ -1020,6 +1021,8 @@ class Helper:
         out["interpreted"] = bool(self.family and FAMILY_CLASSES[self.family].implemented)
         if not out["interpreted"]:
             out["text"] = {}
+        elif out["values"]["alarm"] == 1 and not self._alarm_reason(out["values"]):
+            out["text"]["alarm"] = PWE_ONLY_TEXT          # 書込許可が入っているだけ。故障のアラームと取り違えて止めない
         blk = ctypes.c_long(0)                     # 実行したブロックの数（停止の区切りを見分ける。読めなければ出さない）
         try:
             if self.read_rc("cnc_rdblkcount", self.h, ctypes.byref(blk)) == 0:
@@ -1249,6 +1252,25 @@ class Helper:
             self.sleep(0.1)
         self.check("pmc_wrpmcrng", rc)
 
+    def _alarm_reason(self, v):
+        """起動・呼び出しを断るアラームの理由（空なら断らない）。
+        書込許可（SW0100）だけの時は断らない: 許可を入れているあいだ、状態の alarm はずっと 1 になる
+        （2026-12-23 23号機で確認。これで起動がいつも断られていた）。ほかが1つでもある・読めない・数が合わない時は断る。
+        機械そのものが SW0100 のあいだ起動を受け付けるかは、ここでは決めない（受け付けなければ started=false で返る）。"""
+        if v["alarm"] != 1:
+            return ""
+        try:
+            r = self.cmd_alarms({}, None)
+        except FocasError:
+            return "アラームが出ています（中身が読めません）"
+        items = r["alarms"]
+        other = [str(x["code"]) for x in items if not (x["type"] == 0 and x["no"] == 100)]
+        if other:
+            return "アラームが出ています（" + "・".join(other) + "）"
+        if not items or r["truncated"]:
+            return "アラームが出ています（中身を全部は読めません）"
+        return ""
+
     def cmd_cycle_start(self, a, emit):
         """サイクルスタートの信号（ST。既定 G0007.2）を1回だけ入れて戻し、動き出したかを読む。
         cnc_start は使わない（決まり）。ゆうさん 2026-12-16「FOCASでもいいよ」。**実機は未確認**:
@@ -1270,8 +1292,9 @@ class Helper:
         why = []
         if v["emergency"] != 0:
             why.append("非常停止中です")
-        if v["alarm"] == 1:
-            why.append("アラームが出ています")
+        al = self._alarm_reason(v)
+        if al:
+            why.append(al)
         resume = a.get("resume_program")                # M00 の止まりから続きを始めるとき、実行中のはずのプログラム番号
         if a.get("require_reset") and resume is None and v["run"] != 0:
             why.append("機械がリセット状態ではありません（止まったままのプログラムが途中から動きます）")
@@ -1463,8 +1486,9 @@ class Helper:
         if not 1 <= no <= 9999:
             raise FocasError("bad_args", message="プログラム番号は 1〜9999 です")
         v = self._stat_values()
-        if v["motion"] != 0 or v["run"] in (2, 3, 4) or v["emergency"] != 0 or v["alarm"] == 1:
-            raise FocasError("refused", message="運転中・動作中・非常停止・アラームのときは呼び出しません", status=v)
+        al = self._alarm_reason(v)
+        if v["motion"] != 0 or v["run"] in (2, 3, 4) or v["emergency"] != 0 or al:
+            raise FocasError("refused", message="運転中・動作中・非常停止・アラームのときは呼び出しません" + (f"（{al}）" if al else ""), status=v)
         before = self.cmd_prog_number({}, emit)
         self.check("cnc_search", self.read_rc("cnc_search", self.h, ctypes.c_short(no)))
         after = self.cmd_prog_number({}, emit)

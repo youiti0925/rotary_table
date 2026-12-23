@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import tempfile
 import unittest
+from unittest import mock
 
 from nd287_app import experiment_ops as E
 
@@ -90,6 +91,17 @@ class TestSelect(unittest.TestCase):
 
 
 class TestRestartCheck(unittest.TestCase):
+    def test_write_enable_alone_after_restart_is_not_a_failure(self):
+        for text, ok in (("書込許可のみ（SW0100）", True), ("アラーム", False)):
+            c = mock.Mock()
+            c.call.side_effect = lambda cmd, args=None, text=text: (
+                {"text": {"alarm": text, "emergency": "なし"}} if cmd == "status" else {"alarms": [{"code": "SV0417", "text": "x"}]})
+            seen = {}
+            with mock.patch.object(E.power_sequence, "restart_and_check",
+                                   side_effect=lambda deps, **kw: seen.update(deps["read_state"]()) or (True, [], [])):
+                E.restart_check({}, lambda: c)
+            self.assertEqual(seen["alarm"] == "なし", ok, text)
+
     def test_pressing_failure_stops(self):
         ok, log, todo = E.restart_check({"focas_host": "127.0.0.1", "focas_port": 1},
                                         lambda: None, press=lambda r: (False, "未設定"))

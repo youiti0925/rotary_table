@@ -14,6 +14,7 @@ import json
 import struct
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1321,6 +1322,36 @@ class TestCycleStartResume(unittest.TestCase):
         r = runner("cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)
         self.assertTrue(r.get("ok"), r)
         self.assertTrue(lib.writes_pmc)
+
+    def test_write_enable_alarm_alone_does_not_block_start_resume_or_select(self):
+        """2026-12-23 23号機: 書込許可(SW0100)だけで状態の alarm が 1 になり、起動がいつも断られていた。"""
+        pwe, bat, over = (100, 0, 0, "PARAMETER ENABLE SWITCH ON"), (307, 6, 2, "APC ALARM"), (417, 6, 1, "SERVO")
+        calls = (("start", 0, dict(cmd="cycle_start", confirm=H.CYCLE_START_CONFIRM)),
+                 ("resume", 1, dict(cmd="cycle_start", confirm=H.CYCLE_START_CONFIRM, resume_program=7920)),
+                 ("select", 0, dict(cmd="prog_select", number=7920, approved=True)))
+        cases = (("only", [pwe], 1, None, True), ("other", [pwe, over], 1, None, False), ("other2", [pwe, bat], 1, None, False),
+                 ("no_pwe", [over], 1, None, False), ("empty", [], 1, None, False), ("unreadable", [pwe], 1, 5, False),
+                 ("too_many", [pwe] * 10, 1, None, False))
+        for name, run, args in calls:
+            for case, alarms, flag, rc, ok in cases:
+                with self.subTest(name=name, case=case):
+                    lib, hp, runner = connected({"status": {"aut": 1, "run": run, "alarm": flag}, "alarms": alarms,
+                                                 "exeprg_name": "O7920"})
+                    lib.m.pmc[("G", 12)], lib.m.pmc[("G", 8)] = 155, 0x20
+                    if rc is not None:
+                        hp.cmd_alarms = mock.Mock(side_effect=H.FocasError("focas", message="読めない"))
+                    r = runner(args["cmd"], **{k: v for k, v in args.items() if k != "cmd"})
+                    self.assertEqual("error" not in r, ok, r)
+                    if not ok:
+                        self.assertIn("アラーム", r["error"]["message"])
+                        self.assertEqual(lib.writes_pmc, [])
+                        self.assertEqual(getattr(lib, "searched", []), [])
+
+    def test_fake_machine_shows_alarm_while_write_is_enabled(self):
+        lib, hp, runner = connected({"alarms": [(100, 0, 0, "PARAMETER ENABLE SWITCH ON")]})
+        self.assertEqual(runner.ok("status")["values"]["alarm"], 1)
+        lib.m.alarms = []
+        self.assertEqual(runner.ok("status")["values"]["alarm"], 0)
 
     def test_refuses_to_resume_from_reset_hold_or_stop_signals(self):
         for run, g8, f0 in ((0, 0x20, 0), (2, 0x20, 0), (1, 0x00, 0), (1, 0xA0, 0), (1, 0x20, 0x10)):

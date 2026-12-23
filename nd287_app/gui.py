@@ -707,6 +707,24 @@ class SettingsDialog(QtWidgets.QDialog):
         self.tabs.addTab(tab_paths, "保存先・一覧")
         self.tabs.addTab(page(sb_group), "自動測定のボット")
         self.tabs.addTab(page(roles_group), "電源のボット")
+        # パラメータを書く時の条件（既定は非常停止。2026-12-23）
+        self.cmb_estop = QtWidgets.QComboBox()
+        self.cmb_estop.addItem("非常停止を押して書く（社内の手順・既定）", "estop_only")
+        self.cmb_estop.addItem("書く軸を「取り外し」にして書く", "detached_only")
+        _em = str(settings.get("param_write_estop") or "estop_only")
+        _more = {"released_only": "非常停止を解除して書く（以前の動き）", "either": "非常停止はどちらでも書く"}
+        if _em in _more:                          # settings.json で前から選んである物は、勝手に変えない
+            self.cmb_estop.addItem(_more[_em], _em)
+        self.cmb_estop.setCurrentIndex(max(0, self.cmb_estop.findData(_em)))
+        self.cmb_estop.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+        self.lbl_estop_note = QtWidgets.QLabel("")
+        self.lbl_estop_note.setWordWrap(True)
+        self.cmb_estop.currentIndexChanged.connect(self._estop_note)
+        f_write = QtWidgets.QVBoxLayout()
+        f_write.addWidget(self.cmb_estop)
+        f_write.addWidget(self.lbl_estop_note)
+        self.tabs.addTab(page(titled("パラメータを書く時の条件", f_write)), "機械へ書く")
+        self._estop_note()
 
         buttons = QtWidgets.QHBoxLayout()
         b_ok = WP.primary_button("OK")
@@ -871,6 +889,17 @@ class SettingsDialog(QtWidgets.QDialog):
         if path:
             self.e_bs_root.setText(path)
 
+    def _estop_note(self, *_):
+        m = self.cmb_estop.currentData()
+        self.lbl_estop_note.setText({
+            "estop_only": "非常停止が押されている時だけ書きます。",
+            "detached_only": "非常停止は押さなくても書けます。書く軸が操作盤の「軸取り外し」で取り外しになっている時だけ書きます"
+                             "（書く直前と1件ごとに、機械から読んで確かめます）。\n"
+                             "取り外しなら安全、と書いた資料は見つかっていません。実機でもまだ確かめていません。",
+            "released_only": "非常停止を解除している時だけ書きます。"}.get(m, "非常停止の有無では止めません。"))
+        self.lbl_estop_note.setStyleSheet("color:#475569;" if m == "estop_only" else
+                                          "background:#fffbeb; color:#92400e; padding:6px; border:1px solid #f59e0b;")
+
     def values(self):
         try:
             baud = int(self.e_baud.currentText())
@@ -903,6 +932,7 @@ class SettingsDialog(QtWidgets.QDialog):
             auto_max_retries=self.sp_sb_retry.value(),
             auto_max_precision_retries=self.sp_sb_prec.value(),
             auto_wait_before_press=self.sp_sb_wait.value(),
+            param_write_estop=self.cmb_estop.currentData(),
         )
 
 
@@ -3588,7 +3618,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         lead.setTextFormat(QtCore.Qt.RichText)
         if self._undo_only:                       # 元に戻すだけの窓
             lead.setText("<b>機械を元に戻します。</b>前に書いたパラメータを、書く前の値（そのとき取った控え）に戻します。"
-                         "戻す前に『書いた値 → 元の値』の一覧を見せます。書くあいだは非常停止を押しておきます。")
+                         "戻す前に『書いた値 → 元の値』の一覧を見せます。"
+                         + ("書くあいだは非常停止を押しておきます。" if focas_ops.estop_mode() == "estop_only" else ""))
         v.addWidget(lead)
         self.lbl_lead = lead                      # かんたん作成の中に入れるときは、何を書くかの1行だけにする
         self._subtitle = subtitle
@@ -3657,8 +3688,13 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.lbl_estop.setVisible(False)
         self.lbl_status = WP.AutoHideLabel("")
         self.lbl_status.setWordWrap(True)
+        self.lbl_detach = QtWidgets.QLabel("")          # 「取り外しの時だけ書く」を選んである時だけ出る
+        self.lbl_detach.setWordWrap(True)
+        self.lbl_detach.setStyleSheet("background:#fffbeb; color:#92400e; padding:6px; border:1px solid #f59e0b;")
+        self.lbl_detach.setVisible(False)
         v.addWidget(box)
         v.addWidget(self.lbl_estop)
+        v.addWidget(self.lbl_detach)
         v.addWidget(self.lbl_status)
         # 左に段の一覧、右に選んだ段だけ（縦1本をやめる）。控えが取れたら② へ、書き始めたら③ へ自動で移る
         self.steps = QtWidgets.QListWidget()
@@ -3800,7 +3836,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_stop.setToolTip("次の1件の前で止まります（いま書いている1件は最後まで書きます）")
         self.b_stop.clicked.connect(self._cancel_job)
         self._cl_layout = cl
-        self._wr_widget = WP.btn_row(self.b_stop, self.b_write, stretch_left=True)      # 閉じる・中止 → 右に主ボタン
+        self.b_g10 = QtWidgets.QPushButton("プログラム（G10）で書く…")
+        self.b_g10.setToolTip("非常停止を押さず、メモリ運転のまま、プログラムで書く別のやり方です。\n"
+                              "書けるのは、説明書に裏付けがある番号だけです。押しても、まだ書きません（分けた一覧が出ます）")
+        self.b_g10.clicked.connect(self.open_g10)
+        self._wr_widget = WP.btn_row(self.b_g10, self.b_stop, self.b_write, stretch_left=True)      # 閉じる・中止 → 右に主ボタン
         cl.addWidget(self._wr_widget)
         self.stack.addWidget(cf); self.steps.addItem("② 元に戻す" if self._undo_only else "② 確認 → 書く")
         self._cf_box = cf
@@ -4686,6 +4726,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
             ok_sv, msg_sv = servo_req.check(self._servo_text(), req)
             if ok_sv is False:
                 reasons.append(msg_sv)
+        if self._raw is not None:                     # サーボの初期化の途中なら、押す前に知らせる（書く直前にも機械を読んで見る）
+            reasons += focas_ops.servo_init_reasons(
+                None, self._wplan["items"], dd_once=bool((self._rule_ctx or {}).get("dd")),
+                read=lambda lab: fanuc_param.get_value(self._raw, focas_ops.DGPR_NO, lab))
         info = self._backup[1] if self._backup else None
         if self._status is None:
             reasons.append("機械の状態を読めていません")
@@ -4810,6 +4854,12 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_write.setText(f"この {n} 件を機械に書く")
         self.b_write.setEnabled(idle and ok and not self._undo_only)
         self.b_write.setVisible(not self._undo_only)
+        self.b_g10.setVisible(not self._undo_only)
+        self.b_g10.setEnabled(idle and c and n > 0 and not self._rewrite_blocked and not self._unit_mismatch())
+        det = focas_ops.estop_mode() == "detached_only"
+        self.lbl_detach.setText("設定で「書く軸を取り外しにして書く」を選んでいます。書く軸を操作盤で取り外しにしてください。"
+                                "取り外しでなければ書きません（書く直前に機械から読みます）。" if det else "")
+        self.lbl_detach.setVisible(det)
         for w in (self.chk_zero_all, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
             w.setVisible(not self._undo_only)
         if ok:
@@ -4881,6 +4931,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         plan, types = self._plan, self._types
         cnc_id, family = self._ident.get("cnc_id"), self._family()
         ctx, log = self._ctx(), self._log_path()
+        dd_once = bool((self._rule_ctx or {}).get("dd"))
         self._cancel = False
         self._result = None
         for i in range(self.tbl.rowCount()):
@@ -4893,9 +4944,26 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 ctx=ctx, newtext=plan["newtext"], types=types, cancel=lambda: self._cancel,
                 progress=progress, on_item=lambda i, it: self.item_done.emit(i, dict(it)),
                 log_path=log, job_path=str(Path(folder) / focas_ops.JOB_NAME),
-                expected=expected, unwritable=unwritable)
+                expected=expected, unwritable=unwritable, dd_once=dd_once)
 
         self._run(work, self._write_ok, self._write_failed, mode="write")
+
+    def open_g10(self):
+        """一覧を、プログラム（G10）で書く窓へ渡す。書いた（かもしれない）ときは、控えを取り直して一覧を作り直す。"""
+        if self._busy or not self._connected or self.client is None or not self._wplan:
+            return
+        from .g10_dialog import G10ListDialog
+        self._timer.stop()                          # 同じつながりを使うので、見張りの読み取りを止める
+        try:
+            d = G10ListDialog(self, self.settings, self._wplan["items"], self.client)
+            d.exec()
+            touched = d.touched
+            d.deleteLater()
+        finally:
+            if self._connected and not self._closed:
+                self._timer.start()
+        if touched and not self._closed:
+            self.take_backup()
 
     @QtCore.Slot(int, object)
     def _on_item_done(self, i, it):
@@ -10027,7 +10095,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             used.append("TEMP_MOTOR")
         if g.get("semi"):
             used.append("SEMI")
-        return {"motor": model, "rules": used, "servo_req": list(getattr(self, "_used_servo_reqs", [])),
+        return {"dd": bool(sel) and all((f.get("meta") or {}).get("dd") for f in sel),      # 特注の DD初期設定は1回で書く
+                "motor": model, "rules": used, "servo_req": list(getattr(self, "_used_servo_reqs", [])),
                 "model": next((str((f.get("meta") or {}).get("model") or f.get("model") or "").strip() for f in sel
                                if (f.get("meta") or {}).get("model") or f.get("model")), "")}
 
@@ -20691,6 +20760,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as e:
             self.statusBar().showMessage(f"設定の保存に失敗しました: {e}")
             return
+        focas_ops.set_estop_mode(values["param_write_estop"])       # 選んだ書き方を、開き直さずに効かせる
         # 条件CSVの場所が変わった可能性があるので読み直す（欠落は警告）
         self.reload_masters(warn=True)
         # テーマ・文字サイズを即時反映

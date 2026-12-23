@@ -3075,6 +3075,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.job_full = M.plan_step(bk, plan_fn, self.settings, seiban=self.seiban, unit=self.unit,
                                             axes=[r["axis"] for r in self.rows], keep_motor=keep, host=probe["host"],
                                             port=probe["port"], semi_name=semi_name)
+                self.job_full["dd"] = bool(prods) and all(str(p.get("dd") or "") in ("1", "True", "true") for p in prods)   # 特注の DD初期設定は1回で書く
                 self.job_full = F.strip(self.job_full)          # FSSB の番号は画面で入れる（アプリは書かない）
                 if self.excluded is None and not getattr(self, "_from_model", False):
                     self.excluded = set()                   # 伝票番号から: 初めは伝票どおり（外したいものは人が外す）

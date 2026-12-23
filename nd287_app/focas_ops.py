@@ -574,6 +574,68 @@ def _read_value(client, it):
     return r["value"], r["kind"]
 
 
+DGPR_NO, DGPR_BIT, MOTOR_NO = 2000, 1, 2020
+
+
+def _dgpr_zero(value):
+    """2000 の値（8桁のビット列）で DGPR(#1) が 0 か。読めない形は None。"""
+    s = str(value if value is not None else "").strip()
+    return s[-2] == "0" if re.fullmatch(r"[01]{8}", s) else None
+
+
+def servo_init_reasons(client, items, *, dd_once=False, read=None):
+    """サーボの初期化（モーター番号 2020・DGPR=2000#1）の順番を守らせる。書けない理由の並びを返す（空なら書いてよい）。
+
+    2020 と DGPR=0 を書いたら、電源を入れ直すまで、その軸のほかの値は書かない（2026-12-23）。
+    見分けは**機械の DGPR を読む**: DGPR は電源を入れ直すと機械が 1 に戻す（FANUC）。0 のままなら、まだ入れ直していない。
+    このPCの記録には頼らないので、アプリを開き直しても・ほかのPCから書いても止まる。
+    待っているあいだに書けるのは 2020 と 2000 だけ（1段目が途中で止まった時の続き）。DGPR を 1 に戻す書き込みは断る
+    （順番の見分けが消えるため）。「元に戻す」は別の道（run_undo）で、いつでもできる。
+    dd_once=True: 特注の「DD初期設定」（2000 の #1 を表のとおりに、1回で全部書く。ゆうさんの決定・docs/難しいモーターの話 4）。
+      一度に書くことだけ許す。**すでに** DGPR が 0 で待っているときに残りを書かないのは同じ。
+    read(label) → 2000 の値（無ければ None）を渡すと、機械の代わりにそれを使う（画面が控えの値で先に知らせるため）。
+    items は [{"no","label","new"}]（同じ値を書く確認は new が今の値）。"""
+    axes = {}
+    for it in items or []:
+        lab = str(it.get("label") or "")
+        if re.fullmatch(r"A\d+", lab):
+            axes.setdefault(lab, []).append(it)
+    out = []
+    for lab, its in axes.items():
+        rest = [i for i in its if int(i["no"]) not in (DGPR_NO, MOTOR_NO)]
+        try:
+            if read is not None:
+                now = read(lab)
+                if now is None:
+                    continue                             # 控えに 2000 の行が無い（書く直前に機械を読んで、もう一度見る）
+            else:
+                now = client.call("param_read", {"no": DGPR_NO, "label": lab})["value"]
+        except C.FocasError as e:
+            if e.detail.get("rc") == 3 and not any(int(i["no"]) in (DGPR_NO, MOTOR_NO) for i in its):
+                continue                                 # この機械（この軸）に 2000 が無い
+            out.append(f"{lab} の初期化のビット（2000 の #1）が読めません。電源の入れ直しが済んだか分からないので書きません")
+            continue
+        zero = _dgpr_zero(now)
+        if zero is None:
+            out.append(f"{lab} の 2000 の値（{now}）の形が分からないので書きません")
+            continue
+        back = any(int(i["no"]) == DGPR_NO and _dgpr_zero(i.get("new")) is False for i in its)          # 待ちの最中に 1 へ戻す
+        if zero and not rest and not back:
+            continue
+        if zero:
+            out.append(f"{lab} は、サーボの初期化の途中です（2000 の #1 が 0）。機械の電源を入れ直してから、残りの値を書いてください。"
+                       "入れ直しても 0 のままなら、初期化が終わっていません")
+            continue
+        sets0 = any(int(i["no"]) == DGPR_NO and _dgpr_zero(i.get("new")) for i in its)
+        motor = any(int(i["no"]) == MOTOR_NO and str(i.get("new")) != str(i.get("old", i.get("new"))) for i in its)
+        if motor and not sets0:
+            out.append(f"{lab} のモーター番号（2020）を変える時は、2000 の #1 を 0 にするのも一緒に書きます（2020 だけでは書きません）")
+        if (motor or sets0) and rest and not dd_once:
+            out.append(f"{lab} は、先にモーター番号（2020）と 2000 の #1 だけを書き、電源を入れ直してから残りを書きます。"
+                       "一度には書きません（残り: " + "、".join(f"N{int(i['no']):05d}" for i in rest[:6]) + "）")
+    return out
+
+
 def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True, items=None):
     """書く直前の確認（確認ボタンの瞬間と、1件ごとの直前）。戻り値 (理由の並び, アラーム)。
     つながっている機械の機械ごとの番号（CNC ID）が控えのものと同じこと（取れない機械には書かない）・リセット・非常停止なし・アラームは許したものだけ
@@ -823,7 +885,7 @@ def _finish_alarms(client, res):
 def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None, newtext=None,
               types=None, cancel=None, progress=None, on_item=None, log_path=None, job_path=None,
               full_check=True, expected=None, unwritable=None,
-              allow_own_power_alarms=False, pwe_by_alarm=True, ignore_unit=None):
+              allow_own_power_alarms=False, pwe_by_alarm=True, ignore_unit=None, dd_once=False):
     """書込の一覧 items（plan_writes の items）を1件ずつ書く。戻り値は WriteResult。
 
     書く前に、確認済みでない型・書けない値・書ける状態でないことがあれば、機械に1度も書かずに
@@ -837,6 +899,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
       （書く前からあったアラーム・ほかの新しいアラームでは今までどおり止める）。DS0300 は ref_return=True。
     pwe_by_alarm=False: 書込の許可を SW0100 の有無では判断しない。書いてみて、機械が断ったら（戻り値 7）止めて protected=True。
     ignore_unit: 渡すと、settings の alarm_ignore（その号機と "*"）のアラームは、許したアラームとして扱う（既定 None＝無視しない）。
+    dd_once: 特注の「DD初期設定」を1回で書くとき（servo_init_reasons の説明）。
     どれも既定は今までどおり（ほかの呼び出しは変わらない）。
     """
     ctx = dict(ctx or {})
@@ -864,6 +927,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
         raise WriteRefused(bad)
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=allowed,
                          pwe_by_alarm=pwe_by_alarm, items=items)
+    reasons += servo_init_reasons(client, items, dd_once=dd_once)
     if reasons:
         raise WriteRefused(reasons)
 
@@ -1045,6 +1109,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
         raise WriteRefused(["この番号は確かめられません（型が分からない・書けない行です）"])
     reasons, al0 = _gate(client, cnc_id=cnc_id, backup_info=backup_info, allowed=allowed,
                          pwe_by_alarm=pwe_by_alarm, items=[it])
+    reasons += servo_init_reasons(client, [dict(it, new=it.get("old"))])
     if reasons:
         raise WriteRefused(reasons)
     cur, kind = _read_value(client, it)

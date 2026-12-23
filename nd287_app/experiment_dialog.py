@@ -147,6 +147,10 @@ class ExperimentDialog(QtWidgets.QDialog):
             v7.addLayout(row)
             self.trial_btn[item], self.trial_lbl[item] = b, st
             b.clicked.connect(lambda _=False, it=item, w=writes, t=title: self._trial_click(it, w, t))
+        self.lbl_now = QtWidgets.QLabel("")          # いま何をしているか・押せない理由（押しても黙っている、を無くす。2026-12-23）
+        self.lbl_now.setWordWrap(True)
+        self.lbl_now.setStyleSheet("background:#eff6ff; color:#1e3a8a; padding:5px; border:1px solid #93c5fd; font-weight:bold;")
+        v7.addWidget(self.lbl_now)
         self.lbl_auto = QtWidgets.QLabel("")
         self.lbl_auto.setWordWrap(True)
         v7.addWidget(self.lbl_auto)
@@ -201,6 +205,7 @@ class ExperimentDialog(QtWidgets.QDialog):
 
     # ---- ⑦ 実機の確かめ ----
     _is_busy = False
+    _doing = ""
 
     def _trial_enable(self):
         if not hasattr(self, "trial_btn"):
@@ -209,6 +214,15 @@ class ExperimentDialog(QtWidgets.QDialog):
         for item, _t, writes in T.ITEMS:
             ok = (not self._is_busy) and T.can_run(rec, item) and (not writes or self.c_on.isChecked())
             self.trial_btn[item].setEnabled(bool(ok))
+        if self._is_busy:
+            self.lbl_now.setText(self._doing or "動いています。終わるまで、ほかのボタンは押せません")
+        elif not T.can_run(rec, "m00"):
+            self.lbl_now.setText("まず 1 の「確かめる」を押してください（つなぐボタンは要りません。押すと自分でつなぎます）。"
+                                 "2〜7 は、1 が通ると押せます")
+        elif not self.c_on.isChecked():
+            self.lbl_now.setText("2〜7 は、上の「書く・押すボタンを有効にする」にチェックを入れると押せます")
+        else:
+            self.lbl_now.setText("1〜7 のどれでも押せます")
 
     def _trial_show(self, rec):
         self._trial_rec = rec if rec and "items" in rec else {"items": {}}
@@ -235,11 +249,14 @@ class ExperimentDialog(QtWidgets.QDialog):
             what = T.WHAT[item]
             ask = f"{title}\n\n{what}\n\n機械の前にいて、押しても安全ですか？"
             if QtWidgets.QMessageBox.question(self, "確かめの確認", ask) != QtWidgets.QMessageBox.Yes:
+                self.log.appendPlainText(f"{title}: やめました（何もしていません）")
                 return
         self._trial_run(item)
 
     def _trial_run(self, item):
         saved = self.c_saved.isChecked()
+        self._doing = f"{T.TITLE[item]} を動かしています。{self._connect_text()}"
+        self.log.appendPlainText(f"── {T.TITLE[item]} ──\n{self._connect_text()}")       # 押した瞬間に出す
         self._busy(True)
         self._trial_thread(item, saved)
 
@@ -248,6 +265,7 @@ class ExperimentDialog(QtWidgets.QDialog):
             client = None
             try:
                 client = self._client()
+                self.said.emit("つながりました")
                 cnc_id = str((client.call("identify") or {}).get("cnc_id") or "")
 
                 def m00(c):
@@ -264,7 +282,7 @@ class ExperimentDialog(QtWidgets.QDialog):
                 self.said.emit(("通りました: " if r["ok"] else "★通りませんでした: ") + T.TITLE[item].split("（")[0])
                 self.trial_done.emit(r.get("rec") or {})
             except Exception as e:
-                self.said.emit(f"止まりました: {getattr(e, 'message', e)}")
+                self.said.emit(self._stop_text(e, client is not None))
             finally:
                 try:
                     if client is not None:
@@ -274,16 +292,40 @@ class ExperimentDialog(QtWidgets.QDialog):
                 self.done.emit()
         threading.Thread(target=body, daemon=True).start()
 
+    def _connect_text(self):
+        host, port = self.settings.get("focas_host"), int(self.settings.get("focas_port", 8193) or 8193)
+        wait = focas_client.connect_timeout(self.settings) + focas_client.CONNECT_MARGIN + focas_client.DEFAULT_TIMEOUTS["start"]
+        return f"機械（{host}:{port}）につないでいます。つながらない時は、長くて約{wait}秒で理由が出ます"
+
+    def _stop_text(self, e, connected):
+        """止まった理由。つなぐ所で止まったなら、見る所も書く（原因は決めつけない）。"""
+        t = f"★止まりました: {getattr(e, 'message', None) or e}"
+        if not connected:
+            t += "\n機械につなぐ所で止まりました。機械には何もしていません。"
+            if not str(getattr(e, "kind", "")).startswith("no_"):       # このPCの部品が無い時は、機械を見ても直らない
+                t += f"機械の電源・LANケーブル・設定のIP（{self.settings.get('focas_host')}）を見てください"
+        return t
+
     def _client(self):
         client = focas_client.make_client(self.settings, log_path=str(app_dir() / "focas_helper.log"))
-        client.start()
-        client.call("connect", {"host": self.settings.get("focas_host"),
-                                "port": int(self.settings.get("focas_port", 8193) or 8193),
-                                "timeout": focas_client.connect_timeout(self.settings),
-                                "families": dict(self.settings.get("focas_families") or {})})
+        try:
+            client.start()
+            client.call("connect", {"host": self.settings.get("focas_host"),
+                                    "port": int(self.settings.get("focas_port", 8193) or 8193),
+                                    "timeout": focas_client.connect_timeout(self.settings),
+                                    "families": dict(self.settings.get("focas_families") or {})})
+        except Exception:
+            try:
+                client.close()                          # つながらなかった時、裏の部品を残さない
+            except Exception:
+                pass
+            raise
         return client
 
     def _run(self, work, need_client=True):
+        self._doing = self._connect_text() if need_client else ""
+        if need_client:
+            self.log.appendPlainText(self._connect_text())
         self._busy(True)
 
         def body():
@@ -292,7 +334,7 @@ class ExperimentDialog(QtWidgets.QDialog):
                 client = self._client() if need_client else None
                 work(client)
             except Exception as e:
-                self.said.emit(f"止まりました: {e}")
+                self.said.emit(self._stop_text(e, client is not None or not need_client))
             finally:
                 try:
                     if client is not None:

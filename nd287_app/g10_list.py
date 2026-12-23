@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """決めた値の一覧を G10 L52 で書く（Qt なし。2026-12-23。TWA-100 の仮モーターの「残りの値」用）。
 
-**危ない番号は G10 では書かない**（非常停止中に、アプリの今ある書き方で書く）。安全側の分け方:
+**危ない番号は G10 では書かない**（アプリの今ある書き方で書く）。安全側の分け方:
   「安全」と言える番号の一覧（SAFE）に載っているものだけ G10。載っていなければ、知らない番号も含めて「危ない側」。
-  SAFE は**資料で確かめたものではなく**、「サーボの初期化・検出器・モーター番号・パルスの割り当てに関係しない
-  位置と速度の設定」という分け方による**推測**（未確認）。広げるときは1か所（SAFE）だけ直す。
+  SAFE は FANUC の資料に裏付けがある番号だけ。広げるときは1か所（SAFE）に、根拠と一緒に足す。
+  R に小数点は使えない（説明書）。小数の値は単位の換算が要り、間違えると 1000 倍ずれるので G10 では書かない。
 
 流れ（どの段も失敗したらそこで止まる。値は同じ値でも書かない）:
   0 この号機の確かめ（①読む・⑤G10）が通っている／メモリ運転・止まっている／書込許可(SW0100)が入っている
@@ -19,33 +19,39 @@ import re
 import time
 from pathlib import Path
 
-from . import easy_switch as ES, focas_backup
+from . import easy_switch as ES, focas_backup, focas_ops
 from . import switch_trial as T
 
 PROGRAM_NUMBER = 7995
-_NUM = re.compile(r"^-?\d+(\.\d+)?$")
+_NUM = re.compile(r"^-?\d+$")
 
-# G10 で書いてよいとした番号（推測）。位置の上限・早送り・加減速の時定数・バックラッシ・インポジション幅。
-SAFE = {
-    1320: "ストロークリミット +（位置の上限）", 1321: "ストロークリミット −（位置の下限）",
-    1420: "早送り速度", 1421: "早送りの下げ率の下限（F0）",
-    1620: "早送りの加減速の時定数", 1621: "早送りの加減速の時定数（ベル型）", 1622: "切削送りの加減速の時定数",
-    1851: "バックラッシ補正量", 1852: "バックラッシ補正量（早送り）",
-    1826: "インポジション幅",
-}
-# 危ないと分かっている番号と理由。ここに無い番号も、SAFE に無ければ危ない側（理由は「資料で安全と言えない」）。
+# G10 で書いてよい番号。**FANUC の資料に G10 で変える物として書いてある番号だけ**（2026-12-23 に絞った）。
+#   根拠: FANUC 30i/31i/32i-MODEL B 取扱説明書 18章「PROGRAMMABLE PARAMETER INPUT (G10)」
+#   「加工条件に合わせて最大切削送り速度・切削の時定数を変える」のに使う、とある。1622 がその時定数。
+#   23号機は 31i-A で、A の説明書そのものは読めていない（B の文）。
+SAFE = {1622: "切削送りの加減速の時定数（説明書に G10 で変える用途として書いてある）"}
+# 危ない側の番号と理由。ここに無い番号も、SAFE に無ければ危ない側（DEFAULT_REASON）。
+_NO_DOC = "G10 で安全に変えられると書いた資料が見つからない"
 DANGER = {
-    2020: "モーター番号（サーボの初期化に関わる。電源入れ直しが要る）",
-    2000: "サーボ初期化ビット（DGPR など）。サーボが入ったまま変えない",
+    2020: "モーター番号（サーボの初期化。2000の#1と一緒に書き、電源入れ直しが要る）",
+    2000: "サーボの初期化のビット（DGPR など）",
     1815: "検出器の種類・原点（フル/セミ）。電源入れ直しが要る",
     1821: "参照カウンタ容量（原点・位置の基準）",
-    2022: "モーターの回転方向",
-    2023: "検出器のパルス数（速度フィードバック）", 2024: "検出器のパルス数（位置フィードバック）",
+    2018: "別置検出器の設定", 2022: "モーターの回転方向",
+    2023: "検出器のパルス数（速度）", 2024: "検出器のパルス数（位置）",
     2084: "フレキシブル送り歯車の比（分子）", 2085: "フレキシブル送り歯車の比（分母）",
-    2209: "サーボ機能のビット", 2018: "別置検出器の設定",
-    1828: "位置偏差の上限（小さいとサーボが入ったままアラームになる恐れ）", 1829: "停止中の位置偏差の上限（同上）",
-    1825: "サーボのループゲイン（サーボが入ったまま変えると動きが変わる）",
+    2209: "サーボ機能のビット",
+    1825: "サーボのループゲイン（動きが変わる）",
+    1828: "移動中の位置偏差の上限", 1829: "停止中の位置偏差の上限",
     1005: "原点復帰の設定", 1006: "軸の種類（直線/回転）", 1020: "軸の名前", 1022: "基本座標系の軸",
+    1851: "バックラッシ補正量（説明書: 変えたら手動の原点復帰が要る。しないと位置がずれることがある）",
+    1852: "早送りのバックラッシ補正量（同じ注意）",
+    1320: "ストロークリミット＋（説明書の例は別の番号 1322。1320 は" + _NO_DOC + "）",
+    1321: "ストロークリミット−（同上）",
+    1420: "早送り速度（掲示板に使った例はあるが FANUC の資料ではない。小数の値の書き方も例で食い違う）",
+    1421: "早送りの F0 の速度（" + _NO_DOC + "）",
+    1620: "早送りの時定数（説明書にあるのは切削の時定数だけ）", 1621: "早送りの時定数（同上）",
+    1826: "インポジション幅（" + _NO_DOC + "）",
 }
 DEFAULT_REASON = "資料で安全と言えない番号（G10 では書かない）"
 
@@ -72,6 +78,8 @@ def plan(targets, now):
         to = _to(targets[no] if no in targets else targets[str(no)])
         got = now.get(no)
         kind, why = classify(no)
+        if kind == "safe" and re.fullmatch(r"-?\d+\.\d*", to):
+            kind, why = "danger", "小数の値（G10 の R に小数点は使えない。換算を間違えると桁がずれる）"
         row = {"no": no, "to": to, "now": got, "why": why}
         if kind == "danger":
             row["kind"] = "same" if ES.same(no, got, to) else "danger"
@@ -89,7 +97,7 @@ def plan(targets, now):
 
 def plan_lines(rows):
     """人に見せる一覧（書く／もう同じ／非常停止中に書く）。"""
-    name = {"write": "G10で書く", "same": "もう同じ", "danger": "非常停止中に書く（G10では書かない）",
+    name = {"write": "G10で書く", "same": "もう同じ", "danger": "G10では書かない",
             "bad": "書けない値", "unread": "読めない"}
     return [f"N{r['no']:05d}  {r['now']} → {r['to']}   [{name[r['kind']]}] {r['why']}" for r in rows]
 
@@ -139,6 +147,10 @@ def run(client, settings, *, targets, axis_no, ctx, confirmed=False):
     for item in ("read", "g10_same"):
         if not T.passed(rec, item):
             return stop("0", f"この号機では確かめが通っていません（{dict((i, t) for i, t, _w in T.ITEMS)[item]}）。G10 では書きません")
+    init = focas_ops.servo_init_reasons(client, [{"no": int(n), "label": f"A{int(axis_no)}", "new": _to(v)} for n, v in targets.items()
+                                                 if classify(n)[0] == "safe"])
+    if init:
+        return stop("0", "始められません: " + "／".join(init))
     ok, why = T.stopped_in_memory(client)
     if not ok:
         return stop("0", "始められません: " + why)
@@ -153,7 +165,7 @@ def run(client, settings, *, targets, axis_no, ctx, confirmed=False):
         return stop("1", "書けない行があります: " + "、".join(f"N{r['no']}（{r['why']}）" for r in bad) + "。何も書いていません")
     todo = [r for r in rows if r["kind"] == "write"]
     if not todo:
-        lines.append("G10 で書くものはありません" + ("（残りは非常停止中に書いてください）" if any(r["kind"] == "danger" for r in rows) else ""))
+        lines.append("G10 で書くものはありません" + ("（残りは、機械へ直接書く画面で書いてください）" if any(r["kind"] == "danger" for r in rows) else ""))
         return finish(True, "nothing")
     if not confirmed:
         lines.append(f"一覧です。G10 で書くのは {len(todo)} 件（まだ書いていません）。確かめて「書く」を押してください")
@@ -221,5 +233,5 @@ def run(client, settings, *, targets, axis_no, ctx, confirmed=False):
             except Exception:
                 pass
     if any(r["kind"] == "danger" for r in rows):
-        lines.append("残り（非常停止中に書く）: " + "、".join(f"N{r['no']}" for r in rows if r["kind"] == "danger"))
+        lines.append("残り（機械へ直接書く画面で書く）: " + "、".join(f"N{r['no']}" for r in rows if r["kind"] == "danger"))
     return finish(True, "done")

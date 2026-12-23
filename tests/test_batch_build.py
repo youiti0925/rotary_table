@@ -454,6 +454,11 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         self.assertEqual(self._check(
             lambda s: G.FocasWriteDialog(None, s, lambda raw, zero_scope="product": None)), [])
 
+    def test_g10_list_dialog(self):
+        from nd287_app.g10_dialog import G10ListDialog
+        items = [{"no": n, "label": f"A{a}", "new": "1"} for n in (1320, 1622, 2020) for a in (1, 2)]
+        self.assertEqual(self._check(lambda s: G10ListDialog(None, s, items, None)), [])
+
     def test_focas_write_dialog_with_servo_entry_visible(self):
         import nd287_app.gui as G
 

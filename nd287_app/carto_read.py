@@ -52,7 +52,7 @@ def read_stops(client, read_angle, count, *, say=lambda t: None, stop_requested=
         s = client.call("status")
         text = s.get("text", {})
         now = clock()
-        if text.get("alarm") not in (None, "", "なし") or text.get("emergency") not in (None, "", "なし"):
+        if text.get("alarm") not in (None, "", "なし", "書込許可のみ（SW0100）") or text.get("emergency") not in (None, "", "なし"):
             raise CartoError("machine", "機械がアラームか非常停止です")
         if text.get("run") == "運転中":
             ran = True

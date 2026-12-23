@@ -745,7 +745,8 @@ def run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None
             types=focas_ops._backup_values(job["backup_folder"])[1], on_item=on_item, log_path=log_path,
             job_path=str(__import__("pathlib").Path(job["backup_folder"]) / focas_ops.JOB_NAME), cancel=cancel,
             expected=job["expected"], unwritable=[tuple(x) for x in job["unwritable"]],
-            allow_own_power_alarms=True, pwe_by_alarm=False, ignore_unit=ignore_unit)
+            allow_own_power_alarms=True, pwe_by_alarm=False, ignore_unit=ignore_unit,
+            dd_once=bool(job.get("dd")))
     except focas_ops.WriteRefused as e:
         return {"state": "not_ready", "text": "書けません: " + "／".join(e.reasons[:3]), "res": None}
     if res.protected:

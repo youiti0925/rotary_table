@@ -216,10 +216,12 @@ def restart_check(settings, client_factory, press=None):
             st = client.call("status")
             txt = st.get("text") or {}
             alarms = []
+            if txt.get("alarm") == "書込許可のみ（SW0100）":     # 書込許可が入ったままなだけ（故障ではない）
+                return {"alarm": "なし", "emergency": txt.get("emergency"), "alarms": []}
             if txt.get("alarm") not in (None, "", "なし"):
                 try:
-                    alarms = [str(a.get("text") or a.get("code") or a) for a in
-                              (client.call("alarms").get("alarms") or [])]
+                    raw = client.call("alarms").get("alarms") or []
+                    alarms = [str(a.get("text") or a.get("code") or a) for a in raw]
                 except Exception:
                     alarms = []
             return {"alarm": txt.get("alarm"), "emergency": txt.get("emergency"), "alarms": alarms}

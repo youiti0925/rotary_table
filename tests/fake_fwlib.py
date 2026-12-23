@@ -318,14 +318,18 @@ class FakeFwlib:
 
     def _cnc_statinfo(self, h, arr):
         order = ("hdck", "tmmode", "aut", "run", "motion", "mstb", "emergency", "alarm", "edit")
+        # 実機（23号機 2026-12-23）と同じ: 書込許可（SW0100）が出ている間は alarm=1
+        real = dict(self.m.status)
+        if real["alarm"] == 0 and any(a[0] == 100 and a[1] == 0 for a in self.m.alarms):
+            real["alarm"] = 1
         if getattr(self, "start_polls", 0) > 0:
             self.start_polls -= 1
-            vals = dict(self.m.status, run=3, motion=1)
+            vals = dict(real, run=3, motion=1)
             for i, k in enumerate(order):
                 arr[i] = vals[k]
             return 0
         for i, k in enumerate(order):
-            arr[i] = self.m.status[k]
+            arr[i] = real[k]
         return 0
 
     def _cnc_exeprgname(self, h, buf):

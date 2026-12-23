@@ -151,11 +151,14 @@ class TestRunWriteDetached(WriteBase):
         self.assertTrue(r.power_cycle)                     # PW0000 → 電源を入れ直してください
         self.assertEqual((self.machine_value(2020, "A1"), self.machine_value(2000, "A1")), ("255", "00000000"))
         self.assertEqual(self.machine_value(2020, "A2"), "255")
-        # 注意: PW0000 が出ていても run_write は続けて書ける（2026-12-05 実機で決めた PARAM_WAIT_ALARMS）。
-        # 「入れ直してから2段目」の順番は、この関数ではなく呼ぶ側（画面の2段階）が守る。
+        # PW0000 は書込を止めない（2026-12-05 実機で決めた）。止めるのは 2000 の #1 が 0 のままのとき
+        self.backup("控え入れ直し前")
+        self.refused({"1821": "4000"}, "電源を入れ直して")
         # 電源入れ直し: つなぎ直し・PW0000 が消える
         self.client = type(self.client)(lib=self.client.lib).connect()
         self.m.alarms = [a for a in self.m.alarms if a[1] != 1]
+        self.m.params[(2000, "A1")] = "00000010"             # 入れ直すと機械が DGPR を 1 に戻す（FANUC の説明書。偽物では手で戻す）
+        self.m.param_dat = self.m.param_dat.replace(b"N02000Q1A1P00000000", b"N02000Q1A1P00000010")
         self.assertEqual(self.machine_value(2020, "A1"), "255")
         self.backup("控え2")
         self.detach(0, 0)
@@ -164,6 +167,40 @@ class TestRunWriteDetached(WriteBase):
         r = self.go({"1821": "4000"})
         self.assertEqual(r.state, "done", r.stop_reason)
         self.assertEqual(self.machine_value(1821, "A1"), "4000")
+
+    def test_order_of_servo_init_is_forced(self):
+        self.detach(1, 1)
+        self.refused({"2020": "255"}, "2020 だけでは書きません")
+        self.refused(dict(self.FIRST, **{"1821": "4000"}), "電源を入れ直してから残り")
+        self.m.params[(2000, "A1")] = "00000000"              # 前の人・ほかのPCが書いて、入れ直していない
+        its = [{"no": 1821, "label": "A1", "old": "1", "new": "4000"}]
+        R = F.servo_init_reasons
+        self.assertIn("途中", R(self.client, its)[0])
+        self.assertIn("途中", R(self.client, its, dd_once=True)[0])
+        self.assertEqual(R(self.client, [dict(its[0], label="A2")]), [])      # ほかの軸は書ける
+        self.assertEqual(R(self.client, [{"no": 2020, "label": "A1", "old": "265", "new": "255"}]), [])    # 1段目の続き
+        self.assertTrue(R(self.client, [{"no": 2000, "label": "A1", "old": "00000000", "new": "00000010"}]))   # 印を消させない
+
+    def test_dd_table_is_written_at_once(self):
+        """特注の「DD初期設定」は 2000 の #1 を表のとおり・1回で書く（ゆうさんの決定）。"""
+        its = [{"no": 2000, "label": "A1", "old": "00000010", "new": "00000000"},
+               {"no": 1821, "label": "A1", "old": "1", "new": "4000"}]
+        self.assertTrue(F.servo_init_reasons(self.client, its))
+        self.assertEqual(F.servo_init_reasons(self.client, its, dd_once=True), [])
+
+    def test_unreadable_2000_is_refused(self):
+        its = [{"no": 1821, "label": "A1", "old": "1", "new": "4000"}]
+        self.assertTrue(F.servo_init_reasons(self.client, its, read=lambda lab: "?"))
+        self.assertEqual(F.servo_init_reasons(None, its, read=lambda lab: None), [])
+
+    def test_undo_is_still_possible_while_waiting(self):
+        self.detach(1, 1)
+        r = self.go(self.FIRST)
+        self.assertEqual(r.state, "done", r.stop_reason)
+        self.backup("控え3")
+        u = F.run_undo(self.client, r, cnc_id=self.info["cnc_id"], backup_info=self.info, settings=self.settings, family="31i",
+                       log_path=self.log, job_path=self.job)
+        self.assertEqual((self.machine_value(2020, "A1"), self.machine_value(2000, "A1")), ("265", "00000010"), u.stop_reason)
 
     def test_detach_lost_in_the_middle_stops_the_rest(self):
         self.detach(1, 1)

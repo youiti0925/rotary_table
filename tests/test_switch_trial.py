@@ -96,7 +96,7 @@ class Base(unittest.TestCase):
         def power():
             self.pressed.append("power")
             return power_ok, ["OK 切る", "OK 入れる"] if power_ok else ["NG ボットが未設定"], []
-        return {"say": self.said.append, "sleep": lambda s: None, "saved_ok": saved, "power_fn": power,
+        return {"say": self.said.append, "sleep": lambda s: None, "saved_ok": saved, "power_fn": power, "axis": "X",
                 "m00": lambda c: (m00_ok, "M00 から再開できました（偽物）" if m00_ok else "M00 から再開できません（偽物）"),
                 "send": lambda data, nums, number: self._send(client, data, number)}
 
@@ -127,7 +127,7 @@ class TestTrialPass(Base):
         self.assertEqual(self.pressed, ["power"])
         # ④⑤は同じ値だけを書く: 0020 は元のまま
         self.assertEqual(c.lib.m.params[(20, "")], "9")
-        self.assertEqual({w[:2] for w in c.lib.m.writes}, {(20, "")})
+        self.assertEqual({w[:2] for w in c.lib.m.writes}, {(20, ""), (1821, "A1")})
         # ⑥のあと SW0100 は消えている
         self.assertFalse(any(a[0] == 100 for a in c.lib.m.alarms))
 
@@ -172,7 +172,7 @@ class TestIndependent(Base):
         rec = T.load(self.path(c))
         self.assertEqual({i: T.passed(rec, i) for i in T.ITEM_IDS},
                          {"read": True, "m00": False, "mode": False, "write_same": True, "g10_same": True,
-                          "reset_sw0100": True, "bot_power": True, "split": False})
+                          "reset_sw0100": True, "bot_power": True, "split": False, "numbers": False})
         self.assertEqual(len(rec["history"]), 7)                      # だめな結果も履歴に残る
         ok, why = T.auto_allowed({"g10_switch_enabled": True}, rec, self.CNC_ID)
         self.assertTrue(ok, why)                                      # 自動に要る 1・5・6・7 だけで使える

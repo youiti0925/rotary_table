@@ -3406,7 +3406,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if zl:
             self._lab(zl, GREY)
         from . import focas_ops
-        emode = focas_ops.estop_mode()                       # 非常停止を押して書く（estop_only）／もどして書く（released_only）／どちらでも
+        emode = focas_ops.easy_estop_mode()                       # 非常停止を押して書く（estop_only）／もどして書く（released_only）／どちらでも
         if emode == "released_only":
             self.art.set_svg(easy_art.estop(False))
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止をもどしてください（この機械は、もどした状態で書く設定です）。", AMBER)
@@ -3417,8 +3417,6 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         else:
             self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], easy_art.MODE_INDEX["メモリ運転"], False))
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせてください。", AMBER)
-            if emode == "detached_only":
-                self._lab("この設定では、書く軸が操作盤の「軸取り外し」で取り外しになっている時だけ書きます（書く直前に機械から読んで確かめます）。", AMBER)
         n = M.trial_count(job)
         want = {"estop_only": 1, "released_only": 0}.get(emode)
         now = getattr(self, "_estop_now", None)

@@ -18,7 +18,7 @@ import re
 import time
 from pathlib import Path
 
-from . import carto_nc, focas_backup, focas_client as C, focas_ops
+from . import carto_nc, focas_backup, focas_client as C, focas_ops, no_estop
 from . import experiment_ops as E
 from .focas_helper import HOLD_LEFT_TEXT, label_kind
 
@@ -39,6 +39,7 @@ ITEMS = (
     ("reset_sw0100", "6 リセットでSW0100を消す→起動", True),
     ("bot_power", "7 ボットで電源の入り切り", True),
     ("split", "8 この機械でCを試す（2本を続けて起動）", True),
+    ("numbers", "9 入れ替えの番号を同じ値で1つずつ試す", True),
 )
 # 項目ごとの説明（確認の窓に出す。何が起きるか）
 WHAT = {
@@ -50,6 +51,9 @@ WHAT = {
     "reset_sw0100": "NC をリセットして SW0100 が消えるかを見て、5秒待つだけの O7997 を起動します（軸は動きません）。",
     "bot_power": "制御装置の電源をボットで切って入れ直します。",
     "split": "控えを取り、5秒待つだけのプログラム2本(O7993・O7994)を送ります。1本目をアプリが起動し、終わったらすぐ2本目を起動します（軸は動きません）。",
+    "numbers": "控えを取ってから、下の番号に今と同じ値を、非常停止なしで1つずつ書いて読み戻します。1つでも通らなければ止まります。\n"
+               "モーターに電気が入ったまま書きます。操作盤で取り外しにできる軸なら、先に取り外しにするのがお勧めです。\n"
+               "1815・2000・2020 は、ここでは書きません。電源の入れ直しを求めるアラーム（PW0000）が出ることがあります。",
 }
 ITEM_IDS = tuple(i for i, _t, _w in ITEMS)
 TITLE = {i: t for i, t, _w in ITEMS}
@@ -381,6 +385,53 @@ def write_same(client, settings, say=lambda t: None, lines=None):
             "detail": {"no": no, "value": str(cur), "kind": key}}
 
 
+# ------------------------------------------------------------------ 9 入れ替えの番号を、非常停止なしで同じ値で1つずつ
+def try_numbers(client, settings, axis, numbers, say=lambda t: None, lines=None):
+    """axis（機械の軸の名前）の numbers を1つずつ。通った番号だけが「非常停止なしで書く」で書けるようになる（no_estop.py）。"""
+    lines = [] if lines is None else lines
+    ident = client.call("identify")
+    names = [str(n).upper() for n in ident.get("axis_names") or []]
+    axis = str(axis or "").strip().upper()
+    if axis not in names:
+        return _fail(lines, f"軸「{axis}」が機械にありません（機械の軸: {'・'.join(names)}）。何も書いていません")
+    label = f"A{names.index(axis) + 1}"
+    items, skip = [], []
+    for no in numbers:
+        it = {"no": int(no), "label": label}
+        if no_estop.group_of(dict(it, new="", old="")) != "normal":
+            skip.append(f"N{int(no):05d}（同じ値の試しはしない番号）")
+            continue
+        try:
+            cur, kind = focas_ops._read_value(client, it)
+        except C.FocasError as e:
+            if (getattr(e, "detail", None) or {}).get("rc") != 3:
+                raise
+            skip.append(f"N{int(no):05d}（この機械に無い番号）")
+            continue
+        items.append(dict(it, old=cur, new=cur, key=f"{kind}/{label_kind(label)}", problems=[]))
+    if skip:
+        lines.append("飛ばした番号: " + "、".join(skip))
+    if not items:
+        return _fail(lines, "試す番号がありません。何も書いていません")
+    off = not focas_ops.detach_reasons(focas_ops.read_detach(client, need=[axis]))
+    lines.append(f"{axis}軸: " + ("取り外しになっています" if off else "取り外しではありません（モーターに電気が入ったまま書きます）"))
+    say("控えを取っています（取れなければ何も書きません）")
+    try:
+        res = focas_backup.take_backup(client, root_of(settings), settings, purpose="確かめ", host=settings.get("focas_host"),
+                                       dumps=("param",))
+        info = focas_backup.load_info(Path(res.folder))
+    except Exception as e:
+        return _fail(lines, f"控えが取れませんでした（{getattr(e, 'message', e)}）。何も書いていません")
+    if not info or not info.get("complete"):
+        return _fail(lines, "控えが完全ではありません。何も書いていません")
+    family = ident.get("family") or ""
+    r = no_estop.run_numbers(client, items, cnc_id=ident.get("cnc_id"), backup_info=info, settings=settings, family=family, say=say,
+                             on_kind=lambda k: focas_ops.add_verified_kind(settings, family, k))
+    detail = {"axis": axis, "detached": off, "done": r["done"], "numbers": [i["no"] for i in items]}
+    lines += r["lines"]
+    return {"ok": True, "lines": lines + [r["text"]], "detail": detail} if r["ok"] else _fail(lines, r["text"], **detail)
+
+
 # ------------------------------------------------------------------ 5 G10 で同じ値を書く
 def g10_same(client, settings, send, say=lambda t: None, sleep=time.sleep, clock=time.monotonic, lines=None):
     no, label = SAME_PARAM
@@ -524,6 +575,8 @@ def run_item(item, client, settings, ctx):
             r = reset_sw0100(client, settings, send, say, sleep, clock, lines=got)
         elif item == "split":
             r = split_trial(client, send, say, sleep, clock, lines=got)
+        elif item == "numbers":
+            r = try_numbers(client, settings, ctx.get("axis"), ctx.get("numbers") or no_estop.SWITCH_NUMBERS, say, lines=got)
         elif item == "bot_power":
             r = bot_power(client, settings, ctx["power_fn"], bool(ctx.get("saved_ok")), say)
     except Exception as e:                      # 途中で止まっても、そこまでの行と、そのときの信号を残して「だめ」と記録する

@@ -105,6 +105,26 @@ class TestOffline(unittest.TestCase):
         d._send_data.assert_not_called()
         self.assertTrue(any("起動ボタンを押してください" in t for t in d.said_log))
 
+    def test_no_repeat_machineless_wheel_and_worm_only(self):
+        """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""
+        clk = Clock()
+        cap = OfflineCarto(clk)
+        d = self.make(cap, clk)
+        d.x_no_repeat.setChecked(True)
+        d.s_wheel.setValue(10); d.s_span.setValue(10); d.s_div.setValue(10)
+        self.assertEqual([n for _, n in d.kinds()], ["ホイール", "ウォーム"])
+        self.assertEqual(len(d.titles()), 2)
+        self.assertEqual(sum(F.point_total(c) for c in d.sections()), 96)          # 74 + 22
+        self.assertNotIn("repeat", [d._stage_key(i) for i, _ in d.kinds()])
+        err = self.go(d, clk)
+        self.assertIsNone(err, d.said_log[-6:])
+        self.assertEqual(cap.saved, d.titles())
+        self.assertEqual(len(cap.saved), 2)
+        d._connect.assert_not_called()
+        d._send_data.assert_not_called()
+        self.assertFalse(d.e_rpos.isEnabled())
+        self.assertTrue(d.settings["carto_no_repeat"])
+
     def test_failure_stops_and_keeps_saved(self):
         clk = Clock()
         cap = OfflineCarto(clk, fail_section=1)
@@ -137,3 +157,79 @@ def types_status(text):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNoRepeatImport(unittest.TestCase):
+    def test_wheel_and_worm_only_loads_as_rotary_division_without_repeat(self):
+        """再現性の無い型式（RBS）: ホイールとウォームの2本だけ取り込んで、分割として画面に出る（再現性の欄は空）。"""
+        import copy
+        import shutil
+        from nd287_app import gui
+        from nd287_app.nd287 import DummyDevice
+        from nd287_app.settings import DEFAULTS
+        from tests.test_carto_import import WHEEL, WORM_OLD
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d)
+            st = copy.deepcopy(DEFAULTS)
+            st.update(focas_auto_find=False, save_root=str(t / "save"), bs_save_root="", webapp_sync_enabled=False,
+                      user_rotary_csv=str(t / "r.csv"), user_tilt_csv=str(t / "t.csv"),
+                      user_rotary_repeat_csv=str(t / "rr.csv"), user_tilt_repeat_csv=str(t / "tr.csv"))
+            win = gui.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+            try:
+                worm = t / WHEEL.name.replace("ホイール", "ウォーム")
+                shutil.copy(WORM_OLD, worm)
+                with mock.patch.object(QtWidgets.QMessageBox, "warning", side_effect=AssertionError("取り込めなかった")):
+                    win.load_carto([str(WHEEL), str(worm)])
+                self.assertEqual(win.mode_combo.currentText(), "回転分割")
+                self.assertEqual(len(win.data["wheel_ccw"][0]), 37)
+                self.assertEqual(len(win.data["worm_cw"][0]), 11)
+                self.assertTrue(win.has_view_data())
+            finally:
+                win.close()
+                app.sendPostedEvents(None, __import__("PySide6.QtCore", fromlist=["QEvent"]).QEvent.Type.DeferredDelete)
+
+
+class TestAutoNoRepeat(unittest.TestCase):
+    """登録に再現性が無い型式（RBS）は、通しの窓の「再現性は測らない」に自動で印が付く（人が付けた・外した印は触らない）。"""
+
+    def make_main(self, t):
+        import copy
+        from nd287_app import gui
+        from nd287_app.nd287 import DummyDevice
+        from nd287_app.settings import DEFAULTS
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        st = copy.deepcopy(DEFAULTS)
+        st.update(focas_auto_find=False, save_root=str(t / "save"), bs_save_root="", webapp_sync_enabled=False,
+                  user_rotary_csv=str(t / "r.csv"), user_tilt_csv=str(t / "t.csv"),
+                  user_rotary_repeat_csv=str(t / "rr.csv"), user_tilt_repeat_csv=str(t / "tr.csv"))
+        win = gui.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+        self.addCleanup(win.close)
+        win.e_model.setText("RBS-250")
+        return win
+
+    def test_registration_without_repeat_ticks_and_with_repeat_unticks(self):
+        from nd287_app import kind_runtime as KR
+        with tempfile.TemporaryDirectory() as d:
+            win = self.make_main(Path(d))
+            win.show_carto_run()
+            dlg = win._carto_run
+            self.assertFalse(dlg.x_no_repeat.isChecked())
+            no = {"測定の種類": "セミ・モーター", "ホイール刻み": 10}
+            yes = dict(no, ブロック数=4, 回数=7, 再現開始=0, 再現終了=270)
+            with mock.patch.object(KR, "resolve", lambda *a, **k: (no, {}, "")):
+                win._carto_pull_main()
+            self.assertTrue(dlg.x_no_repeat.isChecked())
+            with mock.patch.object(KR, "resolve", lambda *a, **k: (yes, {}, "")):
+                win._carto_pull_main()                                    # 自動で付けた印は、再現のある型式へ変えると外れる
+            self.assertFalse(dlg.x_no_repeat.isChecked())
+            dlg.x_no_repeat.setChecked(True)                              # 人が付けた印は、登録に再現があっても外さない
+            with mock.patch.object(KR, "resolve", lambda *a, **k: (yes, {}, "")):
+                win._carto_pull_main()
+            self.assertTrue(dlg.x_no_repeat.isChecked())
+            with mock.patch.object(KR, "resolve", lambda *a, **k: (None, None, "")):
+                win._carto_pull_main()                                    # 登録が無い・決まらない: 触らない
+            self.assertTrue(dlg.x_no_repeat.isChecked())
+
+
+from pathlib import Path   # noqa: E402

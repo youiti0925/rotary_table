@@ -22801,6 +22801,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     edit.setText(text)
         self._carto_loop_from_main()
         self._carto_preset_from_main()
+        self._carto_repeat_from_registration()
         self._carto_run.show()
         self._carto_run.raise_()
 
@@ -22850,6 +22851,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 edit.setText(text)
         self._carto_loop_from_main()
         self._carto_preset_from_main()
+        self._carto_repeat_from_registration()
+
+    def _carto_repeat_from_registration(self):
+        """回転で登録（測定条件_種類別）の行が決まっていて、その行に再現性が無ければ、窓の「再現性は測らない」に印を付ける（2026-12-23 RBS）。
+        行が決まらない・登録が無いときは何もしない。"""
+        dlg = getattr(self, "_carto_run", None)
+        if dlg is None or self.is_tilt() or dlg.b_stop.isEnabled():
+            return
+        try:
+            rec, _p, _err = KR.resolve(self.kind_table, self.e_model.text().strip(), False, self.chosen_kind())
+        except Exception:
+            return
+        if rec is not None:
+            dlg.set_registered_repeat(KR.K.repeat(rec) is not None)
 
     def _carto_preset_from_main(self):
         """傾斜で範囲が決まっている（登録・人の入力）とき、CARTO の窓の開始・終了・刻み・箇所数・回数を主画面と同じにする。

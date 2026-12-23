@@ -566,6 +566,10 @@ class CartoRunDialog(QtWidgets.QDialog):
                                   "アプリは CARTO だけを動かし、段の終わりは CARTO の「テストを完了しました」で決めます。回転だけ使えます。\n"
                                   "ホイール→ウォーム→再現のあいだは、機械のプログラムがドゥエルで待ってください（その間にアプリが次の条件を入れます）")
         self.x_offline.setChecked(bool(settings.get("carto_offline")))
+        self.x_no_repeat = QtWidgets.QCheckBox("再現性は測らない（RBS など再現性の無い型式）")
+        self.x_no_repeat.setToolTip("入れると、ホイール→ウォームだけを測って保存します。再現性の位置・回数は使いません")
+        # 前回の印は引き継がない（RBS の次に再現性のある型式を測るとき、黙って再現性を飛ばさない）。登録に再現が無ければ自動で付く
+        self.x_no_repeat.toggled.connect(self._no_repeat_changed)
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("送る…")
@@ -673,6 +677,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         f3.addRow("どこから測るか", pair((None, field(self.c_from, "model"))))
         f3.addRow("", self.x_launch)
         f3.addRow("", self.x_offline)
+        f3.addRow("", self.x_no_repeat)
         inner = QtWidgets.QGroupBox()                  # 開いた中身も、上の3かたまりと同じ枠・同じ字下げ
         f4 = QtWidgets.QFormLayout(inner)
         f4.addRow("次の測定への進み方", pair((None, field(self.c_switch_mode, "model"))))
@@ -826,6 +831,29 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.fold.set_summary(f"安定{self.s_settle.value():g}秒・停止{self.s_dwell.value():g}秒（大{self.s_big_dwell.value():g}秒）・{switch}・"
                               f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から")
         self._sync_stage_rows()
+
+    def _no_repeat_changed(self, on):
+        self.settings["carto_no_repeat"] = bool(on)
+        if on and self.c_from.currentIndex() > 1:
+            self.c_from.setCurrentIndex(0)
+        self.e_rpos.setEnabled(not on)
+        self.s_points.setEnabled(not on)
+        self.s_runs.setEnabled(not on)
+        self._sync_stage_rows()
+        self._refresh_header()
+
+    def set_registered_repeat(self, has_repeat):
+        """登録（測定条件_種類別）に再現性があるかを受け取る。無ければ「再現性は測らない」に印を付ける（2026-12-23 ゆうさん「RBS は再現性なし」）。
+        印を付けたのがこの自動のときだけ、登録に再現性がある型式へ変えた時に外す（人が付けた印・外した印は触らない）。測っている最中は触らない。"""
+        if self.b_stop.isEnabled():
+            return
+        if not has_repeat and not self.x_no_repeat.isChecked():
+            self.x_no_repeat.setChecked(True)
+            self._no_repeat_auto = True
+            self.said.emit("登録に再現性が無い型式なので、「再現性は測らない」に印を付けました（要るなら外してください）")
+        elif has_repeat and self.x_no_repeat.isChecked() and getattr(self, "_no_repeat_auto", False):
+            self.x_no_repeat.setChecked(False)
+            self._no_repeat_auto = False
 
     def _offline(self):
         """機械につながない通し（回転だけ）。"""
@@ -1194,6 +1222,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.toggled.connect(self._switch_changed)
         self.x_offline.toggled.connect(self._offline_changed)
         self._offline_changed()
+        self._no_repeat_changed(self.x_no_repeat.isChecked())
         for n in ("s_feed", "s_settle", "s_dwell", "s_big_dwell", "s_big_deg", "s_switch", "s_jog_wait"):
             getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
 
@@ -1295,6 +1324,8 @@ class CartoRunDialog(QtWidgets.QDialog):
         """sections() と同じ並びの (何番目の区切りか, 名前)。今回の傾斜フルクロは特別なスケールでウォームを測らない
         （2026-12-18 利用者）。"""
         all_ = [(0, "ホイール"), (1, "ウォーム"), (2, "再現性")]
+        if self.x_no_repeat.isChecked():                              # 再現性の無い型式（RBS。2026-12-23 ゆうさん）
+            all_ = all_[:2]
         if self._tilt() and self.c_loop.currentText() == "フルクロ":
             return [k for k in all_ if k[0] != 1]
         return all_

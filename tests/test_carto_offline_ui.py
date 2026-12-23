@@ -23,17 +23,24 @@ def make(axis, reverse):
     return S.build(SECS, axis=axis, reverse=reverse)
 
 
+def panel(maker, **kw):
+    w = QtWidgets.QWidget()
+    p = U.CartoProgramPanel(maker, QtWidgets.QVBoxLayout(w), **kw)
+    p._holder = w
+    return p
+
+
 class TestPanel(unittest.TestCase):
     def setUp(self):
         app()
 
     def test_no_axis_shows_nothing_to_type(self):
-        p = U.CartoProgramPanel(make)
+        p = panel(make)
         self.assertIsNone(p.progset)                       # 軸を選ぶまで、プログラムは出さない（勝手に決めない）
         self.assertFalse(p.all_checked())
 
     def test_axis_makes_cards_and_all_checked_needs_every_mark(self):
-        p = U.CartoProgramPanel(make)
+        p = panel(make)
         seen = []
         p.changed.connect(lambda: seen.append(1))
         p.set_axis("b")
@@ -51,11 +58,11 @@ class TestPanel(unittest.TestCase):
 
     def test_error_is_shown_not_raised(self):
         bad = lambda a, r: S.build([replace(R.worm(1, 5), read=True)], axis=a)          # noqa: E731
-        p = U.CartoProgramPanel(bad, axis="A")
+        p = panel(bad, axis="A")
         self.assertIsNone(p.progset)
 
     def test_texts_have_purpose_and_no_internal_words(self):
-        p = U.CartoProgramPanel(make, axis="A")
+        p = panel(make, axis="A")
         text = U.counts_text(p.progset) + U.NOTE_TYPING + U.NOTE_BLUE + U.NOTE_TYPO + U.print_html(p.progset)
         self.assertIn("全部で 11 本", text)
         for bad in ("kind", "None", "M00"):

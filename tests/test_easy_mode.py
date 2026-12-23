@@ -613,6 +613,45 @@ class TestDialog(unittest.TestCase):
             self.assertNotIn(x, c)
         self.assertLess(c.index("fields"), c.index("rn_run"))
 
+    def test_offline_carto_run_page_says_the_person_starts_the_machine(self):
+        """つながない道（オークマ・ブラザー・メルダス・客先）で CARTO を測る: 「通し測定をはじめる」の頁は人が起動する文にし、窓は「機械につながない」で開く（2026-12-23）。"""
+        from nd287_app import easy_mode
+        dlg, host, poller = self.make(S(), flow="measure")
+        opened = []
+        host.easy_open_carto_run = lambda axis="", offline=False: opened.append((axis, offline))
+        dlg.ctx.update(meter="carto", skip_machine=True, offline_carto=True)
+        dlg._enter(easy_mode.INDEX["rn_run"])
+        text = dlg.lbl_lines.text()
+        self.assertIn("機械の起動ボタンは、人が押します", text)
+        self.assertIn("150 秒止まります。故障ではありません", text)
+        self.assertNotIn("アプリが機械を起動します", text)
+        dlg._open_carto_run()
+        self.assertEqual([o[1] for o in opened], [True])
+        dlg.ctx["offline_carto"] = False                       # つなぐ道は今のまま
+        dlg._enter(easy_mode.INDEX["rn_run"])
+        self.assertIn("アプリが機械を起動します", dlg.lbl_lines.text())
+        dlg._open_carto_run()
+        self.assertEqual([o[1] for o in opened], [True, False])
+        dlg.close()
+
+    def test_skip_machine_marks_offline_carto_only_for_the_manual_road_with_carto(self):
+        dlg, host, poller = self.make(S(), flow="measure")
+
+        class MachineInPanel:
+            def __init__(self, manual):
+                self.manual = manual
+
+            def result(self):
+                return {"offline_manual": self.manual}
+        for meter, manual, want in (("carto", True, True), ("carto", False, False), ("nd287", True, False)):
+            dlg.ctx["meter"] = meter
+            dlg._wiz = MachineInPanel(manual)
+            dlg._close_wizard = lambda: True
+            dlg._skip_machine()
+            self.assertEqual(dlg.ctx["offline_carto"], want, (meter, manual))
+        dlg._wiz = None
+        dlg.close()
+
     def test_renishaw_prep_pages_split_tilt_and_rotation(self):
         """CARTO の準備: 開始角の頁は傾斜だけ・0°の頁は回転だけ。触らない注意の頁は両方に出る（2026-12-19）。"""
         ids = lambda tilt: [s["id"] for s in F.STEPS if "measure" in s["fl"] and F.needed(s["id"], F.OFFLINE, dict(meter="carto", tilt=tilt))]

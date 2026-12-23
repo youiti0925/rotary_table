@@ -282,9 +282,8 @@ class ManualPagesMixin:
             axis = str(fn() or "").strip().upper()[:1]
         axis = str(getattr(self, "_prog_axis", "") or axis)[:1]
         self._mp_checks = []
-        self._mp_carto = U.CartoProgramPanel(self.env["carto_subs"], axis=axis, reverse=bool(self.settings.get("carto_offline_reverse")), fs=self._fs)
+        self._mp_carto = U.CartoProgramPanel(self.env["carto_subs"], self.extra, axis=axis, reverse=bool(self.settings.get("carto_offline_reverse")), fs=self._fs, note=False)
         self._mp_carto.changed.connect(self._mp_prog_refresh)
-        self.extra.addWidget(self._mp_carto)
         self._lab("このあと測る前に、「試し用」で、ゆっくり 2° だけ動かして、軸の文字と向きを確かめます。",
                   f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.b_main.setText("全部打ちました ▶")

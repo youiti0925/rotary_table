@@ -918,7 +918,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         point = f"{event['point']}点目付近" if event and event.get("point") else ""
         detail = self.KIND_SHORT.get(kind, "") + (f"・{point}" if point else "")
         dlg = carto_offline_ui.FailureDialog(failed_ja=ja[idx], detail=detail, angle=getattr(self, "_offline_angle", None), saved_ja=saved,
-                                             retry_ja=ja[idx], retry_number=number, retry_kind=kind, repeated=fails[idx] >= 2, parent=self)
+                                             retry_ja=ja[idx], retry_number=number, retry_kind=kind, repeated=fails[idx] >= 2, axis=self._axis_letter(), parent=self)
         self._failure_dialog = dlg
         dlg.exec()
         if dlg.result_code == "retry":

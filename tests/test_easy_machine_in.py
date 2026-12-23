@@ -1553,6 +1553,36 @@ class TestManualCarto(TestManualPages):
         p._go("mprog")
         self.assertIsNone(p._mp_carto)
 
+    def test_screens(self):
+        """ND287_SHOTS_DIR があるときだけ、はじめてモードの3頁を写す（画面の確かめ用。ふだんは何もしない）。"""
+        import os
+        from PySide6 import QtTest
+        out = os.environ.get("ND287_SHOTS_DIR")
+        if not out:
+            self.skipTest("写さない")
+        from pathlib import Path
+        Path(out).mkdir(parents=True, exist_ok=True)
+
+        def shot(p, name):
+            p.resize(1180, 640)
+            p.show()
+            for _ in range(8):
+                self.app.processEvents()
+                QtTest.QTest.qWait(30)
+            p.grab().save(str(Path(out) / f"{name}.png"))
+        p, _ = self._carto(axis="A")
+        shot(p, "e1_パラメータ_もう入っている")
+        p._go("mprog")
+        shot(p, "e2_プログラム_CARTO_A軸")
+        p._mp_carto.set_axis("")
+        shot(p, "e3_プログラム_CARTO_軸を選ぶ前")
+        q = self.panel()
+        q.start()
+        q.e_seiban.setText("50014984")
+        q._search()
+        q._main()
+        shot(q, "e0_何で回しますか")
+
     def test_how_page_says_offline_makers_and_same_writing(self):
         p = self.panel()
         p.start()

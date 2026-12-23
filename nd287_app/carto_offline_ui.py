@@ -62,29 +62,29 @@ def print_dialog(parent, html_text):
         return f"印刷できませんでした: {e}"
 
 
-class CartoProgramPanel(QtWidgets.QWidget):
-    """打つプログラムの札。make(axis, reverse) -> SubSet（作れなければ ValueError）。"""
+class CartoProgramPanel(QtCore.QObject):
+    """打つプログラムの札。make(axis, reverse) -> SubSet（作れなければ ValueError）。
+    自分の窓は持たず、渡された縦の並び（layout）の中に札を並べる（入れ物の中に入れ子の窓を作ると、はじめてモードの右の欄で縦に潰れた）。"""
 
     changed = QtCore.Signal()                   # 軸・向き・「打った」の印が変わった
 
-    def __init__(self, make, *, axis="", reverse=False, fs=None, parent=None):
-        super().__init__(parent)
+    def __init__(self, make, layout, *, axis="", reverse=False, fs=None, note=True):
+        super().__init__(layout)
         self.make = make
         self._axis = str(axis or "").strip().upper()[:1]
         self._reverse = bool(reverse)
         self.fs = fs or (lambda px: px)
+        self._note = bool(note)                 # 打ち方の説明（頁の上に同じ文がある時は出さない）
         self.progset = None
         self._checks = []
         self._axis_btns = {}
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        self._owner = layout.parentWidget()
         self._top = QtWidgets.QVBoxLayout()
         self._top.setSpacing(6)
-        lay.addLayout(self._top)
+        layout.addLayout(self._top)
         self._body = QtWidgets.QVBoxLayout()
         self._body.setSpacing(4)
-        lay.addLayout(self._body)
+        layout.addLayout(self._body)
         self._build_top()
         self.refresh()
 
@@ -172,12 +172,12 @@ class CartoProgramPanel(QtWidgets.QWidget):
             self._lab(str(e), f"background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; "
                               f"font-size:{self.fs(14)}px; font-weight:bold;")
             return
-        self._lab(NOTE_TYPING, f"color:#5A6876; font-size:{self.fs(13)}px;")
+        if self._note:
+            self._lab(NOTE_TYPING, f"color:#5A6876; font-size:{self.fs(13)}px;")
         for i, p in enumerate(self.progset.progs):
             self._lab(card_title(i, p), f"font-size:{self.fs(15)}px; font-weight:800; margin-top:6px;")
-            body = "<br>".join(f"<span style='color:#8A96A3'>{n:>2}</span>&nbsp;&nbsp;" + S.html_line(ln).replace(" ", "&nbsp;")
-                               for n, ln in enumerate(p.all_lines, 1))
-            tx = QtWidgets.QLabel(f"<div style=\"{MONO}\">{body}</div>")
+            body = "\n".join(f"<span style='color:#8A96A3'>{n:>2}</span>  " + S.html_line(ln) for n, ln in enumerate(p.all_lines, 1))
+            tx = QtWidgets.QLabel(f"<div style=\"white-space:pre; {MONO}\">{body}</div>")
             tx.setTextFormat(QtCore.Qt.RichText)
             tx.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
             tx.setStyleSheet(f"font-size:{self.fs(15)}px; {CARD} padding:6px 12px;")
@@ -200,9 +200,9 @@ class CartoProgramPanel(QtWidgets.QWidget):
     def _print(self):
         if self.progset is None:
             return
-        err = print_dialog(self, print_html(self.progset))
+        err = print_dialog(self._owner, print_html(self.progset))
         if err:
-            QtWidgets.QMessageBox.warning(self, "印刷", err)
+            QtWidgets.QMessageBox.warning(self._owner, "印刷", err)
 
 
 class CartoProgramDialog(QtWidgets.QDialog):
@@ -215,8 +215,13 @@ class CartoProgramDialog(QtWidgets.QDialog):
         lay = QtWidgets.QVBoxLayout(self)
         sc = QtWidgets.QScrollArea()
         sc.setWidgetResizable(True)
-        self.panel = CartoProgramPanel(make, axis=axis, reverse=reverse)
-        sc.setWidget(self.panel)
+        holder = QtWidgets.QWidget()
+        hl = QtWidgets.QVBoxLayout(holder)
+        hl.setContentsMargins(8, 4, 8, 4)
+        self.panel = CartoProgramPanel(make, hl, axis=axis, reverse=reverse)
+        hl.addStretch(1)
+        self.holder = holder
+        sc.setWidget(holder)
         lay.addWidget(sc, 1)
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)
@@ -336,7 +341,7 @@ class TrialDialog(QtWidgets.QDialog):
         else:
             self.lbl_head.setText(TRIAL_OK_FIRST + TRIAL_SECOND.format(n2=self.n2, ov=self._ov(), dw=self._dwell2()))
             self.lbl_steps.setText(f"3. 試し用（O{self.n2}）を呼び出します。\n4. 手を非常停止の近くに置いて、起動ボタンを押します。")
-            self.b_ok.setText("4°下がって、戻って、止まった ▶" if False else "動いて、元へ戻って、止まった ▶")
+            self.b_ok.setText("動いて、元へ戻って、止まった ▶")
         self._sync()
 
     def _sync(self, *_):
@@ -356,7 +361,6 @@ class TrialDialog(QtWidgets.QDialog):
         if self.step == 1:
             self.step = 2
             self._render()
-            self.lbl_result.setText("（緑）" + TRIAL_OK_FIRST)
             self.lbl_result.setStyleSheet("color:#1B7A3D; font-weight:bold;")
         else:
             self.accept()
@@ -375,7 +379,7 @@ FAIL_HINT = {"laser": "光を合わせ直してから、", "failed": "打った�
 class FailureDialog(QtWidgets.QDialog):
     """途中で失敗した時（機械は動き続けるので、アプリからは止められない）。結果は result_code: "retry" / "quit"。"""
 
-    def __init__(self, *, failed_ja, detail, angle, saved_ja, retry_ja, retry_number, retry_kind="", repeated=False, parent=None):
+    def __init__(self, *, failed_ja, detail, angle, saved_ja, retry_ja, retry_number, retry_kind="", repeated=False, axis="", parent=None):
         super().__init__(parent)
         self.setWindowTitle("測定が失敗しました")
         self.result_code = "quit"
@@ -387,11 +391,11 @@ class FailureDialog(QtWidgets.QDialog):
                            "font-weight:bold; font-size:15px;")
         lay.addWidget(head)
         ang = f"{angle:g}°" if angle is not None else "始める前に書き写した角度"
-        txt = ("機械はまだ動いています。アプリからは止められません。\n"
-               "1. 機械のリセットを押して、止めてください。\n"
-               f"2. 手動で、テーブルを始めた角度へ戻してください。機械の画面の {{axis}}軸が {ang} になる所です（始める前に書き写した角度）。\n"
+        txt = ("機械が動いている間は、アプリからは止められません。\n"
+               "1. 動いていたら、機械のリセットを押して、止めてください。\n"
+               f"2. 手動で、テーブルを始めた角度へ戻してください。機械の画面の {axis}軸が {ang} になる所です（始める前に書き写した角度）。\n"
                "　　何のため: 測り直しは、最初と同じ所から始めるためです。戻した後、アプリがリファレンスを取り直します。")
-        self.lbl = QtWidgets.QLabel(txt.replace("{axis}", ""))
+        self.lbl = QtWidgets.QLabel(txt)
         self.lbl.setWordWrap(True)
         lay.addWidget(self.lbl)
         saved = "・".join(saved_ja) if saved_ja else ""

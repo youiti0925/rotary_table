@@ -4569,7 +4569,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ
                        cond_once_fn=lambda: bool(self.ctx.get("cond_once")) and self.ctx.get("cond_once") == self._model_text(),
                        skip_machine=lambda: (self.ctx.__setitem__("no_machine", True), QtCore.QTimer.singleShot(0, self._skip_machine)),   # つながらないときの別の道
-                       meter_fn=lambda: self.ctx.get("meter") or "nd287", carto_subs=self.host.easy_carto_subs, carto_axis_fn=self._carto_axis,   # つながない道で、CARTO 用のプログラムを出す
+                       meter_fn=lambda: self.ctx.get("meter") or "nd287", carto_subs=getattr(self.host, "easy_carto_subs", None), carto_axis_fn=self._carto_axis,   # つながない道で、CARTO 用のプログラムを出す
                        params_manual=lambda: QtCore.QTimer.singleShot(0, self._params_manual_from_panel),
                        prep=lambda: (self.ctx.get("params") or "auto", self.ctx.get("prog") or "auto"),   # 準備の仕方（号機の頁で聞く）
                        set_prep=lambda k, v: self.ctx.__setitem__(k, v),

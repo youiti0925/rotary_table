@@ -449,6 +449,43 @@ SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color
                 " border-radius:8px; padding:4px 12px;}")
 
 
+class _StageBar(QtWidgets.QWidget):
+    """題の帯の「伝票番号 › 号機 › つなぐ …」。今の段は左右8pxの余白と丸みのある白い札（高さ22〜24。Fable 2026-12-24）。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("stagebar")
+        self._lay = QtWidgets.QHBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(6)
+        self._names = []
+
+    def set_stages(self, names, i):
+        while self._lay.count():
+            it = self._lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self._names = list(names)
+        for k, n in enumerate(names):
+            if k:
+                sep = QtWidgets.QLabel("›")
+                sep.setStyleSheet("color:#7F9BD8; font-size:14px; background:transparent;")
+                self._lay.addWidget(sep)
+            lb = QtWidgets.QLabel(n)
+            if k == i:
+                lb.setStyleSheet("background:#FFFFFF; color:#1F3F96; font-size:14px; font-weight:700; border-radius:11px; padding:1px 8px;")
+                lb.setFixedHeight(23)
+            else:
+                lb.setStyleSheet("color:#D6E4FF; font-size:14px; background:transparent;")
+            self._lay.addWidget(lb)
+        self._lay.addStretch(1)
+
+    def text(self):
+        return " › ".join(self._names)
+
+
 class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     """「機械に入れる」の画面一式。終わると finished(1) を出し、result() に結果を入れる。"""
     finished = QtCore.Signal(int)
@@ -457,6 +494,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def __init__(self, env, parent=None):
         super().__init__(parent)
+        self.setObjectName("mipanel")
         from .easy_mode import SvgView
         self.env = env
         self.settings = env["settings"]
@@ -526,9 +564,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
-        self.lbl_stage = QtWidgets.QLabel("")              # 「伝票番号 › 号機 › つなぐ …」は、右の枠の題の帯の中へ（縦を詰める。2026-12-24 設計）
-        self.lbl_stage.setTextFormat(QtCore.Qt.RichText)
-        self.lbl_stage.setStyleSheet("font-size:14px; color:#D6E4FF; background:transparent;")
+        self.lbl_stage = _StageBar()                         # 「伝票番号 › 号機 › つなぐ …」は、右の枠の題の帯の中へ（縦を詰める。2026-12-24 設計）
         self.badge = QtWidgets.QLabel("")                    # 壊れる注意が出ている間、ずっと見える小さい赤い札
         self.badge.setStyleSheet("background:#DC2626; color:white; border-radius:8px; padding:2px 10px; font-weight:bold; font-size:13px;")
         self.badge.setVisible(False)
@@ -1107,7 +1143,6 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             f"QLabel#title{{font-size:{self._fs(26)}px;}} QLabel#line{{font-size:{self._fs(17)}px;}}"
             f"QPushButton#act{{font-size:{self._fs(19)}px;}} QPushButton#fallback{{font-size:{self._fs(15)}px;}}"
             f"QPushButton#back{{font-size:{self._fs(15)}px;}}" + easy_fit_qss())
-        self.lbl_stage.setStyleSheet("font-size:14px; color:#D6E4FF; background:transparent;")
         self._clear(self.extra)
         self._msg("")
         if getattr(self, "_sb_err", "") and self.page == "order":      # 探せなかった理由は、別の読み終わりで描き直されても残す
@@ -1115,8 +1150,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_text.setStyleSheet("")
         self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog", "dprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
-        self.lbl_stage.setText(" <span style='color:#7F9BD8;'>›</span> ".join(
-            (f"<span style='background:#FFFFFF; color:#1F3F96; font-weight:700;'>&nbsp;&nbsp;{n}&nbsp;&nbsp;</span>" if k == i else n) for k, n in enumerate(self.stages())))
+        self.lbl_stage.set_stages(self.stages(), i)
         self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog")
                                   and not (getattr(self, "_how_first_on", False)
                                            and (self.page == "how" or (self.page == "order" and getattr(self, "_how_pre", "") in ("drive", "other")))))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）

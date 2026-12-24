@@ -22970,7 +22970,7 @@ class MainWindow(QtWidgets.QMainWindow):
             info, data = carto_import.load_files(paths)
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "ロード", f"読み込めませんでした:\n{e}")
-            return
+            return False
         rep = info["repeat"]
         indexing = any(t for t, _ in data.values())
         axis_word = "傾斜" if info.get("tilt") else "回転"
@@ -23006,6 +23006,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self._show_loaded(meta, "indexing", data, paths[0], rep=rep)
         self._loaded_csv = ""               # 作業の記録は CSV にだけ入っている
+        return True
 
 
     def load_path(self, path):

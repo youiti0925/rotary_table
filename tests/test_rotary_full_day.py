@@ -160,6 +160,12 @@ class TestMorning(unittest.TestCase):
             back = [(v - a) for a, v in zip(*data["worm_ccw"])]
             self.assertTrue(all(abs(x + m.LOST) < 2e-5 for x in back), back)
             self.assertEqual(day.main.e_machine.text(), "266493CRY")
+            # 書き出した RTA は置きっぱなしにせず、測定データの下へ移る（消さない・上書きしない）
+            self.assertEqual(list(day.folder.glob("*.rta")), [])
+            kept = sorted(p.name for p in (day.folder / "save" / "CARTO書き出し").glob("*.rta"))
+            self.assertEqual(len(kept), 2, kept)
+            self.assertTrue(all(STEM in n for n in kept), kept)
+            self.assertTrue([s for s in day.said if "へ移しました" in s])
             m.now()
             self.assertAlmostEqual(m.pos, 0.0, places=6)                       # 最後は 0° へ戻って終わる
 

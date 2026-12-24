@@ -154,7 +154,7 @@ class TestNormalProductMotor(Whole):
 
     def measure_save(self, label):
         main = self.day.main
-        main.e_machine.setText("50015179")
+        main.e_machine.setText(getattr(self, "MACHINE_NO", "50015179"))
         main.e_operator.setText("試験")
         main.e_temp.setText("20")
         main._suffix_confirmed = True
@@ -630,6 +630,7 @@ class TestSC(TestNormalProductMotor):
 class TestSC27(TestSC):
     """50015080 を27号機X軸（実機の控え 12/16: 2020=279・2165=25・1815=00000010）で、セミだけ書く。"""
     UNIT, AX, MACHINE_2020 = "27", "A1", "279"
+    MACHINE_NO = "50015080"
 
     def setUp(self):
         super().setUp()
@@ -648,6 +649,22 @@ class TestSC27(TestSC):
         X = {1005: "11000001", 1006: "00000000", 1320: "-1.0", 1321: "1.0", 1420: "4000.0", 1425: "183.0", 1620: "250", 1815: "00000010",
              1820: "2", 1821: "45000", 1825: "3000", 1828: "3333", 1851: "0", 1852: "0", 2000: "00001010", 2018: "00000001",
              2020: "279", 2021: "0", 2022: "111", 2023: "8192", 2024: "69", 2084: "9", 2085: "25", 2165: "25", 2209: "01000000"}
+        m_ = self.lib.m                                           # 27号機の識別（0i-MD・D4F1・21.0・4軸 X/Y/Z/A）にする
+        m_.cnc_type, m_.mt_type, m_.series, m_.version = b"0 ", b"M ", b"D4F1", b"21.0"
+        m_.axes_txt, m_.max_axis, m_.axis_names = b"4 ", 4, [b"X", b"Y", b"Z", b"A"]
+        m_.cnc_id = [0x0A270027, 0x11223344, 0x55667788, 0x99AABBCC]   # 27号機の機械ごとの番号は未読。台帳に無い機械として扱う
+        allv = {1005: "11000001 11000001 11000001 11000001", 1006: "00000000 00000000 00000000 00000000", 1425: "183.0 255.0 255.0 23.0",
+                2000: "00001010 00000010 00001010 00011010", 2018: "00000001 00000001 00000001 00000001"}
+        txt = self.lib.m.param_dat.decode("latin-1")             # 偽の機械の吸い出しに無い番号の行を足す（実機には全部ある）
+        extra = "".join(f"N{no:05d}Q1" + "".join(f"A{i + 1}P{v}" for i, v in enumerate(vs.split())) + "\n" for no, vs in allv.items()
+                        if f"N{no:05d}Q1" not in txt)
+        k = txt.rfind("%")
+        self.lib.m.param_dat = (txt[:k] + extra + txt[k:]).encode("latin-1")
+        for no in (1005, 1006, 2000, 2018):
+            self.lib.m.types.setdefault(no, 68)                   # ビットの軸別（1815と同じ型）
+        for no, vs in allv.items():
+            for i, v in enumerate(vs.split()):
+                self.lib.m.params[(no, f"A{i + 1}")] = v
         for no, v in X.items():
             self.lib.m.set_param(no, "A1", v)
         for no, vs in ((2020, "289 289 319"), (2165, "45 45 85"), (1815, "00000000 00000000 00000000"), (2000, "00000010 00001010 00011010"),
@@ -662,15 +679,23 @@ class TestSC27(TestSC):
         from nd287_app import focas_helper as H
         ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
         main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.estops += 1
         self.estop(True)
-        import nd287_app.gui as G
-        mp = mock.patch.object(G.FocasWriteDialog, "_unit_mismatch", lambda me: "")   # 偽の機械は23号機の識別のまま。号機の識別の確認は別の試験
-        mp.start()
-        self.addCleanup(mp.stop)
         try:
             with self.wizard(lambda d: self.stage_write(d, semi=True)):
                 main.show_param_dialog()
         finally:
+            pass
+        try:
+            self.log.append(("書く画面のあとの警告", getattr(self, "warns", None)))
+            self.estop(False)
+            self.power_cycles += 1
+            self.power_cycle()
+            self.log.append(("入れ直したあとの機械 A1", {n: self.lib.m.params.get((n, "A1")) for n in (1005, 1815, 1821, 2000, 2020, 2022, 2024, 2084, 2085, 2209)}))
+            main.set_measure_kind("セミ・モーター")
+            self.measure_save("セミ保存")
+            self.repeat_save(main, "セミ")
+            self.log.append(("非常停止を押した回数・電源入れ直しの回数", self.estops, self.power_cycles))
+        finally:
             for x in self.log:
-                print("LOG", str(x)[:700])
-            print("LOG warns", self.warns if hasattr(self, "warns") else None)
+                print("LOG", str(x)[:900])

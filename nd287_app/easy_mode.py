@@ -171,11 +171,25 @@ class ElideLabel(QtWidgets.QLabel):
         super().resizeEvent(e)
         self._fit()
 
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() in (QtCore.QEvent.Type.FontChange, QtCore.QEvent.Type.StyleChange) and not getattr(self, "_fitting", False):
+            self._fit()                       # 字・スタイルが後から変わっても、高さと縮め方を合わせ直す（会社PC 字12: 高さ22なのに27要った）
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit()
+
     def _fit(self):
-        fm = QtGui.QFontMetrics(self.font())
-        w = max(40, self.width() - 4)
-        self.setText(fm.elidedText(self._full, QtCore.Qt.ElideMiddle, w))
-        self.setFixedHeight(fm.height() + 6)
+        self._fitting = True
+        try:
+            fm = QtGui.QFontMetrics(self.font())
+            h = max(fm.height(), self.fontMetrics().height())      # 実際に使う字（スタイルシート込み）の高さも見る
+            w = max(40, self.width() - 4)
+            self.setText(fm.elidedText(self._full, QtCore.Qt.ElideMiddle, w))
+            self.setFixedHeight(h + 8)
+        finally:
+            self._fitting = False
 
 
 class TileButton(QtWidgets.QAbstractButton):

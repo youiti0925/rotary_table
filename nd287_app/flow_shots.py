@@ -642,6 +642,9 @@ def run(settings, out, say, pump, inside, Poller):
                 idle(p, 90)
                 F.modal_handler = None
                 last = "" if p.page != "prog" or p.prog_sent else last
+            elif pg in ("dprog", "mprog"):                     # 駆動装置・つながない道の最後の頁（見せる頁。ここで写して終わる）
+                F.snap(name={"dprog": "駆動装置のプログラムを選ぶ頁", "mprog": "つながない道: プログラムを画面で見て手で打つ頁"}[pg])
+                return
             else:
                 raise Stuck(f"知らない頁: {pg}")
         raise Stuck("機械に入れる画面が終わりません")

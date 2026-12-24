@@ -32,13 +32,19 @@ TAG_H = 56
 COLORS = {"wheel": S["tag_wheel"], "worm": S["tag_worm"], "rep": S["tag_rep"]}
 ORANGE = S["changed"]
 
+def _white_arrow():
+    from . import main_big_look
+    return main_big_look.white_arrow()
+
+
 CARD_QSS = ("QFrame#bCard { background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; }"
             "QFrame#bCard QLabel { background:transparent; }"
             f"QWidget#bBand {{ background:{S['band_bg']}; border:none; border-bottom:1px solid {S['card_border']}; "
-            f"border-top-left-radius:{S['radius_card']}; border-top-right-radius:{S['radius_card']}; }}"
+            f"border-top-left-radius:9px; border-top-right-radius:9px; }}"
             f"QWidget#bBand QLabel {{ color:{S['band_text']}; font-weight:bold; font-size:16px; }}"
             f"QWidget#bBody {{ background:transparent; border:none; }}"
             f"QWidget#bBand QDateEdit {{ background:transparent; border:none; color:{S['band_sub']}; }}"
+            f"QWidget#bBand QDateEdit::down-arrow {{ image:url(%ARROW%); width:9px; height:6px; }}"
             f"QWidget#bBand QPushButton {{ background:transparent; color:{S['band_text']}; border:1.5px solid {S['band_text']}; "
             f"border-radius:14px; font-weight:bold; padding:2px 12px; }}")
 
@@ -97,8 +103,10 @@ class _Cell(QtWidgets.QWidget):
                 break
             px -= 1
         sp = 15
+        import re as _re
+        tl = _re.sub(r"(\d+)", lambda m: f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{m.group(1)}</span>", tail) if "×" in tail else tail
         self.val.setText(f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{num}</span>"
-                         f"<span style='font-size:{sp}px;color:#475569'>{unit}{tail}</span>")
+                         f"<span style='font-size:{sp}px;color:#475569'>{unit}{tl}</span>")
         self.chg.setVisible(changed)
         self.cap.setStyleSheet(_t(f"color:{'#92400e' if changed else '#475569'}; font-size:15px; background:transparent;"))
 
@@ -383,7 +391,7 @@ def _on(win):
     # ---- 製品・測る人 ----
     card = QtWidgets.QFrame()
     card.setObjectName("bCard")
-    card.setStyleSheet(_t(CARD_QSS))
+    card.setStyleSheet(_t(CARD_QSS.replace('%ARROW%', _white_arrow())))
     cvo = QtWidgets.QVBoxLayout(card)
     cvo.setContentsMargins(0, 0, 0, 0)
     cvo.setSpacing(0)
@@ -475,7 +483,7 @@ def _on(win):
     # ---- 測定条件 ----
     cc = QtWidgets.QFrame()
     cc.setObjectName("bCard")
-    cc.setStyleSheet(_t(CARD_QSS))
+    cc.setStyleSheet(_t(CARD_QSS.replace('%ARROW%', _white_arrow())))
     kvo = QtWidgets.QVBoxLayout(cc)
     kvo.setContentsMargins(0, 0, 0, 0)
     kvo.setSpacing(0)
@@ -836,13 +844,17 @@ def layout_panel(win):
         if it.widget() is not None:
             it.widget().deleteLater()
     kb = getattr(win, "_kind_btns", {}) or {}
+    from . import main_big_look as _lk0
+    win._b_pk_box.setObjectName("lkSeg" if _lk0.active(win) else "bcT")
+    win._b_pk_box.style().unpolish(win._b_pk_box); win._b_pk_box.style().polish(win._b_pk_box)
     for k, b in kb.items():
         if k == "":
             continue
         nb = QtWidgets.QPushButton(b.text())
         nb.setCheckable(True)
         nb.setChecked(b.isChecked())
-        nb.setStyleSheet("padding:2px 4px;")        # 枠は左の列と同じ（板の QSS が付ける）。二重にしない
+        from . import main_big_look as _lk
+        nb.setStyleSheet((_lk.seg_css() % "") if _lk.active(win) else "padding:2px 4px;")        # 左の列と同じ見た目（二重の枠にしない）
         nb.setMinimumHeight(30)
         nb.setMinimumWidth(nb.fontMetrics().horizontalAdvance(b.text()) + 30)
         nb.clicked.connect(lambda _c=False, k=k: (win._on_kind_button(k), QtCore.QTimer.singleShot(0, lambda: layout_panel(win))))

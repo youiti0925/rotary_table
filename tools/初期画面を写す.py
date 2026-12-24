@@ -184,6 +184,8 @@ shot(win, "7c_傾斜の条件_始める前")
 say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_group.sizeHint().height()} 見える {win.cond_scroll.viewport().width()}x{win.cond_scroll.viewport().height()} 横バー={win.cond_scroll.horizontalScrollBar().isVisible()}")
 win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
+if os.environ.get("DUMP_WORM"):
+    print("WORM", win.worm_leg.geometry(), win.plot_worm.geometry(), win.legend_worm.geometry(), win.worm_leg.objectName(), win.worm_leg.maximumWidth(), win.plots_grid.columnMinimumWidth(1), win.plots_grid.cellRect(0,1), win.plots_grid.cellRect(1,1))
 shot(win, "7d_傾斜_測り終わり")
 win.right_scroll.verticalScrollBar().setValue(win.right_scroll.verticalScrollBar().maximum()); pump(5)
 shot(win, "7d2_傾斜_測り終わり_右の列を下まで")
@@ -205,9 +207,23 @@ while not win.seq.done() and _n < 5000:
 pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7e_回転分割と再現_測り終わり")
+if os.environ.get("DUMP_RIGHT"):
+    L = win.right_col.layout()
+    print("RIGHT", L.spacing(), L.contentsMargins().left(), [(type(L.itemAt(i).widget()).__name__, L.itemAt(i).widget().objectName() if L.itemAt(i).widget() else None, (L.itemAt(i).widget().text()[:12] if hasattr(L.itemAt(i).widget(),'text') else '')) for i in range(L.count()) if L.itemAt(i).widget()])
+    pl = win.plots_widget.layout(); print("PLOTS", pl.spacing(), win.plots_grid.horizontalSpacing(), win.worm_leg.geometry(), win.plot_worm.geometry(), win.plots_widget.parentWidget().objectName(), type(win.plots_widget.parentWidget()).__name__)
 if os.environ.get("DUMP_SPEC"):
     sp = win.table_spec
     print("SPEC", sp.rowCount(), sp.columnCount(), [(sp.item(r,0).text() if sp.item(r,0) else None, sp.columnSpan(r,0)) for r in range(sp.rowCount())], [sp.columnWidth(c) for c in range(3)], sp.width())
+if os.environ.get("DUMP_FILL"):
+    def _df(w, d=0):
+        if d > 5: return
+        for c in w.children():
+            if isinstance(c, QtWidgets.QWidget) and c.isVisibleTo(win):
+                g = c.geometry()
+                if c.autoFillBackground() or isinstance(c, (QtWidgets.QScrollArea, QtWidgets.QFrame)) and not isinstance(c,(QtWidgets.QLabel,QtWidgets.QAbstractScrollArea)) or isinstance(c,QtWidgets.QScrollArea):
+                    print("FILL "+"  "*d + f"{type(c).__name__} #{c.objectName()} {g.x()},{g.y()} {g.width()}x{g.height()} af={c.autoFillBackground()}")
+                _df(c, d+1)
+    _df(win)
 if os.environ.get("DUMP_TREE"):
     def _dump(w, d=0):
         if d > 6: return

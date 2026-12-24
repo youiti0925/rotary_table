@@ -17782,6 +17782,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # （種類を選ばず、画面の今の値・会社の一覧などで測る）
         seg_css = ("QPushButton{padding:2px 4px; border:1px solid #94a3b8; background:#ffffff; %s}"
                    "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold; border:1px solid #14296b;}")
+        if main_big_look.active(self):
+            seg_css = main_big_look.seg_css()
         none_b = QtWidgets.QPushButton("今の値のまま")
         none_b.setCheckable(True)
         none_b.setFlat(False)

@@ -10,6 +10,22 @@ from .themes import BIG_STYLE as S
 def qss():
     r = S["radius_card"]
     return f"""
+*[lkClear="true"] {{ background: transparent; }}
+QScrollArea[lkClear="true"] {{ background: transparent; border: none; }}
+QScrollArea[lkClear="true"] > QWidget > QWidget {{ background: transparent; }}
+QScrollArea[lkClear="true"] QScrollBar:vertical {{ background: {S['ground']}; width: 8px; margin: 0; }}
+QScrollArea[lkClear="true"] QScrollBar::handle:vertical {{ background: rgba(255,255,255,120); border-radius: 4px; min-height: 24px; }}
+QScrollArea[lkClear="true"] QScrollBar::add-line:vertical, QScrollArea[lkClear="true"] QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollArea[lkClear="true"] QScrollBar:horizontal {{ background: {S['ground']}; height: 8px; margin: 0; }}
+QScrollArea[lkClear="true"] QScrollBar::handle:horizontal {{ background: rgba(255,255,255,120); border-radius: 4px; min-width: 24px; }}
+QScrollArea[lkClear="true"] QScrollBar::add-line:horizontal, QScrollArea[lkClear="true"] QScrollBar::sub-line:horizontal {{ width: 0; }}
+QFrame#lkCard {{ background: #ffffff; border: 1px solid {S['card_border']}; border-radius: {r}; }}
+QFrame#lkCard QLabel {{ background: transparent; border: none; }}
+QWidget#lkSeg {{ background: {S['seg_bg']}; border-radius: 8px; }}
+QPushButton#lkTool {{ background: transparent; border: none; color: {S['on_ground']}; padding: 2px 8px; }}
+QPushButton#lkTool:hover {{ background: rgba(255,255,255,41); border-radius: 6px; }}
+QPushButton#lkOps {{ background: #3c61b8; color: {S['on_ground']}; border: none; border-radius: 6px; padding: 2px 8px; }}
+QPushButton#lkOps:disabled {{ background: #3c61b8; color: #b9c8ea; border: none; }}
 QWidget#lkRight > QLabel {{ color: {S['on_ground']}; font-weight: bold; }}
 QLineEdit {{ placeholder-text-color: {S['text_unit']}; }}
 QMainWindow, QWidget#lkCentral {{ background: {S['ground']}; }}
@@ -20,9 +36,9 @@ QToolBar#topBar QPushButton, QToolBar#topBar QToolButton {{ background: transpar
 QToolBar#topBar QPushButton:hover, QToolBar#topBar QToolButton:hover {{ background: rgba(255,255,255,41); color: {S['bar_text']}; border: none; }}
 QToolBar#topBar QPushButton:disabled {{ color: rgba(255,255,255,92); background: transparent; border: none; }}
 QToolBar#topBar QFrame#topSep {{ background: rgba(255,255,255,56); margin: 6px 2px; }}
-QToolBar#topBar QPushButton[now="true"] {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; font-weight: bold; }}
+QToolBar#topBar QPushButton[now="true"] {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 15px; padding: 3px 14px; font-weight: bold; }}
 QToolBar#topBar QPushButton[now="true"]:disabled {{ background: transparent; color: rgba(255,255,255,92); }}
-QToolBar#topBar QPushButton#topMain {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; font-weight: bold; }}
+QToolBar#topBar QPushButton#topMain {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 15px; padding: 3px 14px; font-weight: bold; }}
 QToolBar#topBar QPushButton#topMain:disabled {{ background: transparent; color: rgba(255,255,255,92); }}
 QToolBar#topBar QPushButton#topEasy {{ background: transparent; border: 1.5px solid {S['easy_border']}; color: {S['easy_text']}; font-weight: bold; }}
 QToolBar#topBar QPushButton#topEasy:hover {{ background: rgba(255,255,255,41); }}
@@ -47,8 +63,8 @@ QGraphicsView#lkPlot {{ background: #ffffff; border: 1px solid {S['card_border']
 QWidget#lkSeg {{ background: {S['seg_bg']}; border-radius: 8px; }}
 /* ---- 右の列 ---- */
 QLabel#lkCounts {{ background: #ffffff; border-radius: 11px; }}
-QLabel#lkVerdict {{ background: #ffffff; border: 1px solid {S['card_border']}; border-radius: {r}; }}
-QPushButton#lkRemeasure {{ background: {S['input_bg']}; color: {S['blue']}; border: none; border-radius: 6px; font-weight: bold; }}
+QLabel#lkVerdict {{ background: transparent; border: none; }}
+QPushButton#lkRemeasure {{ background: {S['input_bg']}; color: {S['blue']}; border: none; border-radius: 6px; font-weight: bold; padding: 4px 8px; }}
 QTableWidget#lkTbl {{ background: #ffffff; border: 1px solid {S['card_border']}; border-radius: {r}; gridline-color: {S['row_line']}; }}
 QTableWidget#lkTbl QHeaderView::section {{ background: {S['band_bg']}; color: {S['band_text']}; border: none; padding: 2px 6px;
     font-weight: bold; }}
@@ -118,41 +134,201 @@ def _repolish(win):
     win.update()
 
 
+def _clear_props(win, on):
+    ws = [win.plots_widget, win.plots_widget.parentWidget(), getattr(win, "bar_scroll", None), getattr(win, "right_scroll", None),
+          getattr(win, "right_col", None), getattr(win, "side_col", None)]
+    bs = getattr(win, "bar_scroll", None)
+    if bs is not None:
+        ws += [bs.viewport(), bs.widget()]
+    rs = getattr(win, "right_scroll", None)
+    if rs is not None:
+        ws += [rs.viewport()]
+    for w in ws:
+        if w is not None:
+            w.setProperty("lkClear", "true" if on else None)
+
+
+def _set_ss(win, w, qss, on):
+    d = win.__dict__.setdefault("_lk_ss", {})
+    if on:
+        d.setdefault(w, w.styleSheet())
+        w.setStyleSheet(qss)
+    elif w in d:
+        w.setStyleSheet(d.pop(w))
+
+
+_ARROW = []
+
+
+def white_arrow():
+    """帯の中の「▾」（白）の絵。"""
+    if _ARROW:
+        return _ARROW[0]
+    import os, tempfile
+    d = os.path.join(tempfile.gettempdir(), "nd287_spin_arrows")
+    os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, "down_white.png")
+    pm = QtGui.QPixmap(9, 6)
+    pm.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QColor("#ffffff"))
+    p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(0.5, 0.5), QtCore.QPointF(8.5, 0.5), QtCore.QPointF(4.5, 5.5)]))
+    p.end()
+    pm.save(f)
+    _ARROW.append(f.replace("\\", "/"))
+    return _ARROW[0]
+
+
+def seg_css():
+    """種類の切り替え（溝の中）。選んだ所は白い面に青の太字。"""
+    return ("QPushButton{padding:2px 6px; border:none; background:transparent; color:%s; border-radius:6px; %%s}"
+            "QPushButton:checked{background:#ffffff; color:%s; font-weight:bold;}" % (S["text_sub"], S["blue"]))
+
+
 def _structure(win, on):
-    """名前の付いていない部品に名前を付ける（QSS が当たる所）。"""
+    """名前の付いていない部品に名前を付ける・白い枠に入れる（QSS が当たる所）。"""
+    _clear_props(win, on)
     pairs = []
     for leg, plot in ((win.legend_wheel, win.plot_wheel), (win.legend_worm, win.plot_worm), (win.legend_rep, win.plot_rep)):
         par = leg.parentWidget()
-        if par is not None and par is not win.rep_box and par.layout() is not None and par.layout().count() <= 2:
+        if par is not None and par is not win.rep_box and par.layout() is not None and par.layout().count() <= 4:
             pairs.append((par, "lkBand", plot))
         else:
             pairs.append((leg, "lkBandL", plot))
     for band, name, plot in pairs:
         band.setObjectName(name if on else "")
+        band.setFixedHeight(28) if on else (band.setMinimumHeight(0), band.setMaximumHeight(16777215))
         plot.setObjectName("lkPlot" if on else "")
         try:
             plot.setFrameShape(QtWidgets.QFrame.NoFrame if on else QtWidgets.QFrame.StyledPanel)
         except Exception:
             pass
-    for nm in ("counts", "live"):
-        lb = getattr(win, nm, None)
-        if lb is not None:
-            lb.setObjectName("lkCounts" if on else "")
+    # 枠と枠の間は 8（青が見える）
+    g = getattr(win, "plots_grid", None)
+    if g is not None:
+        g.setHorizontalSpacing(8 if on else 4)
+    pl = win.plots_widget.layout()
+    if pl is not None:
+        pl.setSpacing(8 if on else 2)
+    rl = win.right_col.layout()
+    rl.setSpacing(8 if on else 2)
+    # 「受信」は帯の中で空の白い札にならない（データ数の札だけ白）
+    lv = getattr(win, "live", None)
+    if lv is not None:
+        _set_ss(win, lv, "color:%s; padding:2px; background:transparent;" % S["text_unit"], on)
+    c = getattr(win, "counts", None)
+    if c is not None:
+        c.setObjectName("lkCounts" if on else "")
+    # 切り替え・ツール
+    cb = getattr(win, "corr_bar", None)
+    if cb is not None:
+        cb.setObjectName("lkSeg" if on else "")
+        for b in (win.b_before, win.b_after, win.b_pitch):
+            _set_ss(win, b, ("QPushButton{border:none; background:transparent; color:%s; border-radius:6px; margin:1px; padding:2px 8px;}"
+                             "QPushButton:checked{background:#ffffff; color:%s; font-weight:bold;}" % (S["text_sub"], S["blue"])), on)
+    for nm in ("b_zoom", "b_detail", "b_jis", "b_adjmark"):
+        b = getattr(win, nm, None)
+        if b is not None:
+            b.setObjectName("lkTool" if on else "")
+            _set_ss(win, b, "", on) if on else _set_ss(win, b, "", False)
+    for nm in ("b_cancel", "b_take", "b_undo_pt", "b_back1"):
+        b = getattr(win, nm, None)
+        if b is not None:
+            b.setObjectName("lkOps" if on else b.objectName() if b.objectName() != "lkOps" else "")
+    ops = getattr(win, "ops_group", None)
+    if ops is not None:
+        for b in ops.findChildren(QtWidgets.QPushButton):
+            if b.objectName() in ("", "lkOps"):
+                b.setObjectName("lkOps" if on else "")
+    # 注意の帯（傾斜を測る…）: 白・左に赤5・丸み8
+    ab = getattr(win, "axis_box", None)
+    if ab is not None:
+        _set_ss(win, ab, "QFrame#axisCaution { background:#ffffff; border:none; border-left:5px solid %s; border-radius:8px; }" % S["ng"], on)
+        cap = getattr(win, "axis_pic_cap", None)
+        if cap is not None and on:
+            cap.setStyleSheet("color:%s; background:%s; border:none; border-radius:6px; padding:0px 8px; font-weight:bold;" % (S["warn_text"], S["warn_bg"]))
+    # 右の列: 判定の札・測り直し・種類の1行を1枚の白い枠へ
+    _verdict_card(win, on)
+    for nm in ("lbl_verdict",):
+        pass
+    b = getattr(win, "b_remeasure_here", None)
+    if b is not None:
+        b.setObjectName("lkRemeasure" if on else "")
     rc = getattr(win, "right_col", None)
     if rc is not None:
         rc.setObjectName("lkRight" if on else "")
     v = getattr(win, "lbl_verdict", None)
     if v is not None:
         v.setObjectName("lkVerdict" if on else "")
-    b = getattr(win, "b_remeasure_here", None)
-    if b is not None:
-        b.setObjectName("lkRemeasure" if on else "")
     for t in (win.table_series, getattr(win, "table_series2", None), win.table_misc, getattr(win, "table_spec", None),
               getattr(win, "table_rep5", None)):
         if t is not None:
             t.setObjectName("lkTbl" if on else "")
             t.setShowGrid(not on)
             t.setItemDelegate(_RowLine(t) if on else QtWidgets.QStyledItemDelegate(t))
+    # 種類の切り替えの溝
+    kb = getattr(win, "kind_btn_box", None)
+    if kb is not None:
+        kb.setObjectName("lkSeg" if on else "")
+
+
+def _verdict_card(win, on):
+    rl = win.right_col.layout()
+    card = getattr(win, "_lk_card", None)
+    v = getattr(win, "lbl_verdict", None)
+    rb = getattr(win, "b_remeasure_here", None)
+    if v is None or rb is None:
+        return
+    title = None
+    for i in range(rl.count()):
+        w = rl.itemAt(i).widget()
+        if isinstance(w, QtWidgets.QLabel) and w is not v and w.objectName() in ("",) and w.parentWidget() is win.right_col:
+            title = w
+            break
+    if on and card is None:
+        card = QtWidgets.QFrame()
+        card.setObjectName("lkCard")
+        cl = QtWidgets.QVBoxLayout(card)
+        cl.setContentsMargins(10, 8, 10, 8)
+        cl.setSpacing(4)
+        idx = rl.indexOf(v)
+        win._lk_card_orig = [(w, rl.indexOf(w)) for w in (v, rb, title) if w is not None]
+        rl.insertWidget(idx, card)
+        for w in (v, rb, title):
+            if w is not None:
+                rl.removeWidget(w)
+                cl.addWidget(w)
+        if title is not None:
+            title.setStyleSheet("color:%s; font-weight:normal; background:transparent;" % S["text_unit"])
+            title.setObjectName("lkTitle")
+        win._lk_card = card
+        win._lk_title = title
+    elif not on and card is not None:
+        cl = card.layout()
+        orig = win._lk_card_orig
+        for w, _i in orig:
+            cl.removeWidget(w)
+        pos = rl.indexOf(card)
+        rl.removeWidget(card)
+        for k, (w, _i) in enumerate(orig):
+            rl.insertWidget(pos + k, w)
+            w.setVisible(True) if False else None
+        t = getattr(win, "_lk_title", None)
+        if t is not None:
+            t.setStyleSheet("")
+            t.setObjectName("")
+        card.deleteLater()
+        win._lk_card = None
+
+
+def sync_card(win):
+    card = getattr(win, "_lk_card", None)
+    if card is None:
+        return
+    ws = [w for w in (win.lbl_verdict, win.b_remeasure_here, getattr(win, "_lk_title", None)) if w is not None]
+    card.setVisible(any(w.isVisibleTo(card) for w in ws))
 
 
 def refresh(win):
@@ -192,6 +368,7 @@ def _num_item(it, c):
 
 
 def style_tables(win):
+    sync_card(win)
     """右の結果の表: 見出しは題の帯（左に題・右に列名）・名前は左・数字は右そろえで太く・規格の行は普通の太さ。"""
     for key, t in (("series", win.table_series), ("series2", getattr(win, "table_series2", None))):
         if t is None or t.columnCount() != 3:
@@ -222,6 +399,13 @@ def style_tables(win):
             if t is getattr(win, "table_spec", None):
                 import re
                 nt = re.sub(r'[（(][^）)]*?規格\s*([\d.]+)\s*["″”]?[）)]', r' ≦\1″', i0.text()).replace("精度規格 ", "")
+                nt = re.sub(r'（型式の値\s*([^・）]+)・要確[^）]*）?', r' \1', nt)
+                if "要確" in i0.text():
+                    i0.setToolTip(i0.text())
+                if nt == "出典" and t.item(r, 1) is not None and t.item(r, 1).text().strip():
+                    nt = "出典  " + t.item(r, 1).text().strip()
+                    t.item(r, 1).setText("")
+                    t.setSpan(r, 0, 1, ncol)
                 if nt != i0.text():
                     i0.setText(nt)
             tx = i0.text()
@@ -236,7 +420,7 @@ def style_tables(win):
                     if c == 0 and ncol >= 2 and t.columnSpan(r, 0) < ncol:
                         t.setSpan(r, 0, 1, ncol)
                     if c == 0:
-                        it.setText("― 型式の精度規格 ―" if (t is getattr(win, "table_spec", None) and r == 0) or "型式の精度" in it.text().replace("\n", "") else it.text())
+                        it.setText("型式の精度規格" if (t is getattr(win, "table_spec", None) and r == 0) or "型式の精度" in it.text().replace("\n", "") else it.text())
                     it.setBackground(QtGui.QColor(S["band_bg"]))
                     it.setForeground(QtGui.QColor(S["band_text"]))
                     f.setBold(True)

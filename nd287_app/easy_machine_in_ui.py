@@ -53,6 +53,16 @@ class _WrapLabel(QtWidgets.QLabel):
                 self.setMinimumHeight(h)
 
 
+def _drop_window(w):
+    def go(*_a):
+        try:
+            w.close()
+            w.deleteLater()
+        except RuntimeError:                  # もう消えている
+            pass
+    return go
+
+
 class PlanError(Exception):
     pass
 
@@ -459,6 +469,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             lambda st: focas_client.make_client(st, log_path=str(app_dir() / "focas_helper.log")))
         self.port_open = env.get("port_open")
         self.planner = env.get("planner") or Planner(self.settings)
+        if not env.get("planner"):          # この画面が作った見えない窓（親なし）は、画面が消えたら一緒に消す（頁の行き来のたびに残って増えていた。12-24 早回しで確認）
+            self.destroyed.connect(_drop_window(self.planner.w))
         self.page = "order"
         self.known_units = []        # 入ったとき読んで分かった、つながっている機械の号機（一覧の先頭に ★ を付けるだけ）
         self.cand = {"units": [], "assign": {}, "notes": []}      # 製品に合う号機（マスタ＋モーターの規則）

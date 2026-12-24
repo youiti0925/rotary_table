@@ -238,6 +238,7 @@ class NoMachineWatch:
         a0 = self._read_angle()
         t_prev = self.clock()
         dir_done = False
+        trail, trail_told = [] if a0 is None else [(0.0, a0)], False      # 動き出しの角度の読み（記録に1行だけ残す。2026-12-24 261700 の見間違いの調べ用）
         base = self._table()                 # 点が入る前の CARTO の表。変われば点が取れている（状態の文では分からない。2026-12-24 オークマ）
         while True:
             if stop_requested():
@@ -259,6 +260,8 @@ class NoMachineWatch:
                 a = self._read_angle()
                 t_now = self.clock()
                 gap, t_prev = t_now - t_prev, t_now
+                if a is not None and not trail_told:
+                    trail.append((t_now - began, a))
                 if a is not None and abs(a - a0) > 1.0:
                     dir_done = True
                     first_move = a - a0
@@ -269,9 +272,13 @@ class NoMachineWatch:
                     over = getattr(self, "overrun_deg", None)
                     reliable = gap <= 1.6 and (over is None or abs(first_move) >= 0.7 * float(over))
                     if reliable and expect_negative is not None and (first_move < 0) != bool(expect_negative):
-                        self.say("★動き出しの向きが逆です（最初の動きが " + ("+" if first_move > 0 else "-") + f"側、{abs(first_move):.1f}°）。"
+                        self.say("★動き出しの向きが逆です（最初の動きが " + ("+" if first_move > 0 else "-") + f"側、{abs(first_move):.1f}°。待ち始めの角度 {a0:+.2f}°→{a:+.2f}°）。"
                                  "行き過ぎ（オーバーラン）の向きが、CARTO の待つ向きと逆です。この段の頭の呼び出し"
                                  "（M98P7901 のはずが M98P7902 になっていないか）を、機械の画面で見てください")
+            if self.say and trail and not trail_told and (dir_done or self.clock() - began >= 20.0):
+                trail_told = True
+                self.say("動き出しの角度の読み（起動を待ち始めてからの秒:読み。1行だけ記録）: "
+                         + " ".join(f"{t:.0f}s:{v:+.2f}" for t, v in trail[-20:]))
             tab = self._table()
             n_tab = table_points(tab)
             changed = tab is not None and tab != base

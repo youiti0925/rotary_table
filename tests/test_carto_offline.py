@@ -247,6 +247,23 @@ class TestOffline(unittest.TestCase):
             w3.wait(start_limit=6.0)
         self.assertTrue(any("向きが逆" in t for t in said), said)
 
+    def test_start_angle_trail_is_logged_once(self):
+        """動き出しの角度の読みを、後で見間違いを調べられるよう1行だけ記録に出す（2026-12-24）。"""
+        import types
+        clk = Clock()
+        said = []
+        seq = iter(["0.00000°"] * 2 + ["-3.95000°"] * 2 + ["0.02000°"] * 40)
+        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(seq), table=lambda: None)
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w.expect_negative_first = True
+        w.overrun_deg = 4.0
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=30.0)
+        lines = [t for t in said if t.startswith("動き出しの角度の読み")]
+        self.assertEqual(len(lines), 1, said)
+        self.assertIn("-3.95", lines[0])
+        self.assertFalse(any("向きが逆" in t for t in said), said)
+
     def test_no_repeat_machineless_wheel_and_worm_only(self):
         """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""
         clk = Clock()

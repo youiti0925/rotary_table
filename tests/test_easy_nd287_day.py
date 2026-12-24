@@ -30,6 +30,7 @@ class Day(W.Whole):
     locals().update({k: None for k in dir(W.Whole) if k.startswith("test_")})
     said_product = True
     measure_save = R.TestNormalProductMotor.measure_save
+    shot = R.TestNormalProductMotor.shot
 
     def machine(self, no):
         return self.lib.m.params[(no, AXN)]

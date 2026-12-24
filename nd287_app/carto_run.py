@@ -311,10 +311,31 @@ class Capture:
                         return
                 except U.UiaError:
                     field = None
-            if field is None:
-                U.type_at(box_x, y, value)
-            else:
-                U.type_at(box_x, y, value, field=field)
+            for attempt in (1, 2, 3):
+                try:
+                    if field is None:
+                        U.type_at(box_x, y, value)
+                    else:
+                        U.type_at(box_x, y, value, field=field)
+                    return
+                except U.UiaError as e:
+                    # 読み戻しが空・違うとき: 画面の部品を取り直して、欄の値を直接読む（コピーが空でも、入っていれば通す）。
+                    # 入っていなければ、待ってからもう一度入れる（3回まで）。それでも違えば止める（黙って進まない）
+                    if self.field_log:
+                        self.field_log(f"「{label}」に {value} を入れた確かめが通りません（{attempt}回目）: {e}")
+                    self.sleep(1.5)
+                    try:
+                        self.w.front()                # 別の窓（アプリ・見張りの画面撮り）が CARTO の前に重なっていたら、前へ出し直す
+                    except Exception:
+                        pass
+                    try:
+                        field = U.field_at(self.w.elements(), box_x, y)
+                        if field is not None and U.same_value(value, field.value()):
+                            return
+                    except U.UiaError:
+                        field = None
+                    if attempt == 3:
+                        raise
 
     def keep_stopped_data(self):
         """途中で止めた測定が保存されていないと、条件の欄が押せない（2026-12-18 実機 0x80040200）。名前を分けて残す。"""

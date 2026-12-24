@@ -59,3 +59,44 @@ class TestDriveCompare(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPick(unittest.TestCase):
+    """実物(12-24): 261398K-X001.BS(古い・NG印)と 261398K-1117.BS(新しい)があり、-1117 が読めず古いNG印を選んだ。"""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.lim = {"RBS-250": 10.0}
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def put(self, name, mtime):
+        import os
+        p = self.d / name
+        shutil.copy(FIX, p)
+        os.utime(p, (mtime, mtime))
+
+    def test_names(self):
+        self.assertFalse(DC.is_ng_name("261398K-1117"))
+        self.assertTrue(DC.is_ng_name("261398K-X001"))
+        self.assertTrue(DC.is_ng_name("261398K_20261117-X2"))
+
+    def test_prefers_non_ng_even_if_older_is_ng(self):
+        self.put("261398K-X001.BS", 1000)
+        self.put("261398K-1117.BS", 2000)
+        r = DC.compare("RBS-250", "261398", 20.0, self.d, limits=self.lim)
+        self.assertTrue(r["file"].endswith("261398K-1117.BS"), r)
+        self.assertIn("相手が2つ", r["text"])
+        self.assertIn("261398K-X001.BS", r["text"])
+
+    def test_non_ng_beats_newer_ng(self):
+        self.put("261398K.BS", 1000)
+        self.put("261398K-X002.BS", 5000)          # 新しくてもNG印は後
+        r = DC.compare("RBS-250", "261398", 20.0, self.d, limits=self.lim)
+        self.assertTrue(r["file"].endswith("261398K.BS"), r)
+
+    def test_only_ng_is_said(self):
+        self.put("261398K-X001.BS", 1000)
+        r = DC.compare("RBS-250", "261398", 20.0, self.d, limits=self.lim)
+        self.assertIn("精度NGの印", r["text"])

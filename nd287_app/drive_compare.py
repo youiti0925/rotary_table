@@ -18,7 +18,8 @@ from .analysis import composite_backlash_minmax
 FILE_NAME = "駆動装置比較.csv"
 DEFAULT_LIMITS = {"RBS-250": 10.0}
 # 機番の数字 ＋ K（駆動装置）＋ 回転の記号だけ（G=クランプ、R=回転単品、RY=回転完組…）＋日付・NG
-_DRIVE_STEM = re.compile(r"^(?P<num>\d+)K(?:G)?(?:R|RY|C)?(?:_\d{8})?(?:-X\d+)?$", re.I)
+# 日付は _20261224（8桁）か -1117（月日4桁）。-X1 などは精度NGの印（社内の表）で、日付と順不同に付く
+_DRIVE_STEM = re.compile(r"^(?P<num>\d+)K(?:G)?(?:R|RY|C)?(?:_\d{8}|-\d{4})?(?P<ng>-X\d+)?(?:_\d{8}|-\d{4})?$", re.I)
 
 
 def default_path():
@@ -82,9 +83,16 @@ def find_drive_files(bs_dir, machine):
             m = _DRIVE_STEM.match(p.stem)
             if m and m.group("num") == num:
                 found.append(p)
-        return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+        # NG の印（-X…）でない物を先に、その中で新しい順。NG の印しか無い時だけ NG の物を新しい順に（は is_ng_name で知らせる）
+        return sorted(found, key=lambda p: (is_ng_name(p.stem), -p.stat().st_mtime))
     except OSError:
         return []
+
+
+def is_ng_name(stem):
+    """機番の末尾に精度NGの印（-X1 など）が付いた名前か。"""
+    m = _DRIVE_STEM.match(str(stem))
+    return bool(m and m.group("ng"))
 
 
 def backlash_min_of_file(path):
@@ -120,9 +128,15 @@ def compare(model, machine, cur_min, bs_dir, *, limits=None, loader=backlash_min
             continue
         diff = abs(float(cur_min) - dmin)
         ok = diff <= limit + 1e-9
+        when = time.strftime("%m/%d %H:%M", time.localtime(f.stat().st_mtime))
+        notes = []
+        if is_ng_name(f.stem):
+            notes.append("★相手は精度NGの印(-X)の付いた測定しか見つかりません")
+        if len(files) > 1:
+            notes.append(f"相手が{len(files)}つ。新しい順の先頭を使用（他: " + "、".join(x.name for x in files if x != f) + "）")
         return dict(status="ok" if ok else "ng", limit=limit, diff=diff, drive_min=dmin, cur_min=float(cur_min),
-                    file=str(f), text=(f'今回 {cur_min:.1f}"／駆動装置 {dmin:.1f}"（{f.name}）　差 {diff:.1f}"　規格 ≦{limit:g}"　'
-                                       f'{"OK" if ok else "NG"}'))
+                    file=str(f), text=(f'今回 {cur_min:.1f}"／駆動装置 {dmin:.1f}"（{f.name} {when}）　差 {diff:.1f}"　規格 ≦{limit:g}"　'
+                                       f'{"OK" if ok else "NG"}' + ("　" + "　".join(notes) if notes else "")))
     return dict(status="error", limit=limit, text=f"比べる測定を読めません（{last_err}）")
 
 

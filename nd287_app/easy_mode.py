@@ -45,6 +45,7 @@ QLabel#chip { font-size:14px; font-weight:800; border-radius:6px; padding:2px 8p
 QPushButton#chip { font-size:14px; font-weight:800; border-radius:6px; padding:2px 8px; border:1px solid #C3CFE6; text-align:center; }
 QLabel#who { font-size:13px; font-weight:bold; border-radius:11px; padding:3px 14px; }
 QLabel#watch { font-size:16px; font-weight:bold; border-radius:10px; padding:10px 14px; }
+QWidget#artwrap, QWidget#rightw, QWidget#embedw, QWidget#widew, QWidget#mipanel, QWidget#afteritems { background:transparent; }
 QFrame#art { background:#FFFFFF; border:1px solid #173A8A; border-radius:10px; }
 QFrame#rightcard { background:#FFFFFF; border:1px solid #173A8A; border-radius:10px; }
 QFrame#card { background:#FFFFFF; border:1px solid #D5DBE1; border-radius:12px; }
@@ -643,6 +644,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_photo.setVisible(False)
         self.show_photo = True                      # 写真があれば、初めは写真を出す（絵とは「絵 ／ 写真」で切り替え）
         self.art_wrap = QtWidgets.QWidget()          # 絵と写真の切り替えを1つにまとめる（隠すときは、まとめて隠す＝左を空けない）
+        self.art_wrap.setObjectName("artwrap")
         art_col = QtWidgets.QVBoxLayout(self.art_wrap)
         art_col.setContentsMargins(0, 0, 0, 0)
         art_col.setSpacing(6)
@@ -650,15 +652,29 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         art_col.addWidget(self.b_photo, 0, QtCore.Qt.AlignRight)
         mid.addWidget(self.art_wrap, 6)
         self.right_w = QtWidgets.QWidget()
+        self.right_w.setObjectName("rightw")
         outer = QtWidgets.QVBoxLayout(self.right_w)
         outer.setContentsMargins(0, 0, 0, 0)
         self.card = QtWidgets.QFrame()               # 右の文は、白い札にまとめて、上下まん中に置く（片側に寄せない・空白だらけにしない）
         self.card.setObjectName("rightcard")
-        outer.addStretch(1)
         outer.addWidget(self.card)
-        outer.addStretch(1)
-        right = QtWidgets.QVBoxLayout(self.card)
-        right.setContentsMargins(26, 22, 26, 22)
+        outer.addStretch(1)                                  # 枠は上から置く（真ん中に浮かせない。2026-12-24 Fable）
+        card_v = QtWidgets.QVBoxLayout(self.card)
+        card_v.setContentsMargins(0, 0, 0, 0)
+        card_v.setSpacing(0)
+        self.card_head = QtWidgets.QFrame()                  # 題の帯（高さ32・#1F3F96）: 左に「機械で／PCで」の札、右に No.
+        self.card_head.setObjectName("cardhead")
+        self.card_head.setFixedHeight(32)
+        self.card_head.setStyleSheet("QFrame#cardhead{background:#1F3F96; border-top-left-radius:9px; border-top-right-radius:9px; border:0;}")
+        self.card_head_lay = QtWidgets.QHBoxLayout(self.card_head)
+        self.card_head_lay.setContentsMargins(12, 0, 12, 0)
+        card_v.addWidget(self.card_head)
+        card_body = QtWidgets.QWidget()
+        card_body.setObjectName("cardbody")
+        card_body.setStyleSheet("QWidget#cardbody{background:transparent;}")
+        card_v.addWidget(card_body, 1)
+        right = QtWidgets.QVBoxLayout(card_body)
+        right.setContentsMargins(26, 14, 26, 22)
         right.setSpacing(6)
         self.lbl_rz = QtWidgets.QLabel("")                # 連続測定のあいだだけ出す帯（いま何番目の工程か）
         self.lbl_rz.setObjectName("rz_band")
@@ -670,10 +686,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.lbl_who = QtWidgets.QLabel("")
         self.lbl_who.setObjectName("who")
         self.lbl_who.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Fixed)
-        right.addWidget(self.lbl_who)
+        self.card_head_lay.addWidget(self.lbl_who, 0, QtCore.Qt.AlignVCenter)
+        self.card_head_lay.addStretch(1)
         # 手順の番号（口で伝えられる。押すと、その手順を直す画面が開く。2026-12-15）。場所を取らないよう、右の列の右上に重ねて置く
-        self.lbl_no = ClickLabel("", self.right_w)
+        self.lbl_no = ClickLabel("", self.card_head)
         self.lbl_no.setStyleSheet("color:#1F3F96; background:#E9F0FF; border-radius:6px; font-size:13px; padding:1px 8px;")
+        self.lbl_no.setFixedHeight(23)
+        self.lbl_who.setFixedHeight(23)
+        self.card_head_lay.addWidget(self.lbl_no, 0, QtCore.Qt.AlignVCenter)
         self.lbl_no.setToolTip("この手順の番号です。押すと、この手順の文を見る・直す画面が開きます")
         self.lbl_no.clicked.connect(lambda: self._open_step_editor())
         self.right_w.installEventFilter(self)
@@ -723,6 +743,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.right_scroll.setWidget(self.right_w)
         mid.addWidget(self.right_scroll, 5)
         self.embed = QtWidgets.QWidget()           # 「機械に入れる」: かんたん作成を、この画面の中に入れる
+        self.embed.setObjectName("embedw")
         el = QtWidgets.QVBoxLayout(self.embed)
         el.setContentsMargins(0, 0, 0, 0)
         el.setSpacing(8)
@@ -757,6 +778,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.embed.setVisible(False)
         mid.addWidget(self.embed, 1)
         self.wide = QtWidgets.QWidget()            # 「測っています」「こういう結果でした」: 横いっぱいを使う（本物のグラフと、いまの状況）
+        self.wide.setObjectName("widew")
         self.wide_lay = QtWidgets.QVBoxLayout(self.wide)
         self.wide_lay.setContentsMargins(0, 0, 0, 0)
         self.wide_lay.setSpacing(0)
@@ -4110,9 +4132,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         return super().eventFilter(obj, ev)
 
     def _place_no(self):
-        self.lbl_no.adjustSize()
-        self.lbl_no.move(max(0, self.right_w.width() - self.lbl_no.width() - 6), 2)
-        self.lbl_no.raise_()
+        return                                              # 題の帯の中に置いたので、位置合わせは要らない
 
     def _app_settings(self):
         st = getattr(self.host, "settings", None)
@@ -4789,10 +4809,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             col = QtWidgets.QVBoxLayout()
             col.setSpacing(1)
             tl = QtWidgets.QLabel(title)
-            tl.setStyleSheet("font-size:17px; font-weight:700; color:#17212B;")
+            tl.setStyleSheet("font-size:17px; font-weight:700; color:#17212B; background:transparent;")
             dl = QtWidgets.QLabel(desc)
             dl.setWordWrap(True)
-            dl.setStyleSheet("font-size:14px; color:#475569;")
+            dl.setStyleSheet("font-size:14px; color:#475569; background:transparent;")
             col.addWidget(tl)
             col.addWidget(dl)
             row.addLayout(col, 1)
@@ -4824,6 +4844,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         try:
             lay = self.foot_lay
             at = lay.indexOf(self.lbl_count) + 1
+            sp = QtWidgets.QSpacerItem(0, 0, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+            lay.insertItem(at, sp)                                       # 左の6つは字の幅のまま左寄せ。「ひとつ前」「次へ」は右（Fable 2026-12-24）
+            self._foot_spacer = sp
+            at += 1
+            panel.b_prev.setMinimumHeight(46)
             for k, w in enumerate((panel.b_prev, panel.b_main)):        # 進み具合の文（lbl_prog）は長いので、窓の中の下に残す（下のボタンの段へ入れると切れた）
                 panel.foot_lay.removeWidget(w)
                 lay.insertWidget(at + k, w)
@@ -4932,6 +4957,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.poller.resume()
         if w is not None:
             if type(w).__name__ == "MachineInPanel":          # 下のボタンの段へ移した「ひとつ前・次へ」も、一緒に片づける
+                sp = getattr(self, "_foot_spacer", None)
+                if sp is not None:
+                    self.foot_lay.removeItem(sp)
+                    self._foot_spacer = None
                 for x in (getattr(w, "b_prev", None), getattr(w, "b_main", None)):
                     try:
                         if x is not None:

@@ -25,20 +25,21 @@ TONE = {"ok": ("#E3F4EA", "#16864C"), "stop": ("#FBE9E7", "#C8362B"), "wait": ("
         "plain": ("#E9EEF5", "#17212B")}
 
 QSS = """
-QFrame#mcard { background:#FFFFFF; border:1px solid #D5DBE1; border-radius:12px; }
+QWidget#measureView, QWidget#summaryView { background:transparent; }
+QFrame#mcard { background:#FFFFFF; border:1px solid #173A8A; border-radius:10px; }
 QLabel { background:transparent; color:#17212B; }
 QWidget#gbox { background:#FFFFFF; }
-QLabel#cap { color:#5A6876; font-size:12px; font-weight:700; }
+QLabel#cap { color:#334155; font-size:13px; font-weight:700; }
 QLabel#big { font-size:30px; font-weight:900; }
 QLabel#huge { font-size:40px; font-weight:900; }
 QLabel#hugemid { font-size:22px; font-weight:900; }
 QLabel#alarmbar { background:#C8362B; color:#FFFFFF; font-size:22px; font-weight:900; border-radius:8px; padding:8px 14px; }
 QLabel#mid { font-size:16px; font-weight:800; }
 QLabel#txt { font-size:13px; }
-QLabel#small { font-size:12px; color:#5A6876; }
+QLabel#small { font-size:13px; color:#334155; }
 QLabel#warn { background:#FFF3CF; border:1px solid #E0B040; border-radius:8px; padding:5px 8px; color:#5A3D00; font-size:13px; font-weight:700; }
 QLabel#okline { background:#E3F4EA; border-radius:8px; padding:5px 8px; color:#16864C; font-size:13px; font-weight:700; }
-QLabel#th { color:#5A6876; font-size:12px; font-weight:700; }
+QLabel#th { color:#334155; font-size:13px; font-weight:700; }
 QLabel#td { font-size:14px; }
 QLabel#tdname { font-size:13px; font-weight:700; }
 QPushButton#qhead { background:#FFFFFF; color:#1560D4; font-size:12px; font-weight:800; border:1px solid #C5CCD3; border-radius:8px; padding:2px 6px; }
@@ -440,7 +441,7 @@ def interim_html(host):
                 style = f"color:{EL.RED}; font-weight:900;" if color == EL.RED else ""
                 cells.append(f'{h} <span style="{style}">{txt}</span>')
         parts.append(f"<b>{r[0][0]}</b>　" + "・".join(cells))
-    return '<span style="color:#5A6876;">測り終わった向きの結果: </span>' + "　｜　".join(parts)
+    return '<span style="color:#334155;">測り終わった向きの結果: </span>' + "　｜　".join(parts)
 
 
 class SummaryView(QtWidgets.QWidget):

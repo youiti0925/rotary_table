@@ -366,7 +366,7 @@ class TestRemeasureOnScreen(unittest.TestCase):
         self.assertFalse(w._rg_stacked)
         for ed in (w.e_blocks, w.e_repeats, w.e_rstart, w.e_rend):
             self.assertTrue(ed.isVisibleTo(w))
-            self.assertEqual(ed.width(), 70)
+            self.assertEqual(ed.width(), max(70, w._spin_w[0] - 20))      # 字で測った幅（字が大きいと広い）
         self.assertLessEqual(w.side_col.width(), 330)
         self.assertEqual(w.plot_rep.getAxis("bottom").labelText, "回数")
 

@@ -242,8 +242,28 @@ def apply_theme(app, name):
         app.setStyle("Fusion")
     except Exception:
         pass
-    app.setStyleSheet(THEMES.get(name, ""))
+    app.setStyleSheet(_scale_for_font(THEMES.get(name, ""), app.font()))
     return name in THEMES
+
+
+def _scale_for_font(qss, font):
+    """字を大きくしたとき、枠の題（QGroupBox）が枠や中の字に重ならないよう、題の場所を字の高さから決める。
+    7pt の見た目は今までと同じ（余白は下限）。チェック・丸ボタンの四角も字に合わせて大きくする。"""
+    try:
+        from PySide6 import QtGui
+        f = QtGui.QFont(font)
+        f.setPointSizeF(f.pointSizeF() + 1)           # 枠の題は基準+1の字（gui.apply_ui_fonts）
+        t = QtGui.QFontMetrics(f).height() + 2        # 題の高さ（上下1pxの余白つき）
+        margin = max(9, t // 2)
+        pad_top = max(5, t - margin + 1)
+        box = max(13, min(18, int(QtGui.QFontMetrics(font).height() * 0.8)))
+    except Exception:
+        return qss
+    qss = qss.replace("margin-top: 9px; padding: 5px 7px 4px 7px;",
+                      f"margin-top: {margin}px; padding: {pad_top}px 7px 4px 7px;")
+    qss = qss.replace("width: 13px; height: 13px; border: 1px solid", f"width: {box}px; height: {box}px; border: 1px solid")
+    qss = qss.replace("border-radius: 7px; background: #ffffff; }", f"border-radius: {max(7, box // 2)}px; background: #ffffff; }}")
+    return qss
 
 
 def apply_font(app, point_size):

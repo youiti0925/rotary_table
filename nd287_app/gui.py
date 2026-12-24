@@ -240,12 +240,13 @@ class _CenterHint(QtCore.QObject):
 
     def place(self):
         """升目の真ん中に置く。細いグラフ（ウォーム）では折り返して、左の目盛りの字に重ねない（2026-12-23）。"""
-        room = max(40, self.plot.width() - self.AXIS_W - 12)
         fm = self.label.fontMetrics()
+        axis_w = max(self.AXIS_W, fm.horizontalAdvance("0.88") + 26)      # 字が大きいと左の目盛りも広い
+        room = max(40, self.plot.width() - axis_w - 12)
         w = min(room, fm.horizontalAdvance(self.label.text()) + 8)
         self.label.setFixedWidth(w)
         self.label.setFixedHeight(self.label.heightForWidth(w))
-        self.label.move(self.AXIS_W + (room - w) // 2 + 6, (self.plot.height() - self.label.height()) // 2)
+        self.label.move(axis_w + (room - w) // 2 + 6, (self.plot.height() - self.label.height()) // 2)
 
     def eventFilter(self, obj, ev):
         if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
@@ -15751,13 +15752,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._kind_btn_lay.setSpacing(0)
         self._kind_btn_lay.setVerticalSpacing(3)
         self._kind_btns = {}
-        info_grid.addWidget(self.kind_btn_box, 7, 0, 1, 2)
+        info_grid.addWidget(self.kind_btn_box, 7, 0, 1, 4)
         self.kind_btn_box.setVisible(False)
         self.lbl_kind_source = QtWidgets.QLabel("")
         self.lbl_kind_source.setWordWrap(False)                # 折り返すと窓が高くなる。長いときは切れ、全文は吹き出し
         self.lbl_kind_source.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         self.lbl_kind_source.setStyleSheet("color:#555;")
-        info_grid.addWidget(self.lbl_kind_source, 8, 0, 1, 2)
+        info_grid.addWidget(self.lbl_kind_source, 8, 0, 1, 4)
         self.lbl_kind_source.setVisible(False)
         self._kind_user_none = False      # 人が「今までの登録」を押した（自動で選び直さない）
         self.machine_closed_loop = None   # 機械から読めた "フル"/"セミ"（つながっていなければ None）
@@ -16142,20 +16143,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self.axis_box.setObjectName("axisCaution")
         self.axis_box.setStyleSheet(
             "QFrame#axisCaution { background:#fef2f2; border:2px solid #dc2626; border-radius:6px; }")
-        _abh = QtWidgets.QHBoxLayout(self.axis_box)
-        _abh.setContentsMargins(6, 4, 8, 4)
+        _abv = QtWidgets.QVBoxLayout(self.axis_box)
+        _abv.setContentsMargins(6, 4, 8, 4)
+        _abv.setSpacing(2)
+        _abh = QtWidgets.QHBoxLayout()
+        _abh.setContentsMargins(0, 0, 0, 0)
         _abh.setSpacing(8)
+        _abv.addLayout(_abh, 1)
         self.axis_pic = QtWidgets.QLabel()             # 2軸テーブルの絵: いま動かす軸だけ橙の矢印（もう一方は灰色と ✕）
         self.axis_pic.setStyleSheet("background:transparent; border:none;")
         self.axis_pic.setToolTip("2軸テーブル: 橙の矢印が、いま測る（動かす）軸です。灰色の ✕ の軸は取り外してください")
-        _abh.addWidget(self.axis_pic, 0, QtCore.Qt.AlignVCenter)
+        _abpic = QtWidgets.QVBoxLayout()               # 絵と「傾斜を測る」は縦に重ねる（横に並べると、字が大きいとき帯の最低幅が窓を広げた）
+        _abpic.setContentsMargins(0, 0, 0, 0)
+        _abpic.setSpacing(2)
+        _abpic.addWidget(self.axis_pic, 0, QtCore.Qt.AlignHCenter)
+        _abh.addLayout(_abpic, 0)
         self.axis_pic_cap = QtWidgets.QLabel()         # 絵の横に「傾斜を測る」（絵が小さくても字で分かる）
         self.axis_pic_cap.setStyleSheet("color:#7A5600; background:#FFF3CF; border:2px solid #F0A400; border-radius:5px; padding:1px 6px;")
         _cf = self.axis_pic_cap.font()
         _cf.setPointSizeF(_cf.pointSizeF() * 1.2)
         _cf.setBold(True)
         self.axis_pic_cap.setFont(_cf)
-        _abh.addWidget(self.axis_pic_cap, 0, QtCore.Qt.AlignVCenter)
+        _abpic.addWidget(self.axis_pic_cap, 0, QtCore.Qt.AlignHCenter)
+        _abpic.addStretch(1)
         _ab = QtWidgets.QVBoxLayout()
         _ab.setContentsMargins(0, 0, 0, 0)
         _ab.setSpacing(2)
@@ -16179,8 +16189,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.chk_axis_both = QtWidgets.QCheckBox("やむを得ず、両軸有効のまま測る")
         self.chk_axis_both.setStyleSheet("background:transparent;")
         self.chk_axis_both.setToolTip("両軸を有効にしないと測れないときだけチェックを入れます。入れると、機械を読まずに始めます。")
-        _abr.addWidget(self.chk_axis_both, 0)
         _ab.addLayout(_abr)
+        _abv.addWidget(self.chk_axis_both, 0)        # 字を大きくしたとき帯の最低幅が窓を広げないよう、チェックは絵と文の下の行に置く
         self.axis_box.setVisible(False)
         # 測定条件のスクロールの中に置くと、低い画面で帯が切れて見えなくなる。左の列に、いつも全部見えるように置く（下で）
         self.e_model.textChanged.connect(lambda _t: self._sync_axis_caution(reset=True))
@@ -16469,6 +16479,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.live.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         self._live_in_worm = None
         self._place_live(True)
+        self.plot_wheel.installEventFilter(self)
+        self.worm_leg.installEventFilter(self)          # 幅が決まったら（字を変えたら）、受信の置き場所を決め直す
         for _w in (wheel_leg, self.worm_leg, self.plot_wheel, self.plot_worm):      # 7:3 は中身の幅に引きずられないように（凡例の字の長さで割合が変わらない）
             _w.setSizePolicy(QtWidgets.QSizePolicy.Ignored, _w.sizePolicy().verticalPolicy())
         self.plots_grid.addWidget(wheel_leg, 0, 0)
@@ -16482,7 +16494,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
         plots.addWidget(self.rep_box, 2)        # 縦 3:2（前は 5:2 で再現が低すぎ、点の上下が読めなかった。2026-12-23）
         self._plot_hints = []
-        for _plot, _text in ((self.plot_wheel, "測ると、ここにホイールのグラフが出ます"), (self.plot_worm, "測ると、ここに\nウォームのグラフが出ます")):
+        for _plot, _text in ((self.plot_wheel, "測るとグラフが出ます"), (self.plot_worm, "ウォーム\n測ると出ます")):
             _hint = _CenterHint(_plot, _text)
             _hint.label.hide()
             self._plot_hints.append(_hint.label)
@@ -18149,6 +18161,56 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_analysis(self):
         AnalysisDialog(self).exec()
 
+    def _apply_metrics(self):
+        """字の大きさに合わせて、欄の幅を測り直す（起動時と、設定で字を変えたとき）。
+        2026-12-24 字12ptで日付・温度・数字の欄が切れた: 幅を起動時の字で1回だけ決めていた。
+        どの幅も「字で測った必要な幅」の下限つき。7ptでは今までの値のまま。"""
+        if not hasattr(self, "cond_group"):
+            return
+        fm = self.cond_group.fontMetrics()      # 左の列の枠は基準+1の字
+        em = fm.horizontalAdvance("あ")
+        adv = fm.horizontalAdvance
+        e = self.e_machine
+        e.setMinimumWidth(min(160, adv("266492CRYK") + 18 + em // 2))
+        e.setMaximumWidth(max(130, e.minimumWidth()))
+        self.e_model.setMaximumWidth(max(160, adv("RWE-200XXX") + 2 * em))
+        self.e_date.setMinimumWidth(adv("2026-11-25") + 40 + em)
+        self.e_date.setMaximumWidth(max(112, self.e_date.minimumWidth()))
+        self.e_operator.setMinimumWidth(adv("shimizu00") + 16 + em // 2)
+        self.e_operator.setMaximumWidth(max(90, self.e_operator.minimumWidth()))
+        tw = adv("23.5") + 28 + em // 2
+        self.e_temp.setMinimumWidth(tw)
+        self.e_temp.setMaximumWidth(max(52, tw))
+        # 数字の欄: 値と単位と上下ボタンが入る幅（左の列の7つの欄は同じ幅にそろえる）
+        spins = [sp for sp in self.cond_group.findChildren(QtWidgets.QAbstractSpinBox)]
+        for sp in spins:
+            sp.setMinimumWidth(0)
+            sp.setMaximumWidth(16777215)
+        need = 90
+        if QtWidgets.QApplication.instance().font().pointSize() >= 10:     # 9pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
+            need = max([sp.minimumSizeHint().width() + em // 2 for sp in spins] + [90])
+        # 傾斜の「角度」は1行に2つ並ぶ。単位が ° だけで短いので、その分だけ詰める
+        self._spin_w = (need, need)
+        for sp in spins:
+            sp.setMinimumWidth(need)
+            sp.setMaximumWidth(need)
+        for sp in (self.e_wstart, self.e_wend):
+            w = max(80, sp.minimumSizeHint().width() + em // 2)
+            sp.setMinimumWidth(w)
+            sp.setMaximumWidth(w + 4)
+        for sp in (self.e_r1s, self.e_r1e, self.e_r2s, self.e_r2e):
+            wdt = max(adv("-360.00 °") + 34, sp.minimumSizeHint().width() + 6)
+            sp.setMinimumWidth(wdt)
+            sp.setMaximumWidth(wdt + 24)
+        self.b_corr.setMaximumWidth(max(84, self.b_corr.sizeHint().width()))
+        self.e_blcorr.setMaximumWidth(max(96, need))
+        if hasattr(self, "_rg_fields") and getattr(self, "_rg_stacked", None) is not None:
+            self._arrange_repeat(self._rg_stacked, force=True)
+        if getattr(self, "_cond_narrow", None) is not None:
+            self._arrange_cond(self._cond_narrow)
+        if hasattr(self, "top_scroll"):
+            self._fit_top()
+
     def apply_ui_fonts(self):
         """基準フォントサイズに合わせて、強調表示（ガイド・主要ボタン等）を拡大する。
 
@@ -18182,6 +18244,7 @@ class MainWindow(QtWidgets.QMainWindow):
             wf = w.font()
             wf.setPointSize(base + 1)
             w.setFont(wf)
+        self._apply_metrics()       # 字を変えたあとも、欄の幅・上の段の高さを今の字で測り直す（起動時の1回だけにしない）
         # フォント変更後に右カラムの幅と各表の高さを実寸へ合わせ直す
         # （幅だけだと、行が新フォントで高くなったとき固定高が足りず最終行が切れる）
         QtCore.QTimer.singleShot(0, self._shrink_result_tables)
@@ -18785,7 +18848,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.axis_box.setVisible(self.is_two_axis())
             if hasattr(self, "axis_pic"):
                 self.axis_pic_cap.setText(("傾斜" if self.is_tilt() else "回転") + "を測る")
-                h = max(40, int(self.lbl_axis_caution.fontMetrics().height() * 2.8))
+                h = max(40, min(56, int(self.lbl_axis_caution.fontMetrics().height() * 2.8)))      # 字が大きくても絵は56まで（帯が窓を広げない）
                 w = int(h * 240 / 80)
                 dpr = max(1.0, self.devicePixelRatioF()) * 2
                 self.axis_pic.setPixmap(main_top.svg_pixmap(easy_art.two_axis_icon(self.is_tilt()), w, h, dpr))
@@ -18948,6 +19011,19 @@ class MainWindow(QtWidgets.QMainWindow):
     def _place_live(self, in_worm):
         """「受信」の置き場所。分割=ウォームの凡例の右の空き／再現性だけ（ウォームのグラフなし）=ホイールの凡例の行の右。
         上のボタンの帯に置くと、帯が中の列より広くなって横の動かし棒が出た（2026-12-23）。"""
+        self._live_want_worm = in_worm
+        if not hasattr(self, "_live_min"):
+            self._live_min = self.live.minimumWidth()
+        self.legend_wheel.setSizePolicy(QtWidgets.QSizePolicy.Fixed, self.legend_wheel.sizePolicy().verticalPolicy())
+        self.legend_worm.setSizePolicy(QtWidgets.QSizePolicy.Fixed, self.legend_worm.sizePolicy().verticalPolicy())
+        self.live.setMinimumWidth(self._live_min)
+        if in_worm:
+            # ウォームの凡例の行が狭い（字が大きい）と、「受信」が凡例の「CCW」を押し出して切る。入らないときはホイール側の行へ
+            need = self.legend_worm.sizeHint().width() + self.live.minimumWidth() + 6
+            if self.worm_leg.width() > 40 and self.worm_leg.width() < need:
+                in_worm = False
+        if not in_worm:
+            self.live.setMinimumWidth(0)       # 凡例（CW/CCW の名前）を先に守り、受信の値は入る幅まで「…」で省く
         if in_worm == self._live_in_worm:
             return
         self._live_in_worm = in_worm
@@ -18975,7 +19051,9 @@ class MainWindow(QtWidgets.QMainWindow):
             g.addWidget(self.l_wstart_worm, 1, 2)
             g.addWidget(self.e_start, 1, 3)
         for _sp in (self.e_range, self.e_start):         # 1行に2つ並べる時だけ詰める（単位が ° だけで短い）。別の行の時は、ほかの欄と同じ幅
-            lo, hi = getattr(self, "_spin_w", (88, 92)) if narrow else (68, 76)
+            _sw = getattr(self, "_spin_w", (88, 92))[0]
+            _h = _sp.minimumSizeHint().width() + 4        # 字の大きさで要る幅（字が大きいと 68〜76 では切れる）
+            lo, hi = (_sw, _sw) if narrow else (max(68, _h), max(76, _h + 4))
             _sp.setMinimumWidth(lo)
             _sp.setMaximumWidth(hi)
         og = self._og
@@ -19003,7 +19081,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._rg_stacked = stacked
         for _lab, _ed in self._rg_fields:
             if isinstance(_ed, QtWidgets.QAbstractSpinBox):
-                _ed.setFixedWidth(90 if stacked else 70)
+                _w = getattr(self, "_spin_w", (90, 90))[0]
+                _ed.setFixedWidth(_w if stacked else max(70, _w - 20))
         rg = self._rg
         for w in [self._rg_head] + [x for pair in self._rg_fields for x in pair] + [getattr(self, "_rg_iso", None)]:
             if w is not None:
@@ -19097,7 +19176,7 @@ class MainWindow(QtWidgets.QMainWindow):
                               else "再現性（ブロックごとのばらつき）　○ CW　× CCW") if is_repeat else "ホイール")
         self.plot_wheel.setTitle(self._wheel_title)
         if getattr(self, "_plot_hints", None):
-            self._plot_hints[0].setText("測ると、ここに再現性のグラフが出ます" if is_repeat else "測ると、ここにホイールのグラフが出ます")
+            self._plot_hints[0].setText("測ると再現性のグラフが出ます" if is_repeat else "測るとグラフが出ます")
         # モードを変えたら取込中の測定はキャンセル
         self.view_kind = "repeat" if is_repeat else ("combined" if is_combined else "indexing")
         self.discard_measurement()
@@ -19767,13 +19846,33 @@ class MainWindow(QtWidgets.QMainWindow):
         # 測定範囲から大きく離れてパンできないよう制限（拡大縮小は自由・余裕は1範囲ぶん）
         vb.setLimits(xMin=lo - span, xMax=hi + span)
         # 主目盛りは範囲に合わせる。-180〜180 で 10° ごとだと数字が重なって読めなかった（2026-12-05 TWA-160）
-        major = 30 if span > 200 else (20 if span > 120 else 10)
-        self.plot_wheel.getAxis("bottom").setTickSpacing(major, 5 if major <= 10 else 10)
+        self._fit_wheel_ticks()
         # ウォーム: 自動（細かいので目盛りも自動）
         vw = self.plot_worm.getViewBox()
         vw.enableAutoRange(x=True, y=True)
         vw.setLimits(xMin=None, xMax=None, yMin=None, yMax=None)
         self.plot_worm.getAxis("bottom").setTickSpacing()
+
+    def _fit_wheel_ticks(self):
+        """ホイールの横軸の主目盛りの間隔。範囲で決めたうえで、数字が隣と重ならない（字の幅＋あき）まで広げる。
+        字を大きくすると 30° ごとでは数字が重なった（2026-12-24 字12pt）。"""
+        if self.view_kind == "repeat":
+            return
+        if self.is_tilt():
+            span = self.e_wend.value() - self.e_wstart.value()
+        else:
+            span = 360.0
+        span = max(span, 1.0)
+        major = 30 if span > 200 else (20 if span > 120 else 10)
+        w = max(100, self.plot_wheel.width() - 70)               # 左の目盛りの字ぶんを引いた、升目の幅
+        label_w = QtGui.QFontMetrics(self.plot_wheel.getAxis("bottom").font() if hasattr(self.plot_wheel.getAxis("bottom"), "font") else self.font()).horizontalAdvance("-180") + 14
+        for m in (major, 10, 15, 20, 30, 45, 60, 90, 180):
+            if m >= major and w * m / span >= label_w:
+                major = m
+                break
+        else:
+            major = 180
+        self.plot_wheel.getAxis("bottom").setTickSpacing(major, 5 if major <= 10 else 10)
 
     # ----- 接続 -----
 
@@ -20013,8 +20112,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._top_overflow_sep.setVisible(moved)
         em = self.fontMetrics().horizontalAdvance("あ")
         self.guide.setVisible(avail - need > em * 10)      # ロード名などは、出す場所が十分あるときだけ
-        self.top_scroll.setFixedHeight(max(b.sizeHint().height() for b in (self.b_start, self.b_tools))
-                                       + self.top_cap_h + 1)
+        self.top_cap_h = self.top_left.findChild(QtWidgets.QLabel, "topCap").sizeHint().height()
+        self.top_scroll.setFixedHeight(max(max(b.sizeHint().height() for b in (self.b_start, self.b_tools))
+                                           + self.top_cap_h + 1,
+                                           self.top_left.minimumSizeHint().height()))      # 字を大きくしたとき、ボタンの下が切れない
         if hasattr(self, "flow_steps"):
             em = self.lbl_flow.fontMetrics().horizontalAdvance("あ")
             room = (self.flow_bar.width() - self.flow_steps.full_width() - self.b_flow.sizeHint().width()
@@ -21584,6 +21685,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if (event.type() == QtCore.QEvent.EnabledChange
                 and obj in (getattr(self, "b_cancel", None), getattr(self, "b_take", None), getattr(self, "b_undo", None))):
             self._update_bar_buttons()
+        elif event.type() == QtCore.QEvent.Resize and obj is getattr(self, "plot_wheel", None):
+            QtCore.QTimer.singleShot(0, self._fit_wheel_ticks)
+        elif event.type() == QtCore.QEvent.Resize and obj is getattr(self, "worm_leg", None):
+            QtCore.QTimer.singleShot(0, lambda: self._place_live(getattr(self, "_live_want_worm", True)))
         return super().eventFilter(obj, event)
 
     def _update_bar_buttons(self):
@@ -22297,6 +22402,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     SIDE_W_MIN, SIDE_W_MAX = 240, 330
 
+    def _side_w_max(self):
+        """左の列の幅の上限。字が大きいと中身が330に入らず横に切れるので、字（全角30字ぶん）か窓の38%まで広げる。7ptは今まで通り330。"""
+        em = self.cond_group.fontMetrics().horizontalAdvance("あ") if hasattr(self, "cond_group") else 10
+        if QtWidgets.QApplication.instance().font().pointSize() < 10:
+            return self.SIDE_W_MAX                  # 9pt以下は今までの330のまま
+        return max(self.SIDE_W_MAX, min(int(self.width() * 0.38), 30 * em))
+
     def _fit_side_width(self):
         """左の列（製品・測る人・測定条件）の幅を、中身がちょうど入る幅にする（余った幅はグラフへ回す）。
         字の大きさ・画面が変わっても、その場の中身の最低の幅から決める（決め打ちの数字にしない）。"""
@@ -22330,7 +22442,7 @@ class MainWindow(QtWidgets.QMainWindow):
             need += (sc.verticalScrollBar().sizeHint().width() or 12) + 2
         for g in (self.info_group, self.who_group):
             need = max(need, g.minimumSizeHint().width())
-        want = max(self.SIDE_W_MIN, min(self.SIDE_W_MAX, need))
+        want = max(self.SIDE_W_MIN, min(self._side_w_max(), need))
         if side.width() != want or side.minimumWidth() != want:
             side.setFixedWidth(want)
 

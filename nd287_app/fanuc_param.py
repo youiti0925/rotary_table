@@ -534,10 +534,24 @@ def diff(master_text: str, other_text: str) -> list:
     changed = []
     for key in sorted(set(m) | set(o)):
         mv, ov = m.get(key), o.get(key)
-        if mv != ov:
+        if mv != ov and not _same_decimal(mv, ov):
             number, label = key
             changed.append((number, label, mv, ov))
     return changed
+
+
+def _same_decimal(a, b) -> bool:
+    """小数で返る番号の見比べ（機械の読み「4000.0」と製品の「4000」は同じ値）。どちらかに小数点があって、
+    両方が数として読め、数として等しい時だけ同じとする。ビットの文字（01*）・文字は今までどおり文字で比べる。"""
+    if a is None or b is None:
+        return False
+    a, b = str(a).strip(), str(b).strip()
+    if "." not in a and "." not in b:
+        return False
+    try:
+        return float(a) == float(b)
+    except ValueError:
+        return False
 
 
 def effective_value(master_text: str, values: dict, number, label: str = None):

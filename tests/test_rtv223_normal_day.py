@@ -46,6 +46,8 @@ class TestNormalProductMotor(Whole):
         x = Path("/tmp/company_kinds.xlsx")
         if x.exists():                                                     # 会社PCの登録（測定条件_種類別.xlsx）を使う
             self.day.main.settings["kind_conditions_xlsx"] = str(x)
+            self.day.main.reload_kind_table()                                # 会社PCと同じ表を読み直す（試験の道具が最初の読みのままだった）
+            self.day.main.e_model.setText("RTV-223,SA")
             self.day.main.on_model_entered()
 
     def machine(self, no):
@@ -73,8 +75,11 @@ class TestNormalProductMotor(Whole):
         if not d:
             return
         Path(d).mkdir(parents=True, exist_ok=True)
-        for _ in range(8):
+        import time
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 0.8:                                   # 帯は0.5秒ごとに書き直される。それを待ってから写す
             QtWidgets.QApplication.processEvents()
+            time.sleep(0.02)
         self.n_shot = getattr(self, "n_shot", 0) + 1
         widget.grab().save(str(Path(d) / f"{self.n_shot:02d}_{name}.png"))
 
@@ -84,6 +89,7 @@ class TestNormalProductMotor(Whole):
         dlg.resize(1280, 640)
         dlg.e_seiban.setText(SW.SEIBAN)
         dlg.search()
+        dlg._on_wkind("セミ・モーター" if semi else "フル・スケール付き")      # ①の「測定の種類」ボタン
         self.shot(dlg, "かんたん作成_伝票番号を入れた" + ("_セミ" if semi else ""))
         for f in dlg._files:
             f["chk"].setChecked(True)
@@ -111,6 +117,8 @@ class TestNormalProductMotor(Whole):
         self.until(lambda: dlg._writer._connected and not dlg._writer._busy, "つなぐ")
         dlg._writer.b_backup.click()
         w = self.writer_ready(dlg)
+        self.log.append(("スクロールの位置", [(type(a).__name__, a.verticalScrollBar().value(), a.verticalScrollBar().maximum(), a.height()) for a in dlg.findChildren(QtWidgets.QScrollArea)],
+                         "帯の位置と高さ", w.lbl_target.geometry().getRect(), w.lbl_target.sizeHint().height(), w.lbl_target.heightForWidth(w.lbl_target.width())))
         self.shot(dlg, "書く画面_1段目" if not semi else "書く画面_セミ")
         self.log.append(("書く画面の中身", [(r[0], r[1], r[3], r[4]) for r in self._rows(w)]))
         self.write(w)
@@ -126,6 +134,9 @@ class TestNormalProductMotor(Whole):
             self.shot(dlg, "書く画面_2段目")
             self.log.append(("2段目の中身", [(r[0], r[1], r[3], r[4]) for r in self._rows(w)]))
             self.write(w)
+        hook = getattr(self, "step4_hook", None)
+        if hook:
+            hook(dlg)
 
     def _rows(self, w):
         t = w.tbl if hasattr(w, "tbl") else None
@@ -292,3 +303,155 @@ class TestNormalProductMotor(Whole):
             for x in self.log:
                 print("LOGR", x)
 
+
+
+    def test_program_step(self):
+        """④「測定プログラムを送る」: 分け方・番号・中身（M00・点の数）・送ったあとの選び方を、フル・セミで調べる。"""
+        import re
+        main = self.day.main
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        out = []
+
+        def hook(dlg):
+            self.shot(dlg, "④入る前の書き終わり")
+            self.estop(False)                                                  # 書き終わり→電源入れ直し→非常停止を戻す（これで④へ）
+            self.power_cycle()
+            out.append(("偽の機械の空き本数（試験の初めの値）", self.lib.m.remaining))
+            self.lib.m.remaining = 33                                          # 23号機の空きは実機で読むまで不明。ここは空きがある形で通す
+            self.until(lambda: not dlg._writer._busy if dlg._writer else True, "書く窓が静まる")
+            dlg._on_prog()
+            self.until(lambda: dlg._prog_dlg is not None, "④の窓")
+            for _ in range(200):
+                QtWidgets.QApplication.processEvents()
+            self.shot(dlg, "④測定プログラムを送る")
+            plan = dlg._p_plan
+            out.append(("分け方", plan.get("choice"), "許される", sorted(plan.get("allowed") or []), "問題", plan.get("problems"), "注意", plan.get("notes")))
+            out.append(("条件の出どころ", plan.get("div_source"), plan.get("rep_source")))
+            for pr in plan.get("programs") or []:
+                t = pr["text"]
+                out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "M30", len(re.findall(r"M30", t)),
+                            "行数", t.count("\n"), "G04", len(re.findall(r"G04", t))))
+                out.append(("まとめ", pr["lines"]))
+            self.send_programs(dlg, out)
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], dlg.cmb_semi.currentData() if hasattr(dlg, "cmb_semi") else None)))
+        self.step4_hook = hook
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        try:
+            for semi in (False, True):
+                self.estop(True)
+                with self.wizard(lambda d, semi=semi: self.stage_write(d, semi=semi)):
+                    main.show_param_dialog()
+                self.estop(False)
+                self.power_cycle()
+                out.append(("====", "セミ" if semi else "フル"))
+        finally:
+            for x in out:
+                print("LOG4", x)
+
+    @staticmethod
+    def interpret(text, axis="Z"):
+        """測定プログラムを読んで、完了信号 M80 の時の角度（開始からの積み上げ）を順に返す。M98・M99・M30・G91 の範囲。"""
+        import re
+        progs, name = {}, None
+        for l in (x.strip() for x in text.split("\n")):
+            m = re.match(r"O(\d+)", l)
+            if m:
+                name = int(m.group(1))
+                progs[name] = []
+                continue
+            if name is not None and l and not l.startswith("(") and l != "%":
+                progs[name].append(l)
+        pos, hits = [0.0], []
+
+        def run(n):
+            for l in progs[n]:
+                if l == "M99":
+                    return
+                m = re.fullmatch(r"M98P(\d+)(?:L(\d+))?", l)
+                if m:
+                    for _ in range(int(m.group(2) or 1)):
+                        run(int(m.group(1)))
+                    continue
+                if l.startswith("M80"):
+                    hits.append(round(pos[0], 4))
+                    continue
+                m = re.search(axis + r"(-?[\d.]+)", l)
+                if m and not l.startswith("G04"):
+                    pos[0] += float(m.group(1))
+        run(min(progs))
+        return hits
+
+    def compare_program_points(self, text, semi_flag):
+        """送るプログラムが通る点（完了信号の時の角度）と、主画面の「分割＋再現」の点（角度・数・順）を比べる。"""
+        import re
+        main = self.day.main
+        main.set_measure_kind("セミ・モーター" if semi_flag == "semi" else "フル・スケール付き")
+        main.mode_combo.setCurrentText("回転分割+再現")
+        for _ in range(20):
+            QtWidgets.QApplication.processEvents()
+        seq = main.build_sequence()
+        app = [a for (_k, a, _d) in seq.division.steps] + [t for (_d, _b, _r, t, _s) in seq.repeat.steps]
+        ax = re.search(r"G91G00([A-Z])", text).group(1)
+        prog = self.interpret(text, axis=ax)
+        norm = lambda v: round(v % 360.0, 3)
+        a, p = [norm(x) for x in app], [norm(x) for x in prog]
+        return dict(主画面の条件=(main.e_wheel.value(), main.e_worm.value(), main.e_range.value(), main.e_blocks.value(), main.e_repeats.value()),
+                    主画面の点数=len(app), プログラムの点数=len(prog), 同じ=a == p,
+                    最初の違い=next(((i, a[i], p[i]) for i in range(min(len(a), len(p))) if a[i] != p[i]), None))
+
+    def send_programs(self, dlg, out):
+        """④の「送る」を押して、機械に入った物・選ばれた番号・終わりの文を調べる。"""
+        import time
+        d = dlg._prog_dlg
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 40:
+            QtWidgets.QApplication.processEvents()
+            if not d._busy and d._backup is not None and dlg._p_states:
+                break
+            time.sleep(0.02)
+        out.append(("送るボタン", d.b_write.text(), d.b_write.isEnabled()))
+        texts = []
+        _st = QtWidgets.QMessageBox.setText
+
+        def spy(box, t):
+            texts.append(t)
+            return _st(box, t)
+
+        def click_send():
+            with mock.patch.object(QtWidgets.QMessageBox, "setText", spy), \
+                    mock.patch.object(QtWidgets.QMessageBox, "exec", lambda *a, **k: 0):
+                d.b_write.click()
+                t1 = time.monotonic()
+                while time.monotonic() - t1 < 60:
+                    QtWidgets.QApplication.processEvents()
+                    if not d._busy and (dlg._p_results or "やめました" in d.txt_result.toPlainText()):
+                        break
+                    time.sleep(0.02)
+                for _ in range(100):
+                    QtWidgets.QApplication.processEvents()
+        click_send()                                   # 1回目: 操作盤で他の軸を取り外していない（偽の機械の初めの形）
+        out.append(("他の軸が有効のまま押した時の箱の文", texts[-1:], "結果の欄", d.txt_result.toPlainText()[:80]))
+        self.lib.m.pmc[("G", 124)] = 0xF7                # A軸（4番目）だけ有効、ほかは操作盤で取り外し
+        self.lib.m.pmc[("F", 110)] = 0xF7
+        d._detached = None
+        click_send()
+        out.append(("結果の欄", d.txt_result.toPlainText()))
+        self.shot(dlg, "④送ったあと")
+        out.append(("送った結果", {n: (it.get("written"), it.get("match"), it.get("skip_reason")) for n, it in dlg._p_results.items()}))
+        out.append(("終わりの文", dlg.lbl_p_done.text(), dlg.lbl_p_done.isVisibleTo(dlg)))
+        out.append(("機械の中のプログラム", sorted(getattr(self.lib.m, "programs", {}) or {})[:20], "選ばれている番号", getattr(self.lib.m, "selected", None)))
+
+    def test_combined_save_names(self):
+        """主画面「回転分割+再現」で測って保存した時の保存名（④で1本にまとめて送った時の測り方）。"""
+        main = self.day.main
+        self.log = []
+        try:
+            for kind, label in (("フル・スケール付き", "フル"), ("セミ・モーター", "セミ")):
+                main.set_measure_kind(kind)
+                main.mode_combo.setCurrentText("回転分割+再現")
+                self.measure_save(label + "_分割+再現")
+        finally:
+            for x in self.log:
+                print("LOGC", x)

@@ -4201,7 +4201,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         extra = ""
         if self._reg_unit and str(self.cmb_unit.currentData() or "") == str(self._reg_unit):
             # 台帳（CNC ID）で号機が分かっている機械には「確かめて選んでください」と言わない（2026-12-05 23号機）
-            extra = "　（台帳にある機械です）"
+            extra = "　（台帳済み）"
         elif cands:
             extra = ("　（号機マスタでは " + "・".join(f"号機{u}" for u in cands)
                      + " とみられます。合っているか確かめて、選んでください）")

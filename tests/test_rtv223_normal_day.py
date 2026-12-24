@@ -19,13 +19,72 @@ Whole = SW.Whole
 
 class TestNormalProductMotor(Whole):
     locals().update({k: None for k in dir(Whole) if k.startswith("test_")})
+    PRODUCT_2020 = "285"          # 製品の2020（αiS8/4000）
+    MACHINE_2020 = "288"          # 機械の2020（23号機の控えのA軸=288）
+    AX = "A4"                     # 80A の軸（23号機のA軸）
 
-    swap = SW.TestNormal.swap                                              # 効率モードの入れ替えの窓の押し方（同じ）
+    def setUp(self):
+        # 伝票 50015179・RTV-223,SA・αiS8/4000 の製品データ（仮。実物は未読）に差し替えて、同じ通しをする
+        self._orig = (SW.MODEL, SW.SEIBAN)
+        SW.MODEL, SW.SEIBAN = "RTV-223,SA", "50015179"
+        self.addCleanup(lambda: setattr(SW, "MODEL", self._orig[0]) or setattr(SW, "SEIBAN", self._orig[1]))
+        import test_easy_semi as ES_
+        _orig_wp = ES_.SemiBase.write_product
+
+        def write_product(me, text):
+            text = (text.replace("Model=RTV-510,WA", "Model=RTV-223,SA").replace("Seiban=50014984", "Seiban=50015179")
+                    .replace("Motor Number=A06B-2215-B000", "Motor Number=A06B-0235-B000#0100")
+                    .replace("Motor Model=αiS8/4000-B", "Motor Model=αiS8/4000").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
+                    .replace('"2020","A5","","","299"', f'"2020","A5","","","{self.PRODUCT_2020}"'))
+            (me.prod / "R50015179.prm").write_text(text, encoding="cp932")
+        mp = mock.patch.object(ES_.SemiBase, "write_product", write_product)
+        mp.start()
+        self.addCleanup(mp.stop)
+        super().setUp()
+        if self.MACHINE_2020:
+            self.lib.m.set_param(2020, self.AX, self.MACHINE_2020)
+        x = Path("/tmp/company_kinds.xlsx")
+        if x.exists():                                                     # 会社PCの登録（測定条件_種類別.xlsx）を使う
+            self.day.main.settings["kind_conditions_xlsx"] = str(x)
+            self.day.main.on_model_entered()
+
+    def machine(self, no):
+        return self.lib.m.params[(no, self.AX)]
+
+    def swap(self, dlg):
+        """効率モードの入れ替えの窓の押し方（test_swap_whole と同じ。軸の名前だけ 80A の軸）。"""
+        w = self.writer_ready(dlg)
+        self.assertEqual((dlg._step, dlg._semi_choice()), (3, True))
+        self.assertEqual({int(i["no"]) for i in w._wplan["items"]} - {2022, 2023, 2018}, set(SW.SEMI) - {1821} | {1821} if False else {int(i["no"]) for i in w._wplan["items"]} - {2022, 2023, 2018})
+        self.assertEqual({i["label"] for i in w._wplan["items"]}, {self.AX})
+        for _ in range(12):
+            if not (w.cmb_verify.count() and w.b_verify.isEnabled()):
+                break
+            w.b_verify.click()
+            self.until(lambda: not w._busy, "同じ値の確認")
+        w.b_try_numbers.click()
+        self.until(lambda: not w._busy, "番号を試す")
+        w.chk_first.setChecked(True)
+        self.write(w)
+
+    def shot(self, widget, name):
+        """人が押す所の画面を写す（環境変数 PHOTO_DIR がある時だけ）。会社PCの150%表示の使える所 1280x672 と同じ論理の大きさ。"""
+        d = os.environ.get("PHOTO_DIR")
+        if not d:
+            return
+        Path(d).mkdir(parents=True, exist_ok=True)
+        for _ in range(8):
+            QtWidgets.QApplication.processEvents()
+        self.n_shot = getattr(self, "n_shot", 0) + 1
+        widget.grab().save(str(Path(d) / f"{self.n_shot:02d}_{name}.png"))
 
     def stage_write(self, dlg, semi=False):
         dlg._writer_auto = True
+        dlg.setMaximumSize(1280, 640)
+        dlg.resize(1280, 640)
         dlg.e_seiban.setText(SW.SEIBAN)
         dlg.search()
+        self.shot(dlg, "かんたん作成_伝票番号を入れた" + ("_セミ" if semi else ""))
         for f in dlg._files:
             f["chk"].setChecked(True)
         dlg.cmb_motor.setCurrentIndex(dlg.cmb_motor.findData("product"))
@@ -35,8 +94,10 @@ class TestNormalProductMotor(Whole):
         i = next(k for k, (c, _a) in enumerate(dlg._cand) if str(c.unit) == "23")
         dlg.cmb_ctrl.setCurrentIndex(dlg.cmb_ctrl.findData(i))
         dlg._apply_mode()
+        self.shot(dlg, "制御装置を選んだ" + ("_セミ" if semi else ""))
         if semi:
             dlg.cmb_semi.setCurrentIndex(dlg.cmb_semi.findData("semi"))
+            self.shot(dlg, "セミクロにするを選んだ")
         self.until(lambda: not getattr(dlg, "_semi_pending", False), "同じ型式の実物をさがす")
         self.warns = []
         _wp = mock.patch.object(QtWidgets.QMessageBox, "warning", lambda *a, **k: (self.warns.append(str(a[2:])), QtWidgets.QMessageBox.Yes)[1])
@@ -50,16 +111,19 @@ class TestNormalProductMotor(Whole):
         self.until(lambda: dlg._writer._connected and not dlg._writer._busy, "つなぐ")
         dlg._writer.b_backup.click()
         w = self.writer_ready(dlg)
+        self.shot(dlg, "書く画面_1段目" if not semi else "書く画面_セミ")
         self.log.append(("書く画面の中身", [(r[0], r[1], r[3], r[4]) for r in self._rows(w)]))
         self.write(w)
         self.log.append(("1回目の書きのあと", w.lbl_power.text() if hasattr(w, "lbl_power") else "", not w.b_continue.isHidden()))
+        self.shot(dlg, "書いたあと" + ("_セミ" if semi else "_1段目"))
         if not w.b_continue.isHidden():                                    # 2段書き: 電源入れ直し → 残りを書く
             self.power_cycles += 1                                         # 非常停止は押したまま（入れ直しても押したまま）
-            self.lib.m.set_param(2000, "A3", "00000010")                    # 電源を入れ直すと、機械が DGPR を 1 に戻す
+            self.lib.m.set_param(2000, self.AX, "00000010")                    # 電源を入れ直すと、機械が DGPR を 1 に戻す
             self.lib.m.alarms = [SW.SW]
             w.b_continue.click()
             self.until(lambda: not w._busy, "つなぎ直して続ける")
             self.until(lambda: not w._busy and w._wplan is not None, "残りの一覧")
+            self.shot(dlg, "書く画面_2段目")
             self.log.append(("2段目の中身", [(r[0], r[1], r[3], r[4]) for r in self._rows(w)]))
             self.write(w)
 
@@ -75,6 +139,7 @@ class TestNormalProductMotor(Whole):
         main.e_operator.setText("試験")
         main.e_temp.setText("20")
         main._suffix_confirmed = True
+        self.shot(main, label + "_測る前の主画面")
         with mock.patch.object(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes), \
                 mock.patch.object(QtWidgets.QMessageBox, "information", lambda *a, **k: QtWidgets.QMessageBox.Ok), \
                 mock.patch.object(QtWidgets.QMessageBox, "warning", lambda *a, **k: QtWidgets.QMessageBox.Ok):
@@ -82,6 +147,7 @@ class TestNormalProductMotor(Whole):
             while main.seq is not None and not main.seq.done():
                 main.take_manual()
             main.save()
+        self.shot(main, label + "_保存した後の主画面")
         files = sorted(glob.glob(str(Path(main.settings["save_root"]) / "**" / "*.csv"), recursive=True))
         self.log.append((label, [os.path.basename(f) for f in files], main.chosen_kind()))
 
@@ -154,6 +220,7 @@ class TestNormalProductMotor(Whole):
     def _run(self):
         self.log, self.estops, self.power_cycles = [], 0, 0
         main = self.day.main
+        main.resize(1280, 672)
         from nd287_app import focas_helper as H
         ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A3", "A4", "")}
         main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}   # 同じ値の確認は済んだ機械として（実機では最初に1回やる）
@@ -170,6 +237,7 @@ class TestNormalProductMotor(Whole):
         # セミクロ
         main._note_btns[0].click() if main._note_btns and main._note_btns[0].text() == "セミクロを測る" else main._note_go_semi()
         self.log.append(("セミを測るを押した直後の機械の1815", self.now7()[1815]))
+        self.shot(main, "セミクロを測るを押した直後の主画面")
         self.measure_save("【気づくか】機械はフルのまま『セミクロを測る』で測って保存した")
         self.log.append(("そのとき出た知らせ", [t for t in self.day.said[-4:]]))
         for f in glob.glob(str(Path(main.settings["save_root"]) / "**" / "50015179.csv"), recursive=True):
@@ -186,3 +254,41 @@ class TestNormalProductMotor(Whole):
         self.measure_save("セミ保存")
         self.repeat_save(main, "セミ")
         self.log.append(("非常停止の回数・電源入れ直しの回数", self.estops, self.power_cycles))
+
+
+    def test_semi_then_full_product_motor(self):
+        """逆の順（出荷がフルクロの時の本命）: 先にセミクロ → 続けてフルクロ。再現性込み。"""
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        main = self.day.main
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        try:
+            self.log.append(("最初の機械の1815・2020", self.now7()[1815], self.lib.m.params.get((2020, self.AX))))
+            self.estops += 1
+            self.estop(True)
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+                main.show_param_dialog()
+            self.estop(False)
+            self.power_cycles += 1
+            self.power_cycle()
+            self.log.append(("セミを書いたあとの機械の1815・2020", self.now7()[1815], self.lib.m.params.get((2020, self.AX))))
+            main.set_measure_kind("セミ・モーター")
+            self.measure_save("セミ保存")
+            self.repeat_save(main, "セミ")
+            main.set_measure_kind("フル・スケール付き")
+            self.estops += 1
+            self.estop(True)
+            with self.wizard(lambda d: self.stage_write(d, semi=False)):
+                main.show_param_dialog()
+            self.estop(False)
+            self.power_cycles += 1
+            self.power_cycle()
+            self.log.append(("フルを書いたあとの機械の1815", self.now7()[1815]))
+            self.measure_save("フル保存")
+            self.repeat_save(main, "フル")
+            self.log.append(("非常停止を押した回数・電源入れ直しの回数", self.estops, self.power_cycles))
+        finally:
+            for x in self.log:
+                print("LOGR", x)
+

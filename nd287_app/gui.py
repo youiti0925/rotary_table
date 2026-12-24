@@ -4489,40 +4489,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         機械の控え（raw）の行から、値だけその場で置換して作る（他のビットは機械の今のまま）。
         サーボの値（2021〜）は DGPR で機械が標準値に上書きするので、ここでは書かない
         （電源を入れ直したあとの2段目で書く）。"""
-        if self._keep_motor or plan.get("fmt") != "fanuc":
+        if self._keep_motor:
             return None
-        changed = []
-        for (num, lab, old, new) in fanuc_param.diff(raw, plan["newtext"]):
-            n = str(num).strip().lstrip("Nn")
-            if n.isdigit() and int(n) == MOTOR_ID_PARAM and old is not None and new is not None:
-                changed.append((lab, old, new))
-        if not changed:
-            return None
-        zp = str(self.settings.get("motor_zero_param", "2000"))
-        zb = int(self.settings.get("motor_zero_bit", 1))
-        text, rows, labels, cant = raw, [], [], []
-        for lab, old, new in changed:
-            text, ok = fanuc_param.set_value(text, MOTOR_ID_PARAM, new, lab)
-            if not ok:
-                cant.append(f"N{MOTOR_ID_PARAM:05d} {lab or '-'}")
-                continue
-            rows.append((f"{MOTOR_ID_PARAM:05d}", lab, old, new, "製品値", True))
-            labels.append(lab)
-        for lab in labels:
-            cur = fanuc_param.get_value(raw, zp, lab)
-            if cur is None:
-                cant.append(f"N{int(zp):05d} {lab or '-'}")
-                continue
-            new = fanuc_param.set_bit_value(cur, zb, False)
-            if new != str(cur):
-                text, ok = fanuc_param.set_value(text, zp, new, lab)
-                if not ok:
-                    cant.append(f"N{int(zp):05d} {lab or '-'}")
-                    continue
-                rows.append((f"{int(zp):05d}", lab, cur, new, "DGPRを0にする", True))
-        p1 = dict(plan)
-        p1.update(newtext=text, rows=rows, missing=[], problems=list(plan.get("problems") or []))
-        return p1, {"labels": labels, "zero_param": zp, "zero_bit": zb, "cant": cant}
+        from . import two_stage
+        return two_stage.stage1_plan(raw, plan, self.settings)
 
     def _show_stage1_note(self):
         st = self._stage1

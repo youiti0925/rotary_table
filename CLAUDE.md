@@ -163,6 +163,9 @@ python tests/run_tests.py focas            # 名前に focas を含むファイ�
   部品は全部表示と同じものを出し入れするだけ（`_apply_mode`）。③は `FocasWriteDialog` を画面の中に入れる。
 - モーター番号が機械と違う製品のモーターは2段階: 1段目で 2020 と DGPR=0 だけ書く→人が電源を入れ直す→2段目で残り
   （DGPR は標準のサーボ値で上書きするので、製品のサーボ値は電源入れ直しのあとに書く）。実機は未確認。
+  1段目を作る部品は `two_stage.stage1_plan`（通常画面 `gui._stage1_plan` とはじめてモードで共通）。はじめてモードでは、「何で回しますか」で
+  「社内の号機＋製品のモーター」と言った（`product_said`）ときだけ使う（`easy_machine_in.plan_step(product_axes=)`・書いたあと `_stage2_begin`
+  で電源→機械を読み直し→自動で「決まったこと」へ）。言っていない・読めない時は今までどおり 2020 を書かない。実機は未確認。
 - 段④「測定プログラムを送る」（2026-11-24。`wizard_programs.py`＝Qt なし・`FocasProgramSendDialog(wizard=True)` を画面の中に入れる）。
   案内は③の書込＋読み戻しが成功したあと／②から（パラメータを送らない流れ）。型式→測定条件（回転は登録条件→測定条件.csv・傾斜は登録の傾斜条件だけ）→
   `batch_build.program_for_model` 系で作り、`fanuc.nc_bytes()` の形のまま送る。分け方4択（1本／別々に2本／分割だけ／再現性だけ）・番号は

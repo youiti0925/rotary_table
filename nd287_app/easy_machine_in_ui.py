@@ -463,6 +463,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.known_units = []        # 入ったとき読んで分かった、つながっている機械の号機（一覧の先頭に ★ を付けるだけ）
         self.cand = {"units": [], "assign": {}, "notes": []}      # 製品に合う号機（マスタ＋モーターの規則）
         self.temp_on = False         # 人が「社内の仮モーターで回す」と言った（2026-12-13。「何で回しますか」の頁）
+        self.product_said = False    # 人が「社内の号機 ＋ 製品のモーター」と言った（2026-12-24。機械の番号が違っても製品の番号を書く）
+        self._stage2_wait = False    # モーター番号を書いた1段目のあと、電源を入れ直して、機械を読み直して2段目へ進む途中
+        self._stage2 = False         # いま2段目（残りを書く）
         self.temp_by_kind = {}       # {種別: 選んだ仮モーター（TM.find の戻り。番号が分からないときは {}）}。無い種別は製品のモーター
         self._tm_items = None        # 仮モーターのリスト（モーター番号表から。初めて使うときに読む）
         self._tm_query = ""
@@ -955,6 +958,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.power_needed = True                  # FSSB の設定は、電源を入れ直すと効く
             self._go(MP.after("fssb"))
         elif self.page == "power":
+            if (self.job or {}).get("stage1"):
+                self._stage2_begin()
+                return
             if self._checked and self._checked["all_ok"]:
                 if self.switch:
                     self._sw_origin_keep()
@@ -1219,6 +1225,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if getattr(self, "_unlisted", False) and not self.unit and self.idn.get("units"):
                 self._apply_unit(str(self.idn["units"][0]), keep_rd=True)   # 一覧に無いつもりでも、台帳で当たった号機
             self._rd_unit = self.unit
+        if self._stage2_wait and self.rd.get("ok"):          # 2回目: つなげたら、そのまま「決まったこと」へ（押す物を増やさない）
+            self._stage2_wait = False
+            self.page = "decide"
         self._render()
 
     def _page_connect(self):
@@ -1694,6 +1703,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._refresh_semi()
 
     # ---------------------------------------------------------------- 仮モーター（人が先に言う。2026-12-13）
+    def product_said_list(self):
+        """製品と同じ順の「製品のモーターと言った」。仮モーターの選びの中で、仮にしなかった製品も製品のモーター。"""
+        if self.temp_on:
+            return [m is None for m in (self.motors() or [])]
+        return [bool(self.product_said)] * len(self.products)
+
     def motors(self):
         """製品と同じ順の、言ってある仮モーター（製品のモーターのままの製品は None）。仮モーターを言っていなければ None。"""
         if not self.temp_on:
@@ -2437,6 +2452,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._manual_off()
         was = self.temp_on
         self.temp_on = key == "temp"
+        self.product_said = key == "unit"
         if was != self.temp_on:                                # 号機の候補・決めた軸は、モーターが変われば作り直す
             self._motor_changed()
         want = "セミ・駆動装置" if key == "drive" else None
@@ -2975,7 +2991,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             return
         if not self.rows:
             ctl = M.controller_of(self.planner.controllers(), self.unit)
-            self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors())
+            self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors(),
+                                      product_said=self.product_said_list())
             self._pre_check()                                   # 機械の読みで決めた軸を覚える（つなぐ前の軸と比べる）
             self._keep_last_axes()
             self._refresh_semi()
@@ -2993,6 +3010,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         table = "／".join(f"{a} {M.axis_label(probe, a)}" for a in [M.AXES[i - 1] for i in sorted((probe.get("axes") or {})) if 0 < i <= len(M.AXES)] if M.axis_label(probe, a))
         if table:                                              # 機械の軸の表（軸・モーター番号・容量）。選ぶときの手がかり
             self._lab("機械の軸: " + table, f"color:#17212B; font-size:{self._fs(14)}px;")
+        for r in self.rows:                                    # 製品のモーターと言った: 機械の番号が違えば、製品の番号を書く
+            if r.get("axis") and r.get("said_product") and r.get("motor") == "product" and r.get("motor_rewrite"):
+                cur = "読めませんでした" if r.get("motor_cur_unread") else f"{r.get('motor_id')}"
+                self._lab(f"{r['kind']}: 製品のモーターで測ります。機械の {r['axis']}軸のモーター番号は{'' if r.get('motor_cur_unread') else ' '}{cur}、"
+                          f"製品は {r.get('pid')} なので、製品の番号に書き換えます。電源の入れ直しが1回増えます"
+                          "（1回目はモーター番号だけ書き、入れ直したあとに残りを書きます）。", AMBER)
+        if getattr(self, "_stage2", False):
+            self._lab("2回目です。モーター番号は書けました。残りの値を書きます。", GREENB)
         for r in self.rows:                                    # モーター番号が違う（仮モーター）: 両方を並べて出す（設計 D2）
             if not (r.get("axis") and r.get("motor") == "temp"):
                 continue
@@ -3273,7 +3298,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             try:
                 self.job_full = M.plan_step(bk, plan_fn, self.settings, seiban=self.seiban, unit=self.unit,
                                             axes=[r["axis"] for r in self.rows], keep_motor=keep, host=probe["host"],
-                                            port=probe["port"], semi_name=semi_name)
+                                            port=probe["port"], semi_name=semi_name,
+                                            product_axes=[r["axis"] for r in rows_now
+                                                          if r.get("said_product") and r.get("motor") == "product"])
                 self.job_full["dd"] = bool(prods) and all(str(p.get("dd") or "") in ("1", "True", "true") for p in prods)   # 特注の DD初期設定は1回で書く
                 self.job_full = F.strip(self.job_full)          # FSSB の番号は画面で入れる（アプリは書かない）
                 if self.excluded is None and not getattr(self, "_from_model", False):
@@ -3517,6 +3544,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             return False
 
     def _after_write(self):
+        if self.job is not None and self.job.get("stage1"):
+            return "power"                            # 1回目（モーター番号だけ）: 電源の入れ直し → 機械を読み直して2回目
         if self.job is not None:
             self.job = dict(self.job, fssb_axes=self._full_axes())
         job = self.job
@@ -3592,6 +3621,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                           + "。残りは、製品データと標準の値です。", GREY)
         except Exception:                                    # noqa: BLE001
             pass
+        if job.get("stage1"):
+            self.power_needed = True
+            self.lbl_title.setText("機械に書きます（1回目: モーター番号だけ）")
+            self.lbl_text.setText(f"{len(job['items'])} 件を書きます（モーター番号 2020 と、サーボの初期化 2000）。"
+                                  "書く前に、機械の今の中身は控えてあります。残りの値は、電源を入れ直したあと（2回目）に書きます。")
         _sc = self._stop_cautions()                          # 書く前にも、壊れる注意を全文で出す（書くボタンを押すとき、読んだかを1回聞く）
         if _sc:
             from . import cautions
@@ -3742,8 +3776,35 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._spawn(work, done)
 
     # ---------------------------------------------------------------- 電源を入れ直す → 確かめる
+    def _stage2_begin(self):
+        """1回目（モーター番号だけ）を書いて電源を入れ直した。機械を読み直して、控えを取り直し、残りの差を書く一覧にする（2回目）。"""
+        if self._busy:
+            return
+        self._stage2_wait, self._stage2 = True, True
+        self.job = self.job_full = None
+        self._job_error = ""
+        self.excluded = None
+        self.rows = []
+        self.rd, self._rd_unit = None, ""
+        self._bk, self._bk_key = None, None
+        self.trial_ok = False
+        self._checked, self._outcome = None, {}
+        self.power_needed, self.ref_axes = False, []
+        self._read()
+
     def _page_power(self):
         self._set_bands([])
+        if (self.job or {}).get("stage1"):
+            self.cycled = True
+            self.lbl_title.setText("電源を入れ直してください（モーター番号を書きました）")
+            self.lbl_text.setText("機械の電源の「切」を押して、画面が消えたら「入」を押します。入れ直したら下のボタンを押すと、"
+                                  "機械を読み直して、残りの値を書く一覧を作ります。")
+            self.art.set_svg(easy_art.power(False, True, 0.0))
+            self.b_main.setText("入れ直しました。残りの値へ")
+            self.b_main.setEnabled(not self._busy)
+            if self._outcome.get("text"):
+                self._msg(self._outcome["text"], AMBER)
+            return
         self.cycled = self.power_needed
         if self._checked is None:
             self.lbl_title.setText("電源を入れ直してください" if self.power_needed else

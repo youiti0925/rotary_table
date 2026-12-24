@@ -253,6 +253,9 @@ from test_wizard_machine_write import WizardBase                    # noqa: E402
 
 class PanelBase(WizardBase):
     scenario = {"status": {"emergency": 1}}
+    # 試験の機械の Z 軸は仮のモーター（290。製品は 299）。今までの試験は「製品のモーターとは言っていない」道を見ているので、
+    # 「製品のモーター」と言った道（2回に分けて書く）を見る試験だけ True にする（2026-12-24）
+    said_product = False
 
     def setUp(self):
         super().setUp()
@@ -299,6 +302,8 @@ class PanelBase(WizardBase):
         self.gate_asked = getattr(self, "gate_asked", [])
         env.update(extra)
         p = MachineInPanel(env)
+        if not self.said_product:
+            p.product_said_list = lambda: [False] * len(p.products)
         self.addCleanup(p.reject)
         return p
 

@@ -340,7 +340,10 @@ def pre_axes(products, ctl, motors=None):
     chosen = machine_decide.choose_axes(prods, mp, f"{mv.group(1)}V" if mv else "")
     out = []
     for p, q, c in zip(products, prods, chosen):
-        row = {"kind": p.get("kind") or "", "axis": "", "cands": list(c["alternatives"]), "reason": ""}
+        need = q["cap"]
+        if need and q["voltage"] and mv and q["voltage"] != f"{mv.group(1)}V":
+            need = machine_decide.seiban_flow.equivalent_cap(need, q["voltage"], f"{mv.group(1)}V") or need
+        row = {"kind": p.get("kind") or "", "axis": "", "cands": list(c["alternatives"]), "reason": "", "need": need}
         if not mp["axes"]:
             row["reason"] = "この号機は、会社の表（マスタ）に軸の容量が入っていません"
         elif not q["cap"]:
@@ -348,10 +351,27 @@ def pre_axes(products, ctl, motors=None):
         elif not c["alternatives"]:
             row["reason"] = "この号機に、必要な容量の軸がありません"
         elif len(c["alternatives"]) > 1:
-            row["reason"] = "同じ容量の軸が " + "・".join(c["alternatives"]) + " にあり、どれかはモーター番号を読まないと決まりません"
+            row["reason"] = "・".join(c["alternatives"]) + " が同じ容量です。線をつなぐ軸を選んでください"
         else:
             row["axis"] = c["alternatives"][0]
         out.append(row)
+    return out
+
+
+def pre_unsafe(pre, probe, ctl):
+    """つなぐ前に決めた軸のうち、機械の読みでは書くと危ない物。[(種類, 軸, 機械の容量, 先に見込んだ容量)]。
+    止めるのは、その軸が機械に無い・容量（2165）が違う時だけ。モーター番号の違い（これから書き換える値）では止めない
+    （2026-12-24 ゆうさん「電源を落とす手間」。選んだ軸の容量が合っていれば、その選択を守る）。"""
+    have = machine_decide.machine_caps(probe)
+    out = []
+    for r in pre:
+        a = r.get("axis")
+        if not a:
+            continue
+        want = str((ctl.caps.get(a) if ctl is not None else "") or "")
+        need = str(r.get("need") or "")
+        if have.get(a, "") != want or (need and have.get(a, "") != need):
+            out.append((r["kind"], a, have.get(a, ""), want))
     return out
 
 

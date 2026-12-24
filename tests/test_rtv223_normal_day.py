@@ -625,3 +625,49 @@ class TestSC(TestNormalProductMotor):
         finally:
             for x in out:
                 print("LOGS", x)
+
+
+class TestSC27(TestSC):
+    """50015080 を27号機X軸（実機の控え 12/16: 2020=279・2165=25・1815=00000010）で、セミだけ書く。"""
+    UNIT, AX, MACHINE_2020 = "27", "A1", "279"
+
+    def setUp(self):
+        super().setUp()
+        rows = [("2000", "'***0***0"), ("2020", "279"), ("2022", "-111"), ("2023", "8192"), ("2024", "12500"), ("2084", "1"),
+                ("2085", "500"), ("2209", "'*0******"), ("1005", "'******10"), ("1006", "'**0*****"), ("1420", "'4000.000"),
+                ("1425", "'183.000"), ("1815", "'00100000"), ("1821", "2000"), ("1820", "2"), ("1825", "3000"), ("2021", "0")]
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,SC\nSeiban=50015080\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in rows))
+        (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")
+        import shutil as _sh
+        bd = Path(self.day.main.settings["param_basic_dir"])
+        for f in list(bd.glob("F23BASIC*")):
+            _sh.copy(f, bd / f.name.replace("23", "27"))
+        for k, v in (("2165", "25"),):
+            self.lib.m.set_param(int(k), "A1", v)
+        for ax, v in (("A1", "00000010"), ("A2", "00000000"), ("A3", "00000000"), ("A4", "00000000")):
+            self.lib.m.set_param(1815, ax, v)
+        for ax, v in (("A2", "289"), ("A3", "289"), ("A4", "319")):
+            self.lib.m.set_param(2020, ax, v)
+        for ax, v in (("A2", "45"), ("A3", "45"), ("A4", "85")):
+            self.lib.m.set_param(2165, ax, v)
+
+    def test_semi_only_write(self):
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        main = self.day.main
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.estop(True)
+        import nd287_app.gui as G
+        mp = mock.patch.object(G.FocasWriteDialog, "_unit_mismatch", lambda me: "")   # 偽の機械は23号機の識別のまま。号機の識別の確認は別の試験
+        mp.start()
+        self.addCleanup(mp.stop)
+        try:
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+                main.show_param_dialog()
+        finally:
+            for x in self.log:
+                print("LOG", str(x)[:700])
+            print("LOG warns", self.warns if hasattr(self, "warns") else None)

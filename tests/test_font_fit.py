@@ -199,6 +199,37 @@ class BigDesignTest(unittest.TestCase):
         self.assertIn("ウォーム開始", w._b_other.toolTip())              # ウォーム開始が0でない時は必ず出す
         w.close()
 
+
+    def test_b_right_results_merged_rows_and_panel_rows(self):
+        """任意誤差は「全範囲／範囲1」の行に 正・逆 を横に。板は2列・1行1項目・名前の列136。"""
+        from PySide6 import QtWidgets
+        from nd287_app import main_big_b
+        w = self._win(12)
+        app = QtWidgets.QApplication.instance()
+        w.load_ks_file("tests/fixtures/261166ITY.ks")
+        for _ in range(20):
+            app.processEvents()
+            main_big_b.__dict__  # noqa
+        import nd287_app.main_big as MB
+        MB.tidy_tables(w)
+        t = w.table_series
+        names = [t.item(r, 0).text() if t.item(r, 0) else "" for r in range(t.rowCount())]
+        self.assertIn("全範囲", names)
+        r = names.index("全範囲")
+        self.assertTrue(t.item(r, 1).text() and t.item(r, 2).text())
+        self.assertFalse(any(n.startswith("正（") or n.startswith("逆（") for n in names))
+        main_big_b.open_panel(w)
+        for _ in range(4): app.processEvents()
+        rows = [r_ for r_ in w._b_rows_p if r_.w.isVisible()]
+        self.assertTrue(rows)
+        for r_ in rows:
+            self.assertEqual(r_.lab.width(), 136)
+            self.assertEqual(r_.w.height(), r_.w.maximumHeight())
+        xs = {r_.items[0].mapTo(w._b_panel, r_.items[0].rect().topLeft()).x() for r_ in rows if r_.w.parent() is not None and r_.items and r_.w.parentWidget() is not None
+              and r_.w.mapTo(w._b_panel, r_.w.rect().topLeft()).x() < 300}
+        self.assertEqual(len(xs), 1, xs)                     # 左の列の入力欄は同じ左端
+        w.close()
+
     def test_big_hides_right_column_before_measure_and_small_unchanged(self):
         w = self._win(12)
         self.assertTrue(w._big_on)

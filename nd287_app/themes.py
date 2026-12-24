@@ -279,3 +279,30 @@ def apply_font(app, point_size):
     font.setPointSize(pt)
     app.setFont(font)
     return pt
+
+
+# 字11pt以上の画面（左の列の案B）の色・線・角の丸み。見た目を替える時はここだけを直す（2026-12-24 設計の頼み）。
+# 値は main_big_b.py の各部品が、この表から作った文字列で使う。
+BIG_STYLE = {
+    "accent": "#1e3a8a",          # 題・ボタンの紺
+    "accent_text": "#ffffff",
+    "text": "#0f172a",
+    "text_sub": "#334155",
+    "text_dim": "#64748b",
+    "text_faint": "#94a3b8",
+    "text_unit": "#475569",
+    "card_bg": "#ffffff",
+    "card_border": "#cbd5e1",
+    "line": "#e2e8f0",
+    "name_bg": "#f1f5f9",
+    "changed": "#b45309",         # 登録と違う値の数字・名前
+    "changed_text": "#92400e",
+    "badge_bg": "#fef3c7",
+    "badge_border": "#f59e0b",
+    "tag_wheel": "#1f77b4",
+    "tag_worm": "#2ca02c",
+    "tag_rep": "#7c3aed",
+    "radius_card": "8px",
+    "radius_tag": "6px",
+    "radius_small": "4px",
+}

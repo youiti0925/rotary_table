@@ -236,6 +236,8 @@ win.e_model.setText("RT-283,F"); win.e_machine.setText("117073"); win.e_operator
 win.mode_combo.setCurrentText("傾斜分割+再現"); pump(10)
 win._reg_snap = dict(win.easy_cond_get()); win.e_range.setValue(4.0); win.e_start.setValue(0.5); pump(10)
 shot(win, "10c_傾斜分割と再現_登録と違う値")
+_MB.open_panel(win); pump(10)
+shot(win, "10d_傾斜分割と再現_板を開いた所_登録と違う値あり")
 win.close()
 win = plain_main()
 win.mode_combo.setCurrentText("回転再現性"); pump(10)

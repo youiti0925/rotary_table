@@ -435,6 +435,7 @@ def _ops(win, on):
 # ---- 結果の表の文: 設計の「短くした物」（値は変えない。名前・見出しだけ） ----
 import re as _re
 _CELL = (
+    (_re.compile(r"^再現 バックラッシ (MIN|MAX)$"), lambda m: f"バックラッシ {m.group(1)}"),
     (_re.compile(r"^総合バックラッシ (MIN|MAX|平均|差)$"), lambda m: m.group(1)),
     (_re.compile(r"^規格（(.+)）$"), lambda m: f"{m.group(1)}規格"),
     (_re.compile(r"^主点精度 (ホイール|ウォーム)(CW|CCW)$"), lambda m: f"{m.group(1)} {m.group(2)}"),
@@ -464,6 +465,7 @@ def short_cell(text):
 def tidy_tables(win):
     if not getattr(win, "_big_on", False):
         return
+    _merge_pairs(win)
     for t in (win.table_series, win.table_series2, win.table_misc, getattr(win, "table_rep5", None) or win.table_misc):
         try:
             for r in range(t.rowCount()):
@@ -482,8 +484,10 @@ def tidy_tables(win):
                 if t.columnCount() == 3 and t.item(r, 1) is not None and t.item(r, 2) is not None \
                         and not t.item(r, 2).text() and len(t.item(r, 1).text()) > 9 and t.columnSpan(r, 1) == 1:
                     t.setSpan(r, 1, 1, 2)                                      # 長い値（出典など）は2列を使って1行に
-                    if len(t.item(r, 1).text()) > 12 and t.item(r, 1).text()[-1] == ")":
-                        f_ = t.item(r, 1).font(); f_.setPointSizeF(max(8.0, f_.pointSizeF() - 1.5)); t.item(r, 1).setFont(f_)      # 90.0008°(+3.0″) を1行に
+            for r in range(t.rowCount()):                                          # 90.0008°(+3.0″) を1行に（長い所だけ字を小さく）
+                it_ = t.item(r, 1)
+                if it_ is not None and len(it_.text()) > 12 and it_.text()[-1] == ")" and it_.font().pointSizeF() >= t.font().pointSizeF() - 0.1:
+                    f_ = it_.font(); f_.setPointSizeF(max(8.0, f_.pointSizeF() - 1.5)); it_.setFont(f_)
             if t.columnCount() == 5 and t.rowCount():                          # 再現性の表: No・角度・CW・CCW・LM を全部見せる
                 hh = t.horizontalHeader()
                 hh.setMinimumSectionSize(20)
@@ -511,11 +515,13 @@ def tidy_tables(win):
             pass
     try:
         tm = win.table_misc
-        if tm.columnCount() == 2 and tm.rowCount():
+        if tm.columnCount() >= 2 and tm.rowCount():
             hh = tm.horizontalHeader()
-            if tm.columnWidth(1) != 72 or hh.sectionResizeMode(1) != QtWidgets.QHeaderView.Fixed:
-                hh.setSectionResizeMode(1, QtWidgets.QHeaderView.Fixed)
-                tm.setColumnWidth(1, 72)
+            w_ = 72 if tm.columnCount() == 2 else 64
+            for c_ in range(1, tm.columnCount()):
+                if tm.columnWidth(c_) != w_ or hh.sectionResizeMode(c_) != QtWidgets.QHeaderView.Fixed:
+                    hh.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
+                    tm.setColumnWidth(c_, w_)
             hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
     except Exception:
         pass
@@ -815,3 +821,74 @@ def fill_rep5(win, rsum):
     except Exception:
         pass
     return True
+
+
+# ---- 右の結果（案B）: 任意誤差は 全範囲／範囲1 の行に 正・逆 を横に、再現性は 全ブロック最大 の行に CW・CCW を横に ----
+def _merge_pairs(win):
+    from . import main_big_b
+    if not main_big_b.active(win):
+        return
+    changed = []
+    t = win.table_series
+    try:
+        if t.columnCount() == 3:
+            r = 0
+            while r < t.rowCount() - 1:
+                a = t.item(r, 0); b = t.item(r + 1, 0)
+                ma = _re.match(r"^正（(.+)）$", a.text()) if a is not None else None
+                mb = _re.match(r"^逆（(.+)）$", b.text()) if b is not None else None
+                if ma and mb and ma.group(1) == mb.group(1):
+                    v1 = t.item(r, 1).text() if t.item(r, 1) is not None else ""
+                    v2 = t.item(r + 1, 1).text() if t.item(r + 1, 1) is not None else ""
+                    t.setSpan(r + 1, 1, 1, 1)
+                    t.setSpan(r, 1, 1, 1)
+                    t.removeRow(r + 1)
+                    for c_, tx in ((0, ma.group(1)), (1, v1), (2, v2)):
+                        it = QtWidgets.QTableWidgetItem(tx)
+                        it.setTextAlignment((QtCore.Qt.AlignLeft if c_ == 0 else QtCore.Qt.AlignCenter) | QtCore.Qt.AlignVCenter)
+                        t.setItem(r, c_, it)
+                    if r > 0 and t.item(r - 1, 0) is not None and t.item(r - 1, 0).text().startswith("任意誤差") and t.item(r - 1, 1) is None:
+                        _head_row(t, r - 1, "正", "逆")
+                    changed.append(t)
+                r += 1
+        tm = win.table_misc
+        if tm.columnCount() == 3:
+            r = 0
+            while r < tm.rowCount() - 1:
+                a = tm.item(r, 0); b = tm.item(r + 1, 0)
+                if a is not None and b is not None and a.text() == "CW 最大" and b.text() == "CCW 最大" and r > 0 \
+                        and tm.item(r - 1, 0) is not None and tm.item(r - 1, 0).text() == "再現性":
+                    v1 = tm.item(r, 1).text() if tm.item(r, 1) is not None else ""
+                    v2 = tm.item(r + 1, 1).text() if tm.item(r + 1, 1) is not None else ""
+                    tm.setSpan(r + 1, 1, 1, 1)
+                    tm.setSpan(r, 1, 1, 1)
+                    tm.removeRow(r + 1)
+                    for c_, tx in ((0, "全ブロック最大"), (1, v1), (2, v2)):
+                        it = QtWidgets.QTableWidgetItem(tx)
+                        it.setTextAlignment((QtCore.Qt.AlignLeft if c_ == 0 else QtCore.Qt.AlignRight) | QtCore.Qt.AlignVCenter)
+                        tm.setItem(r, c_, it)
+                    _head_row(tm, r - 1, "CW", "CCW")
+                    changed.append(tm)
+                r += 1
+    except Exception:
+        pass
+    for tt in set(changed):
+        try:
+            win._fit_table_height(tt)
+        except Exception:
+            pass
+
+
+def _head_row(t, r, a, b):
+    """題の行（全幅）を、題＋2つの見出しにする。"""
+    old = t.item(r, 0)
+    title = old.text() if old is not None else ""
+    bg = old.background() if old is not None else None
+    t.setSpan(r, 0, 1, 1)
+    for c_, tx in ((0, title), (1, a), (2, b)):
+        it = QtWidgets.QTableWidgetItem(tx)
+        f = it.font(); f.setBold(True); it.setFont(f)
+        it.setTextAlignment((QtCore.Qt.AlignLeft if c_ == 0 else QtCore.Qt.AlignCenter) | QtCore.Qt.AlignVCenter)
+        if bg is not None:
+            it.setBackground(bg)
+        t.setItem(r, c_, it)

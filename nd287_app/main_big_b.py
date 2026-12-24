@@ -8,11 +8,29 @@
 ・apply(win, True/False) は何度呼んでもよい。False で元の置き場へ戻す（字10pt以下は触らない）。
 新しい窓・確認・止まる所は足さない。"""
 from PySide6 import QtCore, QtGui, QtWidgets
+from .themes import BIG_STYLE as S
+
+# 部品の中に書いた色の字（既定値）を、themes.BIG_STYLE の今の値へ読み替える。見た目を替えるのは themes.BIG_STYLE だけ。
+_DEFAULTS = {"#1e3a8a": "accent", "#0f172a": "text", "#334155": "text_sub", "#64748b": "text_dim", "#94a3b8": "text_faint",
+             "#475569": "text_unit", "#cbd5e1": "card_border", "#e2e8f0": "line", "#f1f5f9": "name_bg", "#b45309": "changed",
+             "#92400e": "changed_text", "#fef3c7": "badge_bg", "#f59e0b": "badge_border", "#1f77b4": "tag_wheel",
+             "#2ca02c": "tag_worm", "#7c3aed": "tag_rep", "#ffffff": "card_bg", "border-radius:8px": "radius_card"}
+
+
+def _t(qss):
+    for hexv, key in _DEFAULTS.items():
+        if key.startswith("radius"):
+            qss = qss.replace(hexv, "border-radius:" + S[key])
+        elif key == "card_bg" and False:
+            pass
+        else:
+            qss = qss.replace(hexv, S[key])
+    return qss
 
 COL_W = 316
 TAG_H = 52
-COLORS = {"wheel": "#1f77b4", "worm": "#2ca02c", "rep": "#7c3aed"}
-ORANGE = "#b45309"
+COLORS = {"wheel": S["tag_wheel"], "worm": S["tag_worm"], "rep": S["tag_rep"]}
+ORANGE = S["changed"]
 
 CARD_QSS = ("QFrame#bCard { background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; }"
             "QFrame#bCard QLabel { background:transparent; }")
@@ -26,7 +44,7 @@ def _lab(text, w=0, bold=False, color="#475569"):
     lb = QtWidgets.QLabel(text)
     if w:
         lb.setFixedWidth(w)
-    lb.setStyleSheet(f"color:{color}; background:transparent;" + ("font-weight:bold;" if bold else ""))
+    lb.setStyleSheet(_t(f"color:{color}; background:transparent;" + ("font-weight:bold;" if bold else "")))
     return lb
 
 
@@ -41,16 +59,16 @@ class _Cell(QtWidgets.QWidget):
         v.setContentsMargins(8, 2, 4, 2)
         v.setSpacing(0)
         self.cap = QtWidgets.QLabel("")
-        self.cap.setStyleSheet("color:#64748b; font-size:13px; background:transparent;")
+        self.cap.setStyleSheet(_t("color:#64748b; font-size:13px; background:transparent;"))
         self.val = QtWidgets.QLabel("")
         self.val.setTextFormat(QtCore.Qt.RichText)
-        self.val.setStyleSheet("background:transparent;")
+        self.val.setStyleSheet(_t("background:transparent;"))
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
         row.addWidget(self.val, 0, QtCore.Qt.AlignVCenter)
         self.chg = QtWidgets.QLabel("変更")
-        self.chg.setStyleSheet("color:#92400e; background:#fef3c7; border:1px solid #f59e0b; border-radius:3px; font-size:12px; padding:0px 3px;")
+        self.chg.setStyleSheet(_t("color:#92400e; background:#fef3c7; border:1px solid #f59e0b; border-radius:3px; font-size:12px; padding:0px 3px;"))
         self.chg.setVisible(False)
         row.addWidget(self.chg, 0, QtCore.Qt.AlignVCenter)
         row.addStretch(1)
@@ -66,16 +84,16 @@ class _Cell(QtWidgets.QWidget):
         while px > 14:
             f = QtGui.QFont(self.val.font()); f.setPixelSize(px); f.setBold(True)
             fm = QtGui.QFontMetrics(f)
-            sm = QtGui.QFont(self.val.font()); sm.setPixelSize(max(11, px - 8))
+            sm = QtGui.QFont(self.val.font()); sm.setPixelSize(13)
             w = fm.horizontalAdvance(num) + QtGui.QFontMetrics(sm).horizontalAdvance(unit + tail)
             if w <= avail:
                 break
             px -= 1
-        sp = max(11, px - 8)
+        sp = 13
         self.val.setText(f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{num}</span>"
                          f"<span style='font-size:{sp}px;color:#475569'>{unit}{tail}</span>")
         self.chg.setVisible(changed)
-        self.cap.setStyleSheet(f"color:{'#92400e' if changed else '#64748b'}; font-size:13px; background:transparent;")
+        self.cap.setStyleSheet(_t(f"color:{'#92400e' if changed else '#64748b'}; font-size:13px; background:transparent;"))
 
 
 class _Tag(QtWidgets.QFrame):
@@ -85,8 +103,8 @@ class _Tag(QtWidgets.QFrame):
         self.key = key
         self.setObjectName("bTag")
         c = COLORS[key]
-        self.setStyleSheet(f"QFrame#bTag {{ background:#ffffff; border:1px solid #cbd5e1; border-left:6px solid {c}; border-radius:6px; }}"
-                           "QFrame#bTag QLabel { border:none; }")
+        self.setStyleSheet(_t(f"QFrame#bTag {{ background:#ffffff; border:1px solid #cbd5e1; border-left:6px solid {c}; border-radius:{S['radius_tag']}; }}"
+                              "QFrame#bTag QLabel { border:none; }"))
         self.setFixedHeight(TAG_H)
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
@@ -94,11 +112,11 @@ class _Tag(QtWidgets.QFrame):
         nm = QtWidgets.QLabel(name)
         nm.setAlignment(QtCore.Qt.AlignCenter)
         nm.setFixedWidth(78)
-        nm.setStyleSheet("background:#f1f5f9; font-weight:bold; color:#0f172a; border:none; border-right:1px solid #e2e8f0;")
+        nm.setStyleSheet(_t("background:#f1f5f9; font-weight:bold; color:#0f172a; border:none; border-right:1px solid #e2e8f0;"))
         h.addWidget(nm)
         self.c1 = _Cell(win)
         self.c2 = _Cell(win)
-        self.c2.setStyleSheet("QWidget#bCell { border-left:1px solid #e2e8f0; }")
+        self.c2.setStyleSheet(_t("QWidget#bCell { border-left:1px solid #e2e8f0; }"))
         h.addWidget(self.c1, 1)
         h.addWidget(self.c2, 1)
 
@@ -131,13 +149,15 @@ def refresh(win):
     if wt.isVisible() or vis(win.wheel_group):
         wt.c1.set("刻み", _g(win.e_wheel.value()), "°", "wheel" in d)
         if tilt:
+            wt.c2.setVisible(True)
             wt.c2.set("範囲", f"{_g(win.e_wstart.value())}〜{_g(win.e_wend.value())}", "°", bool(d & {"wstart", "wend"}))
         else:
             n = win.e_evald.value()
             if n:
                 wt.c2.set("主点", str(n), "", False, " 等分")
+                wt.c2.setVisible(True)
             else:
-                wt.c2.set("主点", "なし", "", False)
+                wt.c2.setVisible(False)                           # 主点が「なし」の時は右のますを出さない（刻みのますが広がる）
     # ウォーム
     mt = t["worm"]
     mt.setVisible(vis(win.worm_group))
@@ -179,6 +199,8 @@ def refresh(win):
     other.setToolTip(full)
     fm = other.fontMetrics()
     other.setText("ほかの設定  " + fm.elidedText(full, QtCore.Qt.ElideRight, max(60, COL_W - 24 - fm.horizontalAdvance("ほかの設定  "))))
+    if getattr(win, "_b_panel", None) is not None and win._b_panel.isVisible():
+        layout_panel(win)
     n = len(d)
     win._b_ndiff.setText(f"登録と違う値 {n} つ" if n else "")
     win._b_ndiff.setVisible(bool(n))
@@ -214,14 +236,18 @@ def open_panel(win):
         return
     page = win.centralWidget()
     x = win.side_col.geometry().right() + 8
-    w = min(470, max(320, page.width() - x - 6))
+    w = max(480, page.width() - x - 6)
     p.setParent(page)
-    p.setStyleSheet(_PANEL_QSS + win.side_col.styleSheet())          # 左の列と同じ欄の見た目（▲▼・高さ）
+    f = QtGui.QFont(win.font())
+    f.setPointSizeF(f.pointSizeF() + 1)                               # 板の中だけ1pt大きく
+    p.setFont(f)
+    p.setStyleSheet(_t(_PANEL_QSS) + win.side_col.styleSheet())          # 左の列と同じ欄の見た目（▲▼・高さ）
     p.setFixedWidth(w)
+    layout_panel(win)
+    p.show()
     p.adjustSize()
     h = min(p.sizeHint().height(), page.height() - 8)
     p.setGeometry(x, 4, w, h)
-    p.show()
     p.raise_()
 
 
@@ -235,8 +261,7 @@ def close_panel(win):
 def _build_panel(win):
     p = QtWidgets.QFrame(win.centralWidget())
     p.setObjectName("bPanel")
-    p.setStyleSheet("QFrame#bPanel { background:#ffffff; border:2px solid #1e3a8a; border-radius:8px; }"
-                    "QFrame#bPanel QLabel#bPanelTitle { color:#1e3a8a; font-weight:bold; font-size:16px; border:none; }")
+    p.setStyleSheet(_t(_PANEL_QSS))
     v = QtWidgets.QVBoxLayout(p)
     v.setContentsMargins(10, 8, 10, 8)
     v.setSpacing(6)
@@ -246,19 +271,27 @@ def _build_panel(win):
     head.addWidget(t)
     head.addStretch(1)
     close = QtWidgets.QPushButton("閉じる ✕")
-    close.setStyleSheet("QPushButton{background:#1e3a8a;color:white;font-weight:bold;border-radius:4px;padding:3px 10px;}")
+    close.setStyleSheet(_t("QPushButton{background:#1e3a8a;color:white;font-weight:bold;border-radius:4px;padding:3px 10px;}"))
     close.clicked.connect(lambda: close_panel(win))
     head.addWidget(close)
     v.addLayout(head)
-    win._b_panel_body = QtWidgets.QVBoxLayout()
-    win._b_panel_body.setContentsMargins(0, 0, 0, 0)
-    v.addLayout(win._b_panel_body)
+    cols = QtWidgets.QHBoxLayout()
+    cols.setContentsMargins(0, 0, 0, 0)
+    cols.setSpacing(28)
+    win._b_colL = QtWidgets.QVBoxLayout()
+    win._b_colR = QtWidgets.QVBoxLayout()
+    for c_ in (win._b_colL, win._b_colR):
+        c_.setContentsMargins(0, 0, 0, 0)
+        c_.setSpacing(6)
+    cols.addLayout(win._b_colL, 1)
+    cols.addLayout(win._b_colR, 1)
+    v.addLayout(cols)
     foot = QtWidgets.QHBoxLayout()
     foot.setContentsMargins(0, 0, 0, 0)
     foot.setSpacing(6)
     win._b_extra = foot
     win._b_ndiff = QtWidgets.QLabel("")
-    win._b_ndiff.setStyleSheet(f"color:{ORANGE}; font-weight:bold;")
+    win._b_ndiff.setStyleSheet(_t(f"color:{ORANGE}; font-weight:bold;"))
     foot.addStretch(1)
     foot.addWidget(win._b_ndiff)
     v.addLayout(foot)
@@ -321,14 +354,14 @@ def _on(win):
     # ---- 製品・測る人 ----
     card = QtWidgets.QFrame()
     card.setObjectName("bCard")
-    card.setStyleSheet(CARD_QSS)
+    card.setStyleSheet(_t(CARD_QSS))
     cv = QtWidgets.QVBoxLayout(card)
     cv.setContentsMargins(10, 6, 10, 8)
     cv.setSpacing(5)
     head = QtWidgets.QHBoxLayout()
     head.setSpacing(6)
     ti = QtWidgets.QLabel("製品・測る人")
-    ti.setStyleSheet("color:#1e3a8a; font-weight:bold; font-size:16px;")
+    ti.setStyleSheet(_t("color:#1e3a8a; font-weight:bold; font-size:16px;"))
     head.addWidget(ti)
     head.addStretch(1)
     for w in (win.e_model, win.e_machine, win.b_suffix_form, win.lbl_save_name, win.e_date, win.e_operator, win.e_temp, getattr(win, "_who_deg", None)):
@@ -352,23 +385,51 @@ def _on(win):
     cv.addLayout(head)
     labs = {}
 
-    def mk(label, *ws):
-        r = _row(label, *ws)
-        r.setFixedHeight(32)
-        cv.addWidget(r)
-        for x in ws:
-            wd = x[0] if isinstance(x, tuple) else x
-            if isinstance(wd, (QtWidgets.QLineEdit, QtWidgets.QPushButton)):
-                wd.setMinimumHeight(30); wd.setMaximumHeight(32)
-        return r
-    win._b_rows = [mk("型式", (win.e_model, 1)),
-                   mk("機番", (win.e_machine, 1), win.b_suffix_form)]
-    win.b_suffix_form.setFixedWidth(84)
+    grid = QtWidgets.QGridLayout()
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setHorizontalSpacing(6)
+    grid.setVerticalSpacing(5)
+    grid.setColumnMinimumWidth(0, 52)
+    grid.setColumnStretch(1, 1)
+    grid.setColumnMinimumWidth(2, 56)
+    grid.setColumnMinimumWidth(3, 18)
+    cv.addLayout(grid)
+
+    def lab(t, r):
+        lb = _lab(t, 52)
+        lb.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        lb.setFixedHeight(32)
+        grid.addWidget(lb, r, 0)
+        return lb
+    for w_ in (win.e_model, win.e_machine, win.e_operator, win.e_temp, win.b_suffix_form):
+        w_.setMinimumHeight(30); w_.setMaximumHeight(32)
+    win._b_labs = [lab("型式", 0), lab("機番", 1), lab("保存名", 2), lab("測る人", 3)]
+    grid.addWidget(win.e_model, 0, 1, 1, 3)
+    grid.addWidget(win.e_machine, 1, 1)
+    win.b_suffix_form.setFixedWidth(76)
+    grid.addWidget(win.b_suffix_form, 1, 2, 1, 2)
     win.lbl_save_name.setMinimumWidth(0)
-    win._b_rows.append(mk("", (win.lbl_save_name, 1)))
+    win.lbl_save_name.setWordWrap(False)
+    win.lbl_save_name.setFixedHeight(32)
+
+    def set_name(t, _l=win.lbl_save_name):
+        t = str(t)
+        if t.startswith("保存名"):
+            t = t[3:].strip()
+        _l.setStyleSheet(_t("font-weight:normal; color:#94a3b8; background:transparent;" if t.startswith("（") or t.startswith("(") else "font-weight:bold; color:#0f172a; background:transparent;"))
+        QtWidgets.QLabel.setText(_l, t)
+    win.lbl_save_name.setText = set_name
+    try:
+        set_name(win.lbl_save_name.text())
+    except Exception:
+        pass
+    grid.addWidget(win.lbl_save_name, 2, 1, 1, 3)
+    win.e_temp.setFixedWidth(56)
     deg = _lab("℃")
-    win.e_temp.setFixedWidth(74)
-    win._b_rows.append(mk("測る人", (win.e_operator, 1), win.e_temp, deg))
+    grid.addWidget(win.e_operator, 3, 1)
+    grid.addWidget(win.e_temp, 3, 2)
+    grid.addWidget(deg, 3, 3)
+    win._b_rows = []
     win._b_deg = deg
     win._b_card = card
     for w in (win.e_model, win.e_machine, win.b_suffix_form, win.lbl_save_name, win.e_date, win.e_operator, win.e_temp):
@@ -376,17 +437,17 @@ def _on(win):
     # ---- 測定条件 ----
     cc = QtWidgets.QFrame()
     cc.setObjectName("bCard")
-    cc.setStyleSheet(CARD_QSS)
+    cc.setStyleSheet(_t(CARD_QSS))
     kv = QtWidgets.QVBoxLayout(cc)
     kv.setContentsMargins(10, 6, 10, 8)
     kv.setSpacing(5)
     h2 = QtWidgets.QHBoxLayout()
     t2 = QtWidgets.QLabel("測定条件")
-    t2.setStyleSheet("color:#1e3a8a; font-weight:bold; font-size:16px;")
+    t2.setStyleSheet(_t("color:#1e3a8a; font-weight:bold; font-size:16px;"))
     h2.addWidget(t2)
     h2.addStretch(1)
     win._b_open = QtWidgets.QPushButton("大きく開く")
-    win._b_open.setStyleSheet("QPushButton{background:#1e3a8a;color:white;font-weight:bold;border-radius:5px;padding:3px 10px;}")
+    win._b_open.setStyleSheet(_t("QPushButton{background:#1e3a8a;color:white;font-weight:bold;border-radius:5px;padding:3px 10px;}"))
     win._b_open.clicked.connect(lambda: open_panel(win))
     h2.addWidget(win._b_open)
     kv.addLayout(h2)
@@ -421,18 +482,14 @@ def _on(win):
         win._b_tags[key] = tg
         kv.addWidget(tg)
     win._b_other = QtWidgets.QLabel("")
-    win._b_other.setStyleSheet("color:#334155; border-top:1px dashed #cbd5e1; padding-top:3px;")
+    win._b_other.setStyleSheet(_t("color:#334155; border-top:1px dashed #cbd5e1; padding-top:3px;"))
     kv.addWidget(win._b_other)
     kv.addStretch(1)
     win._b_cc = cc
     # ---- 板 ----
     win._b_panel = _build_panel(win)
     sc = win.cond_scroll
-    win._b_cond_title = win.cond_group.title()
-    win.cond_group.setTitle("")                                    # 板の題と重ねない
-    win._b_cond_widget = sc.takeWidget()
-    win._b_panel_body.addWidget(win._b_cond_widget)
-    win._b_cond_widget.setVisible(True)
+    _build_rows(win)
     foot = win._b_extra
     for w in (getattr(win, "b_kind_register", None), win.lbl_kind_source):
         pass
@@ -456,6 +513,7 @@ def _on(win):
         rv.insertWidget(rv.indexOf(win.table_series), win.table_series2, 0)
     except Exception:
         pass
+    win.table_misc.setColumnCount(3)                    # 再現性の「全ブロック最大」の行に CW・CCW を横に並べるため
     win._b_filter = _Outside(win)
     QtWidgets.QApplication.instance().installEventFilter(win._b_filter)
     for sp in (win.e_wheel, win.e_worm, win.e_range, win.e_wstart, win.e_wend, win.e_blocks, win.e_repeats, win.e_rstart, win.e_rend,
@@ -478,6 +536,7 @@ def _on(win):
 
 
 def _off(win):
+    from . import main_big_cond
     win._b_on = False
     p = getattr(win, "_b_panel", None)
     if p is not None:
@@ -500,11 +559,17 @@ def _off(win):
                 pass
     # 欄を元の置き場へ
     sc = win.cond_scroll
-    cw = getattr(win, "_b_cond_widget", None)
-    if cw is not None:
-        win.cond_group.setTitle(getattr(win, "_b_cond_title", win.cond_group.title()))
-        win._b_panel_body.removeWidget(cw)
-        sc.setWidget(cw)
+    try:
+        for w_ in win._b_panel.findChildren(QtWidgets.QWidget):
+            pass
+        win._b_unfit = False
+        win.__dict__.pop("_arrange_cond", None); win.__dict__.pop("_arrange_repeat", None); win.__dict__.pop("_arrange_tight", None)
+        win._arrange_cond = lambda narrow=True, *a, **k: main_big_cond._cond(win)
+        win._arrange_repeat = lambda *a, **k: main_big_cond._cond(win)
+        win._arrange_tight = lambda *a, **k: None
+        main_big_cond._cond(win)                  # 欄を元の置き場（そろえた表）へ返す
+    except Exception:
+        pass
     lm = getattr(win, "_b_mode_lay", None)
     if lm:
         lay, i = lm
@@ -535,6 +600,12 @@ def _off(win):
         p.deleteLater()
     win._b_panel = None
     win.__dict__.pop("_fit_side_width", None)
+    win.table_misc.setColumnCount(2)
+    win.lbl_save_name.__dict__.pop("setText", None)
+    win.lbl_save_name.setStyleSheet(_t("font-weight:bold;"))
+    win.lbl_save_name.setMinimumHeight(0); win.lbl_save_name.setMaximumHeight(16777215)
+    for w_ in (win.e_model, win.e_machine, win.e_operator, win.e_temp, win.b_suffix_form):
+        w_.setMinimumHeight(0); w_.setMaximumHeight(16777215)
     try:
         rv = win.right_col.layout()
         rv.removeWidget(win.table_series2)
@@ -553,3 +624,202 @@ def _off(win):
         win._fit_side_width()
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------- 板の中（2列・1行に1項目・名前の列136・行の高さ34）
+PLW = 136
+PROW = 34
+
+
+def _g2(x):
+    return f"{x:g}"
+
+
+class _Row:
+    def __init__(self, win, label, items, cond, keys=(), fmt=None, check=None, tall=False):
+        self.win, self.cond, self.keys, self.fmt = win, cond, keys, fmt
+        self.w = QtWidgets.QWidget()
+        self.w.setObjectName("bcT")
+        h = QtWidgets.QHBoxLayout(self.w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        if check is not None:
+            self.lab = check
+            check.setFixedWidth(PLW)
+            if not tall:
+                check.setMinimumHeight(PROW)
+        else:
+            self.lab = QtWidgets.QLabel(label)
+            self.lab.setFixedWidth(PLW)
+            self.lab.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+            self.lab.setStyleSheet(_t("background:transparent; color:#334155;"))
+        h.addWidget(self.lab)
+        self.items = []
+        for it in items:
+            if isinstance(it, str):
+                lb = QtWidgets.QLabel(it)
+                lb.setStyleSheet(_t("background:transparent; color:#475569;"))
+                h.addWidget(lb)
+                self.items.append(lb)
+            else:
+                h.addWidget(it, 1 if isinstance(it, QtWidgets.QLineEdit) else 0)
+                self.items.append(it)
+        self.badge = QtWidgets.QLabel("")
+        self.badge.setStyleSheet(_t("color:#92400e; background:#fef3c7; border:1px solid #f59e0b; border-radius:4px; padding:0px 5px; font-size:13px;"))
+        self.badge.setVisible(False)
+        h.addWidget(self.badge)
+        if not any(isinstance(it, QtWidgets.QLineEdit) for it in self.items):
+            h.addStretch(1)
+        self.w.setFixedHeight(2 * PROW + 6 if tall else PROW + 2)
+
+    def update(self, diffs):
+        on = bool(self.cond())
+        self.w.setVisible(on)
+        if not on:
+            return
+        for it in self.items:
+            if not isinstance(it, QtWidgets.QLabel):
+                it.setVisible(True)
+        hit = [k for k in self.keys if k in diffs]
+        base = self.lab.styleSheet().replace("color:#b45309; font-weight:bold;", "")
+        if hit:
+            self.lab.setStyleSheet(_t(base + "color:#b45309; font-weight:bold;"))
+            self.badge.setText("登録は " + self.fmt(diffs))
+            self.badge.setVisible(True)
+        else:
+            self.lab.setStyleSheet(_t(base))
+            self.badge.setVisible(False)
+
+
+def _hdr(text):
+    lb = QtWidgets.QLabel(text)
+    lb.setStyleSheet(_t("color:#1e3a8a; font-weight:bold; border-bottom:1px solid #cbd5e1; padding-bottom:2px; background:transparent;"))
+    return lb
+
+
+def _build_rows(win):
+    cg = win.cond_group
+    vis = lambda g: (lambda: g.isVisibleTo(cg))             # noqa: E731
+    wv, mv, ev, rv, ov, bv = (vis(win.wheel_group), vis(win.worm_group), vis(win.eval_group), vis(win.repeat_group),
+                              vis(win.order_group), vis(win.box_ranges))
+    reg = lambda *ks: (lambda d: " 〜 ".join(_g2(d[k]) for k in ks if k in d) + ("°" if ks[0] not in ("blocks", "repeats") else ""))  # noqa: E731
+
+    def regbr(d):
+        return (f"{_g2(d['blocks'])} 箇所" if "blocks" in d else "") + ("　" if "blocks" in d and "repeats" in d else "") + (f"{_g2(d['repeats'])} 回" if "repeats" in d else "")
+    for w_ in (win.e_wheel, win.e_worm, win.e_range, win.e_start, win.e_wstart, win.e_wend, win.e_evald, win.e_blcorr, win.e_blocks,
+               win.e_repeats, win.e_rstart, win.e_rend, win.e_r1s, win.e_r1e, win.e_r2s, win.e_r2e):
+        w_.setMinimumWidth(116); w_.setMaximumWidth(150)
+        w_.setMinimumHeight(30); w_.setMaximumHeight(32)
+    win.e_evald.setMaximumWidth(150)
+    win.b_corr.setMaximumWidth(16777215); win.b_corr.setMinimumHeight(30); win.b_corr.setMaximumHeight(32)
+    win.e_comment.setMinimumHeight(30); win.e_comment.setMaximumHeight(32)
+    # 種類・モードは左の枠が本物。板の中は同じ働きの写し（押すと本物が変わる）
+    win._b_pk_box = QtWidgets.QWidget()
+    win._b_pk_box.setObjectName("bcT")
+    win._b_pk_lay = QtWidgets.QHBoxLayout(win._b_pk_box)
+    win._b_pk_lay.setContentsMargins(0, 0, 0, 0)
+    win._b_pk_lay.setSpacing(0)
+    win._b_pmode = QtWidgets.QComboBox()
+    win._b_pmode.setMinimumHeight(30)
+    win._b_pmode.setMinimumWidth(240)
+    win._b_pmode.activated.connect(lambda _i: win.mode_combo.setCurrentText(win._b_pmode.currentText()))
+    R = []
+    L = win._b_colL
+    L.addWidget(_hdr("測り方"))
+    R2 = win._b_colR
+    R2.addWidget(_hdr("補正・再現・順番"))
+    win._b_rows_p = R
+    cond_var = getattr(win, "cmb_variant", None)
+
+    def add(col, row):
+        R.append(row)
+        col.addWidget(row.w)
+        return row
+    add(L, _Row(win, "種類", [win._b_pk_box], lambda: bool(getattr(win, "_kind_btns", {}))))
+    add(L, _Row(win, "モード", [win._b_pmode], lambda: True))
+    if cond_var is not None:
+        add(L, _Row(win, "条件の名前", [cond_var], lambda: not cond_var.isHidden()))
+    add(L, _Row(win, "ホイール刻み", [win.e_wheel, "°"], wv, ("wheel",), reg("wheel")))
+    add(L, _Row(win, "角度", [win.e_wstart, "〜", win.e_wend], lambda: wv() and win.is_tilt(), ("wstart", "wend"), reg("wstart", "wend")))
+    add(L, _Row(win, "主点評価", [win.e_evald], wv))
+    add(L, _Row(win, "ウォーム刻み", [win.e_worm, "°"], mv, ("worm",), reg("worm")))
+    add(L, _Row(win, "ウォーム範囲", [win.e_range, "°"], mv, ("range",), reg("range")))
+    add(L, _Row(win, "ウォーム開始", [win.e_start, "°"], mv, ("start",), reg("start")))
+    add(R2, _Row(win, "バックラッシ補正", [win.e_blcorr, win.b_corr], ev))
+    add(R2, _Row(win, "再現", [win.e_blocks, "×", win.e_repeats], rv, ("blocks", "repeats"), regbr))
+    add(R2, _Row(win, "再現の角度", [win.e_rstart, "〜", win.e_rend], rv, ("rstart", "rend"), reg("rstart", "rend")))
+    ol = QtWidgets.QWidget()
+    ol.setObjectName("bcT")
+    olv = QtWidgets.QVBoxLayout(ol)
+    olv.setContentsMargins(0, 0, 0, 0)
+    olv.setSpacing(2)
+    olv.addWidget(_lab("測定順", 0), 0, QtCore.Qt.AlignTop)
+    olv.addWidget(win.order_ud, 0, QtCore.Qt.AlignTop)
+    olv.addStretch(1)
+    win._b_ol = ol
+    add(R2, _Row(win, "", [win.order_list], ov, tall=True, check=ol))
+    add(R2, _Row(win, "", [win.e_r1s, "〜", win.e_r1e], bv, check=win.c_r1))
+    add(R2, _Row(win, "", [win.e_r2s, "〜", win.e_r2e], bv, check=win.c_r2))
+    add(R2, _Row(win, "コメント", [win.e_comment], lambda: True))
+    L.addStretch(1)
+    R2.addStretch(1)
+    for lab in (getattr(win, "_b_mode_lab", None),):
+        pass
+    # 元の「コメント」の名札は使わない（板の行に名前がある）
+    for lb in win.cond_group.findChildren(QtWidgets.QLabel):
+        if lb.text() == "コメント":
+            lb.setVisible(False)
+    win._arrange_cond = lambda *a, **k: layout_panel(win)
+    win._arrange_repeat = lambda *a, **k: layout_panel(win)
+    win._arrange_tight = lambda *a, **k: None
+
+
+def layout_panel(win):
+    """板の中の行を、いまのモードに合わせて出し入れし、種類の写し・モードの写し・登録と違う印を更新する。"""
+    if not active(win) or not getattr(win, "_b_rows_p", None):
+        return
+    try:
+        d = {k: a for k, a, _b in win._reg_diffs()}
+    except Exception:
+        d = {}
+    # 種類の写し
+    lay = win._b_pk_lay
+    while lay.count():
+        it = lay.takeAt(0)
+        if it.widget() is not None:
+            it.widget().deleteLater()
+    kb = getattr(win, "_kind_btns", {}) or {}
+    for k, b in kb.items():
+        if k == "":
+            continue
+        nb = QtWidgets.QPushButton(b.text())
+        nb.setCheckable(True)
+        nb.setChecked(b.isChecked())
+        nb.setStyleSheet(_t(b.styleSheet()))
+        nb.setMinimumHeight(30)
+        nb.setMinimumWidth(nb.fontMetrics().horizontalAdvance(b.text()) + 30)
+        nb.clicked.connect(lambda _c=False, k=k: (win._on_kind_button(k), QtCore.QTimer.singleShot(0, lambda: layout_panel(win))))
+        lay.addWidget(nb)
+    # モードの写し
+    pm = win._b_pmode
+    if pm.count() != win.mode_combo.count():
+        pm.blockSignals(True)
+        pm.clear()
+        for i in range(win.mode_combo.count()):
+            pm.addItem(win.mode_combo.itemIcon(i), win.mode_combo.itemText(i))
+        pm.setIconSize(win.mode_combo.iconSize())
+        pm.blockSignals(False)
+    pm.blockSignals(True)
+    pm.setCurrentIndex(max(0, pm.findText(win.mode_combo.currentText())))
+    pm.blockSignals(False)
+    win.order_ud.setObjectName("bcT")
+    win.order_list.setFont(QtWidgets.QApplication.font())               # 板の中でも測定順の字は今の大きさ（2×2が入る）
+    try:
+        win._fit_order_list()
+    except Exception:
+        pass
+    for r in win._b_rows_p:
+        r.update(d)
+    p = getattr(win, "_b_panel", None)
+    if p is not None and p.isVisible():
+        p.adjustSize()

@@ -402,8 +402,11 @@ def _axis(win, on):
             t = str(t).replace("\n", " ")
             t = t.replace("⚠ 測らない方の軸を、 操作盤で取り外してから測ってください", "⚠ 測らない軸は操作盤で取り外す")
             t = t.replace("操作盤で取り外してください", "操作盤で取り外す")
+            tip = str(t)
+            if "有効のままです" in t:                              # 折り返しは「…Y軸」のあとで（半端な所で切らない）
+                t = t.replace(" 操作盤で取り外す", "\n操作盤で取り外す")
             QtWidgets.QLabel.setText(_lab, t)
-            _lab.setToolTip(str(t))
+            _lab.setToolTip(tip)
         lab.setText = set_text
         win.chk_axis_both.setText("両軸有効で測る")
         win.chk_axis_both.setToolTip("やむを得ず、両軸を有効にしたまま測る。入れると、機械を読まずに始めます")

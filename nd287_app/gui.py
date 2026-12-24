@@ -22456,8 +22456,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fill_misc_table(rows)
         if self.is_iso():
             self.statusBar().showMessage(
-                "測定完了：ISO 230-2 の主要値を表示しています。「JIS評価」で位置別の詳細と"
-                "CSV保存（成績書提出値）ができます。")
+                "測定完了：ISO 230-2 の主要値です。位置別の詳細とCSV保存は「JIS評価」から。")
 
     def _fit_table_height(self, table):
         """全行が確実に見える高さに固定する（空でもヘッダ分だけ＝場所を食わない）。

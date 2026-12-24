@@ -120,13 +120,16 @@ class DayDialog(ND.Day):
         self.power_cycle()
         self.estop(True)
 
-    def drive_panel(self):
+    def drive_panel(self, stop=None):
         p = self.d._wiz
         self.panel_ready(p)
         for _ in range(80):
             if self.d._wiz is not p:
                 return True
             pg = p.page
+            if stop is not None and pg == stop:
+                return False
+                return False
             self.log.append(("panel", pg))
             if pg == "how":
                 p._main()

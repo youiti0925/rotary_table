@@ -875,6 +875,29 @@ def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, b
     return "ok", "", new
 
 
+def _already_written(client, it):
+    """この項目は、機械がもう書く値になっているか（前に途中で止まって、書き直すとき）。
+    なっていれば (説明, そのとき出ている電源アラーム) を返す。控えの値のまま・読めない・別の値なら None（ふつうに書く）。
+    控えのあとで「ほかの人が同じ値にした」場合も同じ扱いになるが、書く値と同じなので機械は変わらない。"""
+    if it.get("old") == it.get("new"):
+        return None
+    try:
+        cur, kind = _read_value(client, it)
+    except C.FocasError:
+        return None
+    if _same(kind, cur, it["old"]):
+        return None
+    if not (_same(kind, cur, it["new"]) or apz_dropped(it["no"], it["old"], it["new"], cur)):
+        return None
+    it["before"] = it["after"] = cur
+    it["rc"] = None
+    try:
+        al = [a for a in client.call("alarms")["alarms"] if is_power_alarm(a)]
+    except C.FocasError:
+        al = []
+    return "前に書き終わっています（書き直していません）", al
+
+
 def _safe_write_one(client, it, value, **kw):
     """_write_one の呼び出し。途中で接続が切れた・時間切れのときは、例外にせず結果にする
     （どこまで書いたかの記録を失わないため）。書く前に切れたなら断った扱い、書いたあとなら不明。"""
@@ -965,10 +988,14 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
             res.state, res.stop_reason = "cancelled", "中止しました（次の1件の前で止まりました）"
             break
         prog(i, total, f"N{it['no']:05d} {it['label'] or ''}")
-        result, note, new = _safe_write_one(
-            client, it, it["new"], verified=ver, expect_before=it["old"], allowed=allowed,
-            cnc_id=cnc_id, backup_info=backup_info, base_alarms=res.alarms_before,
-            own_alarms=allow_own_power_alarms, pwe_by_alarm=pwe_by_alarm, rule=rule)
+        done = _already_written(client, it)
+        if done:                                       # 前に途中で止まったとき、書き終わっていた項目: 書き直さず、次へ（画面の案内どおり）
+            result, note, new = "ok", done[0], done[1]
+        else:
+            result, note, new = _safe_write_one(
+                client, it, it["new"], verified=ver, expect_before=it["old"], allowed=allowed,
+                cnc_id=cnc_id, backup_info=backup_info, base_alarms=res.alarms_before,
+                own_alarms=allow_own_power_alarms, pwe_by_alarm=pwe_by_alarm, rule=rule)
         _add_new(res.new_alarms, new)
         it["status"] = "ok" if result == "alarm" else result
         it["note"] = note

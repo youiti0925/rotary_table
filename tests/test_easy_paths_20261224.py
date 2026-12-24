@@ -276,5 +276,94 @@ class Paths(DD.DayDialog):
         self.pump(5)
         self.assertTrue(p._checked and p._checked["all_ok"], p._checked)
 
+    def test_other_axis_left_on_blocks_sending_the_programs(self):
+        """2軸の機械で、測らない軸が有効のまま: プログラムを送らない（機械には何も書かない）。取り外してから押し直すと送れる。
+        読めない時（UNKNOWN）も同じ。止めた理由は画面に出る。"""
+        from nd287_app import axis_gate
+        self.begin()
+        self.to_step("machine_in")
+        self.assertFalse(self.drive_panel(stop="prog"))
+        p = self.d._wiz
+        self.estop(False)
+        self.pump(10)
+        p._prog_reread()                                                # 非常停止をもどしたあと［もう一度確かめる］
+        self.pump(20)
+        before = dict(self.lib.m.programs)
+        asked = []
+        for state, left in ((axis_gate.LEFT_ON, ["X"]), (axis_gate.UNKNOWN, [])):
+            p._prog_axis_read = lambda s=state, l=left: {"state": s, "left": l, "enabled": ["X", "A"]}
+            p.env["axis_gate_ask"] = lambda g: asked.append(g["state"]) and False
+            p._prog_do_send()
+            self.pump(8)
+            self.assertFalse(p.prog_sent, "取り外していないのに送りました")
+            self.assertEqual(dict(self.lib.m.programs), before, "機械のプログラムが変わりました")
+            self.assertFalse(p._busy, "止まったまま（もう押せない）")
+        self.assertEqual(asked, [axis_gate.LEFT_ON, axis_gate.UNKNOWN])
+        p._prog_axis_read = lambda: {"state": axis_gate.OK, "left": [], "enabled": ["A"]}      # 取り外した
+        p._prog_do_send()
+        self.pump(8)
+        self.assertTrue(p.prog_sent or p.prog_results, p._prog_error)
+        self.assertNotEqual(dict(self.lib.m.programs), before)
+
+    def test_second_unit_of_the_same_product_right_after(self):
+        """同じ製品の2台目を続けて測る: 1台目の値・「済」・保存の印が残らず、2台目の保存は別の名前（1台目は上書きしない）。"""
+        self.begin()
+        self.run_one("フル")
+        self.go_next()
+        self.run_one("セミ")
+        first = list(self.log[-1][1])
+        self.assertEqual(sorted(first), ["50015179.csv", "50015179C.csv", "50015179C_再現.csv", "50015179_再現.csv"])
+        trail = []
+        for _ in range(6):                                              # 保存のあと: 最後の確かめ（フルに戻す・まとめ…）を人が［次へ］で進む
+            if self.sid() == "home":
+                break
+            trail.append(self.sid())
+            self.go_next()
+        self.assertEqual(self.sid(), "home", trail)
+        self.assertFalse(self.d._hctx().get("capturing"))
+        self.assertEqual(self.count(), 0, "1台目の値が残っています")
+        seiban2 = "50015180"
+        self.fields = lambda: (self.mw.e_machine.setText(seiban2), self.mw.e_operator.setText("試験"), self.mw.e_temp.setText("20"),
+                               setattr(self.mw, "_suffix_confirmed", True))
+        self.begin()
+        self.assertEqual(self.d.ctx.get("plan_done") or [], [], "1台目の「測った」印が残っています")
+        self.run_one("2台目の1つ目")
+        for _ in range(3):
+            if self.sid() not in ("result", "summary"):
+                break
+        self.go_next()
+        self.run_one("2台目の2つ目")
+        second = [f for f in self.log[-1][1] if f.startswith(seiban2)]
+        self.assertTrue(len(second) >= 2, self.log[-1])
+        self.assertEqual([f for f in self.log[-1][1] if f.startswith("50015179")], first, "1台目のファイルが変わりました")
+
+    def test_record_screen_on_every_kind_of_page_keeps_the_flow(self):
+        """［画面を記録］は、どの頁でも写真と記録を作り、流れ（頁・測った値）を変えない。"""
+        from unittest import mock
+        from nd287_app import op_log
+        base = self.work / "記録の置き場"
+        with mock.patch.object(op_log, "_base", lambda b=None: base):
+            self.begin()
+            seen = []
+            for target in ("machine_in", "fields", "measuring"):
+                self.to_step(target)
+                if target == "measuring":
+                    for _ in range(4):
+                        self.mw.take_manual()
+                    self.d._tick()
+                n0 = self.count()
+                sid = self.sid()
+                self.d.b_rec.click()
+                self.pump(3)
+                self.assertEqual((self.sid(), self.count()), (sid, n0), "記録で流れが変わりました")
+                seen.append(sid)
+            dirs = sorted(x for x in (base / "画面の記録").iterdir() if x.name.endswith("手で記録"))   # 赤い知らせが出た時の自動の記録は別
+            self.assertEqual(len(dirs), 3, dirs)
+            for d in dirs:
+                self.assertTrue((d / "画面.png").stat().st_size > 1000, d)
+                txt = (d / "記録.txt").read_text(encoding="utf-8")
+                self.assertIn("頁: ", txt)
+            self.assertEqual(seen, ["machine_in", "fields", "measuring"])
+
 if __name__ == "__main__":
     unittest.main()

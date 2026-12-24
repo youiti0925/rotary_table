@@ -20796,6 +20796,13 @@ class MainWindow(QtWidgets.QMainWindow):
                   "wstart": "e_wstart", "wend": "e_wend", "blocks": "e_blocks", "repeats": "e_repeats",
                   "rstart": "e_rstart", "rend": "e_rend"}
 
+    def easy_new_work(self):
+        """はじめてモードで、新しく測りはじめる（同じ製品の2台目を続けるときも）: 前の製品の「セミクロにした」印を残さない。
+        残ると、2台目のフルが「セミ」と見なされて末尾の C が付かず、フルとセミの保存名が同じになって測れなかった（2026-12-24）。"""
+        if getattr(self, "suffix_semi", False):
+            self.suffix_semi = False
+            self.apply_auto_suffix()
+
     def easy_reset_conditions(self):
         """はじめてモードで型式・製品が替わったとき: 測定条件を初めの値にもどす（そのあと新しい型式の登録が入る）。
         登録の無い型式に、前の製品の条件が残って「これから測る中身」に出ていた（2026-12-12 本物の画面）。"""

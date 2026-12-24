@@ -21848,6 +21848,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 rows.append(("総合バックラッシ MAX", f'{cmax:.1f}"'))
                 rows.append(("総合バックラッシ 平均", f'{cavg:.1f}"'))
             rows.append(("総合バックラッシ 差", f'{cdiff:.1f}"'))
+            rows.extend(self.drive_compare_rows(cmin))
         # 任意: ホイール/ウォーム単品バックラッシ（設定で表示ONのときだけ）
         if self.settings.get("show_component_backlash"):
             for grp, label in (("wheel", "ホイール"), ("worm", "ウォーム")):
@@ -21856,6 +21857,22 @@ class MainWindow(QtWidgets.QMainWindow):
                     rows.append((f"（参考）{label} バックラッシ",
                                  f'{summary[key]["min"]:.1f}〜{summary[key]["max"]:.1f}"'))
         return rows
+
+    def drive_compare_rows(self, cmin):
+        """駆動装置で測った同じ機番との「バックラッシ MIN の差」（drive_compare。RBS-250 は10秒以内）。決まりの無い型式は何も出さない。"""
+        try:
+            from . import drive_compare as DC, outbox as OB
+            if self.is_tilt() or not DC.load_limits().get(DC._key(self.e_model.text())):
+                return []
+            root = str(self.settings.get("bs_save_root") or "").strip()
+            bs_dir = self.bs_dir(root) if root and OB._reachable(root) else None
+            res = DC.cached_compare(self.e_model.text(), self.e_machine.text(), cmin, bs_dir)
+            if bs_dir is None and res.get("status") == "none":
+                res = dict(res, text="比べる測定が無い（検査表の保存先に届きません。設定の「.BS/.KS保存先」とネットワークを確かめてください）")
+            r = DC.row(res)
+            return [r] if r else []
+        except Exception as e:                      # 比べられなくても結果の表は出す。ただし黙らず表に出す
+            return [("駆動装置との差 MIN", f"比べられませんでした（{e}）")]
 
     def main_grid_rows(self):
         """主点評価（1/N）: いま選んでいる等分（主点評価欄＝マスタ1/Nから自動）で

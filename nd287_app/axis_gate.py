@@ -181,6 +181,24 @@ class AxisGateDialog(QtWidgets.QDialog):
         lay.addStretch(0)
         self._show()
 
+    def _fit_height(self):
+        """折り返す字の高さが、窓の高さに入りきらず切れるのを防ぐ（字12・はじめてモードで、見出しと説明の下が切れていた。2026-12-24）。"""
+        try:
+            h = self.layout().minimumHeightForWidth(self.width())
+            if h > 0 and self.height() < h:
+                self.resize(self.width(), h)
+        except Exception:
+            pass
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit_height()
+        QtCore.QTimer.singleShot(0, self._fit_height)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_height()
+
     def _tick(self):
         if self.read is None or self._busy:
             return
@@ -211,6 +229,7 @@ class AxisGateDialog(QtWidgets.QDialog):
         self.chk.setText(check_label(g, self.verb))
         self.chk.setVisible(not ok)
         self._sync()
+        self._fit_height()
 
     def _sync(self):
         self.b_go.setEnabled(self.g["state"] == OK or self.chk.isChecked())

@@ -651,7 +651,7 @@ class SummaryView(QtWidgets.QWidget):
         for i, row in enumerate(m["rows"], start=1):
             spec = str(row[0][0]).startswith("規格")
             for j, (txt, color) in enumerate(row):
-                lb = _label(txt, "tdname" if j == 0 else "td", wrap=False)
+                lb = _label(txt, "tdname" if j == 0 else "td", wrap=(j == 0))        # 左の名前は列が狭いと切れる→折り返す（数字の列は折り返さない）
                 red = color == EL.RED
                 if j:
                     lb.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)

@@ -2730,8 +2730,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 lines.append(f"{r['kind']}: {'軸か'.join(r['cands'])}軸（どちらも{cap}）。線をつなぐ方を押してください")
             else:
                 lines.append(f"{r['kind']}: この号機はつないでから決まります（{r['reason']}）")
-        self._lab(f"{self.unit}号機の線のつなぎ先（つなぐ前の見込み。電源を入れる前に線をつなげます）\n" + "\n".join(lines)
-                  + "\nつないだあと、機械を読んで、この軸と合うか確かめます。", f"color:#17212B; font-weight:bold; {fs}")
+        head = self._lab(f"{self.unit}号機の線のつなぎ先（つなぐ前の見込み。電源を入れる前に線をつなげます）\n" + "\n".join(lines)
+                         + "\nつないだあと、機械を読んで、この軸と合うか確かめます。", f"color:#17212B; font-weight:bold; {fs}")
+        if any(not r["axis"] and len(r["cands"]) > 1 for r in rows):
+            # 押して選ぶ軸があるときは、号機の一覧の下に隠れて見えない（会社PC 1280×672 では下へ動かさないと出ない）ので、ここまで動かす
+            for ms in (30, 200, 600):
+                QtCore.QTimer.singleShot(ms, lambda w=head: self._kata_reveal(w))
         for r in rows:                                         # 同じ容量の軸が複数: 線をつなぐ方を1回押して選ぶ
             if not r["axis"] and len(r["cands"]) > 1:
                 for a_ in r["cands"]:

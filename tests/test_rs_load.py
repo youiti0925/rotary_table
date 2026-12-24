@@ -86,6 +86,10 @@ class TestRsLoad(unittest.TestCase):
         rsum2 = repeatability_summary(pts, data)
         self.assertEqual([round(b["cw"], 3) for b in rsum["blocks"]], [round(b["cw"], 3) for b in rsum2["blocks"]])
         self.assertIn("か所目", w.guide.text())
+        self.assertFalse(w.e_rstart.isEnabled())                      # 画面の今の設定を、ファイルの角度に見せない
+        self.assertFalse(w.e_rend.isEnabled())
+        w._show_loaded({"型式": "X", "機番": "1"}, "repeat", ([0.0, 90.0], {("cw", 0): [0.0], ("ccw", 0): [0.0], ("cw", 1): [90.0], ("ccw", 1): [90.0]}), "x.csv")
+        self.assertTrue(w.e_rstart.isEnabled() and w.e_rend.isEnabled())   # ほかのデータを開けば元に戻る
 
     def test_rs_not_four_blocks_is_unknown(self):
         self._roundtrip(".RS", [0.0, 120.0, 240.0], "回転再現性")

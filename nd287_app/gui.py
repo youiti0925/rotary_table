@@ -18905,6 +18905,7 @@ class MainWindow(QtWidgets.QMainWindow):
             g.invalidate()
 
     def on_mode_changed(self, mode):
+        self._rep_range_enable(True)
         if hasattr(self, "now"):                    # 今回測る軸・測るものを、1か所の入れ物にも入れる
             self.now.set(tilt=self.is_tilt(),
                          what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
@@ -21129,7 +21130,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return CombinedSequence(division, repeat)
         return self.build_division_sequence()
 
+    def _rep_range_enable(self, on=True):
+        """角度の分からない .RS/.RSK を開いている間は、再現の開始・終了の欄を使えなくする（画面の今の設定で、ファイルの角度ではないため）。"""
+        for sp in (self.e_rstart, self.e_rend):
+            sp.setEnabled(on)
+            sp.setToolTip("" if on else "このファイルには角度が入っていないため、ここの値は読み込んだデータとは関係ありません")
+            sp.setStyleSheet("" if on else "QDoubleSpinBox{color:#9aa5b1; background:#e9edf1;}")
+
     def start(self):
+        self._rep_range_enable(True)
         self._after_save = None                  # 前の測定の「保存しました」の知らせは片づける
         self._start_refused = ""                          # 始めなかった理由（はじめてモードが、理由と次の手を出す）
         missing = self.missing_required_fields()
@@ -23074,11 +23083,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self._show_loaded(meta, "repeat", (points, values), path)
         if not known:
             note = "角度はファイルに入っていないため、「1か所目・2か所目…」と出しています（偏差と結果の数値は元のまま）"
+            self._rep_range_enable(False)
             self.guide.setText(f"ロード: {Path(path).name}　{note}")
             self.statusBar().showMessage(note, 20000)
+        self._refresh_verdict()                  # 「測ると、ここに…が出ます」の一言をすぐ消す（CSVのロードと同じ）
 
     def _show_loaded(self, meta, kind, payload, path, rep=None):
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""
+        self._rep_range_enable(True)
 
         # モードを合わせる（on_mode_changed が状態をリセットする）
         mode = meta.get(MODE_KEY)

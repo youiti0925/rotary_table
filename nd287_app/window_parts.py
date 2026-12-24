@@ -17,7 +17,12 @@ FIELD_W = {"num": 84, "short": 64, "pick": 120, "model": 190}      # 欄は中�
 
 
 def fix_width(widget, kind="num"):
-    widget.setFixedWidth(FIELD_W[kind])
+    w = FIELD_W[kind]
+    if isinstance(widget, (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox)):
+        w = max(w, widget.minimumSizeHint().width() + 6)           # 字が大きい時(12pt)も、数字・選んだ文字が切れない幅にする
+    elif isinstance(widget, QtWidgets.QLineEdit):
+        w = max(w, widget.fontMetrics().horizontalAdvance(widget.text() or "") + 20)
+    widget.setFixedWidth(w)
     return widget
 
 
@@ -25,8 +30,9 @@ def fit_size(dialog, want_w, want_h, margin=40):
     """窓の大きさを、中身の見当と、その画面に入る大きさの小さい方にする（大きい画面ではそのまま）。"""
     screen = dialog.screen() or QtWidgets.QApplication.primaryScreen()
     avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 672)
-    w = max(360, min(int(want_w), avail.width() - margin))
-    h = max(280, min(int(want_h), MAX_H, avail.height() - margin))
+    k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 8.0)        # 字を大きくした時(12pt)は窓も大きくする（画面を越えない）
+    w = max(360, min(int(want_w * k), avail.width() - margin))
+    h = max(280, min(int(want_h * k), MAX_H, avail.height() - margin))
     dialog.resize(w, h)
     return w, h
 
@@ -274,7 +280,11 @@ class CircleSteps(QtWidgets.QWidget):
             mark.setAlignment(QtCore.Qt.AlignCenter)
             mark.setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
                                f"border:1px solid {color};border-radius:10px;font-weight:bold;")
-            lab = QtWidgets.QLabel(name + (f"（{note}）" if note else ""))
+            if note and state in ("wait", "skip"):            # まだ先の段の補足は名前の下に出さず、触ると出す（字が大きい時に右が切れる）
+                lab = QtWidgets.QLabel(name)
+                lab.setToolTip(f"{name}（{note}）")
+            else:
+                lab = QtWidgets.QLabel(name + (f"（{note}）" if note else ""))
             lab.setStyleSheet(f"background:transparent;color:{'#1f2933' if state in ('done', 'now') else GRAY};"
                               f"font-weight:{'bold' if state == 'now' else 'normal'};")
             self._h.addWidget(mark)
@@ -513,8 +523,9 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
     h = QtWidgets.QHBoxLayout(band)
     h.setContentsMargins(10, 6, 10, 6)
     h.setSpacing(8)
-    e_host.setFixedWidth(120)
-    sp_port.setFixedWidth(64)
+    fm = e_host.fontMetrics()                       # 字が大きい時(12pt)も、IPと番号が切れない幅にする
+    e_host.setFixedWidth(max(120, fm.horizontalAdvance("255.255.255.255") + 20))
+    sp_port.setFixedWidth(max(64, sp_port.minimumSizeHint().width() + 6))
     h.addWidget(QtWidgets.QLabel(host_label))
     h.addWidget(e_host)
     h.addWidget(QtWidgets.QLabel(port_label))
@@ -525,13 +536,13 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
     for b in (b_connect, b_disconnect, b_setup):
         if b is None:
             continue
-        b.setMinimumWidth(88)
+        b.setMinimumWidth(max(88, b.sizeHint().width()))
         b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         h.addWidget(b)
     h.addStretch(1)
     lbl_state.setWordWrap(False)
     lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
-    lbl_state.setMinimumWidth(110)
+    lbl_state.setMinimumWidth(max(110, lbl_state.fontMetrics().horizontalAdvance("つながっていません") + 28))
     lbl_state.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
     h.addWidget(lbl_state, 1)
     return band
@@ -616,9 +627,9 @@ def tidy_dialog(dlg):
             if wd is None or wd.maximumWidth() < big:
                 continue
             if isinstance(wd, (QtWidgets.QSpinBox, QtWidgets.QDoubleSpinBox, QtWidgets.QDateEdit, QtWidgets.QTimeEdit)):
-                wd.setMaximumWidth(120)
+                wd.setMaximumWidth(max(120, wd.minimumSizeHint().width() + 8))
             elif isinstance(wd, QtWidgets.QComboBox):
-                wd.setMaximumWidth(340)
+                wd.setMaximumWidth(max(340, wd.sizeHint().width() + 8))
             elif isinstance(wd, QtWidgets.QLineEdit):
                 hint = (wd.placeholderText() or "") + (wd.text() or "") + wd.objectName() + (wd.toolTip() or "")
                 if any(k in hint for k in _PATHY) or len(wd.placeholderText() or "") > 28:
@@ -668,6 +679,23 @@ def tight_rows(tb):
         vh.setDefaultSectionSize(24)
 
 
+def grow_to_fit(dlg):
+    """折り返す文のある窓が、字が大きい時に文を重ねて切る(高さが足りない)のを防ぐ。足りない高さだけ足す（画面は越えない）。"""
+    try:
+        lay = dlg.layout()
+        if lay is None or not dlg.isVisible() or dlg.isMaximized() or dlg.isFullScreen():
+            return
+        need = lay.totalHeightForWidth(dlg.width()) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        need = max(need, lay.minimumSize().height())
+        screen = dlg.screen() or QtWidgets.QApplication.primaryScreen()
+        cap = screen.availableGeometry().height() - 40
+        want = min(need, cap)
+        if want > dlg.height() + 2:
+            dlg.resize(dlg.width(), want)
+    except Exception:
+        pass
+
+
 class _TidyFilter(QtCore.QObject):
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QTableView):
@@ -682,6 +710,7 @@ class _TidyFilter(QtCore.QObject):
                     tidy_dialog(obj)
                 except Exception:                              # 見た目の整えで窓を開けなくしない
                     pass
+                QtCore.QTimer.singleShot(0, lambda d=obj: grow_to_fit(d))
         return False
 
 

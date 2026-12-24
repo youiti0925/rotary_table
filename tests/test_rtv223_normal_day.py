@@ -455,3 +455,85 @@ class TestNormalProductMotor(Whole):
         finally:
             for x in self.log:
                 print("LOGC", x)
+
+    def set1815(self, v):
+        for lab in ("A1", "A2", "A3", "A4"):
+            self.lib.m.set_param(1815, lab, v)
+
+    def test_kind_warn(self):
+        """選んだ種類と機械の1815が違う時の赤い字（上の案内の帯）。出る・消える・読めない時は出ない・字7と12で帯に収まる。"""
+        import time
+        from nd287_app import gui as G
+        main = self.day.main
+        main.resize(1280, 672)
+        main.show()
+        main._focas_watch_host = "127.0.0.1"
+        out = []
+
+        def wait(sec=3.0):
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < sec:
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.02)
+
+        def state(label):
+            out.append((label, "機械の1815", self.now7()[1815], "出ている", main.lbl_kind_warn.isVisibleTo(main), main.lbl_kind_warn.text()))
+        try:
+            # 機械はセミの値（1815=…20）。フルクロを選ぶ → 赤い字
+            self.set1815("00100000")
+            main.set_measure_kind("フル・スケール付き")
+            wait()
+            state("機械セミ・選んだ種類フル")
+            self.shot(main, "赤い字_機械セミ・種類フル")
+            # 種類をセミにすると消える
+            main.set_measure_kind("セミ・モーター")
+            wait()
+            state("機械セミ・選んだ種類セミ")
+            # 機械がフルの値で、セミを選ぶ → 赤い字
+            self.set1815("00100010")
+            main.set_measure_kind("セミ・モーター")
+            wait()
+            state("機械フル・選んだ種類セミ")
+            self.shot(main, "赤い字_機械フル・種類セミ")
+            for pt in (7, 12):
+                main.settings["ui_font_pt"] = pt
+                G.apply_font(QtWidgets.QApplication.instance(), pt)
+                main.apply_ui_fonts()
+                wait(1.0)
+                main._fit_flow_text()
+                wait(0.5)
+                out.append((f"字{pt}", main.lbl_kind_warn.geometry().getRect(), main.flow_bar.geometry().getRect(), main.lbl_kind_warn.heightForWidth(main.lbl_kind_warn.width())))
+                self.shot(main, f"赤い字_字{pt}")
+            main.settings["ui_font_pt"] = 7
+            G.apply_font(QtWidgets.QApplication.instance(), 7)
+            main.apply_ui_fonts()
+            # 取込開始の時にも読む
+            main.e_machine.setText("50015179")
+            main.e_operator.setText("試験")
+            main.e_temp.setText("20")
+            main._suffix_confirmed = True
+            self.set1815("00100000")
+            main.set_measure_kind("フル・スケール付き")
+            wait()
+            main.set_measure_kind("セミ・モーター")
+            wait()
+            state("（セミ=合っている）")
+            self.set1815("00100010")      # 機械をフルにして、種類はセミのまま取込開始
+            with mock.patch.object(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes), \
+                    mock.patch.object(QtWidgets.QMessageBox, "information", lambda *a, **k: QtWidgets.QMessageBox.Ok), \
+                    mock.patch.object(QtWidgets.QMessageBox, "warning", lambda *a, **k: QtWidgets.QMessageBox.Ok):
+                main.start()
+                wait()
+                state("取込開始のあと（取込中）")
+                self.assertTrue(main.is_capturing())
+            # 機械が読めない時は出さない
+            main.seq = None
+            self.lib.m.status["emergency"] = 0
+            main._focas_watch_host = "127.0.0.1"
+            with mock.patch.object(G.MainWindow, "_read_1815_mode", staticmethod(lambda h, s: "")):
+                main.recheck_machine_kind()
+                wait(1.0)
+            state("読めない")
+        finally:
+            for x in out:
+                print("LOGW", x)

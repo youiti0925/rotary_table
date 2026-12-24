@@ -15449,6 +15449,9 @@ class MainWindow(QtWidgets.QMainWindow):
     # FOCAS の機械が LAN に見えたか（見えた IP。見えなくなったら ""）
     _focas_seen = QtCore.Signal(str)
     _loop_read = QtCore.Signal(str)
+    _kindcheck_read = QtCore.Signal(int, str)       # 選んだ種類と機械の1815の見比べ（世代, 読み: フル/セミ/空）
+    _kc_gen = 0
+    _kc_mode = ""
     # 通信診断スレッド完了通知（レポート文字列）
     _diag_done = QtCore.Signal(str)
     # SwitchBot Bot押下の経過通知
@@ -16691,6 +16694,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().addPermanentWidget(self.b_slots)
         self._focas_seen.connect(self._on_focas_seen)
         self._loop_read.connect(self._on_loop_read)
+        self._kindcheck_read.connect(self._on_kindcheck_read)
         self._loop_host = ""
         self._focas_watch_busy = False
         self._focas_watch_ips = None
@@ -17704,6 +17708,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_kind_choices()
         self.apply_auto_suffix()
         self.on_model_entered()
+        self.recheck_machine_kind()
 
     def _apply_kind_conditions(self, text):
         """種類を選んでいるとき、その種類の測り方を画面へ入れる。使ったら True（今までの登録は使わない）。
@@ -19792,7 +19797,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_flow.setMinimumWidth(200)
         self.lbl_flow.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         self.lbl_flow.setFixedHeight(self.lbl_flow.fontMetrics().lineSpacing() * 2)   # 最初は2行ぶん（_fit_flow_text が合わせ直す）
-        row.addWidget(self.lbl_flow, 1)
+        self.lbl_kind_warn = QtWidgets.QLabel("")           # 選んだ種類と機械の値が違う時の赤い字（窓・確認は出さない。測定も止めない）
+        self.lbl_kind_warn.setObjectName("flowText")          # 案内の文と同じ字の大きさ
+        self.lbl_kind_warn.setWordWrap(True)
+        self.lbl_kind_warn.setTextFormat(QtCore.Qt.PlainText)
+        self.lbl_kind_warn.setStyleSheet("color:#b91c1c; font-weight:bold;")
+        self.lbl_kind_warn.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+        self.lbl_kind_warn.setVisible(False)
+        flow_col = QtWidgets.QVBoxLayout()
+        flow_col.setContentsMargins(0, 0, 0, 0)
+        flow_col.setSpacing(1)
+        flow_col.addWidget(self.lbl_flow)
+        flow_col.addWidget(self.lbl_kind_warn)
+        row.addLayout(flow_col, 1)
         acts = self._flow_acts = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.TopToBottom)
         acts.setContentsMargins(0, 0, 0, 0)
         acts.setSpacing(0)
@@ -19904,6 +19921,11 @@ class MainWindow(QtWidgets.QMainWindow):
         h = self.lbl_flow.heightForWidth(w) if w > 0 else 0
         if h > 0 and h != self.lbl_flow.maximumHeight():
             self.lbl_flow.setFixedHeight(h)     # 高さを決め打つ（決めないと、幅 200 のときの行数ぶんの高さを帯が取ってしまう）
+        kw = getattr(self, "lbl_kind_warn", None)
+        if kw is not None and kw.isVisibleTo(self):
+            kh = kw.heightForWidth(max(kw.width(), self.lbl_flow.width()))
+            if kh > 0 and kh != kw.maximumHeight():
+                kw.setFixedHeight(kh)
         if again > 0:
             QtCore.QTimer.singleShot(40, lambda: self._fit_flow_text(again - 1))
 
@@ -20909,6 +20931,90 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "e_model") and self.e_model.text().strip():
             self.on_model_entered()
 
+    # ----- 選んだ種類と機械の値（1815: フル／セミ）が違う時の赤い字（2026-12-24 ゆうさん「上の案内の帯へ赤い字で出して」）-----
+
+    def _kind_expect(self):
+        """選んでいる種類が機械に求める値。フル→"フル"、セミ・モーター→"セミ"。駆動装置など機械を使わない種類は ""。"""
+        try:
+            kind = self.chosen_kind()
+        except Exception:
+            return ""
+        return {"フル・スケール付き": "フル", "セミ・モーター": "セミ"}.get(kind or "", "")
+
+    def recheck_machine_kind(self):
+        """機械の1815（フル／セミ）を読み直して、選んだ種類と違えば帯に赤い字を出す。読むだけ（書かない）。
+        種類を替えた時・取込開始の時・機械に書き終えた時に呼ぶ。取込の途中は読まない（表示器の値を落とさない）。
+        読めなかった時・機械が見えない時は何も出さない（前に読んだ値で決めつけない）。"""
+        self._kc_gen += 1
+        self._kc_mode = ""
+        self._update_kind_warn()
+        if self.is_capturing():
+            return
+        host = getattr(self, "_focas_watch_host", "") or ""
+        if not host or not self._kind_expect():
+            return
+        gen, settings = self._kc_gen, dict(self.settings)
+
+        def work():
+            self._kindcheck_read.emit(gen, self._read_1815_mode(host, settings))
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def _read_1815_mode(host, settings):
+        """機械の1815を読んで "フル"／"セミ"／""（軸で違う・読めない）。読むだけ。"""
+        number = int(settings.get("closed_loop_number", "1815") or 1815)
+        bit = int(settings.get("closed_loop_bit", 1))
+        full = int(settings.get("closed_loop_full", 1))
+        try:
+            port = int(settings.get("focas_port") or 8193)
+        except (TypeError, ValueError):
+            port = 8193
+        client = None
+        try:
+            client = focas_client.make_client(settings, log_path=str(app_dir() / "focas_helper.log"))
+            client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
+                                    "families": dict(settings.get("focas_families") or {})})
+            res = client.call("param_read_many", {"items": [{"no": number, "label": f"A{i}"} for i in range(1, 5)]})
+            modes = {fanuc_param.closed_loop_mode(r.get("value"), bit, full)
+                     for r in (res or {}).get("items", []) if r.get("ok")}
+            modes.discard("")
+            return modes.pop() if len(modes) == 1 else ""
+        except Exception:
+            return ""
+        finally:
+            if client is not None:
+                try:
+                    if getattr(client, "alive", True):
+                        client.call("disconnect")
+                except Exception:
+                    pass
+                try:
+                    client.close()
+                except Exception:
+                    pass
+
+    @QtCore.Slot(int, str)
+    def _on_kindcheck_read(self, gen, mode):
+        if gen != self._kc_gen:                      # 古い読みは使わない
+            return
+        self._kc_mode = mode or ""
+        self._update_kind_warn()
+
+    def _update_kind_warn(self):
+        want, now = self._kind_expect(), self._kc_mode
+        lb = getattr(self, "lbl_kind_warn", None)
+        if lb is None:
+            return
+        if want and now and want != now:
+            kn = {"フル": "フルクロ", "セミ": "セミクロ"}
+            lb.setText(f"機械は{kn[now]}の値のままです。このまま測ると、{kn[now]}で測った物が「{kn[want]}」の名前で保存されます。"
+                       f"『機械に入れる』で{kn[want]}の値を書いてから測ってください。")
+            lb.setVisible(True)
+        else:
+            lb.setVisible(False)
+            lb.setText("")
+        QtCore.QTimer.singleShot(0, self._fit_flow_text)
+
     def show_focas(self):
         """PCから機械を直接読む（FOCAS）。つなぐ・状態・控え・自己診断。"""
         FocasDialog(self, self.settings, auto=True).exec()
@@ -21155,6 +21261,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage("取込を始めませんでした（測らない軸を取り外してから、もう一度押してください）")
             return
         self._order_reset()
+        self.recheck_machine_kind()                 # 取込を始める時に、機械の値を1回読んで見比べる（読むだけ）
         self._partial_old = None                # ふつうの取込開始は、測り直しではない
         link_re = self._link_manual_remeasure_reason()   # 前の測定がNGのまま、同じ台を手で測り直すか（はじめてモード・通常の取込開始）
         self._data_kind = None                  # これから測るデータは、いま選んでいる種類
@@ -23443,6 +23550,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "flow_bar"):
             self._apply_wizard_handoff(getattr(dlg, "handoff", None))
         self._take_wizard_kind(dlg)
+        self.recheck_machine_kind()                      # 書き終えたあとの機械の値で見比べ直す（合っていれば赤い字は消える）
         return dlg
 
     def _take_wizard_kind(self, dlg):

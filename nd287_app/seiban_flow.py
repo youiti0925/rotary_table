@@ -646,6 +646,28 @@ def capable_controllers(controllers, needs: list, voltage: str = "", convert: bo
 
 
 
+def expand_axis_ties(cands):
+    """同じ容量の軸が複数ある号機は、軸の割り当て違いを別々の候補に分ける（1つに決まる号機はそのまま・増やさない）。
+    人が「つなぐ軸」を1回選べるようにするため。今までは黙って若い番号の軸にしていた（2026-12-24 ゆうさん「繋ぐ前に軸選択」）。
+    最初に出すのは今までの割り当て（若い順）。2つの製品が同じ軸にならない。"""
+    import itertools
+    out, seen = [], set()
+    for c, asg in cands:
+        opts = []
+        for a in asg:
+            cap = c.caps.get(a)
+            same = [x for x in c.axes() if c.caps.get(x) == cap] if cap else [a]
+            opts.append([a] + [x for x in same if x != a])
+        for combo in itertools.product(*opts):
+            if len(set(combo)) != len(combo):
+                continue
+            key = (id(c), combo)
+            if key not in seen:
+                seen.add(key)
+                out.append((c, list(combo)))
+    return out
+
+
 def excluded_controllers(controllers, needs: list, voltage: str = "", convert: bool = False) -> list:
     """`capable_controllers` が外した号機と、外した理由。戻り値 [(controller, 理由の1行), ...]。
 

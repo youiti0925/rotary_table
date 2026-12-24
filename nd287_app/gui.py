@@ -8408,6 +8408,24 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 basic_axes.setdefault(no, []).append(v)
         return prod, basic_axes
 
+    def _pre_axis_number(self, kind, pr, cands=None):
+        """つなぐ前（②）に選んだ軸（号機×軸の候補の軸）の、機械の軸番号。容量（2165）が制御装置マスタと合うときだけ返す（合わなければ 0）。
+        モーター番号（2020）が違うだけなら、その選択を守る（2026-12-24 ゆうさん）。"""
+        idx = self.cmb_ctrl.currentData()
+        if idx is None or idx < 0 or idx >= len(self._cand) or not pr:
+            return 0
+        c, asg = self._cand[idx]
+        if pr.get("unit") and str(pr.get("unit")) != str(c.unit):
+            return 0
+        sel = self._selected_files()
+        letter = next((a for f, a in zip(sel, asg) if f.get("kind") == kind), "")
+        axes = pr.get("axes") or {}
+        k = next((k for k in axes if self._axis_letter(k) == letter), 0) if letter else 0
+        if not k or (cands is not None and k not in cands):
+            return 0
+        have = controllers.amr_to_capacity((axes.get(k) or {}).get("amr"))
+        return k if have and have == c.caps.get(letter) else 0
+
     def _axis_cands(self, f, pr, typed_id=""):
         """1つの製品の軸の候補を、①機械の 2165（製品データ自身の 2165、無ければ容量+電圧の読み替え）→
         ②機械の 2020 が仮モーター番号と同じ軸 の順に絞る（読むだけ）。戻り値 ctx {"cands","why","prod","n","inp"}。"""
@@ -8446,6 +8464,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
         cands, off = wizard_probe.prefer_attached(cands, pr)
         if off:
             why.append("操作盤で取り外されている " + "・".join(off) + "軸は外しました")
+        pre_k = self._pre_axis_number(f.get("kind"), pr, cands)
+        if pre_k and len(cands) > 1:                     # つなぐ前に選んだ軸の容量が機械と合っている: その選択を守る（モーター番号では動かさない）
+            cands = [pre_k]
+            why.append(f"つなぐ前に選んだ {self._axis_letter(pre_k)}軸（容量は機械の読みと合っています）")
         return {"cands": cands, "why": why, "prod": prod, "n": 0, "inp": inp, "cap": cap}
 
     def _start_axis_detect(self, f, pr):
@@ -8838,6 +8860,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._update_candidates()
         if dec["kind"] == "product" and len(dec["axes"]) == 1 and pr.get("unit"):
             letter = self._axis_letter(dec["axes"][0])
+            _keep = self._pre_axis_number(sel[0].get("kind"), pr)
+            if _keep:                                          # つなぐ前に選んだ軸の容量が合っていれば、モーター番号が同じ軸があっても選択を守る
+                letter = self._axis_letter(_keep)
             for i, (c, asg) in enumerate(self._cand):          # 同じ号機・同じ軸の候補があれば選んでおく
                 if str(c.unit) == pr["unit"] and [nc_param.axis_name(seiban_flow_axis(a)) for a in asg] == [letter]:
                     self.cmb_ctrl.setCurrentIndex(self.cmb_ctrl.findData(i))
@@ -9699,6 +9724,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             mine = [(c, [a]) for u in conn_units for c in self._controllers if str(c.unit) == u
                     for a in c.axes() if not letters or a in letters]
             self._cand = mine + [(c, a) for c, a in self._cand if str(c.unit) not in conn_units]
+        if not temp and not fixed_multi and not self._decided_axis and sel and all(needs):
+            self._cand = seiban_flow.expand_axis_ties(self._cand)       # 同じ容量の軸が複数なら「どの軸につなぐか」も1回選ぶ（つなぐ前）
         if temp and len(conn_units) > 1:
             self._cand = [(c, a) for c, a in self._cand if str(c.unit) in conn_units]    # 同じ条件の号機だけ
         if conn_unit:
@@ -9717,7 +9744,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
                    f"号機と軸を選んでください … {len(self._cand)}通り"))
         else:
             self.lbl_need.setText(
-                f"{kinds}（{len(sel)}軸／容量 {capstr}{vtxt}）を載せられる号機 … {len(self._cand)}台")
+                f"{kinds}（{len(sel)}軸／容量 {capstr}{vtxt}）を載せられる号機 … {len({str(c.unit) for c, _a in self._cand})}台"
+                + (f"（同じ容量の軸が複数ある号機は、軸ごとに {len(self._cand)} 通りに分けて出しています。線をつなぐ軸を選んでください）"
+                   if len(self._cand) > len({str(c.unit) for c, _a in self._cand}) else ""))
         if self._used_rule_notes:
             self.lbl_need.setText(self.lbl_need.text() + "　モーターの末尾の規則（"
                                   + "／".join(self._used_rule_notes) + "）で号機を絞っています。")
@@ -10031,6 +10060,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, title, "②で制御装置を選んでください")
             return None
         ctl, asg = self._cand[idx]
+        _pr = self._machine_probe
+        if _pr and str(_pr.get("unit") or "") == str(ctl.unit) and (_pr.get("axes") or {}):
+            for f, a in zip(sel, asg):                          # つなぐ前に決めた軸の容量が、機械の読み（2165）と違えば書かない
+                k = next((k for k in _pr["axes"] if self._axis_letter(k) == a), 0)
+                have = controllers.amr_to_capacity(((_pr["axes"] or {}).get(k) or {}).get("amr")) if k else ""
+                if have != ctl.caps.get(a):
+                    QtWidgets.QMessageBox.warning(
+                        self, title,
+                        f"{f['kind']}: つなぐ前に決めた {a}軸は {ctl.caps.get(a)} ですが、機械の {a}軸は "
+                        f"{have or '読めません（軸がありません）'} です。このままでは書きません。\n"
+                        "動力線を機械の読みどおりの軸につなぎ直して、②で軸を選び直してください。")
+                    return None
         master = self.e_basic.text().strip()
         out = self.e_out.text().strip()
         seiban = self.e_seiban.text().strip()

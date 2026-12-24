@@ -226,6 +226,8 @@ class Capture:
             else:
                 raise CartoError("screen", "CARTO の前の測定を終わらせられません。CARTO の画面で「中止」を押してから、もう一度始めてください")
             say("前の測定を終わらせました（取れていた点は、名前を分けて保存します）")
+        if self.keep_stopped_data():
+            say("CARTO に前の測定が保存されないまま残っていたので、名前を分けて保存しました")
         s = self.status()
         if self._find("DataCaptureView_StartButton") is None:
             try:
@@ -311,38 +313,43 @@ class Capture:
                         return
                 except U.UiaError:
                     field = None
-            for attempt in (1, 2, 3):
+            self._type(box_x, y, value, field, label)
+
+    def _type(self, x, y, value, field, label):
+        """欄に打って、入ったか確かめる。読み戻しが空・違う時は、CARTO を前へ出し直し、画面の部品の値を直接読んで確かめる。
+        入っていなければ待って入れ直し（3回まで）、それでも確かめられなければ止める（確かめられないまま進まない）。"""
+        for attempt in (1, 2, 3):
+            try:
+                if field is None:
+                    U.type_at(x, y, value)
+                else:
+                    U.type_at(x, y, value, field=field)
+                return
+            except U.UiaError as e:
+                if self.field_log:
+                    self.field_log(f"「{label}」に {value} を入れた確かめが通りません（{attempt}回目）: {e}")
+                self.sleep(1.5)
                 try:
-                    if field is None:
-                        U.type_at(box_x, y, value)
-                    else:
-                        U.type_at(box_x, y, value, field=field)
-                    return
-                except U.UiaError as e:
-                    # 読み戻しが空・違うとき: 画面の部品を取り直して、欄の値を直接読む（コピーが空でも、入っていれば通す）。
-                    # 入っていなければ、待ってからもう一度入れる（3回まで）。それでも違えば止める（黙って進まない）
-                    if self.field_log:
-                        self.field_log(f"「{label}」に {value} を入れた確かめが通りません（{attempt}回目）: {e}")
-                    self.sleep(1.5)
-                    try:
-                        self.w.front()                # 別の窓（アプリ・見張りの画面撮り）が CARTO の前に重なっていたら、前へ出し直す
-                    except Exception:
-                        pass
-                    try:
-                        field = U.field_at(self.w.elements(), box_x, y)
-                        if field is not None and U.same_value(value, field.value()):
-                            return
-                    except U.UiaError:
-                        field = None
-                    if attempt == 3:
-                        raise
+                    self.w.front()
+                except Exception:
+                    pass
+                try:
+                    field = U.field_at(self.w.elements(), x, y)
+                    if field is not None and U.same_value(value, field.value()):
+                        return
+                except U.UiaError:
+                    field = None
+                if attempt == 3:
+                    raise
 
     def keep_stopped_data(self):
         """途中で止めた測定が保存されていないと、条件の欄が押せない（2026-12-18 実機 0x80040200）。名前を分けて残す。"""
         button = self._find("DataCaptureView_SaveButton")
-        if button is None or not button.enabled or "テストを停止しました" not in (self.status() or {}).get("state", ""):
-            return
-        self.save("途中停止_" + time.strftime("%Y%m%d_%H%M%S"))
+        state = (self.status() or {}).get("state", "")
+        if button is None or not button.enabled or not any(t in state for t in ("テストを停止しました", "テストを完了しました")):
+            return False
+        self.save(("途中停止_" if "停止" in state else "未保存_") + time.strftime("%Y%m%d_%H%M%S"))
+        return True
 
     def choose_sequence(self, kind):
         """シーケンスの種類を選び、選べたか読み戻す（2026-12-21 18号機: 選んだつもりが前のテストの「ペンジュラム」のままだった）。
@@ -535,7 +542,7 @@ class Capture:
         ok = self._need(name="OK", kind=U.BUTTON) if self._find(name="OK", kind=U.BUTTON) else None
         op = self._need(name="機械オペレータ", kind=U.TEXT).rect()
         x = op[2] + (op[2] - op[0])
-        U.type_at(x, (box[1] + box[3]) // 2, title)
+        self._type(x, (box[1] + box[3]) // 2, title, U.field_at(self.w.elements(), x, (box[1] + box[3]) // 2), "テストタイトル")
         ok = ok or self._need(name="OK", kind=U.TEXT)
         ok.click()
         self._settle(lambda: self._find(name="テストタイトル", kind=U.TEXT) is None, 3.0, first=0.5, tick=0.3)

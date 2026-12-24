@@ -374,6 +374,11 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
                     capture.abort()                      # 起動待ちのまま残すと、次の開始が押せない
                 except Exception as e2:
                     say(f"★CARTO の測定を終わらせられませんでした（{e2}）。次に始めるとき、アプリがもう一度終わらせます")
+                try:                                     # 止めた測定が未保存のままだと、次に条件の欄が押せない（2026-12-24）。名前を分けて保存しておく
+                    if hasattr(capture, "keep_stopped_data") and capture.keep_stopped_data():
+                        say("止めた測定は、名前を分けて CARTO に保存しました（途中停止_…）")
+                except Exception as e3:
+                    say(f"★止めた測定を保存できませんでした（{e3}）。次に始めるとき、アプリがもう一度保存します")
                 raise
             # 点は全部取れている（2026-12-18: 70点そろったあとにアラームの扱いになり、保存されずに止まった）
             say(f"★{title}: 測り終わったあとに機械がアラームか非常停止になりました。結果は保存します")

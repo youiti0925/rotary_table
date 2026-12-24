@@ -16548,6 +16548,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._suffix_fit_pending = True      # 開いたままで画面に収まらないときだけ、最初に畳む（_fit_suffix_panel）
         QtCore.QTimer.singleShot(0, self._fit_suffix_panel)
         self.e_machine.textChanged.connect(lambda *_: self.refresh_save_name())
+        self._drive_timer = QtCore.QTimer(self)
+        self._drive_timer.setSingleShot(True)
+        self._drive_timer.setInterval(400)
+        self._drive_timer.timeout.connect(self._refresh_drive_compare)
+        self.e_machine.textChanged.connect(lambda *_: self._drive_timer.start())          # 機番が変わったら「駆動装置との差」の相手を選び直す（2026-12-24 261398K のまま残った）
         self.e_machine.editingFinished.connect(lambda: self._kind_from_serial_text(self.e_machine.text()))
         self.apply_auto_suffix()
         lv.addWidget(self.bar_scroll, 0)
@@ -21866,6 +21871,16 @@ class MainWindow(QtWidgets.QMainWindow):
                     rows.append((f"（参考）{label} バックラッシ",
                                  f'{summary[key]["min"]:.1f}〜{summary[key]["max"]:.1f}"'))
         return rows
+
+    def _refresh_drive_compare(self):
+        """機番が変わった後、結果の表（駆動装置との差の行）を今の機番で作り直す。結果が無い・規格の無い型式なら何もしない。"""
+        try:
+            from . import drive_compare as DC
+            if self.is_tilt() or not self.has_view_data() or not DC.load_limits().get(DC._key(self.e_model.text())):
+                return
+            self.finish_indexing()
+        except Exception:
+            pass
 
     def drive_compare_rows(self, cmin):
         """駆動装置で測った同じ機番との「バックラッシ MIN の差」（drive_compare。RBS-250 は10秒以内）。決まりの無い型式は何も出さない。"""

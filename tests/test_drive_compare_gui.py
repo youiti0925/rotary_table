@@ -54,6 +54,29 @@ class TestDriveCompareGui(unittest.TestCase):
             w.deleteLater()
             self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
+    def test_machine_change_redoes_the_comparison(self):
+        """2026-12-24: 主画面の機番を 261699 に直しても「駆動装置との差」が 261398K のままだった。機番が変われば表を作り直し、相手も選び直す。"""
+        from unittest import mock
+        from PySide6 import QtCore, QtTest
+        w = self._win()
+        try:
+            (self.tmp / "bs" / "RBS").mkdir(parents=True)
+            shutil.copy(FIX, self.tmp / "bs" / "RBS" / "261398K.BS")
+            w.e_model.setText("RBS-250")
+            w.e_machine.setText("261398")
+            QtTest.QTest.qWait(600)
+            with mock.patch.object(w, "finish_indexing") as fi:
+                w.e_machine.setText("261699")
+                QtTest.QTest.qWait(700)
+                self.assertTrue(fi.called)
+            r = self._rows(w, "RBS-250", "261699")
+            self.assertIn("比べる測定が無い", r["駆動装置との差 MIN"])        # 261398K を相手にしない
+            self.assertNotIn("261398K", r["駆動装置との差 MIN"])
+        finally:
+            w.close()
+            w.deleteLater()
+            self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
 
 if __name__ == "__main__":
     unittest.main()

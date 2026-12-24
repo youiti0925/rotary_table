@@ -31,6 +31,9 @@ QLineEdit {{ placeholder-text-color: {S['text_unit']}; }}
 QMainWindow, QWidget#lkCentral {{ background: {S['ground']}; }}
 /* ---- 上のボタンの帯 ---- */
 QToolBar#topBar {{ background: {S['bar_bg']}; border: none; }}
+QToolBar#topBar QWidget {{ background: transparent; }}
+QToolBar#topBar QScrollArea {{ border: none; }}
+QToolBar#flowBar QWidget {{ background: transparent; }}
 QToolBar#topBar QPushButton, QToolBar#topBar QToolButton {{ background: transparent; border: none; border-radius: 15px;
     color: {S['bar_text']}; padding: 3px 9px; }}
 QToolBar#topBar QPushButton:hover, QToolBar#topBar QToolButton:hover {{ background: rgba(255,255,255,41); color: {S['bar_text']}; border: none; }}
@@ -460,8 +463,9 @@ def _tidy_rows(win):
         if t2 is not None and t2.columnCount() == 3 and t2.rowCount():
             hh2 = t2.horizontalHeader()
             hh2.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
-            fm_ = t2.fontMetrics()
-            for c_, w_ in ((1, fm_.horizontalAdvance('≦5″参考') + 14), (2, fm_.horizontalAdvance('≦10″') + 14)):
+            bf_ = QtGui.QFont(t2.font()); bf_.setBold(True)
+            fm_ = QtGui.QFontMetrics(bf_)
+            for c_, w_ in ((1, fm_.horizontalAdvance('≦5″参考') + 16), (2, fm_.horizontalAdvance('12.0″') + 16)):
                 hh2.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
                 t2.setColumnWidth(c_, w_)
         last = ts.item(ts.rowCount() - 1, 0) if ts.rowCount() else None

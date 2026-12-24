@@ -25,6 +25,12 @@ def main():
     if any(w in state for w in ("実行中", "測定中", "待っています")) and "テストを" not in state:
         print("CARTO が測定中の可能性があるので、何もしません")
         return 2
+    names = [(e.auto_id, e.name) for e in cap.w.elements()]
+    if not any(a == "データ設定" for a, _n in names):
+        print("CARTO が測定の画面（ホーム）ではないようです。いま見える部品（読むだけ）:")
+        for a, n in names:
+            print(f"  [{a}] {n}")
+        return 4
     out = []
     timed("画面を1回読む", cap.status, out)
     timed("段「データ設定」を押す", lambda: cap.step("データ設定"), out)

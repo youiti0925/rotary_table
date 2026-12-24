@@ -7326,8 +7326,6 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.e_seiban = QtWidgets.QLineEdit()
         self.e_seiban.setPlaceholderText("例 50013078（在庫品は型式）")
         self.e_seiban.setMaximumWidth(240)
-        self._seiban_pre_done.connect(self._on_seiban_done)
-        self._seiban_pre_prog.connect(self._on_seiban_prog)
         self.e_seiban.returnPressed.connect(self.search_clicked)
         b_search = self.b_seiban_search = QtWidgets.QPushButton("探す")
         b_search.setObjectName("primary"); b_search.clicked.connect(self.search_clicked)
@@ -9051,9 +9049,6 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._update_candidates()
 
     # ----- ① 探す -----
-    _seiban_pre_done = QtCore.Signal(int, str, str)       # 世代, 番号, 失敗の理由（空なら成功）
-    _seiban_pre_prog = QtCore.Signal(int, str, int, int)
-
     def search(self):
         """［探す］の中身（その場で終わるまで待つ版。はじめてモードの案内役・試験が使う）。"""
         self._search_impl()
@@ -9076,17 +9071,17 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_seiban_search.setEnabled(False)
         pd, cd = self._abs_dir("param_product_dir"), self._abs_dir("param_custom_dir")
 
+        relay = search_wait.make_relay()                 # 窓が先に閉じても裏から安全に知らせられる受け口（窓へ直接 emit しない）
+        relay.prog.connect(self._on_seiban_prog)
+        relay.done.connect(self._on_seiban_done)
+
         def work():
             err = ""
             try:
-                self.prefetch_seiban(seiban, pd, cd,
-                                     lambda w, d, t: self._seiban_pre_prog.emit(gen, w, d, t))
+                self.prefetch_seiban(seiban, pd, cd, lambda w, d, t: relay.prog.emit(gen, w, d, t))
             except Exception as e:                       # noqa: BLE001
                 err = str(e) or type(e).__name__
-            try:
-                self._seiban_pre_done.emit(gen, seiban, err)
-            except RuntimeError:
-                pass                                     # 窓が先に閉じた
+            relay.done.emit(gen, seiban, err)
         threading.Thread(target=work, daemon=True).start()
 
     def _on_seiban_prog(self, gen, where, done, total):

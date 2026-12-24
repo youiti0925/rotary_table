@@ -2226,8 +2226,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         w = self.planner.w
         pd, cd = w._abs_dir("param_product_dir"), w._abs_dir("param_custom_dir")
 
+        relay = search_wait.make_relay()                   # 窓が先に閉じても裏から安全に知らせられる受け口
+        relay.prog.connect(lambda g, wh, d, t: self._on_progress(f"seiban:{g}\t{wh}\t{d}\t{t}"))
+
         def work():
-            w.prefetch_seiban(sb, pd, cd, lambda wh, d, t: self.progress_sig.emit(f"seiban:{gen}\t{wh}\t{d}\t{t}"))
+            try:
+                w.prefetch_seiban(sb, pd, cd, lambda wh, d, t: relay.prog.emit(gen, wh, d, t))
+            finally:
+                relay.done.emit(gen, sb, "")               # 受け口を片づける
             return None
 
         def done(res):

@@ -23,7 +23,8 @@ def apply(win):
         return
     win._big_on = on
     if not on:
-        from . import main_big_b as _mb
+        from . import main_big_b as _mb, main_big_look as _ml
+        _ml.apply(win, False)
         _mb.apply(win, False)          # 案Bの左の列を先に元へ（欄を元の置き場へ返してから、ほかを戻す）
     _top(win, on)
     _who(win, on)
@@ -38,6 +39,8 @@ def apply(win):
     main_big_cond.apply(win, on)
     if on:
         main_big_b.apply(win, True)
+        from . import main_big_look
+        main_big_look.apply(win, True)
     _axis_row(win, on)
     _counts(win, on)
     _live(win, on)
@@ -177,8 +180,10 @@ def tick(win):
     place_note(win)
     tidy_tables(win)
     try:
-        from . import main_big_b
+        from . import main_big_b, main_big_look
         main_big_b.refresh(win)
+        if main_big_look.active(win):
+            main_big_look.style_tables(win)
     except Exception:
         pass
     _sp = getattr(win, "table_spec", None)
@@ -319,7 +324,7 @@ def _plots(win, on):
                 except Exception:
                     pass
             if plot is win.plot_worm:
-                leg.setStyleSheet('font-size:11pt;')      # ウォームのグラフは狭い（約165）。CCW まで入れる
+                leg.setStyleSheet('font-size:15px;')      # ウォームのグラフは狭い（約165）。CCW まで入れる
             plot.getPlotItem().setTitle(None)
         else:
             plot.__dict__.pop("setTitle", None)
@@ -942,7 +947,8 @@ def _split_spec(win):
             if it is not None:
                 it = it.clone()
                 if c == 0:
-                    tx = it.text().replace("精度規格 ", "").replace("（型式の規格 ", "（規格").replace("（型式の規格", "（規格").replace("― 型式の精度規格 ―", "― 型式の精度規格 ―").replace("一 型式の精度\n規格 一", "― 型式の精度規格 ―")
+                    import re as _re
+                    tx = _re.sub(r'（規格\s*([\d.]+)(["″])）', r' ≦\1\2', it.text()).replace("精度規格 ", "").replace("（型式の規格 ", "（規格").replace("（型式の規格", "（規格").replace("― 型式の精度規格 ―", "― 型式の精度規格 ―").replace("一 型式の精度\n規格 一", "― 型式の精度規格 ―")
                     it.setText(tx)
                 sp.setItem(i, c, it)
         v1 = t.item(r, 1)

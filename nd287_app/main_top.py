@@ -193,11 +193,20 @@ class StepStrip(QtWidgets.QWidget):
             done, cur = i < self._stage, i == self._stage
             color = good if done else (accent if cur else idle)
             circle = QtCore.QRectF(x, cy - d / 2, d, d)
-            p.setPen(QtGui.QPen(color, 1.5))
-            p.setBrush(color if (done or cur) else QtCore.Qt.NoBrush)
+            lk = getattr(self, "_look", False)
+            if lk and done:
+                from .themes import BIG_STYLE as _S
+                p.setPen(QtGui.QPen(QtGui.QColor(_S["step_done_bg"]), 1.5))
+                p.setBrush(QtGui.QColor(_S["step_done_bg"]))
+            else:
+                p.setPen(QtGui.QPen(color, 1.5))
+                p.setBrush(color if (done or cur) else QtCore.Qt.NoBrush)
             p.drawEllipse(circle)
             p.setFont(bold)
-            p.setPen(QtGui.QColor("#ffffff") if done else (on_accent if cur else idle))
+            if lk and done:
+                p.setPen(QtGui.QColor(_S["step_done_text"]))
+            else:
+                p.setPen(QtGui.QColor("#ffffff") if done else (on_accent if cur else idle))
             p.drawText(circle, QtCore.Qt.AlignCenter, "✓" if done else str(i + 1))
             x += d
             if self._shown(i):

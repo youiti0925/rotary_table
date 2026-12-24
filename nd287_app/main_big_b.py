@@ -28,12 +28,19 @@ def _t(qss):
     return qss
 
 COL_W = 316
-TAG_H = 58
+TAG_H = 56
 COLORS = {"wheel": S["tag_wheel"], "worm": S["tag_worm"], "rep": S["tag_rep"]}
 ORANGE = S["changed"]
 
 CARD_QSS = ("QFrame#bCard { background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; }"
-            "QFrame#bCard QLabel { background:transparent; }")
+            "QFrame#bCard QLabel { background:transparent; }"
+            f"QWidget#bBand {{ background:{S['band_bg']}; border:none; border-bottom:1px solid {S['card_border']}; "
+            f"border-top-left-radius:{S['radius_card']}; border-top-right-radius:{S['radius_card']}; }}"
+            f"QWidget#bBand QLabel {{ color:{S['band_text']}; font-weight:bold; font-size:16px; }}"
+            f"QWidget#bBody {{ background:transparent; border:none; }}"
+            f"QWidget#bBand QDateEdit {{ background:transparent; border:none; color:{S['band_sub']}; }}"
+            f"QWidget#bBand QPushButton {{ background:transparent; color:{S['band_text']}; border:1.5px solid {S['band_text']}; "
+            f"border-radius:14px; font-weight:bold; padding:2px 12px; }}")
 
 
 def active(win):
@@ -68,7 +75,7 @@ class _Cell(QtWidgets.QWidget):
         row.setSpacing(4)
         row.addWidget(self.val, 0, QtCore.Qt.AlignVCenter)
         self.chg = QtWidgets.QLabel("変更")
-        self.chg.setStyleSheet(_t("color:#92400e; background:#fef3c7; border:1px solid #f59e0b; border-radius:3px; font-size:12px; padding:0px 3px;"))
+        self.chg.setStyleSheet(_t("color:#92400e; background:#fff1dc; border:1px solid #f6c98a; border-radius:8px; font-size:13px; font-weight:bold; padding:0px 6px;"))
         self.chg.setVisible(False)
         row.addWidget(self.chg, 0, QtCore.Qt.AlignVCenter)
         row.addStretch(1)
@@ -80,7 +87,7 @@ class _Cell(QtWidgets.QWidget):
         self.cap.setText(cap)
         color = ORANGE if changed else "#0f172a"
         avail = max(40, self.width() - 12 - (self.chg.sizeHint().width() + 4 if changed else 0))
-        px = 21
+        px = 22
         while px > 14:
             f = QtGui.QFont(self.val.font()); f.setPixelSize(px); f.setBold(True)
             fm = QtGui.QFontMetrics(f)
@@ -93,7 +100,7 @@ class _Cell(QtWidgets.QWidget):
         self.val.setText(f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{num}</span>"
                          f"<span style='font-size:{sp}px;color:#475569'>{unit}{tail}</span>")
         self.chg.setVisible(changed)
-        self.cap.setStyleSheet(_t(f"color:{'#92400e' if changed else '#64748b'}; font-size:13px; background:transparent;"))
+        self.cap.setStyleSheet(_t(f"color:{'#92400e' if changed else '#475569'}; font-size:15px; background:transparent;"))
 
 
 class _Tag(QtWidgets.QFrame):
@@ -103,20 +110,20 @@ class _Tag(QtWidgets.QFrame):
         self.key = key
         self.setObjectName("bTag")
         c = COLORS[key]
-        self.setStyleSheet(_t(f"QFrame#bTag {{ background:#ffffff; border:1px solid #cbd5e1; border-left:6px solid {c}; border-radius:{S['radius_tag']}; }}"
-                              "QFrame#bTag QLabel { border:none; }"))
+        self.setStyleSheet(f"QFrame#bTag {{ background:transparent; border:none; border-bottom:1px solid {S['line']}; }}"
+                           "QFrame#bTag QLabel { border:none; background:transparent; }")
         self.setFixedHeight(TAG_H)
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
-        nm = QtWidgets.QLabel(name)
-        nm.setAlignment(QtCore.Qt.AlignCenter)
-        nm.setFixedWidth(78)
-        nm.setStyleSheet(_t("background:#f1f5f9; font-weight:bold; color:#0f172a; border:none; border-right:1px solid #e2e8f0;"))
+        nm = QtWidgets.QLabel(f"<span style='color:{c}; font-size:15px;'>●</span>&nbsp;{name}")
+        nm.setTextFormat(QtCore.Qt.RichText)
+        nm.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        nm.setFixedWidth(104)
+        nm.setStyleSheet(_t("font-weight:bold; color:#0f172a; padding-left:2px;"))
         h.addWidget(nm)
         self.c1 = _Cell(win)
         self.c2 = _Cell(win)
-        self.c2.setStyleSheet(_t("QWidget#bCell { border-left:1px solid #e2e8f0; }"))
         h.addWidget(self.c1, 1)
         h.addWidget(self.c2, 1)
 
@@ -231,8 +238,12 @@ class _Outside(QtCore.QObject):
         return False
 
 
-_PANEL_QSS = ("QFrame#bPanel { background:#ffffff; border:2px solid #1e3a8a; border-radius:8px; }"
-              "QFrame#bPanel QLabel#bPanelTitle { color:#1e3a8a; font-weight:bold; font-size:16px; border:none; }")
+_PANEL_QSS = (f"QFrame#bPanel {{ background:#ffffff; border:2px solid {S['card_border']}; border-radius:{S['radius_card']}; }}"
+              f"QFrame#bPanel QWidget#bBand {{ background:{S['band_bg']}; border:none; border-top-left-radius:8px; border-top-right-radius:8px; }}"
+              f"QFrame#bPanel QWidget#bBand QLabel {{ color:{S['band_text']}; font-weight:bold; font-size:16px; background:transparent; }}"
+              f"QFrame#bPanel QWidget#bBand QPushButton {{ background:transparent; color:{S['band_text']}; border:1.5px solid {S['band_text']}; "
+              f"border-radius:14px; font-weight:bold; padding:2px 12px; }}"
+              f"QFrame#bPanel QWidget#bBody {{ background:transparent; border:none; }}")
 
 
 def open_panel(win):
@@ -267,19 +278,29 @@ def _build_panel(win):
     p = QtWidgets.QFrame(win.centralWidget())
     p.setObjectName("bPanel")
     p.setStyleSheet(_t(_PANEL_QSS))
-    v = QtWidgets.QVBoxLayout(p)
-    v.setContentsMargins(10, 8, 10, 8)
+    vo = QtWidgets.QVBoxLayout(p)
+    vo.setContentsMargins(0, 0, 0, 0)
+    vo.setSpacing(0)
+    pband = QtWidgets.QWidget()
+    pband.setObjectName("bBand")
+    pband.setFixedHeight(36)
+    pbody = QtWidgets.QWidget()
+    pbody.setObjectName("bBody")
+    v = QtWidgets.QVBoxLayout(pbody)
+    v.setContentsMargins(12, 8, 12, 8)
     v.setSpacing(6)
-    head = QtWidgets.QHBoxLayout()
+    vo.addWidget(pband)
+    vo.addWidget(pbody, 1)
+    head = QtWidgets.QHBoxLayout(pband)
+    head.setContentsMargins(13, 0, 9, 0)
     t = QtWidgets.QLabel("測定条件")
     t.setObjectName("bPanelTitle")
     head.addWidget(t)
     head.addStretch(1)
     close = QtWidgets.QPushButton("閉じる ✕")
-    close.setStyleSheet(_t("QPushButton{background:#1e3a8a;color:white;font-weight:bold;border-radius:4px;padding:3px 10px;}"))
+    close.setFixedHeight(26)
     close.clicked.connect(lambda: close_panel(win))
     head.addWidget(close)
-    v.addLayout(head)
     cols = QtWidgets.QHBoxLayout()
     cols.setContentsMargins(0, 0, 0, 0)
     cols.setSpacing(28)
@@ -363,13 +384,23 @@ def _on(win):
     card = QtWidgets.QFrame()
     card.setObjectName("bCard")
     card.setStyleSheet(_t(CARD_QSS))
-    cv = QtWidgets.QVBoxLayout(card)
-    cv.setContentsMargins(10, 6, 10, 8)
+    cvo = QtWidgets.QVBoxLayout(card)
+    cvo.setContentsMargins(0, 0, 0, 0)
+    cvo.setSpacing(0)
+    band1 = QtWidgets.QWidget()
+    band1.setObjectName("bBand")
+    band1.setFixedHeight(34)
+    body1 = QtWidgets.QWidget()
+    body1.setObjectName("bBody")
+    cv = QtWidgets.QVBoxLayout(body1)
+    cv.setContentsMargins(10, 8, 10, 8)
     cv.setSpacing(5)
-    head = QtWidgets.QHBoxLayout()
+    cvo.addWidget(band1)
+    cvo.addWidget(body1, 1)
+    head = QtWidgets.QHBoxLayout(band1)
+    head.setContentsMargins(11, 0, 11, 0)
     head.setSpacing(6)
     ti = QtWidgets.QLabel("製品・測る人")
-    ti.setStyleSheet(_t("color:#1e3a8a; font-weight:bold; font-size:16px;"))
     head.addWidget(ti)
     head.addStretch(1)
     for w in (win.e_model, win.e_machine, win.b_suffix_form, win.lbl_save_name, win.e_date, win.e_operator, win.e_temp, getattr(win, "_who_deg", None)):
@@ -390,7 +421,6 @@ def _on(win):
         w.setMinimumWidth(0); w.setMaximumWidth(16777215)
     win.e_date.setFixedWidth(138)
     head.addWidget(win.e_date)
-    cv.addLayout(head)
     labs = {}
 
     grid = QtWidgets.QGridLayout()
@@ -446,23 +476,32 @@ def _on(win):
     cc = QtWidgets.QFrame()
     cc.setObjectName("bCard")
     cc.setStyleSheet(_t(CARD_QSS))
-    kv = QtWidgets.QVBoxLayout(cc)
-    kv.setContentsMargins(10, 6, 10, 8)
+    kvo = QtWidgets.QVBoxLayout(cc)
+    kvo.setContentsMargins(0, 0, 0, 0)
+    kvo.setSpacing(0)
+    band2 = QtWidgets.QWidget()
+    band2.setObjectName("bBand")
+    band2.setFixedHeight(34)
+    body2 = QtWidgets.QWidget()
+    body2.setObjectName("bBody")
+    kv = QtWidgets.QVBoxLayout(body2)
+    kv.setContentsMargins(10, 8, 10, 8)
     kv.setSpacing(5)
-    h2 = QtWidgets.QHBoxLayout()
+    kvo.addWidget(band2)
+    kvo.addWidget(body2, 1)
+    h2 = QtWidgets.QHBoxLayout(band2)
+    h2.setContentsMargins(11, 0, 9, 0)
     t2 = QtWidgets.QLabel("測定条件")
-    t2.setStyleSheet(_t("color:#1e3a8a; font-weight:bold; font-size:16px;"))
     h2.addWidget(t2)
     h2.addStretch(1)
     win._b_open = QtWidgets.QPushButton("大きく開く")
-    win._b_open.setStyleSheet(_t("QPushButton{background:#1e3a8a;color:white;font-weight:bold;border-radius:5px;padding:3px 10px;}"))
+    win._b_open.setFixedHeight(26)
     win._b_open.clicked.connect(lambda: open_panel(win))
     h2.addWidget(win._b_open)
-    kv.addLayout(h2)
     # 種類の切り替えと、モード
     ig = win.info_group.layout()
     ig.removeWidget(win.kind_btn_box)
-    win.kind_btn_box.setParent(cc)
+    win.kind_btn_box.setParent(body2)
     kv.addWidget(win.kind_btn_box)
     win.kind_btn_box.setVisible(bool(getattr(win, "_kind_btns", {})))
     # モードの欄: 元の「モード」の行から出して、ここへ
@@ -478,7 +517,7 @@ def _on(win):
                 lb0.setVisible(False)
                 win._b_mode_lab = lb0
             break
-    win.mode_combo.setParent(cc)
+    win.mode_combo.setParent(body2)
     win.mode_combo.setMinimumHeight(34); win.mode_combo.setMaximumHeight(34)
     win.mode_combo.setMinimumWidth(0); win.mode_combo.setMaximumWidth(16777215)
     win.mode_combo.setVisible(True)
@@ -490,7 +529,7 @@ def _on(win):
         win._b_tags[key] = tg
         kv.addWidget(tg)
     win._b_other = QtWidgets.QLabel("")
-    win._b_other.setStyleSheet(_t("color:#334155; border-top:1px dashed #cbd5e1; padding-top:3px;"))
+    win._b_other.setStyleSheet(f"color:{S['text_unit']}; background:{S['input_bg']}; border:none; border-radius:6px; padding:4px 8px;")
     kv.addWidget(win._b_other)
     kv.addStretch(1)
     win._b_cc = cc

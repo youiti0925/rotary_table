@@ -205,6 +205,15 @@ while not win.seq.done() and _n < 5000:
 pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7e_回転分割と再現_測り終わり")
+if os.environ.get("DUMP_TREE"):
+    def _dump(w, d=0):
+        if d > 6: return
+        for c in w.children():
+            if isinstance(c, QtWidgets.QWidget) and c.isVisibleTo(win):
+                g = c.geometry()
+                print("  "*d + f"{type(c).__name__} #{c.objectName()} {g.x()},{g.y()} {g.width()}x{g.height()}")
+                _dump(c, d+1)
+    _dump(win)
 win.right_scroll.verticalScrollBar().setValue(win.right_scroll.verticalScrollBar().maximum()); pump(5)
 shot(win, "7e2_回転分割と再現_右の列を下まで")
 win.right_scroll.verticalScrollBar().setValue(0); pump(3)

@@ -145,7 +145,7 @@ from . import sent_cleanup_ui, sent_programs
 from . import swap_go
 from . import wizard_steps as W
 from . import flow_guide
-from . import main_top, main_big, main_big_b
+from . import main_top, main_big, main_big_b, main_big_look
 from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
@@ -19231,7 +19231,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plot_worm.setVisible(show_division)
         self.legend_worm.setVisible(show_division)
         if hasattr(self, "plots_grid"):
-            self.plots_grid.setColumnStretch(1, 3 if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
+            self.plots_grid.setColumnStretch(1, (8 if main_big_look.active(self) else 3) if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
             self.worm_leg.setVisible(show_division)
             self._place_live(show_division)
         if hasattr(self, "side_col"):
@@ -20343,7 +20343,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 if finished and spec:
                     ok = ng == 0
                     card.setText(f"規格外 {ng} か所" if main_big.is_big() else f"規格から外れた所 {ng} か所")
-                    card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:%dpx; border-radius:8px; %s"
+                    if main_big_look.active(self):
+                        main_big_look.style_verdict(self, card, ok, ng)
+                    else:
+                      card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:%dpx; border-radius:8px; %s"
                                        % (self.font().pointSize() + (2 if main_big.is_big() else 4) if self.font().pointSize() > 0 else 12,
                                           4 if main_big.is_big() else 10,
                                           "background:#e8f5ec; color:#15803d; border:1px solid #bbe3c8;" if ok

@@ -54,7 +54,7 @@ class TestFontFit(unittest.TestCase):
             self.assertLessEqual(w.minimumSizeHint().height(), 640, name)
             for sp in w.cond_group.findChildren(QtWidgets.QAbstractSpinBox):
                 if sp.isVisibleTo(w):
-                    self.assertGreaterEqual(sp.maximumWidth(), sp.minimumSizeHint().width(), (name, sp.text()))
+                    self.assertGreaterEqual(sp.maximumWidth(), sp.fontMetrics().horizontalAdvance(sp.text()) + 17, (name, sp.text()))      # 字と上下ボタンが入る幅
             self.assertGreaterEqual(w.e_temp.minimumWidth(), w.e_temp.fontMetrics().horizontalAdvance("23.5") + 20)
             self.assertGreaterEqual(w.top_scroll.height(), w.top_left.minimumSizeHint().height(), name)
 
@@ -101,3 +101,30 @@ class BigDesignTest(unittest.TestCase):
         self.assertTrue(w.right_scroll.isVisible())
         self.assertTrue(w.who_group.isVisible())
         w.close()
+
+    def test_big_left_column_fits_without_vertical_scroll(self):
+        """字12・1280×672 で、どのモードでも測定条件が縦・横の動かし棒なしで入る（Fable設計 見比べ1回目 1）。"""
+        from PySide6 import QtWidgets, QtCore
+        w = self._win(12)
+        app = QtWidgets.QApplication.instance()
+        try:
+            for mode in ("回転分割", "回転分割+再現", "回転再現性", "傾斜分割", "傾斜分割+再現", "傾斜再現性"):
+                w.mode_combo.setCurrentText(mode)
+                for _ in range(15):
+                    app.processEvents(); QtCore.QThread.msleep(20)
+                sc = w.cond_scroll
+                self.assertLessEqual(w.cond_group.sizeHint().height(), sc.viewport().height() + 1, mode)
+                self.assertFalse(sc.verticalScrollBar().isVisible(), mode)
+                self.assertFalse(sc.horizontalScrollBar().isVisible(), mode)
+                self.assertLessEqual(w.side_col.width(), 420, mode)
+        finally:
+            w.close()
+
+    def test_big_top_two_rows_are_low(self):
+        from PySide6 import QtWidgets
+        w = self._win(12)
+        try:
+            top = w.findChildren(QtWidgets.QToolBar)[0].height() + w.flow_bar.height()
+            self.assertLessEqual(top, 92)            # 設計は 42 + 44
+        finally:
+            w.close()

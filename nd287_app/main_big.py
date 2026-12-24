@@ -5,7 +5,7 @@
 字10pt以下の見た目は変えない。ここは「動かす・短くする・消す」だけで、ボタン・欄・表の値は1つも無くさず、
 新しい窓・確認・止まる所は足さない。長い文は消さず、マウスを乗せると出る所（ToolTip）へ移す。
 apply(win) は何度呼んでもよい（字を変えるたびに呼ぶ）。10pt以下に戻すと元の配置・文に戻す。"""
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 BIG_PT = 11
 
@@ -31,6 +31,13 @@ def apply(win):
     _plots(win, on)
     _right(win, on)
     _ops(win, on)
+    from . import main_big_cond
+    main_big_cond.apply(win, on)
+    _axis_row(win, on)
+    _counts(win, on)
+    _live(win, on)
+    _status(win, on)
+    _flow(win, on)
     _refresh(win)
     for fn in ("refresh_save_name", "_refresh_flow"):
         try:
@@ -50,6 +57,13 @@ def _top(win, on):
     for cap in win.findChildren(QtWidgets.QLabel, "topCap"):
         cap.setVisible(not on)                       # 「測る」「結果を残す」…の見出しと「はじめての人・慣れていない人は ▼」
     win.b_easy.setText("▶ はじめてモード" if on else "▶ はじめてモード（絵で1つずつ案内）")
+    fb = getattr(win, "flow_bar", None)
+    if fb is not None:
+        fb.setMaximumHeight(44 if on else 16777215)      # 案内の段は44（設計）
+    try:
+        win._fit_top()
+    except Exception:
+        pass
 
 
 # ---- 左の列: 「測る人」を「製品」の枠の中へ ----
@@ -115,6 +129,16 @@ def sync_right(win):
             pl.getPlotItem().getAxis("left").setStyle(showValues=not empty)      # 測る前は縦の目盛りの数字を出さない
         except Exception:
             pass
+    if empty:
+        try:                                                  # 測る前のウォームの横は、測定条件の範囲（0〜範囲）
+            r = float(win.e_range.value())
+            if r > 0 and getattr(win, "_big_worm_x", None) != r:
+                win._big_worm_x = r
+                win.plot_worm.setXRange(0, r, padding=0.02)
+        except Exception:
+            pass
+    else:
+        win._big_worm_x = None
 
 
 class _Overlay(QtCore.QObject):
@@ -134,6 +158,10 @@ def tick(win):
     """700ms ごと・結果が入ったとき・字を変えたときに呼ぶ。右の列と点検の札の置き場所を決め直す。"""
     sync_right(win)
     place_note(win)
+    tidy_tables(win)
+    for lb in win.statusBar().findChildren(QtWidgets.QLabel):
+        if lb.text() == "接続先" and getattr(win, "_big_on", False):
+            lb.setVisible(False)
 
 
 def _panel(win):
@@ -251,7 +279,7 @@ def _plots(win, on):
                 QtWidgets.QLabel.setText(_leg, (f"<b>{t}</b> " if t and html else (f"<b>{t}</b>" if t else "")) + (html or ""))
             leg.setText = set_text
             if plot is win.plot_worm:
-                leg.setStyleSheet('font-size:10pt;')      # ウォームのグラフは狭い。CCW まで入れる
+                leg.setStyleSheet('font-size:10pt;')      # ウォームのグラフは狭い（約160）。CCW まで入れる
             plot.getPlotItem().setTitle(None)
         else:
             plot.__dict__.pop("setTitle", None)
@@ -312,6 +340,7 @@ def _axis(win, on):
         win.lbl_axis_state.setVisible(False)
         lab.setWordWrap(False)
         lab.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+        lab.setMinimumWidth(60)      # 窓の最低の幅を押し広げない（狭い時だけ右が切れる。全文は吹き出し）
     else:
         lab.__dict__.pop("setText", None)
         win.chk_axis_both.setText("やむを得ず、両軸有効のまま測る")
@@ -319,6 +348,7 @@ def _axis(win, on):
         win.lbl_axis_state.setVisible(True)
         lab.setWordWrap(True)
         lab.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Minimum)
+        lab.setMinimumWidth(0)
     try:
         win._sync_axis_caution()
     except Exception:
@@ -350,3 +380,256 @@ def _ops(win, on):
         win._update_bar_buttons()
     except Exception:
         pass
+
+
+# ---- 結果の表の文: 設計の「短くした物」（値は変えない。名前・見出しだけ） ----
+import re as _re
+_CELL = (
+    (_re.compile(r"^規格（(.+)）$"), lambda m: f"{m.group(1)}規格"),
+    (_re.compile(r"^主点精度 (ホイール|ウォーム)(CW|CCW)$"), lambda m: f"{m.group(1)} {m.group(2)}"),
+    (_re.compile(r"^任意誤差 (正|逆)（(.+)）$"), lambda m: f"{m.group(1)}（{m.group(2)}）"),
+    (_re.compile(r'^精度規格 (.+?)（型式の規格 ([\d.]+)"）$'), lambda m: f"{m.group(1)} ≦{m.group(2)}\u2033"),
+    (_re.compile(r"^【(.+?)】　(.+?)　／　(.+?)　／　.+$"), lambda m: f"{m.group(1)}・{m.group(2)}・{m.group(3)}"),
+    (_re.compile(r'^≦(.+?)"（参考）$'), lambda m: f"≦{m.group(1)}\u2033参考"),
+)
+
+
+def short_cell(text):
+    for rx, fn in _CELL:
+        m = rx.match(text)
+        if m:
+            return fn(m)
+    return text
+
+
+def tidy_tables(win):
+    if not getattr(win, "_big_on", False):
+        return
+    for t in (win.table_series, win.table_series2, win.table_misc):
+        try:
+            for r in range(t.rowCount()):
+                for c in range(t.columnCount()):
+                    it = t.item(r, c)
+                    if it is None:
+                        continue
+                    old = it.text()
+                    new = short_cell(old)
+                    if new != old:
+                        if not it.toolTip():
+                            it.setToolTip(old)
+                        it.setText(new)
+        except Exception:
+            pass
+        try:
+            for c in range(t.columnCount()):
+                hi = t.horizontalHeaderItem(c)
+                if hi is not None and hi.text() in ("単一誤差", "隣接誤差"):
+                    hi.setToolTip(hi.text())
+                    hi.setText(hi.text()[:2])
+        except Exception:
+            pass
+    for t in (win.table_series, win.table_series2):
+        try:
+            if t.columnCount() == 3 and t.rowCount():
+                hh = t.horizontalHeader()
+                for c, w in ((1, 78), (2, 72)):
+                    if hh.sectionResizeMode(c) != QtWidgets.QHeaderView.Fixed or t.columnWidth(c) != w:
+                        hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
+                        t.setColumnWidth(c, w)
+                hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)      # 左は残り（設計は 118）
+        except Exception:
+            pass
+    v = getattr(win, "lbl_verdict", None)
+    if v is not None:
+        v.setMaximumHeight(38)
+
+
+# ---- 2軸の赤い帯: 1行（［傾斜を測る］⚠ 測らない軸は操作盤で取り外す …… ☐ 両軸有効で測る） ----
+def _axis_row(win, on):
+    box = getattr(win, "axis_box", None)
+    if box is None:
+        return
+    v = box.layout()
+    h = v.itemAt(0).layout() if v is not None and v.count() else None
+    chk = win.chk_axis_both
+    if h is None:
+        return
+    if on:
+        if h.indexOf(chk) < 0:
+            v.removeWidget(chk)
+            h.addWidget(chk, 0, QtCore.Qt.AlignVCenter)
+        v.setContentsMargins(6, 3, 8, 3)
+    else:
+        if h.indexOf(chk) >= 0:
+            h.removeWidget(chk)
+            v.addWidget(chk, 0)
+        v.setContentsMargins(6, 4, 8, 4)
+
+
+# ---- データ数: 中止・手動取込・1点戻る と同じ1行の右へ（数字だけ。名前は色の凡例で分かる） ----
+def _counts(win, on):
+    c = win.counts
+    og = getattr(win, "ops_group", None)
+    if og is None:
+        return
+    lay = og.layout()
+    if on:
+        if "setText" in c.__dict__:
+            return
+        c._orig = c.text()
+        from .main_top import ElidedLabel
+
+        def set_text(t, _c=c):
+            _c._orig = str(t or "")
+            nums = _re.findall(r"\d+/\d+", _c._orig)
+            ElidedLabel.setText(_c, "  ".join(nums))
+            _c.setMinimumWidth(_c.fontMetrics().horizontalAdvance("  ".join(nums)) + 16)
+            _c.setToolTip(_c._orig)
+            try:
+                win._update_bar_buttons()
+            except Exception:
+                pass
+        c.setText = set_text
+        c.text = lambda _c=c: _c._orig
+        win._wheel_leg_lay.removeWidget(c)
+        for i in range(lay.count()):
+            lay.setStretch(i, 0)
+        lay.addStretch(1)
+        lay.addWidget(c, 0)
+        c.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+        c._style0 = c.styleSheet()
+        c.setStyleSheet("color:#1d4ed8; padding:2px 6px; font-weight:bold;")
+        c.setVisible(True)
+        set_text(c._orig)
+    else:
+        if "setText" not in c.__dict__:
+            return
+        lay.removeWidget(c)
+        # 付けた stretch を外す（最後の空きの項目）
+        for i in range(lay.count() - 1, -1, -1):
+            if lay.itemAt(i).spacerItem() is not None:
+                lay.takeAt(i)
+        for i in range(lay.count()):
+            lay.setStretch(i, 1)
+        orig = c._orig
+        c.__dict__.pop("setText", None)
+        c.__dict__.pop("text", None)
+        c.setStyleSheet(getattr(c, "_style0", c.styleSheet()))
+        c.setMinimumWidth(0)
+        win._wheel_leg_lay.addWidget(c, 1)
+        c.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        c.setVisible(True)
+        c.setText(orig)
+
+
+# ---- 受信の値: 表示器の札の中へ（「受信:」の字は無い） ----
+def _live(win, on):
+    lv = win.live
+    chip = win.chip_nd
+    if on:
+        if "setText" in lv.__dict__:
+            return
+        from .main_top import ElidedLabel
+
+        def set_text(t, _lv=lv):
+            ElidedLabel.setText(_lv, t)
+            val = str(t or "").replace("受信: ", "")
+            if val.startswith("受信しました"):
+                val = ""
+            base = (chip._state[0] if getattr(chip, "_state", None) else chip.text().split("  ")[0]).split("  ")[0]
+            chip.setText(f"{base}  {val}" if val else base)
+        lv.setText = set_text
+        lv.setVisible(False)
+    else:
+        if "setText" not in lv.__dict__:
+            return
+        lv.__dict__.pop("setText", None)
+        lv.setVisible(True)
+        chip._state = None
+
+
+# ---- 下の帯: 「接続先」の字を消す（全部はマウスを乗せると出る） ----
+# ---- 案内の帯の文: どれも1行（入りきらない時は、文の切れ目で切る。全部は吹き出し） ----
+class _FlowElide(QtCore.QObject):
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Resize:
+            QtCore.QTimer.singleShot(0, lambda: _flow_fit(self.win))
+        return False
+
+
+def _flow_fit(win):
+    lb = win.lbl_flow
+    full = getattr(lb, "_big_full", None)
+    if full is None or lb.width() < 40:
+        return
+    fm = lb.fontMetrics()                              # 太字で出るので太字の幅で測る
+    f = lb.font(); f.setBold(True)
+    fm = QtGui.QFontMetrics(f)
+    room = lb.width() - 6
+    parts = [p for p in full.split("。") if p]
+    text = ""
+    for p in parts:
+        cand = text + p + "。"
+        if fm.horizontalAdvance(cand) > room:
+            break
+        text = cand
+    if not text:
+        text = fm.elidedText(full, QtCore.Qt.ElideRight, room)
+    elif text != full and not full.endswith(text):
+        pass
+    QtWidgets.QLabel.setText(lb, text.rstrip("。") if text != full else full)
+
+
+def _flow(win, on):
+    lb = win.lbl_flow
+    if on:
+        if "setText" in lb.__dict__:
+            return
+
+        def set_text(t, _lb=lb):
+            _lb._big_full = str(t or "")
+            QtWidgets.QLabel.setText(_lb, _lb._big_full)
+            _flow_fit(win)
+        lb.setText = set_text
+        lb.setWordWrap(False)
+        lb.setMinimumWidth(60)
+        lb.setMaximumHeight(36)
+        win._flow_elide = _FlowElide(win)
+        lb.installEventFilter(win._flow_elide)
+        lb._big_full = lb.text()
+    else:
+        if "setText" not in lb.__dict__:
+            return
+        lb.__dict__.pop("setText", None)
+        lb.removeEventFilter(win._flow_elide)
+        lb.setWordWrap(True)
+        lb.setMinimumWidth(200)
+        lb.setMaximumHeight(16777215)
+        QtWidgets.QLabel.setText(lb, getattr(lb, "_big_full", lb.text()))
+
+
+def _status(win, on):
+    sb = win.statusBar()
+    for lb in sb.findChildren(QtWidgets.QLabel):
+        if lb.text() == "接続先":
+            lb.setVisible(not on)
+    if on:
+        if "showMessage" in sb.__dict__:
+            return
+        orig = type(sb).showMessage
+
+        def show(text, timeout=0, _sb=sb, _orig=orig):
+            t = str(text or "")
+            m = _re.match(r"^(ロードしました: )(.*[/\\])([^/\\]+)$", t)
+            if m:
+                _sb.setToolTip(t)
+                t = m.group(1) + m.group(3)             # 名前だけ（全部の道はマウスを乗せると出る）
+            t = t.replace("接続に失敗しました: ", "接続に失敗: ").replace("ボーレートが合っていない可能性があります。「通信診断」で確認してください", "「通信診断」で確かめてください")
+            _orig(_sb, t, timeout)
+        sb.showMessage = show
+    else:
+        sb.__dict__.pop("showMessage", None)

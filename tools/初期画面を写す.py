@@ -172,6 +172,9 @@ say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_
 win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7d_傾斜_測り終わり")
+from PySide6 import QtWidgets as _QW
+say("  central min %s; " % win.centralWidget().minimumSizeHint() + "; ".join(f"{c.objectName() or type(c).__name__}={c.minimumSizeHint().width()}" for c in win.centralWidget().findChildren(_QW.QWidget) if c.parent() is win.centralWidget() or c.parent() is win.centralWidget().findChild(_QW.QSplitter)))
+say(f"傾斜 測り終わり: 窓 {win.width()}x{win.height()} 最低 {win.minimumSizeHint().width()}x{win.minimumSizeHint().height()} 左の列 {win.side_col.width()} 右の列 {win.right_scroll.width()} 右の最低 {win.right_scroll.minimumSizeHint().width()} 縦の動かし棒(測定条件)={win.cond_scroll.verticalScrollBar().isVisible()}")
 # 回転分割+再現（グラフ3枚: 上の段=ホイール7:ウォーム3、下の段=再現。2026-12-22）
 win.close()
 win = plain_main()
@@ -189,6 +192,14 @@ shot(win, "7e_回転分割と再現_測り終わり")
 for name in ("side_col", "cond_scroll", "plots_widget", "right_scroll", "plot_wheel", "plot_worm", "rep_box"):
     wd = getattr(win, name); say(f"  {name}: {wd.width()}x{wd.height()}")
 say(f"  測定条件の縦スクロール: 必要 {win.cond_group.sizeHint().height()} / 見える {win.cond_scroll.viewport().height()}")
+# 傾斜分割+再現・傾斜再現性（字が大きい時の左の列が縦に入りきる事を、写真と数字で確かめる）
+for _mode in ("傾斜分割+再現", "傾斜再現性"):
+    win.close()
+    win = plain_main()
+    win.e_model.setText("RT-283,F"); win.e_machine.setText("117073"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+    win.mode_combo.setCurrentText(_mode); pump(10)
+    shot(win, "7h_" + _mode.replace("+", "と") + "_始める前")
+    say(f"  {_mode}: 左の列 {win.side_col.width()} 測定条件 必要{win.cond_group.sizeHint().height()}/見える{win.cond_scroll.viewport().height()} 縦の動かし棒={win.cond_scroll.verticalScrollBar().isVisible()}")
 win.close()
 win = plain_main()
 win.mode_combo.setCurrentText("回転再現性"); pump(10)

@@ -17748,20 +17748,32 @@ class MainWindow(QtWidgets.QMainWindow):
         while lay.count():
             it = lay.takeAt(0)
             old = it.widget()
+            if old is self.lbl_kind_source:
+                old.setParent(self.info_group)           # 作り直しで消さない（字が大きいときは、このボタンの行へ移してある）
+                continue
             if old is not None:
                 old.hide()                               # 消すのは後でも、すぐ見えなくする（古いボタンが重なって見えないように）
                 old.deleteLater()
         self._kind_btns = {}
+        _ig = self.info_group.layout()
+        if not main_big.is_big() and _ig.indexOf(self.lbl_kind_source) < 0:
+            _ig.addWidget(self.lbl_kind_source, 8, 0, 1, 4)        # 字が小さい時の場所（字が大きい時はボタンの行にある）
         self.kind_btn_box.setVisible(bool(kinds))
         if not kinds:
             if getattr(self, "cmb_variant", None) is not None:
                 self.cmb_variant.setVisible(False)
             return
         loop = getattr(self, "machine_closed_loop", None)
-        head = QtWidgets.QLabel("測定の種類" + (f"（機械: {loop}クロ）" if loop in ("フル", "セミ") else ""))
+        _big = main_big.is_big()
+        head = QtWidgets.QLabel(("種類" if _big else "測定の種類") + (f"（機械: {loop}クロ）" if loop in ("フル", "セミ") and not _big else ""))
         head.setToolTip("機械につながっていれば、パラメータ 1815 を読んで、フルクロ／セミクロを先に選んでおきます。違えば押し直してください。"
                         "● はこの型式・種類の測り方が登録されているものです。")
-        lay.addWidget(head, 0, 0, 1, max(1, len(kinds) - 1), QtCore.Qt.AlignVCenter)
+        if _big:
+            head.setMinimumWidth(36)
+            head.setToolTip(head.toolTip() + (f"\n（機械: {loop}クロ）" if loop in ("フル", "セミ") else ""))
+            lay.addWidget(head, 0, 0, QtCore.Qt.AlignVCenter)
+        else:
+            lay.addWidget(head, 0, 0, 1, max(1, len(kinds) - 1), QtCore.Qt.AlignVCenter)
         # 種類は1行の切り替え（モーター｜駆動装置｜フルクロ。選んだものが紺）。「今の値のまま」は種類を選ばない時の小さな札を見出しの右へ
         # （種類を選ばず、画面の今の値・会社の一覧などで測る）
         seg_css = ("QPushButton{padding:2px 4px; border:1px solid #94a3b8; background:#ffffff; %s}"
@@ -17779,7 +17791,10 @@ class MainWindow(QtWidgets.QMainWindow):
         none_b.setToolTip("測定の種類: " + (KR.HINT.get("") or "種類を選ばず、今までの登録で測ります。"))
         none_b.clicked.connect(lambda _c=False: self._on_kind_button(""))
         self._kind_btns[""] = none_b
-        lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
+        if _big:
+            lay.addWidget(none_b, 1, 0, 1, 2, QtCore.Qt.AlignLeft)      # 2行目: ［今の値のまま］［この条件を登録］ 規格: …（設計）
+        else:
+            lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
         last = len(kinds) - 1
         for n, k in enumerate(kinds):
             text = ("●" if k in registered else "") + KR.label(k)
@@ -17796,14 +17811,19 @@ class MainWindow(QtWidgets.QMainWindow):
             b.setToolTip("測定の種類: " + tip)
             b.clicked.connect(lambda _c=False, k=k: self._on_kind_button(k))
             self._kind_btns[k] = b
-            lay.addWidget(b, 1, n)
+            lay.addWidget(b, 0, n + 1) if _big else lay.addWidget(b, 1, n)
         self.b_kind_register = QtWidgets.QPushButton("この条件を登録" if main_big.is_big() else "この型式・種類で登録")
         self.b_kind_register.setStyleSheet("padding:2px 4px;")
         self.b_kind_register.setToolTip("いま画面に入っている測定条件を、この型式・選んだ種類の測り方として"
                                         "測定条件_種類別.xlsx に登録します（規格の欄・ほかの種類は触りません）")
         self.b_kind_register.clicked.connect(lambda _c=False: self.register_kind_here())
         self.b_kind_register.setVisible(bool(self.chosen_kind()))
-        lay.addWidget(self.b_kind_register, 2, 0, 1, max(2, len(kinds)))
+        if _big:
+            lay.addWidget(self.b_kind_register, 1, 2, 1, 2, QtCore.Qt.AlignLeft)
+            lay.addWidget(self.lbl_kind_source, 1, 4, 1, 2, QtCore.Qt.AlignVCenter)
+            self.lbl_kind_source.setMinimumWidth(0)
+        else:
+            lay.addWidget(self.b_kind_register, 2, 0, 1, max(2, len(kinds)))
         # 同じ型式・同じ種類の特殊な条件（条件の名前）。名前つきの登録があるときだけ、測定条件の「モード」の横に選ぶ欄を出す
         cmb = getattr(self, "cmb_variant", None)
         if cmb is not None:
@@ -17816,8 +17836,14 @@ class MainWindow(QtWidgets.QMainWindow):
             cmb.setCurrentIndex(max(0, cmb.findData(self.measure_scale)))
             cmb.blockSignals(False)
             cmb.setVisible(bool(names) and names != [""])
-        for c in range(len(kinds)):
-            lay.setColumnStretch(c, 1)
+        if _big:
+            for _b in list(self._kind_btns.values()) + [self.b_kind_register]:
+                _b.setFixedHeight(25)                 # 設計の欄の高さ（27）に近い低さ
+        for c in range(len(kinds) + (2 if _big else 0)):
+            lay.setColumnStretch(c, 0 if _big else 1)
+        if _big:
+            lay.setColumnStretch(len(kinds) + 1, 1)
+            lay.setHorizontalSpacing(4)
 
     def _show_register_button(self, on):
         b = getattr(self, "b_kind_register", None)
@@ -18267,6 +18293,7 @@ class MainWindow(QtWidgets.QMainWindow):
             w.setFont(wf)
         main_big.apply(self)         # 字が大きいときの配置（11pt以上。10pt以下は今まで通り）
         self._apply_metrics()       # 字を変えたあとも、欄の幅・上の段の高さを今の字で測り直す（起動時の1回だけにしない）
+        from . import main_big_cond; main_big_cond.late(self)
         # フォント変更後に右カラムの幅と各表の高さを実寸へ合わせ直す
         # （幅だけだと、行が新フォントで高くなったとき固定高が足りず最終行が切れる）
         QtCore.QTimer.singleShot(0, self._shrink_result_tables)
@@ -18789,6 +18816,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         shown = any(t.rowCount() for t in (self.table_series, self.table_series2, self.table_misc))
         text = self.tilt_type_text() if shown else ""
+        self.lbl_type_banner.setToolTip(text)
+        if main_big.is_big():
+            text = main_big.short_cell(text)         # 「傾斜・セミクロ・仮モーター」（設計。全文は吹き出し）
         self.lbl_type_banner.setText(text)
         self.lbl_type_banner.setVisible(bool(text))
 
@@ -20139,8 +20169,9 @@ class MainWindow(QtWidgets.QMainWindow):
         em = self.fontMetrics().horizontalAdvance("あ")
         self.guide.setVisible(avail - need > em * 10)      # ロード名などは、出す場所が十分あるときだけ
         self.top_cap_h = self.top_left.findChild(QtWidgets.QLabel, "topCap").sizeHint().height()
+        _cap_h = 0 if main_big.is_big() else self.top_cap_h          # 字が大きいときは、かたまりの名前を出さない（そのぶんの高さも取らない）
         self.top_scroll.setFixedHeight(max(max(b.sizeHint().height() for b in (self.b_start, self.b_tools))
-                                           + self.top_cap_h + 1,
+                                           + _cap_h + 1,
                                            self.top_left.minimumSizeHint().height()))      # 字を大きくしたとき、ボタンの下が切れない
         if hasattr(self, "flow_steps"):
             em = self.lbl_flow.fontMetrics().horizontalAdvance("あ")
@@ -20298,9 +20329,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 card.setVisible(bool(finished and spec))
                 if finished and spec:
                     ok = ng == 0
-                    card.setText(f"規格から外れた所 {ng} か所")
-                    card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:10px; border-radius:8px; %s"
-                                       % (self.font().pointSize() + 4 if self.font().pointSize() > 0 else 12,
+                    card.setText(f"規格外 {ng} か所" if main_big.is_big() else f"規格から外れた所 {ng} か所")
+                    card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:%dpx; border-radius:8px; %s"
+                                       % (self.font().pointSize() + (2 if main_big.is_big() else 4) if self.font().pointSize() > 0 else 12,
+                                          4 if main_big.is_big() else 10,
                                           "background:#e8f5ec; color:#15803d; border:1px solid #bbe3c8;" if ok
                                           else "background:#fdecec; color:#b91c1c; border:1px solid #f3bcbc;"))
             btn = getattr(self, "b_remeasure_here", None)
@@ -21309,6 +21341,8 @@ class MainWindow(QtWidgets.QMainWindow):
             for i in range(lst.count()):
                 it = lst.item(i)
                 label = SERIES_LABELS[it.data(QtCore.Qt.UserRole)]
+                if main_big.is_big():
+                    label = label.replace(" ", "")      # 「①ホイールCW」（設計）
                 if it.checkState() == QtCore.Qt.Checked:
                     it.setText(f"{self.ORDER_MARKS[n]}{label}")
                     n += 1
@@ -21329,8 +21363,8 @@ class MainWindow(QtWidgets.QMainWindow):
         rows = [lst.sizeHintForRow(i) for i in range(lst.count())]
         row_h = max(max(rows), fm.height() + 6, 16)
         frame = 2 * lst.frameWidth()
-        text_w = max(fm.horizontalAdvance("④" + SERIES_LABELS[k]) for k in SERIES_KEYS)      # 番号つきの名前の幅
-        cell_w = text_w + 36                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
+        text_w = max(fm.horizontalAdvance("④" + (SERIES_LABELS[k].replace(" ", "") if main_big.is_big() else SERIES_LABELS[k])) for k in SERIES_KEYS)      # 番号つきの名前の幅
+        cell_w = text_w + (34 if main_big.is_big() else 36)                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
         for i in range(lst.count()):        # 1つぶんの幅を一覧に言い渡す（任せると、枠つきの四角にした時に字の場所が足りず、名前が「…」で切れた。2026-12-23）
             lst.item(i).setSizeHint(QtCore.QSize(cell_w, row_h))
         lst.setGridSize(QtCore.QSize(cell_w, row_h))
@@ -21729,7 +21763,7 @@ class MainWindow(QtWidgets.QMainWindow):
         全部並べると 1280 の画面で帯が横にあふれ、送りの棒が出てグラフの高さを取っていた（2026-12-22）。"""
         if not hasattr(self, "bar_scroll"):
             return
-        ops = any(b.isEnabled() for b in (self.b_cancel, self.b_take, self.b_undo))
+        ops = any(b.isEnabled() for b in (self.b_cancel, self.b_take, self.b_undo)) or (main_big.is_big() and bool(getattr(self.counts, "_orig", "")))      # 字が大きいときは、データ数の行（押せない時も）
         measuring = self.b_cancel.isEnabled()
         self.ops_group.setVisible(ops)
         self.b_pitch.setVisible(not measuring)
@@ -22594,7 +22628,7 @@ class MainWindow(QtWidgets.QMainWindow):
             want = max(220, min(need, 480)) + sbw + 2
             # 画面幅の一定割合で頭打ちにする。大きいフォント・狭い画面で右カラムが
             # 画面外へはみ出して「結果が見えない」状態になるのを防ぐ。
-            cap = 290 if self.is_tilt() else 256      # 傾斜は「任意誤差 正（全範囲）」が入る幅まで（256 だと数字が切れる）
+            cap = 290 if main_big.is_big() else (290 if self.is_tilt() else 256)      # 傾斜は「任意誤差 正（全範囲）」が入る幅まで（256 だと数字が切れる）
             sc.setFixedWidth(min(want, cap, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
         # 幅を決めたあと、左の「系列」の列だけ残りの幅まで伸ばす（表の右に白い空き欄を作らない。数値の列は中身ぶんのまま）
         for t in (self.table_series, self.table_series2):

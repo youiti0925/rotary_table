@@ -36,9 +36,9 @@ QToolBar#topBar QPushButton, QToolBar#topBar QToolButton {{ background: transpar
 QToolBar#topBar QPushButton:hover, QToolBar#topBar QToolButton:hover {{ background: rgba(255,255,255,41); color: {S['bar_text']}; border: none; }}
 QToolBar#topBar QPushButton:disabled {{ color: rgba(255,255,255,92); background: transparent; border: none; }}
 QToolBar#topBar QFrame#topSep {{ background: rgba(255,255,255,56); margin: 6px 2px; }}
-QToolBar#topBar QPushButton[now="true"] {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 15px; padding: 3px 14px; font-weight: bold; }}
+QToolBar#topBar QPushButton[now="true"] {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 13px; padding: 3px 14px; font-weight: bold; }}
 QToolBar#topBar QPushButton[now="true"]:disabled {{ background: transparent; color: rgba(255,255,255,92); }}
-QToolBar#topBar QPushButton#topMain {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 15px; padding: 3px 14px; font-weight: bold; }}
+QToolBar#topBar QPushButton#topMain {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 13px; padding: 3px 14px; font-weight: bold; }}
 QToolBar#topBar QPushButton#topMain:disabled {{ background: transparent; color: rgba(255,255,255,92); }}
 QToolBar#topBar QPushButton#topEasy {{ background: transparent; border: 1.5px solid {S['easy_border']}; color: {S['easy_text']}; font-weight: bold; }}
 QToolBar#topBar QPushButton#topEasy:hover {{ background: rgba(255,255,255,41); }}
@@ -116,6 +116,10 @@ def apply(win, on):
             cw.setObjectName("")
         _structure(win, False)
         _strip(win, False)
+    try:
+        win.refresh_kind_choices()          # 種類のボタンを今の見た目で作り直す
+    except Exception:
+        pass
     _repolish(win)
 
 
@@ -135,7 +139,7 @@ def _repolish(win):
 
 
 def _clear_props(win, on):
-    ws = [win.plots_widget, win.plots_widget.parentWidget(), getattr(win, "bar_scroll", None), getattr(win, "right_scroll", None),
+    ws = [getattr(win, "_b_col", None), getattr(win, "side_col", None) and win.side_col.parentWidget(), win.plots_widget, win.plots_widget.parentWidget(), getattr(win, "bar_scroll", None), getattr(win, "right_scroll", None),
           getattr(win, "right_col", None), getattr(win, "side_col", None)]
     bs = getattr(win, "bar_scroll", None)
     if bs is not None:
@@ -291,8 +295,8 @@ def _verdict_card(win, on):
         card = QtWidgets.QFrame()
         card.setObjectName("lkCard")
         cl = QtWidgets.QVBoxLayout(card)
-        cl.setContentsMargins(10, 8, 10, 8)
-        cl.setSpacing(4)
+        cl.setContentsMargins(10, 5, 10, 6)
+        cl.setSpacing(2)
         idx = rl.indexOf(v)
         win._lk_card_orig = [(w, rl.indexOf(w)) for w in (v, rb, title) if w is not None]
         rl.insertWidget(idx, card)
@@ -343,8 +347,9 @@ def style_verdict(win, card, ok, ng):
     """判定の札: 丸いしるし（緑の✓／赤の!）＋ 大きい字。下の「測り直し」ボタンは別（lkRemeasure）。"""
     col = S["ok"] if ok else S["ng"]
     txt = S["ok_text"] if ok else S["ng_text"]
-    card.setStyleSheet(f"QLabel#lkVerdict {{ font-weight:bold; font-size:19px; color:{txt}; padding-left:52px; padding-top:6px; padding-bottom:6px; }}")
+    card.setStyleSheet(f"QLabel#lkVerdict {{ font-weight:bold; font-size:19px; color:{txt}; padding-left:52px; padding-top:2px; padding-bottom:2px; }}")
     card.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+    card.setMinimumHeight(40)
     ic = card.findChild(QtWidgets.QLabel, "lkIcon")
     if ic is None:
         ic = QtWidgets.QLabel(card)
@@ -367,8 +372,73 @@ def _num_item(it, c):
     it.setTextAlignment(int((QtCore.Qt.AlignLeft if c == 0 else QtCore.Qt.AlignRight) | QtCore.Qt.AlignVCenter))
 
 
+def _tidy_rows(win):
+    """右の結果を1画面に収める: ①値が全部「—」の規格の行は隠す ②再現性の見出し行と「全ブロック最大」を「精度と傾き」の表の下へ
+    ③出典の行は右の列のいちばん下へ。"""
+    if getattr(win, "_lk_busy", False):
+        return
+    win._lk_busy = True
+    try:
+        changed = set()
+        ts = win.table_series
+        if ts.columnCount() == 3:
+            for r in range(ts.rowCount()):
+                a, b, c = (ts.item(r, i) for i in range(3))
+                if a is not None and a.text().endswith("規格") and b is not None and c is not None \
+                        and b.text().strip() in ("—", "-", "―") and c.text().strip() in ("—", "-", "―") and not ts.isRowHidden(r):
+                    ts.setRowHidden(r, True)
+                    changed.add(ts)
+        tm = win.table_misc
+        if tm.columnCount() == 3 and ts.columnCount() == 3:
+            for r in range(tm.rowCount() - 1):
+                a, b = tm.item(r, 0), tm.item(r, 1)
+                if a is not None and a.text() == "再現性" and b is not None and b.text() == "CW" and not tm.isRowHidden(r):
+                    for k in (r, r + 1):
+                        n = ts.rowCount()
+                        ts.insertRow(n)
+                        for c in range(3):
+                            it = tm.item(k, c)
+                            if it is not None:
+                                ts.setItem(n, c, it.clone())
+                        tm.setRowHidden(k, True)
+                    changed.update((ts, tm))
+                    break
+        sp = getattr(win, "table_spec", None)
+        lab = getattr(win, "_lk_src", None)
+        if lab is None:
+            lab = QtWidgets.QLabel("")
+            lab.setObjectName("lkSrc")
+            lab.setStyleSheet("color:%s; background:transparent; padding:2px 6px;" % S["on_ground"])
+            win.right_col.layout().addWidget(lab)
+            win._lk_src = lab
+        src = ""
+        if sp is not None:
+            for r in range(sp.rowCount()):
+                a = sp.item(r, 0)
+                if a is not None and a.text().startswith("出典"):
+                    src = a.text()
+                    if not sp.isRowHidden(r):
+                        sp.setRowHidden(r, True)
+                        changed.add(sp)
+        lab.setText(src)
+        lab.setVisible(bool(src))
+        if ts in changed:
+            ts.setWordWrap(False)
+            if ts.columnCount() == 3:
+                hh = ts.horizontalHeader()
+                hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+                for c_, w_ in ((1, 62), (2, 50)):
+                    hh.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
+                    ts.setColumnWidth(c_, w_)
+        for t in changed:
+            win._fit_table_height(t)
+    finally:
+        win._lk_busy = False
+
+
 def style_tables(win):
     sync_card(win)
+    _tidy_rows(win)
     """右の結果の表: 見出しは題の帯（左に題・右に列名）・名前は左・数字は右そろえで太く・規格の行は普通の太さ。"""
     for key, t in (("series", win.table_series), ("series2", getattr(win, "table_series2", None))):
         if t is None or t.columnCount() != 3:

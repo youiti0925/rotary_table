@@ -841,8 +841,11 @@ def layout_panel(win):
     lay = win._b_pk_lay
     while lay.count():
         it = lay.takeAt(0)
-        if it.widget() is not None:
-            it.widget().deleteLater()
+        w_ = it.widget()
+        if w_ is not None:
+            w_.hide()
+            w_.setParent(None)
+            w_.deleteLater()
     kb = getattr(win, "_kind_btns", {}) or {}
     from . import main_big_look as _lk0
     win._b_pk_box.setObjectName("lkSeg" if _lk0.active(win) else "bcT")

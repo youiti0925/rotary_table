@@ -184,6 +184,9 @@ shot(win, "7c_傾斜の条件_始める前")
 say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_group.sizeHint().height()} 見える {win.cond_scroll.viewport().width()}x{win.cond_scroll.viewport().height()} 横バー={win.cond_scroll.horizontalScrollBar().isVisible()}")
 win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
+if os.environ.get("DUMP_AX"):
+    pi = win.plot_wheel.getPlotItem()
+    print("AX", {k: pi.axes[k]["item"].isVisible() for k in pi.axes}, pi.vb.border, win.plot_wheel.width(), pi.vb.geometry())
 if os.environ.get("DUMP_WORM"):
     print("WORM", win.worm_leg.geometry(), win.plot_worm.geometry(), win.legend_worm.geometry(), win.worm_leg.objectName(), win.worm_leg.maximumWidth(), win.plots_grid.columnMinimumWidth(1), win.plots_grid.cellRect(0,1), win.plots_grid.cellRect(1,1))
 shot(win, "7d_傾斜_測り終わり")

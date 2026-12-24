@@ -22405,6 +22405,8 @@ class MainWindow(QtWidgets.QMainWindow):
         header_h = 0 if table.horizontalHeader().isHidden() else max(table.horizontalHeader().sizeHint().height(), floor)
         height = header_h + 2 * table.frameWidth() + 4
         for r in range(table.rowCount()):
+            if table.isRowHidden(r):
+                continue                  # 隠した行（字11pt以上の主画面の整理）は高さに入れない
             rh = max(table.rowHeight(r), floor)
             if rh < 2 * fm.height():         # 1行に収まる行だけ詰める（折り返した行は触らない）。右下の表が下で切れた（150%で縦の送りが70残った）
                 rh = floor + (0 if main_big_b.active(self) else 2)

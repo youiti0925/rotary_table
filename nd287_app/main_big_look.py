@@ -226,7 +226,7 @@ def style_tables(win):
                     i0.setText(nt)
             tx = i0.text()
             spec_row = tx.endswith("規格") and "型式" not in tx
-            title_row = ("型式の精度規格" in tx) or tx.startswith("― ") or tx.startswith("一 ")
+            title_row = ("型式の精度" in tx.replace("\n", "")) or tx.startswith("― ") or tx.startswith("一 ")
             for c in range(ncol):
                 it = t.item(r, c)
                 if it is None:
@@ -236,7 +236,7 @@ def style_tables(win):
                     if c == 0 and ncol >= 2 and t.columnSpan(r, 0) < ncol:
                         t.setSpan(r, 0, 1, ncol)
                     if c == 0:
-                        it.setText("― 型式の精度規格 ―" if "型式の精度規格" in it.text() else it.text())
+                        it.setText("― 型式の精度規格 ―" if (t is getattr(win, "table_spec", None) and r == 0) or "型式の精度" in it.text().replace("\n", "") else it.text())
                     it.setBackground(QtGui.QColor(S["band_bg"]))
                     it.setForeground(QtGui.QColor(S["band_text"]))
                     f.setBold(True)

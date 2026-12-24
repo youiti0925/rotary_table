@@ -205,6 +205,9 @@ while not win.seq.done() and _n < 5000:
 pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7e_回転分割と再現_測り終わり")
+if os.environ.get("DUMP_SPEC"):
+    sp = win.table_spec
+    print("SPEC", sp.rowCount(), sp.columnCount(), [(sp.item(r,0).text() if sp.item(r,0) else None, sp.columnSpan(r,0)) for r in range(sp.rowCount())], [sp.columnWidth(c) for c in range(3)], sp.width())
 if os.environ.get("DUMP_TREE"):
     def _dump(w, d=0):
         if d > 6: return

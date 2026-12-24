@@ -985,6 +985,98 @@ class TestPanelNoDeadEnd20261212(PanelBase):
         p = self.panel()
         TestPanel.to_unit(self, p)
         self.assertTrue(any(t.startswith("23号機") and "（前回）" in t for t in self.rows(p)), self.rows(p))
+        self.assertTrue(any(t.startswith("23号機") and t.count("（前回）") == 1 for t in self.rows(p)), self.rows(p))   # 2つ並んでいた(2026-12-24)
+
+    def test_unit_page_shows_the_axis_before_connecting(self):
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        self.pick(p, "23")
+        p._render()
+        txt = "\n".join(self.labels(p))
+        self.assertIn("この線を Z軸（40A）につなぐ", txt)                   # 23号機のマスタ: 40A は Z だけ
+        self.assertIn("機械を読んで、この軸と合うか確かめます", txt)
+
+    def test_pre_axes_logic(self):
+        c = controllers.Controller("23", caps={"X": "20A", "Y": "20A", "Z": "40A", "A": "80A", "B": "80A", "C": "160A"}, voltage="AC200V")
+        need = lambda k, cap: {"kind": k, "cap": cap, "voltage": "200V"}
+        r = M.pre_axes([need("回転", "160A"), need("傾斜", "40A")], c)
+        self.assertEqual([(x["kind"], x["axis"]) for x in r], [("回転", "C"), ("傾斜", "Z")])      # 2軸とも
+        r = M.pre_axes([need("回転", "20A")], c)                                                   # X・Y どちらかは読まないと決まらない: 推測しない
+        self.assertEqual(r[0]["axis"], "")
+        self.assertIn("X・Y", r[0]["reason"])
+        self.assertEqual(M.pre_axes([need("回転", "")], c)[0]["axis"], "")                         # 容量が分からない
+        self.assertIn("マスタに軸の容量が入っていません", M.pre_axes([need("回転", "20A")], controllers.Controller("9"))[0]["reason"].replace("（", "").replace("）", ""))
+        probe = {"axes": {1: {"amr": "25"}, 2: {"amr": "25"}, 3: {"amr": "45"}}}
+        self.assertEqual(M.pre_unsafe([{"kind": "回転", "axis": "Y", "need": "20A"}], probe, c), [])        # 容量が合う（番号は見ない）
+        self.assertEqual(len(M.pre_unsafe([{"kind": "回転", "axis": "Z", "need": "20A"}], probe, c)), 1)    # 製品の容量と違う
+        self.assertEqual(len(M.pre_unsafe([{"kind": "回転", "axis": "C", "need": "160A"}], probe, c)), 1)   # 機械にその軸が無い
+        self.assertEqual(M.pre_mismatch([{"kind": "回転", "axis": "Y"}], [{"kind": "回転", "axis": "Z"}]), [("回転", "Y", "Z")])
+        self.assertEqual(M.pre_mismatch([{"kind": "回転", "axis": "Z"}], [{"kind": "回転", "axis": "Z"}]), [])
+        self.assertEqual(M.pre_mismatch([{"kind": "回転", "axis": ""}], [{"kind": "回転", "axis": "Z"}]), [])
+
+    def test_connected_machine_matches_the_axis_decided_before(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_connect(self, p)
+        pre = {r["kind"]: r["axis"] for r in p.pre_rows()}
+        self.assertEqual(pre, {"回転": "Z"})
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertEqual(p._pre_diffs(), [])                          # 合っていれば何も聞かない
+        self.assertNotIn("機械の読みが合いません", "\n".join(self.labels(p)))
+        self.assertIsNotNone(p.job)
+
+    def test_same_capacity_axes_are_offered_before_connecting_and_the_choice_is_kept(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        p.products[0]["cap"] = "20A"                                  # 23号機の20Aは X と Y
+        self.pick(p, "23")
+        p._render()
+        txt = "\n".join(self.labels(p))
+        self.assertIn("X軸かY軸（どちらも20A）。線をつなぐ方を押してください", txt)
+        self.assertIn("回転: Y軸につなぐ", txt)
+        p._pre_press("回転", "Y")                                      # 1回押して、Y につなぐ
+        self.assertIn("この線を Y軸（20A）につなぐ", "\n".join(self.labels(p)))
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertEqual({r["kind"]: r["axis"] for r in p.rows}, {"回転": "Y"})   # 容量が合っていれば選んだ軸を守る（機械の若い順は X）
+        self.assertEqual(p._pre_diffs(), [])
+        self.assertNotIn("容量が、機械の読みと合いません", "\n".join(self.labels(p)))
+        self.assertTrue(p.b_main.isEnabled() or p.job is not None)
+
+    def test_motor_number_difference_alone_does_not_stop_the_chosen_axis(self):
+        # 試験の機械は Z 軸だけ仮のモーター（290）。Z の容量（40A）が合っていれば、モーター番号が違っても止めない
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_connect(self, p)
+        p._read()
+        p._main()
+        self.assertEqual(p._pre_diffs(), [])
+        self.assertIsNotNone(p.job)
+
+    def test_capacity_mismatch_stops_and_does_not_write(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        p.products[0]["cap"] = "20A"
+        self.pick(p, "23")
+        p._pre_pick("回転", "Z")                                       # 20A の製品なのに 40A の Z につなぐと決めた（［変える］）
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        d = p._pre_diffs()
+        self.assertEqual([(k, a) for k, a, _h, _w in d], [("回転", "Z")])
+        self.assertIn("容量が、機械の読みと合いません", "\n".join(self.labels(p)))
+        self.assertFalse(p.b_main.isEnabled())
+        self.assertIsNone(p.job)
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+        p._pre_ack()                                                   # 線を機械の読みの軸につなぎ直した
+        self.assertEqual(p._pre_diffs(), [])
 
 
 class TestPanelPrograms(PanelBase):

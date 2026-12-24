@@ -279,3 +279,62 @@ def apply_font(app, point_size):
     font.setPointSize(pt)
     app.setFont(font)
     return pt
+
+
+# 字11pt以上の画面（左の列の案B）の色・線・角の丸み。見た目を替える時はここだけを直す（2026-12-24 設計の頼み）。
+# 値は main_big_b.py の各部品が、この表から作った文字列で使う。
+BIG_STYLE = {
+    "accent": "#0f2466",          # 題・帯の紺
+    "accent_text": "#ffffff",
+    "text": "#0f172a",
+    "text_sub": "#334155",
+    "text_dim": "#475569",        # 15px 以上・これより薄くしない（2026-12-24 設計）
+    "text_faint": "#475569",
+    "text_unit": "#475569",
+    "card_bg": "#ffffff",
+    "card_border": "#173a8a",     # エリアの枠の線
+    "line": "#d5def0",            # 札の行の間・案内の帯の下
+    "name_bg": "#e9f0ff",
+    "changed": "#c2570a",         # 登録と違う値の数字・名前
+    "changed_text": "#92400e",
+    "badge_bg": "#fff1dc",
+    "badge_border": "#f6c98a",
+    "tag_wheel": "#1f77b4",
+    "tag_worm": "#2ca02c",
+    "tag_rep": "#8b5cf6",
+    "radius_card": "10px",
+    "radius_tag": "6px",
+    "radius_small": "4px",
+    # ---- 色1「仕切りをはっきり」（2026-12-24 ゆうさん決定）----
+    "ground": "#2a4fa3",          # 地
+    "band_bg": "#1f3f96",         # 枠の題の帯
+    "band_text": "#ffffff",
+    "band_sub": "#d6e4ff",        # 帯の中の日付
+    "gband_bg": "#dbe6fb",        # グラフの題の帯
+    "gband_text": "#0f2466",
+    "bar_bg": "#0f2466",          # 上のボタンの帯・一番下の帯
+    "bar_text": "#e8eefc",
+    "bar_status_text": "#dbe4f5",
+    "now_bg": "#fbbf24",          # 今やる所
+    "now_text": "#1f2937",
+    "easy_border": "#6ee7a8",
+    "easy_text": "#a7f3c8",
+    "flow_bg": "#e9f0ff",
+    "flow_line": "#d5def0",
+    "step_done_bg": "#d9f2e3",
+    "step_done_text": "#15803d",
+    "blue": "#1d4ed8",
+    "input_bg": "#f3f6fc",
+    "input_line": "#c3cfe6",
+    "need_bg": "#fff7d6",
+    "need_line": "#f0b429",
+    "seg_bg": "#e3eaf7",
+    "row_line": "#e7edf8",
+    "on_ground": "#ffffff",       # 地の上にじかに載る字
+    "ng": "#dc2626",
+    "ng_text": "#b91c1c",
+    "ok": "#16a34a",
+    "ok_text": "#15803d",
+    "warn_bg": "#fef3c7",
+    "warn_text": "#92400e",
+}

@@ -145,7 +145,7 @@ from . import sent_cleanup_ui, sent_programs
 from . import swap_go
 from . import wizard_steps as W
 from . import flow_guide
-from . import main_top, main_big
+from . import main_top, main_big, main_big_b, main_big_look
 from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
@@ -17742,16 +17742,22 @@ class MainWindow(QtWidgets.QMainWindow):
         head = QtWidgets.QLabel(("種類" if _big else "測定の種類") + (f"（機械: {loop}クロ）" if loop in ("フル", "セミ") and not _big else ""))
         head.setToolTip("機械につながっていれば、パラメータ 1815 を読んで、フルクロ／セミクロを先に選んでおきます。違えば押し直してください。"
                         "● はこの型式・種類の測り方が登録されているものです。")
+        _bb = _big and main_big_b.active(self)           # 案B: 種類は札の上の1行・「今の値のまま」などは板の下
         if _big:
             head.setMinimumWidth(36)
             head.setToolTip(head.toolTip() + (f"\n（機械: {loop}クロ）" if loop in ("フル", "セミ") else ""))
-            lay.addWidget(head, 0, 0, QtCore.Qt.AlignVCenter)
+            if _bb:
+                head.deleteLater()
+            else:
+                lay.addWidget(head, 0, 0, QtCore.Qt.AlignVCenter)
         else:
             lay.addWidget(head, 0, 0, 1, max(1, len(kinds) - 1), QtCore.Qt.AlignVCenter)
         # 種類は1行の切り替え（モーター｜駆動装置｜フルクロ。選んだものが紺）。「今の値のまま」は種類を選ばない時の小さな札を見出しの右へ
         # （種類を選ばず、画面の今の値・会社の一覧などで測る）
         seg_css = ("QPushButton{padding:2px 4px; border:1px solid #94a3b8; background:#ffffff; %s}"
                    "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold; border:1px solid #14296b;}")
+        if main_big_look.active(self):
+            seg_css = main_big_look.seg_css()
         none_b = QtWidgets.QPushButton("今の値のまま")
         none_b.setCheckable(True)
         none_b.setFlat(False)
@@ -17765,7 +17771,9 @@ class MainWindow(QtWidgets.QMainWindow):
         none_b.setToolTip("測定の種類: " + (KR.HINT.get("") or "種類を選ばず、今までの登録で測ります。"))
         none_b.clicked.connect(lambda _c=False: self._on_kind_button(""))
         self._kind_btns[""] = none_b
-        if _big:
+        if _bb:
+            pass                                                         # 板の下へ（下で置く）
+        elif _big:
             lay.addWidget(none_b, 1, 0, 1, 2, QtCore.Qt.AlignLeft)      # 2行目: ［今の値のまま］［この条件を登録］ 規格: …（設計）
         else:
             lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
@@ -17785,14 +17793,17 @@ class MainWindow(QtWidgets.QMainWindow):
             b.setToolTip("測定の種類: " + tip)
             b.clicked.connect(lambda _c=False, k=k: self._on_kind_button(k))
             self._kind_btns[k] = b
-            lay.addWidget(b, 0, n + 1) if _big else lay.addWidget(b, 1, n)
+            (lay.setColumnStretch(n, 1), b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)) if _bb else None
+            lay.addWidget(b, 0, n) if _bb else (lay.addWidget(b, 0, n + 1) if _big else lay.addWidget(b, 1, n))
         self.b_kind_register = QtWidgets.QPushButton("この条件を登録" if main_big.is_big() else "この型式・種類で登録")
         self.b_kind_register.setStyleSheet("padding:2px 4px;")
         self.b_kind_register.setToolTip("いま画面に入っている測定条件を、この型式・選んだ種類の測り方として"
                                         "測定条件_種類別.xlsx に登録します（規格の欄・ほかの種類は触りません）")
         self.b_kind_register.clicked.connect(lambda _c=False: self.register_kind_here())
         self.b_kind_register.setVisible(bool(self.chosen_kind()))
-        if _big:
+        if _bb:
+            main_big_b.place_extras(self, none_b, self.b_kind_register, self.lbl_kind_source)
+        elif _big:
             lay.addWidget(self.b_kind_register, 1, 2, 1, 2, QtCore.Qt.AlignLeft)
             lay.addWidget(self.lbl_kind_source, 1, 4, 1, 2, QtCore.Qt.AlignVCenter)
             self.lbl_kind_source.setMinimumWidth(0)
@@ -17814,8 +17825,8 @@ class MainWindow(QtWidgets.QMainWindow):
             for _b in list(self._kind_btns.values()) + [self.b_kind_register]:
                 _b.setFixedHeight(25)                 # 設計の欄の高さ（27）に近い低さ
         for c in range(len(kinds) + (2 if _big else 0)):
-            lay.setColumnStretch(c, 0 if _big else 1)
-        if _big:
+            lay.setColumnStretch(c, 0 if (_big and not _bb) else 1)
+        if _big and not _bb:
             lay.setColumnStretch(len(kinds) + 1, 1)
             lay.setHorizontalSpacing(4)
 
@@ -17823,6 +17834,10 @@ class MainWindow(QtWidgets.QMainWindow):
         b = getattr(self, "b_kind_register", None)
         if b is not None:
             try:
+                if main_big_b.active(self):                  # 案B: 板の下に いつも出す（種類を選ぶまでは押せない）
+                    b.setVisible(True)
+                    b.setEnabled(bool(on) or bool(self.chosen_kind()))
+                    return
                 b.setVisible(bool(on) or bool(self.chosen_kind()))
             except RuntimeError:
                 pass
@@ -19193,7 +19208,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plot_worm.setVisible(show_division)
         self.legend_worm.setVisible(show_division)
         if hasattr(self, "plots_grid"):
-            self.plots_grid.setColumnStretch(1, 3 if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
+            self.plots_grid.setColumnStretch(1, (8 if main_big_look.active(self) else 3) if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
             self.worm_leg.setVisible(show_division)
             self._place_live(show_division)
         if hasattr(self, "side_col"):
@@ -20318,7 +20333,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 if finished and spec:
                     ok = ng == 0
                     card.setText(f"規格外 {ng} か所" if main_big.is_big() else f"規格から外れた所 {ng} か所")
-                    card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:%dpx; border-radius:8px; %s"
+                    if main_big_look.active(self):
+                        main_big_look.style_verdict(self, card, ok, ng)
+                    else:
+                      card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:%dpx; border-radius:8px; %s"
                                        % (self.font().pointSize() + (2 if main_big.is_big() else 4) if self.font().pointSize() > 0 else 12,
                                           4 if main_big.is_big() else 10,
                                           "background:#e8f5ec; color:#15803d; border:1px solid #bbe3c8;" if ok
@@ -22461,13 +22479,15 @@ class MainWindow(QtWidgets.QMainWindow):
         # られない（＝描画高＞計算高で末尾が切れる）ようにしておく
         table.verticalHeader().setMinimumSectionSize(1)
         fm = table.fontMetrics()
-        floor = fm.height() + 6  # 文字が収まる最低限＋わずかな余白（詰めすぎない）
+        floor = fm.height() + (2 if main_big_b.active(self) else 6)  # 文字が収まる最低限＋わずかな余白（詰めすぎない。案Bは行の高さ24まで詰める）
         header_h = 0 if table.horizontalHeader().isHidden() else max(table.horizontalHeader().sizeHint().height(), floor)
         height = header_h + 2 * table.frameWidth() + 4
         for r in range(table.rowCount()):
+            if table.isRowHidden(r):
+                continue                  # 隠した行（字11pt以上の主画面の整理）は高さに入れない
             rh = max(table.rowHeight(r), floor)
             if rh < 2 * fm.height():         # 1行に収まる行だけ詰める（折り返した行は触らない）。右下の表が下で切れた（150%で縦の送りが70残った）
-                rh = floor + 2
+                rh = floor + (0 if main_big_b.active(self) else 2)
             table.setRowHeight(r, rh)  # 明示設定＝描画もこの高さ。測定との食い違い防止
             height += rh
         table.setFixedHeight(height)

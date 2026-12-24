@@ -184,6 +184,11 @@ shot(win, "7c_傾斜の条件_始める前")
 say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_group.sizeHint().height()} 見える {win.cond_scroll.viewport().width()}x{win.cond_scroll.viewport().height()} 横バー={win.cond_scroll.horizontalScrollBar().isVisible()}")
 win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
+if os.environ.get("DUMP_AX"):
+    pi = win.plot_wheel.getPlotItem()
+    print("AX", {k: pi.axes[k]["item"].isVisible() for k in pi.axes}, pi.vb.border, win.plot_wheel.width(), pi.vb.geometry())
+if os.environ.get("DUMP_WORM"):
+    print("WORM", win.worm_leg.geometry(), win.plot_worm.geometry(), win.legend_worm.geometry(), win.worm_leg.objectName(), win.worm_leg.maximumWidth(), win.plots_grid.columnMinimumWidth(1), win.plots_grid.cellRect(0,1), win.plots_grid.cellRect(1,1))
 shot(win, "7d_傾斜_測り終わり")
 win.right_scroll.verticalScrollBar().setValue(win.right_scroll.verticalScrollBar().maximum()); pump(5)
 shot(win, "7d2_傾斜_測り終わり_右の列を下まで")
@@ -205,6 +210,32 @@ while not win.seq.done() and _n < 5000:
 pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7e_回転分割と再現_測り終わり")
+if os.environ.get("DUMP_RIGHT"):
+    L = win.right_col.layout()
+    print("RIGHT", L.spacing(), L.contentsMargins().left(), [(type(L.itemAt(i).widget()).__name__, L.itemAt(i).widget().objectName() if L.itemAt(i).widget() else None, (L.itemAt(i).widget().text()[:12] if hasattr(L.itemAt(i).widget(),'text') else '')) for i in range(L.count()) if L.itemAt(i).widget()])
+    pl = win.plots_widget.layout(); print("PLOTS", pl.spacing(), win.plots_grid.horizontalSpacing(), win.worm_leg.geometry(), win.plot_worm.geometry(), win.plots_widget.parentWidget().objectName(), type(win.plots_widget.parentWidget()).__name__)
+if os.environ.get("DUMP_SPEC"):
+    sp = win.table_spec
+    print("SPEC", sp.rowCount(), sp.columnCount(), [(sp.item(r,0).text() if sp.item(r,0) else None, sp.columnSpan(r,0)) for r in range(sp.rowCount())], [sp.columnWidth(c) for c in range(3)], sp.width())
+if os.environ.get("DUMP_FILL"):
+    def _df(w, d=0):
+        if d > 5: return
+        for c in w.children():
+            if isinstance(c, QtWidgets.QWidget) and c.isVisibleTo(win):
+                g = c.geometry()
+                if c.autoFillBackground() or isinstance(c, (QtWidgets.QScrollArea, QtWidgets.QFrame)) and not isinstance(c,(QtWidgets.QLabel,QtWidgets.QAbstractScrollArea)) or isinstance(c,QtWidgets.QScrollArea):
+                    print("FILL "+"  "*d + f"{type(c).__name__} #{c.objectName()} {g.x()},{g.y()} {g.width()}x{g.height()} af={c.autoFillBackground()}")
+                _df(c, d+1)
+    _df(win)
+if os.environ.get("DUMP_TREE"):
+    def _dump(w, d=0):
+        if d > 6: return
+        for c in w.children():
+            if isinstance(c, QtWidgets.QWidget) and c.isVisibleTo(win):
+                g = c.geometry()
+                print("  "*d + f"{type(c).__name__} #{c.objectName()} {g.x()},{g.y()} {g.width()}x{g.height()}")
+                _dump(c, d+1)
+    _dump(win)
 win.right_scroll.verticalScrollBar().setValue(win.right_scroll.verticalScrollBar().maximum()); pump(5)
 shot(win, "7e2_回転分割と再現_右の列を下まで")
 win.right_scroll.verticalScrollBar().setValue(0); pump(3)
@@ -219,6 +250,25 @@ for _mode in ("傾斜分割+再現", "傾斜再現性"):
     win.mode_combo.setCurrentText(_mode); pump(10)
     shot(win, "7h_" + _mode.replace("+", "と") + "_始める前")
     say(f"  {_mode}: 左の列 {win.side_col.width()} 測定条件 必要{win.cond_group.sizeHint().height()}/見える{win.cond_scroll.viewport().height()} 縦の動かし棒={win.cond_scroll.verticalScrollBar().isVisible()}")
+win.close()
+from nd287_app import main_big_b as _MB
+for _mode in ("回転分割", "傾斜分割+再現", "回転再現性", "傾斜再現性", "回転分割+再現", "傾斜分割"):
+    win = plain_main()
+    win.e_model.setText("RT-283,F"); win.e_machine.setText("117073"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+    win.mode_combo.setCurrentText(_mode); pump(10)
+    shot(win, "10a_" + _mode.replace("+", "と") + "_始める前")
+    _MB.open_panel(win); pump(10)
+    shot(win, "10b_" + _mode.replace("+", "と") + "_板を開いた所")
+    _pn = win._b_panel
+    say(f"  板 {_mode}: 位置 {_pn.geometry().x()},{_pn.geometry().y()} 大きさ {_pn.width()}x{_pn.height()} 窓の中央 {win.centralWidget().width()}x{win.centralWidget().height()} 左の列 {win.side_col.width()} 左に動かし棒=" + str(any(s_.isVisible() for s_ in win.side_col.findChildren(_QW.QScrollBar))))
+    win.close()
+win = plain_main()
+win.e_model.setText("RT-283,F"); win.e_machine.setText("117073"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+win.mode_combo.setCurrentText("傾斜分割+再現"); pump(10)
+win._reg_snap = dict(win.easy_cond_get()); win.e_range.setValue(4.0); win.e_start.setValue(0.5); pump(10)
+shot(win, "10c_傾斜分割と再現_登録と違う値")
+_MB.open_panel(win); pump(10)
+shot(win, "10d_傾斜分割と再現_板を開いた所_登録と違う値あり")
 win.close()
 win = plain_main()
 win.mode_combo.setCurrentText("回転再現性"); pump(10)

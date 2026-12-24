@@ -210,6 +210,11 @@ def _info(win):
         w = ig.itemAt(i).widget()
         if isinstance(w, QtWidgets.QLabel) and w.text() in ("型式", "機番", "末尾"):
             labs[w.text()] = w
+    if len(labs) < 3:
+        labs = getattr(win, "_bc_info_labs", labs)          # 2回目（案Bから戻す時）は欄名が枠の外にある
+    for r_ in getattr(win, "_bc_rows", ()):
+        ig.removeWidget(r_)
+        r_.setParent(None)
     win._bc_info_labs = labs
     for w in (win.e_model, win.e_machine, win.b_suffix_form, win.lbl_save_name, win.e_date, win.e_operator,
               win.e_temp, getattr(win, "_who_deg", None)) + tuple(labs.values()):

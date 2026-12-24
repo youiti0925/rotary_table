@@ -2019,13 +2019,12 @@ class CartoRunDialog(QtWidgets.QDialog):
             except ValueError as e:
                 self.said.emit("始めません: " + str(e))
                 return
-            if retry != "step" and not self._confirm(
-                    "機械につながない通しです。\n"
-                    "・機械のプログラム（%s）は、人が機械に打ち込んであること（「見る・印刷…」で出せます）\n"
-                    "・アプリが「CARTO の準備ができました。機械の起動ボタンを押してください」と出したら、人が起動すること。測定の起動は1回です\n"
-                    "・ホイール→ウォーム→再現のあいだは、機械がドゥエルで待つこと（その間にアプリが次の条件を CARTO に入れます）\n"
-                    "XR20・レーザーは 0° で合わせ終わっていますか？" % (self._offline_notes[0].strip("（）").replace("プログラムは ", "") if self._offline_notes else f"O{number}")):
-                return
+            # 確認の窓は出さない（2026-12-24 ゆうさん「ここ1週間ずっと俺の時間を奪っとる」）。アプリは機械を動かさず、起動は人が押すので、
+            # 「プログラムを打った・0°で合わせた」は始めるボタンを押したことで足りる。5台続けても毎回聞かない。窓の記録には残す
+            if retry != "step":
+                self.said.emit("始めます。前提: 機械のプログラム（%s）は打ち込み済み・XR20とレーザーは 0° で合わせ済み。"
+                               "アプリが「機械の起動ボタンを押してください」と出したら人が起動します（測定の起動は1回）。"
+                               "ホイール→ウォーム→再現のあいだは、機械がドゥエルで待ちます" % (self._offline_notes[0].strip("（）").replace("プログラムは ", "") if self._offline_notes else f"O{number}"))
         paused = False
         second = self._tilt()      # 傾斜は1本のプログラム。アプリが 0° でリファレンス → 起動 → ジョグで合わせる → CARTO の準備、の順に進める
         if second and not launch_on:

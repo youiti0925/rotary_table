@@ -657,8 +657,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         outer.setContentsMargins(0, 0, 0, 0)
         self.card = QtWidgets.QFrame()               # 右の文は、白い札にまとめて、上下まん中に置く（片側に寄せない・空白だらけにしない）
         self.card.setObjectName("rightcard")
-        outer.addWidget(self.card)
-        outer.addStretch(1)                                  # 枠は上から置く（真ん中に浮かせない。2026-12-24 Fable）
+        outer.addWidget(self.card, 1)                        # 枠は上から置き、下は左の絵の枠と同じ高さまで伸ばす（2026-12-24 Fable）
         card_v = QtWidgets.QVBoxLayout(self.card)
         card_v.setContentsMargins(0, 0, 0, 0)
         card_v.setSpacing(0)
@@ -690,7 +689,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.card_head_lay.addStretch(1)
         # 手順の番号（口で伝えられる。押すと、その手順を直す画面が開く。2026-12-15）。場所を取らないよう、右の列の右上に重ねて置く
         self.lbl_no = ClickLabel("", self.card_head)
-        self.lbl_no.setStyleSheet("color:#1F3F96; background:#E9F0FF; border-radius:6px; font-size:13px; padding:1px 8px;")
+        self.lbl_no.setStyleSheet("color:#FFFFFF; background:transparent; font-size:13px; padding:1px 4px;")
         self.lbl_no.setFixedHeight(23)
         self.lbl_who.setFixedHeight(23)
         self.card_head_lay.addWidget(self.lbl_no, 0, QtCore.Qt.AlignVCenter)
@@ -735,6 +734,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.v_map.setMinimumSize(200, 70)
         self.v_map.setMaximumHeight(300)
         right.addWidget(self.v_map, 3)
+        right.addStretch(1)
         self.right_scroll = QtWidgets.QScrollArea()   # 右の札が窓より高くなっても、中を潰さない（足りない分は縦に動かす）
         self.right_scroll.setWidgetResizable(True)
         self.right_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)

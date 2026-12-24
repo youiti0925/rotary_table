@@ -18,7 +18,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import test_swap_whole as W                                              # noqa: E402
 from test_easy_switch import setUpModule, tearDownModule                 # noqa: E402,F401
 from test_easy_semi import full_product                                  # noqa: E402
-from test_easy_machine_in import TestPanel                               # noqa: E402
+import test_easy_machine_in as EM                                       # noqa: E402
+TestPanel = EM.TestPanel
 
 FULL, SEMI = W.FULL, W.SEMI
 

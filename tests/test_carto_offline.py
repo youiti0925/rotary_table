@@ -105,6 +105,33 @@ class TestOffline(unittest.TestCase):
         d._send_data.assert_not_called()
         self.assertTrue(any("起動ボタンを押してください" in t for t in d.said_log))
 
+    def test_small_panel_and_file_show_each_waiting_phase(self):
+        """2026-12-24 オークマ: 小さい表示が「測っています」のままで、起動待ちが見えなかった。段階ごとに別の文・起動待ちは大きな字・時刻つきの記録。"""
+        clk = Clock()
+        cap = OfflineCarto(clk)
+        d = self.make(cap, clk)
+        d._mini_panel()
+        shown = []
+        orig = d._push_mini
+
+        def push():
+            orig()
+            shown.append((d._mini.now.text(), d._mini.hands.text()))
+        d._push_mini = push
+        with mock.patch.object(QtWidgets.QApplication, "beep") as beep:
+            err = self.go(d, clk)
+            with open(D.CartoRunDialog.PHASE_FILE, encoding="utf-8") as f:
+                log = f.read()
+        self.assertIsNone(err, d.said_log[-6:])
+        texts = [a for a, _ in shown]
+        self.assertTrue(any("条件を入れています" in t for t in texts), texts)
+        self.assertTrue(any("機械の起動ボタンを押してください" in t for t in texts), texts)
+        self.assertTrue(any(h == "機械の起動ボタンを押してください" for _, h in shown))     # 小さい画面の赤い帯
+        self.assertTrue(any("CARTO の準備中" in t for t in texts))
+        self.assertGreaterEqual(beep.call_count, 1)
+        self.assertIn("起動ボタンを押してください", log)
+        self.assertRegex(log, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ")
+
     def test_no_repeat_machineless_wheel_and_worm_only(self):
         """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""
         clk = Clock()
@@ -156,6 +183,56 @@ class TestOffline(unittest.TestCase):
         with self.assertRaises(R.CartoError) as cm:
             w.wait(start_limit=100.0)
         self.assertEqual(cm.exception.kind, "not_started")
+
+    def test_table_points_reads_last_target_with_a_value(self):
+        """2026-12-24 オークマ: 画面は 61 点まで取れていたのに、アプリは 0/74 のまま。CARTO の表から数える。"""
+        cells = ["実行番号 (1 回中)", "1", "1", "1", "1", "1", "1", "ターゲット番号 (74 個中)", "57", "58", "59", "60", "61", "62",
+                 "方向", "ターゲット (°)", "170.00000", "160.00000", "CTC (μrad)", "-627.8", "-642.8", "-669.4", "-707.5", "-762.2"]
+        self.assertEqual(F.table_points(cells), 61)
+        self.assertEqual(F.table_points(None), 0)
+        self.assertEqual(F.table_points(["何か", "別の表"]), 0)
+
+    def _watch_with_table(self, tables):
+        import types
+        clk = Clock()
+        said, it = [], iter(tables)
+        cur = [tables[0]]
+        cap = types.SimpleNamespace(status=lambda: {"state": "オーバーランを待っています"},
+                                    table=lambda: cur[0])
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        counts = []
+
+        def tick(n):
+            counts.append(n)
+            if clk.t > 130:
+                cur[0] = tables[-1]
+        return w, clk, said, counts, tick, cur
+
+    def test_no_false_alarm_when_the_table_has_points(self):
+        base = ("ターゲット番号", "1", "CTC", "")
+        got = ("ターゲット番号", "1", "2", "CTC", "-1.0", "-2.0")
+        w, clk, said, counts, tick, cur = self._watch_with_table([base, got])
+        cur[0] = got                       # 始まる前の表と違う＝点が入った、のあとで比べる
+        w._table = lambda: cur[0]
+        first = [True]
+        orig = w._table
+
+        def table():
+            if first[0]:
+                first[0] = False
+                return base
+            return got
+        w._table = table
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=200.0, on_tick=lambda n: counts.append(n))
+        self.assertEqual(said, [])         # 点が入っているのに「まだ点が取れていません」と言わない
+        self.assertIn(2, counts)
+
+    def test_alarm_when_the_table_never_changes(self):
+        w, clk, said, counts, tick, cur = self._watch_with_table([("a",), ("a",)])
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=200.0)
+        self.assertTrue(said and "まだ点が取れていません" in said[0])
 
 
 def types_status(text):

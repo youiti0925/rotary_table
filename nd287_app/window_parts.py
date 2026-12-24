@@ -442,6 +442,20 @@ class MiniPanel(QtWidgets.QWidget):
     def set_hands_off(self, on):
         self.hands.setVisible(bool(on))
 
+    HANDS_TEXT = "CARTOを動かしています。触らないでください"
+
+    def set_alert(self, text):
+        """人にしてほしい事を、赤い帯に大きな字で出す（機械の起動ボタン等）。None で元の文へ。
+        小さい画面は大きい窓を隠すので、起動待ちの合図はここに出す（2026-12-24 オークマ）。"""
+        self.hands.setWordWrap(True)
+        if text:
+            self.hands.setText(text)
+            self.hands.setStyleSheet(f"background:{RED};color:#ffffff;font-weight:bold;font-size:16pt;padding:6px 8px;border-radius:3px;")
+            self.hands.show()
+        else:
+            self.hands.setText(self.HANDS_TEXT)
+            self.hands.setStyleSheet(f"background:{RED};color:#ffffff;font-weight:bold;padding:3px 8px;border-radius:3px;")
+
     # --- 置き場所: 右下を初めの場所にし、人が動かしたら覚える。CARTOの画面に重なるなら空いた隅へ（会社PCで見て決める） ---
     def place(self):
         saved = self.settings.get("carto_mini_pos")

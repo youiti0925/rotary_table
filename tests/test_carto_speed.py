@@ -104,6 +104,46 @@ class TestPut(unittest.TestCase):
         with mock.patch.object(U, "type_at", side_effect=U.UiaError("x")), self.assertRaises(U.UiaError):
             c._put("公差", "0.5", 100)
 
+    def _unsaved(self, state, enabled=True):
+        import types
+        c = self.cap([])
+        c.status = lambda: {"state": state}
+        c._find = lambda auto_id=None, **k: types.SimpleNamespace(enabled=enabled) if auto_id == "DataCaptureView_SaveButton" else None
+        c.saved = []
+        c.save = c.saved.append
+        return c
+
+    def test_unsaved_finished_test_is_saved_before_going_on(self):
+        """2026-12-24 オークマ: 保存の名前が入らず完了した61点が未保存のまま残り、次の「シーケンスの種類」が操作できず止まった。"""
+        c = self._unsaved("テストを完了しました")
+        self.assertTrue(c.keep_stopped_data())
+        self.assertTrue(c.saved[0].startswith("未保存_"))
+        c = self._unsaved("テストを停止しました")
+        self.assertTrue(c.keep_stopped_data())
+        self.assertTrue(c.saved[0].startswith("途中停止_"))
+
+    def test_nothing_to_save_does_nothing(self):
+        c = self._unsaved("テストを完了しました", enabled=False)
+        self.assertFalse(c.keep_stopped_data())
+        c = self._unsaved("オーバーランを待っています")
+        self.assertFalse(c.keep_stopped_data())
+        self.assertEqual(c.saved, [])
+
+    def test_title_box_uses_the_same_checked_typing(self):
+        """保存の名前の欄も、入ったか確かめられなければ入れ直し、確かめられなければ止まる。"""
+        f = Field("")
+        c = self.cap([f])
+        n = []
+
+        def type_at(x, y, t, field=None):
+            n.append(t)
+            if len(n) < 3:
+                raise U.UiaError("読み戻し: 「」")
+            f.val = t
+        with mock.patch.object(U, "type_at", type_at):
+            c._type(100, 110, "RBS-250_261398_セミクロ_ホイール", f, "テストタイトル")
+        self.assertEqual(len(n), 3)
+
     def test_field_at_picks_smallest_edit_containing_point(self):
         small, big = Field("a"), Field("b")
         big.rect = lambda: (0, 0, 500, 500)

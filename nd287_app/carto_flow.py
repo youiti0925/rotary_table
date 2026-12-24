@@ -197,11 +197,18 @@ class NoMachineWatch:
     def machine_position(self):
         return None
 
+    def _table(self):
+        try:
+            return self.capture.table()
+        except Exception:
+            return None
+
     def wait(self, *, stop_requested=lambda: False, start_limit=3600.0, skip_current=False,
              on_points=None, first=None, on_tick=None, done=None):
         """戻り値は常に "switch"（CARTO が測り終えた）。機械が起動されない・測れない時は、start_limit 秒で CartoError。"""
         began = self.clock()
         told = None
+        base = self._table()                 # 点が入る前の CARTO の表。変われば点が取れている（状態の文では分からない。2026-12-24 オークマ）
         while True:
             if stop_requested():
                 raise CartoError("stopped", "中止しました")
@@ -218,15 +225,48 @@ class NoMachineWatch:
                 bad = None
             if bad and bad[0] in ("failed", "data_loss"):
                 return "switch"           # CARTO が失敗した: 機械は読めないので終わりが来ない。呼んだ側の wait_state が失敗として止める
+            tab = self._table()
+            n_tab = table_points(tab)
+            changed = tab is not None and tab != base
             if on_tick is not None:
-                on_tick(_count_in(st))
+                on_tick(n_tab or _count_in(st))
             now = self.clock()
             if now - began > start_limit:
                 raise CartoError("not_started", "CARTO が測り終えません（機械が起動されていないか、点が取れていません）")
-            if self.say and (told is None or now - told >= 60.0) and now - began >= 60.0 and "オーバーラン" in st:
+            if self.say and (told is None or now - told >= 60.0) and now - began >= 60.0 and "オーバーラン" in st and not changed:
                 told = now
                 self.say("★まだ点が取れていません。機械の起動ボタンを押したか、レーザーが戻っているかを見てください")
             self.sleep(1.0)
+
+
+def table_points(cells):
+    """CARTO の測定の表（文字の並び）から、取れた点の数。「ターゲット番号」の行の番号のうち、下の「CTC」の行に値がある最後のもの。
+    表は右へ自動で送られるので、見えている分の最後の番号を使う。読めなければ 0（進みの目安だけ。止める判断には使わない）。
+    実機の並び順は未確認: 行ごとに並んでいる前提（2026-12-24 の画面写真の表の形から）。"""
+    if not cells:
+        return 0
+    import re
+    t = [str(c).strip() for c in cells]
+    try:
+        i = next(k for k, c in enumerate(t) if c.startswith("ターゲット番号"))
+        j = next(k for k, c in enumerate(t) if c.startswith("CTC"))
+    except StopIteration:
+        return 0
+    nums = []
+    for c in t[i + 1:]:
+        if re.fullmatch(r"\d+", c):
+            nums.append(int(c))
+        else:
+            break
+    vals = []
+    for c in t[j + 1:]:
+        if re.fullmatch(r"-?\d+(\.\d+)?", c):
+            vals.append(c)
+        else:
+            break
+    if not nums or not vals:
+        return 0
+    return nums[min(len(vals), len(nums)) - 1]
 
 
 def _count_in(state):
@@ -336,6 +376,11 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
                     capture.abort()                      # 起動待ちのまま残すと、次の開始が押せない
                 except Exception as e2:
                     say(f"★CARTO の測定を終わらせられませんでした（{e2}）。次に始めるとき、アプリがもう一度終わらせます")
+                try:                                     # 止めた測定が未保存のままだと、次に条件の欄が押せない（2026-12-24）。名前を分けて保存しておく
+                    if hasattr(capture, "keep_stopped_data") and capture.keep_stopped_data():
+                        say("止めた測定は、名前を分けて CARTO に保存しました（途中停止_…）")
+                except Exception as e3:
+                    say(f"★止めた測定を保存できませんでした（{e3}）。次に始めるとき、アプリがもう一度保存します")
                 raise
             # 点は全部取れている（2026-12-18: 70点そろったあとにアラームの扱いになり、保存されずに止まった）
             say(f"★{title}: 測り終わったあとに機械がアラームか非常停止になりました。結果は保存します")

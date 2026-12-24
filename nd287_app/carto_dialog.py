@@ -627,6 +627,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.said.connect(self._show_if_start)
         self.said.connect(self._offline_sign)
         self.said.connect(self._say_boundary)
+        self.said.connect(self._say_phase)
         self.stage.connect(self._on_stage)
         self.failed.connect(self._on_failed)
         self.link.connect(self.chip.set)
@@ -1083,7 +1084,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         else:
             self.stages.set_state(key, "now", done=n, total=total)
             where = carto_flow.repeat_place(self._repeat_c, n) if key == "repeat" else ""
-            self.now_band.show_text(f"再現性 {where}" if where else self.NOW_TEXT.get(key, "測っています"), "now")
+            if key in ("wheel", "worm", "repeat") and not n and event != "points":
+                name = dict(self.STAGES).get(key, "")
+                self.now_band.show_text(f"{name}: CARTO の準備中です（条件を入れてから測り始めます）", "now")
+            else:
+                self.now_band.show_text(f"再現性 {where}" if where else self.NOW_TEXT.get(key, "測っています"), "now")
+            if self._mini is not None and n:
+                self._mini.set_alert(None)                  # 点が入った＝起動された。大きな案内を戻す
         self._eta = "" if (key, event) == ("import", "done") else self.eta_text(key, n, total) if event != "done" else self._eta
         self._show_eta(self._eta)
         self._push_mini()
@@ -1091,6 +1098,37 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _log_stamped(self, text):
         """窓の記録は、1行ごとに時刻（時:分:秒）を付ける（どこに時間がかかったか後で数えるため。2026-12-22）。"""
         self.log.appendPlainText(f"{time.strftime('%H:%M:%S')} {text}")
+
+    PHASE_FILE = "CARTO通しの記録.txt"
+
+    def _say_phase(self, text):
+        """言葉から「いま何を待っているか」を、帯と小さい画面に別の文で出す。起動待ちは大きな字と音で知らせる。
+        通しの言葉は時刻つきでファイルにも残す（小さい画面で窓が隠れても後で読める）。"""
+        try:
+            with open(self.PHASE_FILE, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+        except OSError:
+            pass
+        alert = None
+        if "機械の起動ボタン" in text and "押してください" in text and "★" not in text:
+            alert = "機械の起動ボタンを押してください"
+            self.now_band.show_text("CARTO の準備ができました。" + alert, "fail")
+        elif text.startswith("★まだ点が取れていません"):
+            alert = "点が取れていません。起動したか・レーザーが戻っているか見てください"
+            self.now_band.show_text(alert, "fail")
+        elif "CARTO に条件を入れています" in text:
+            self.now_band.show_text("CARTO に条件を入れています。画面に触らないでください", "now")
+        elif "リファレンスを取りました" in text:
+            self.now_band.show_text("リファレンスが済みました。CARTO の準備を待っています", "now")
+        elif "CARTO の準備ができました。アプリが機械を起動します" in text:
+            self.now_band.show_text("機械を起動しています", "now")
+        else:
+            return
+        if self._mini is not None:
+            self._mini.set_alert(alert)
+        if alert:
+            QtWidgets.QApplication.beep()
+        self._push_mini()
 
     def _say_boundary(self, text):
         """リファレンスを取り終えた所から「開始角へ動かし…」の段（align_single の中の言葉。ここだけ文から見分ける）。"""
@@ -1161,6 +1199,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         mini = self._mini_panel()
         self._push_mini()
         mini.set_hands_off(True)
+        mini.set_alert(None)
         mini.set_eta(self._eta)
         mini.place()
         mini.show()

@@ -24,8 +24,8 @@ QFrame#lkCard QLabel {{ background: transparent; border: none; }}
 QWidget#lkSeg {{ background: {S['seg_bg']}; border-radius: 8px; }}
 QPushButton#lkTool {{ background: transparent; border: none; color: {S['on_ground']}; padding: 2px 8px; }}
 QPushButton#lkTool:hover {{ background: rgba(255,255,255,41); border-radius: 6px; }}
-QPushButton#lkOps {{ background: #3c61b8; color: {S['on_ground']}; border: none; border-radius: 6px; padding: 2px 8px; }}
-QPushButton#lkOps:disabled {{ background: #3c61b8; color: #b9c8ea; border: none; }}
+QPushButton#lkOps {{ background: {S['band_bg']}; color: {S['on_ground']}; border: none; border-radius: 6px; padding: 2px 8px; }}
+QPushButton#lkOps:disabled {{ background: {S['band_bg']}; color: #b9c8ea; border: none; }}
 QWidget#lkRight > QLabel {{ color: {S['on_ground']}; font-weight: bold; }}
 QLineEdit {{ placeholder-text-color: {S['text_unit']}; }}
 QMainWindow, QWidget#lkCentral {{ background: {S['ground']}; }}
@@ -38,8 +38,9 @@ QToolBar#topBar QPushButton:disabled {{ color: rgba(255,255,255,92); background:
 QToolBar#topBar QFrame#topSep {{ background: rgba(255,255,255,56); margin: 6px 2px; }}
 QToolBar#topBar QPushButton[now="true"] {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 13px; padding: 3px 14px; font-weight: bold; }}
 QToolBar#topBar QPushButton[now="true"]:disabled {{ background: transparent; color: rgba(255,255,255,92); }}
-QToolBar#topBar QPushButton#topMain {{ background: {S['now_bg']}; color: {S['now_text']}; border: none; border-radius: 13px; padding: 3px 14px; font-weight: bold; }}
+QToolBar#topBar QPushButton#topMain {{ background: transparent; color: #ffffff; border: none; border-radius: 13px; padding: 3px 14px; font-weight: bold; }}
 QToolBar#topBar QPushButton#topMain:disabled {{ background: transparent; color: rgba(255,255,255,92); }}
+QToolBar#topBar QPushButton[now="true"][lkPlain="true"] {{ background: transparent; color: #ffffff; font-weight: bold; }}
 QToolBar#topBar QPushButton#topEasy {{ background: transparent; border: 1.5px solid {S['easy_border']}; color: {S['easy_text']}; font-weight: bold; }}
 QToolBar#topBar QPushButton#topEasy:hover {{ background: rgba(255,255,255,41); }}
 /* ---- 案内の帯 ---- */
@@ -64,9 +65,10 @@ QWidget#lkSeg {{ background: {S['seg_bg']}; border-radius: 8px; }}
 /* ---- 右の列 ---- */
 QLabel#lkCounts {{ background: #ffffff; border-radius: 11px; }}
 QLabel#lkVerdict {{ background: transparent; border: none; }}
-QPushButton#lkRemeasure {{ background: {S['input_bg']}; color: {S['blue']}; border: none; border-radius: 6px; font-weight: bold; padding: 4px 8px; }}
+QPushButton#lkRemeasure {{ background: {S['input_bg']}; color: {S['blue']}; border: none; border-radius: 6px; font-weight: bold; padding: 1px 8px; }}
 QTableWidget#lkTbl {{ background: #ffffff; border: 1px solid {S['card_border']}; border-radius: {r}; gridline-color: {S['row_line']}; }}
-QTableWidget#lkTbl QHeaderView::section {{ background: {S['band_bg']}; color: {S['band_text']}; border: none; padding: 2px 6px;
+QTableWidget#lkTbl::item {{ padding-left: 4px; padding-right: 4px; }}
+QTableWidget#lkTbl QHeaderView::section {{ background: {S['band_bg']}; color: {S['band_text']}; border: none; padding: 0px 6px;
     font-weight: bold; }}
 QTableWidget#lkTbl QTableCornerButton::section {{ background: {S['band_bg']}; border: none; }}
 """
@@ -246,6 +248,28 @@ def _structure(win, on):
         for b in ops.findChildren(QtWidgets.QPushButton):
             if b.objectName() in ("", "lkOps"):
                 b.setObjectName("lkOps" if on else "")
+    for nm in ("b_read", "b_start"):
+        b = getattr(win, nm, None)
+        if b is not None:
+            b.setProperty("lkPlain", "true" if on else None)
+    fl = getattr(win, "lbl_flow", None)
+    if fl is not None:
+        if on:
+            win._lk_fl_al = fl.alignment()
+            fl.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        elif getattr(win, "_lk_fl_al", None) is not None:
+            fl.setAlignment(win._lk_fl_al)
+    lr = getattr(win, "legend_rep", None)
+    if lr is not None:
+        lr.setAlignment((QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter) if on else QtCore.Qt.AlignCenter)
+        _set_ss(win, lr, "padding:0 6px 0 9px;", on)
+    c = getattr(win, "counts", None)
+    if c is not None and c.parentWidget() is not None and c.parentWidget().layout() is not None:
+        lay_ = c.parentWidget().layout()
+        try:
+            lay_.setAlignment(c, QtCore.Qt.AlignRight if on else QtCore.Qt.Alignment())
+        except Exception:
+            pass
     # 注意の帯（傾斜を測る…）: 白・左に赤5・丸み8
     ab = getattr(win, "axis_box", None)
     if ab is not None:
@@ -276,6 +300,13 @@ def _structure(win, on):
     kb = getattr(win, "kind_btn_box", None)
     if kb is not None:
         kb.setObjectName("lkSeg" if on else "")
+        kl = getattr(win, "_kind_btn_lay", None)
+        if kl is not None:
+            if on:
+                win._lk_kl_old = kl.contentsMargins()
+                kl.setContentsMargins(3, 3, 3, 3)
+            elif getattr(win, "_lk_kl_old", None) is not None:
+                kl.setContentsMargins(win._lk_kl_old)
 
 
 def _verdict_card(win, on):
@@ -295,7 +326,7 @@ def _verdict_card(win, on):
         card = QtWidgets.QFrame()
         card.setObjectName("lkCard")
         cl = QtWidgets.QVBoxLayout(card)
-        cl.setContentsMargins(10, 5, 10, 6)
+        cl.setContentsMargins(10, 3, 10, 4)
         cl.setSpacing(2)
         idx = rl.indexOf(v)
         win._lk_card_orig = [(w, rl.indexOf(w)) for w in (v, rb, title) if w is not None]
@@ -349,7 +380,7 @@ def style_verdict(win, card, ok, ng):
     txt = S["ok_text"] if ok else S["ng_text"]
     card.setStyleSheet(f"QLabel#lkVerdict {{ font-weight:bold; font-size:19px; color:{txt}; padding-left:52px; padding-top:2px; padding-bottom:2px; }}")
     card.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
-    card.setMinimumHeight(40)
+    card.setMinimumHeight(38)
     ic = card.findChild(QtWidgets.QLabel, "lkIcon")
     if ic is None:
         ic = QtWidgets.QLabel(card)
@@ -399,7 +430,10 @@ def _tidy_rows(win):
                         for c in range(3):
                             it = tm.item(k, c)
                             if it is not None:
-                                ts.setItem(n, c, it.clone())
+                                it = it.clone()
+                                if c == 0:
+                                    it.setText(it.text())
+                                ts.setItem(n, c, it)
                         tm.setRowHidden(k, True)
                     changed.update((ts, tm))
                     break
@@ -422,12 +456,29 @@ def _tidy_rows(win):
                         changed.add(sp)
         lab.setText(src)
         lab.setVisible(bool(src))
+        t2 = getattr(win, "table_series2", None)
+        if t2 is not None and t2.columnCount() == 3 and t2.rowCount():
+            hh2 = t2.horizontalHeader()
+            hh2.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+            fm_ = t2.fontMetrics()
+            for c_, w_ in ((1, fm_.horizontalAdvance('≦5″参考') + 14), (2, fm_.horizontalAdvance('≦10″') + 14)):
+                hh2.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
+                t2.setColumnWidth(c_, w_)
+        last = ts.item(ts.rowCount() - 1, 0) if ts.rowCount() else None
+        if last is not None and last.text() == "全ブロック最大" and ts.columnCount() == 3:
+            hh = ts.horizontalHeader()
+            hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+            f_ = max(1.0, win.font().pointSizeF() / 12.0)
+            for c_, w_ in ((1, int(58 * f_)), (2, int(44 * f_))):
+                hh.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
+                if ts.columnWidth(c_) != w_:
+                    ts.setColumnWidth(c_, w_)
         if ts in changed:
             ts.setWordWrap(False)
             if ts.columnCount() == 3:
                 hh = ts.horizontalHeader()
                 hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
-                for c_, w_ in ((1, 62), (2, 50)):
+                for c_, w_ in ((1, 60), (2, 46)):
                     hh.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
                     ts.setColumnWidth(c_, w_)
         for t in changed:
@@ -436,8 +487,52 @@ def _tidy_rows(win):
         win._lk_busy = False
 
 
+def _more_hint(win):
+    """右の列の下に続きがある時、行の途中で切れて見えないよう、行の区切りから下を青い帯で隠し「▼ 下へ」を出す。"""
+    rs = getattr(win, "right_scroll", None)
+    if rs is None:
+        return
+    vp = rs.viewport()
+    lab = getattr(win, "_lk_more", None)
+    if lab is None:
+        lab = QtWidgets.QLabel("▼ 下へ", vp)
+        lab.setAlignment(QtCore.Qt.AlignCenter)
+        lab.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
+        lab.setStyleSheet("background:%s; color:%s; font-weight:bold; border-radius:6px;" % (S["ground"], S["on_ground"]))
+        win._lk_more = lab
+        rs.verticalScrollBar().valueChanged.connect(lambda _v: _more_hint(win))
+    sb = rs.verticalScrollBar()
+    if not active(win) or sb.maximum() <= 12 or sb.value() >= sb.maximum() - 12:
+        lab.hide()
+        return
+    vh = vp.height()
+    cuts = {0}
+    inner = rs.widget()
+    for t in inner.findChildren(QtWidgets.QWidget, options=QtCore.Qt.FindDirectChildrenOnly):
+        if not t.isVisibleTo(inner):
+            continue
+        top = t.mapTo(vp, QtCore.QPoint(0, 0)).y()
+        cuts.add(top + t.height())
+        if isinstance(t, QtWidgets.QTableWidget):
+            y = top + t.horizontalHeader().height() + t.frameWidth() if not t.horizontalHeader().isHidden() else top + t.frameWidth()
+            cuts.add(y)
+            for r in range(t.rowCount()):
+                if t.isRowHidden(r):
+                    continue
+                y += t.rowHeight(r)
+                cuts.add(y)
+    best = max([c for c in cuts if c <= vh - 20] or [0])
+    if best >= vh - 1:
+        lab.hide()
+        return
+    lab.setGeometry(0, best, vp.width(), vh - best)
+    lab.raise_()
+    lab.show()
+
+
 def style_tables(win):
     sync_card(win)
+    _more_hint(win)
     _tidy_rows(win)
     """右の結果の表: 見出しは題の帯（左に題・右に列名）・名前は左・数字は右そろえで太く・規格の行は普通の太さ。"""
     for key, t in (("series", win.table_series), ("series2", getattr(win, "table_series2", None))):

@@ -324,7 +324,7 @@ def _plots(win, on):
                 except Exception:
                     pass
             if plot is win.plot_worm:
-                leg.setStyleSheet('font-size:15px;')      # ウォームのグラフは狭い（約165）。CCW まで入れる
+                leg.setStyleSheet('font-size:15px; padding:0 6px 0 9px;')      # ウォームのグラフは狭い（約165）。CCW まで入れる
             plot.getPlotItem().setTitle(None)
         else:
             plot.__dict__.pop("setTitle", None)

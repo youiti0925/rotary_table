@@ -188,6 +188,7 @@ class NoMachineWatch:
     stop_at = None
     split = False
     first_tolerance = 0.3
+    overrun_deg = None               # 窓の行き過ぎの量（_measure が入れる）。最初の動きがこれより小さければ向きを判断しない
     expect_negative_first = None     # 最初の動き（行き過ぎ）が - 側のはずか。_measure が段の条件から決める（None は見ない）
     ask_each = False              # True: 段ごとに「起動ボタンを押してください」を出す（段だけの本体で1つずつ測り直す時）
     start_note = None             # 段の番号 -> 合図に添える文（例「（プログラムは O7922 のウォームだけ）」）
@@ -235,6 +236,7 @@ class NoMachineWatch:
         told = None
         self._check_angle(first)
         a0 = self._read_angle()
+        t_prev = self.clock()
         dir_done = False
         base = self._table()                 # 点が入る前の CARTO の表。変われば点が取れている（状態の文では分からない。2026-12-24 オークマ）
         while True:
@@ -255,11 +257,18 @@ class NoMachineWatch:
                 return "switch"           # CARTO が失敗した: 機械は読めないので終わりが来ない。呼んだ側の wait_state が失敗として止める
             if not dir_done and a0 is not None and self.say:
                 a = self._read_angle()
+                t_now = self.clock()
+                gap, t_prev = t_now - t_prev, t_now
                 if a is not None and abs(a - a0) > 1.0:
                     dir_done = True
                     first_move = a - a0
                     expect_negative = getattr(self, "expect_negative_first", None)
-                    if expect_negative is not None and (first_move < 0) != bool(expect_negative):
+                    # 見間違い防止（2026-12-24 261700 のウォーム: 読む間隔が空いて最初の -4° を見逃し、次の +1 の点を「逆向き」と出した）。
+                    # 前の読みから 1.6 秒より空いた時は、その間の動きを見ていないので判断しない。動きが行き過ぎの量の 7 割より小さい時は
+                    # 点から点への普通の動きなので判断しない。
+                    over = getattr(self, "overrun_deg", None)
+                    reliable = gap <= 1.6 and (over is None or abs(first_move) >= 0.7 * float(over))
+                    if reliable and expect_negative is not None and (first_move < 0) != bool(expect_negative):
                         self.say("★動き出しの向きが逆です（最初の動きが " + ("+" if first_move > 0 else "-") + f"側、{abs(first_move):.1f}°）。"
                                  "行き過ぎ（オーバーラン）の向きが、CARTO の待つ向きと逆です。この段の頭の呼び出し"
                                  "（M98P7901 のはずが M98P7902 になっていないか）を、機械の画面で見てください")
@@ -664,6 +673,7 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
 
     if hasattr(watch, "expect_negative_first") and c is not None:
         watch.expect_negative_first = c.last >= c.first          # 行き過ぎは最初のターゲットの手前（- 側）から入る
+        watch.overrun_deg = abs(float(getattr(c, "overrun", 0) or 0)) or None
     extra = {"done": lambda: DONE_TEXT in ((capture.status() or {}).get("state") or "")} if m00 else {}
     got = watch.wait(stop_requested=stop_requested, skip_current=i > 0 and not m00, on_points=on_points, on_tick=on_tick, **extra,
                      first=(c.first if c is not None and c.sequence != "pendulum" else None))

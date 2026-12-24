@@ -210,6 +210,43 @@ class TestOffline(unittest.TestCase):
             w2.wait(start_limit=5.0)
         self.assertFalse(any("向きが逆" in t for t in said), said)
 
+    def test_direction_warning_not_given_when_the_overrun_was_missed(self):
+        """2026-12-24 261700 のウォーム: 読む間隔が空いて最初の -4° を見逃し、次の点（+1.7°）を「逆向き」と出した。見間違いは出さない。"""
+        import types
+        clk = Clock()
+        said = []
+        seq = iter(["0.00000°"] + ["0.00000°"] * 2 + ["1.70000°"] * 4)
+        def slow_status():
+            clk.sleep(2.5)                                       # 画面を読むのに時間がかかり、1周が 3 秒以上
+            return {"state": "トリガー中"}
+        cap = types.SimpleNamespace(status=slow_status, angle_text=lambda: next(seq), table=lambda: None)
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w.expect_negative_first = True
+        w.overrun_deg = 4.0
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=30.0)
+        self.assertFalse(any("向きが逆" in t for t in said), said)
+        # 間隔が細かくても、行き過ぎ（4°）より小さい普通の点の動き（+1.7°）は判断しない
+        said.clear()
+        seq2 = iter(["0.00000°"] * 3 + ["1.70000°"] * 4)
+        cap2 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(seq2), table=lambda: None)
+        w2 = F.NoMachineWatch(cap2, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w2.expect_negative_first = True
+        w2.overrun_deg = 4.0
+        with self.assertRaises(R.CartoError):
+            w2.wait(start_limit=6.0)
+        self.assertFalse(any("向きが逆" in t for t in said), said)
+        # 本当に逆（行き過ぎの大きさで +側）で、間隔も細かければ出す
+        said.clear()
+        seq3 = iter(["0.00000°"] * 3 + ["5.51000°"] * 4)
+        cap3 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(seq3), table=lambda: None)
+        w3 = F.NoMachineWatch(cap3, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w3.expect_negative_first = True
+        w3.overrun_deg = 4.0
+        with self.assertRaises(R.CartoError):
+            w3.wait(start_limit=6.0)
+        self.assertTrue(any("向きが逆" in t for t in said), said)
+
     def test_no_repeat_machineless_wheel_and_worm_only(self):
         """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""
         clk = Clock()

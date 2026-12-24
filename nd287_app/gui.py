@@ -16494,7 +16494,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
         plots.addWidget(self.rep_box, 2)        # 縦 3:2（前は 5:2 で再現が低すぎ、点の上下が読めなかった。2026-12-23）
         self._plot_hints = []
-        for _plot, _text in ((self.plot_wheel, "測るとグラフが出ます"), (self.plot_worm, "ウォーム\n測ると出ます")):
+        for _plot, _text in ((self.plot_wheel, "ホイール\n測るとグラフが出ます"), (self.plot_worm, "ウォーム\n測ると出ます")):
             _hint = _CenterHint(_plot, _text)
             _hint.label.hide()
             self._plot_hints.append(_hint.label)
@@ -18170,6 +18170,8 @@ class MainWindow(QtWidgets.QMainWindow):
         fm = self.cond_group.fontMetrics()      # 左の列の枠は基準+1の字
         em = fm.horizontalAdvance("あ")
         adv = fm.horizontalAdvance
+        big = QtWidgets.QApplication.instance().font().pointSize() >= 11     # 10pt以下は今までの寸法のまま
+        em = em if big else 0
         e = self.e_machine
         e.setMinimumWidth(min(160, adv("266492CRYK") + 18 + em // 2))
         e.setMaximumWidth(max(130, e.minimumWidth()))
@@ -18187,7 +18189,7 @@ class MainWindow(QtWidgets.QMainWindow):
             sp.setMinimumWidth(0)
             sp.setMaximumWidth(16777215)
         need = 90
-        if QtWidgets.QApplication.instance().font().pointSize() >= 10:     # 9pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
+        if QtWidgets.QApplication.instance().font().pointSize() >= 11:     # 10pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
             need = max([sp.minimumSizeHint().width() + em // 2 for sp in spins] + [90])
         # 傾斜の「角度」は1行に2つ並ぶ。単位が ° だけで短いので、その分だけ詰める
         self._spin_w = (need, need)
@@ -18195,14 +18197,21 @@ class MainWindow(QtWidgets.QMainWindow):
             sp.setMinimumWidth(need)
             sp.setMaximumWidth(need)
         for sp in (self.e_wstart, self.e_wend):
-            w = max(80, sp.minimumSizeHint().width() + em // 2)
+            w = max(80, sp.minimumSizeHint().width() + em // 2) if big else 80
             sp.setMinimumWidth(w)
             sp.setMaximumWidth(w + 4)
         for sp in (self.e_r1s, self.e_r1e, self.e_r2s, self.e_r2e):
             wdt = max(adv("-360.00 °") + 34, sp.minimumSizeHint().width() + 6)
             sp.setMinimumWidth(wdt)
             sp.setMaximumWidth(wdt + 24)
-        self.b_corr.setMaximumWidth(max(84, self.b_corr.sizeHint().width()))
+        base = QtWidgets.QApplication.instance().font().pointSizeF()
+        if hasattr(self, "lbl_axis_caution"):
+            _f = self.lbl_axis_caution.font()
+            _f.setPointSizeF(base * (1.35 if base < 11 else 1.15))      # 赤い警告の見出し: 字が大きいとき3行に折れて上下が切れた
+            _f.setBold(True)
+            self.lbl_axis_caution.setFont(_f)
+            self.lbl_axis_caution.updateGeometry()
+        self.b_corr.setMaximumWidth(max(84, self.b_corr.sizeHint().width()) if big else 84)
         self.e_blcorr.setMaximumWidth(max(96, need))
         if hasattr(self, "_rg_fields") and getattr(self, "_rg_stacked", None) is not None:
             self._arrange_repeat(self._rg_stacked, force=True)
@@ -19053,6 +19062,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for _sp in (self.e_range, self.e_start):         # 1行に2つ並べる時だけ詰める（単位が ° だけで短い）。別の行の時は、ほかの欄と同じ幅
             _sw = getattr(self, "_spin_w", (88, 92))[0]
             _h = _sp.minimumSizeHint().width() + 4        # 字の大きさで要る幅（字が大きいと 68〜76 では切れる）
+            if QtWidgets.QApplication.instance().font().pointSize() < 11:
+                _h = 0                                   # 10pt以下は今までの 68〜76
             lo, hi = (_sw, _sw) if narrow else (max(68, _h), max(76, _h + 4))
             _sp.setMinimumWidth(lo)
             _sp.setMaximumWidth(hi)
@@ -19176,7 +19187,7 @@ class MainWindow(QtWidgets.QMainWindow):
                               else "再現性（ブロックごとのばらつき）　○ CW　× CCW") if is_repeat else "ホイール")
         self.plot_wheel.setTitle(self._wheel_title)
         if getattr(self, "_plot_hints", None):
-            self._plot_hints[0].setText("測ると再現性のグラフが出ます" if is_repeat else "測るとグラフが出ます")
+            self._plot_hints[0].setText("測ると再現性のグラフが出ます" if is_repeat else "ホイール\n測るとグラフが出ます")
         # モードを変えたら取込中の測定はキャンセル
         self.view_kind = "repeat" if is_repeat else ("combined" if is_combined else "indexing")
         self.discard_measurement()
@@ -22405,8 +22416,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _side_w_max(self):
         """左の列の幅の上限。字が大きいと中身が330に入らず横に切れるので、字（全角30字ぶん）か窓の38%まで広げる。7ptは今まで通り330。"""
         em = self.cond_group.fontMetrics().horizontalAdvance("あ") if hasattr(self, "cond_group") else 10
-        if QtWidgets.QApplication.instance().font().pointSize() < 10:
-            return self.SIDE_W_MAX                  # 9pt以下は今までの330のまま
+        if QtWidgets.QApplication.instance().font().pointSize() < 11:
+            return self.SIDE_W_MAX                  # 10pt以下は今までの330のまま
         return max(self.SIDE_W_MAX, min(int(self.width() * 0.38), 30 * em))
 
     def _fit_side_width(self):

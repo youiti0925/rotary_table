@@ -111,7 +111,7 @@ def sync_right(win):
     """測る前は右の列を出さず、グラフを右いっぱいまで広げる。結果の表が入ったら出す。"""
     if not getattr(win, "_big_on", False):
         win.right_scroll.setVisible(True)
-        for pl in (win.plot_wheel, win.plot_worm):
+        for pl in (win.plot_wheel, win.plot_worm, win.plot_rep):
             try:
                 pl.getPlotItem().getAxis("left").setStyle(showValues=True)
             except Exception:
@@ -129,6 +129,18 @@ def sync_right(win):
             pl.getPlotItem().getAxis("left").setStyle(showValues=not empty)      # 測る前は縦の目盛りの数字を出さない
         except Exception:
             pass
+    try:
+        pr = win.plot_rep
+        pr.getPlotItem().getAxis("left").setStyle(showValues=not empty)
+        if empty:
+            n = int(win.e_blocks.value()) * int(win.e_repeats.value()) * 2
+            if n > 0 and getattr(win, "_big_rep_x", None) != n:
+                win._big_rep_x = n
+                pr.setXRange(1, n, padding=0.02)
+        else:
+            win._big_rep_x = None
+    except Exception:
+        pass
     if empty:
         try:                                                  # 測る前のウォームの横は、測定条件の範囲（0〜範囲）
             r = float(win.e_range.value())
@@ -186,7 +198,10 @@ def place_note(win):
                 win._overlay_filter = _Overlay(win)
                 pw.installEventFilter(win._overlay_filter)
         band.setFixedWidth(max(220, min(280, pw.width() // 3)))
-        band.adjustSize()
+        band.layout().setSpacing(2)
+        band.layout().setContentsMargins(10, 6, 10, 6)
+        hh = band.layout().heightForWidth(band.width())
+        band.setFixedHeight(hh if hh > 0 else band.sizeHint().height())
         band.move(max(0, pw.width() - band.width() - 10), 40)
         band.raise_()
         if win.is_capturing():
@@ -196,6 +211,8 @@ def place_note(win):
         rv.insertWidget(0, band)
         band.setMinimumWidth(0)
         band.setMaximumWidth(16777215)
+        band.setMinimumHeight(0)
+        band.setMaximumHeight(16777215)
 
 
 SHORT_CHECK = (
@@ -276,14 +293,17 @@ def _plots(win, on):
             def set_text(html, _leg=leg, _plot=plot):
                 t = win._big_titles.get(_plot, "")
                 html = (html or "").replace("ホイール ", "").replace("ウォーム ", "")      # 系列名の頭は題に出ている
-                QtWidgets.QLabel.setText(_leg, (f"<b>{t}</b> " if t and html else (f"<b>{t}</b>" if t else "")) + (html or ""))
+                html = html.replace("</span> ", "</span>").replace("　", "&nbsp;")        # ●と字・語の間を詰める
+                QtWidgets.QLabel.setText(_leg, (f"<b>{t}</b>&nbsp;&nbsp;" if t and html else (f"<b>{t}</b>" if t else "")) + (html or ""))
             leg.setText = set_text
+            leg.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
             if plot is win.plot_worm:
-                leg.setStyleSheet('font-size:10pt;')      # ウォームのグラフは狭い（約160）。CCW まで入れる
+                leg.setStyleSheet('font-size:11pt;')      # ウォームのグラフは狭い（約165）。CCW まで入れる
             plot.getPlotItem().setTitle(None)
         else:
             plot.__dict__.pop("setTitle", None)
             leg.__dict__.pop("setText", None)
+            leg.setAlignment(QtCore.Qt.AlignCenter)
             if plot is win.plot_worm:
                 leg.setStyleSheet('')
             plot.getPlotItem().setTitle(default if plot is win.plot_worm else getattr(win, "_wheel_title", default))
@@ -385,11 +405,20 @@ def _ops(win, on):
 # ---- 結果の表の文: 設計の「短くした物」（値は変えない。名前・見出しだけ） ----
 import re as _re
 _CELL = (
+    (_re.compile(r"^総合バックラッシ (MIN|MAX|平均|差)$"), lambda m: f"総合BL {m.group(1)}"),
     (_re.compile(r"^規格（(.+)）$"), lambda m: f"{m.group(1)}規格"),
     (_re.compile(r"^主点精度 (ホイール|ウォーム)(CW|CCW)$"), lambda m: f"{m.group(1)} {m.group(2)}"),
     (_re.compile(r"^任意誤差 (正|逆)（(.+)）$"), lambda m: f"{m.group(1)}（{m.group(2)}）"),
     (_re.compile(r'^精度規格 (.+?)（型式の規格 ([\d.]+)"）$'), lambda m: f"{m.group(1)} ≦{m.group(2)}\u2033"),
     (_re.compile(r"^【(.+?)】　(.+?)　／　(.+?)　／　.+$"), lambda m: f"{m.group(1)}・{m.group(2)}・{m.group(3)}"),
+    (_re.compile(r"^― 任意誤差（精度=H\+W・保存と同じ）―$"), lambda m: "任意誤差（精度=H+W）"),
+    (_re.compile(r"^― センタハイト用 ±90° ―$"), lambda m: "センタハイト用（0°CW寄せ）"),
+    (_re.compile(r"^([+-]90°)（0°をCWで寄せた所から）$"), lambda m: m.group(1)),
+    (_re.compile(r"^(.+?°)（[+-]?\d+°([+-][\d.]+[″\"])）$"), lambda m: f"{m.group(1)}（{m.group(2)}）"),
+    (_re.compile(r"^精度規格 出典$"), lambda m: "出典"),
+    (_re.compile(r"^再現性 (CW|CCW)（全ブロック最大）$"), lambda m: f"{m.group(1)}（全ブロック最大）"),
+    (_re.compile(r"^再現性 総合$"), lambda m: "総合"),
+    (_re.compile(r"^バックラッシ (MIN|MAX)（CCW−CW）$"), lambda m: f"バックラッシ {m.group(1)}"),
     (_re.compile(r'^≦(.+?)"（参考）$'), lambda m: f"≦{m.group(1)}\u2033参考"),
 )
 
@@ -418,6 +447,18 @@ def tidy_tables(win):
                         if not it.toolTip():
                             it.setToolTip(old)
                         it.setText(new)
+                    if c >= 1 and it.text().startswith("≦") and it.font().bold():
+                        f = it.font(); f.setBold(False); it.setFont(f)         # 規格の欄は細字（太字だと折り返して行が倍の高さになる）
+                if t.columnCount() == 3 and t.item(r, 1) is not None and t.item(r, 2) is not None \
+                        and not t.item(r, 2).text() and len(t.item(r, 1).text()) > 9 and t.columnSpan(r, 1) == 1:
+                    t.setSpan(r, 1, 1, 2)                                      # 長い値（出典など）は2列を使って1行に
+            if t.columnCount() == 5 and t.rowCount():                          # 再現性の表: No・角度・CW・CCW・LM を全部見せる
+                hh = t.horizontalHeader()
+                hh.setMinimumSectionSize(20)
+                for c, w in ((0, 30), (1, 54), (2, 56), (3, 56), (4, 52)):
+                    if t.columnWidth(c) != w:
+                        hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
+                        t.setColumnWidth(c, w)
         except Exception:
             pass
         try:
@@ -426,17 +467,43 @@ def tidy_tables(win):
                 if hi is not None and hi.text() in ("単一誤差", "隣接誤差"):
                     hi.setToolTip(hi.text())
                     hi.setText(hi.text()[:2])
+                elif hi is not None and hi.text() in ("CW範囲", "CCW範囲"):
+                    hi.setToolTip(hi.text())
+                    hi.setText(hi.text()[:-2])
         except Exception:
             pass
+    try:
+        tm = win.table_misc
+        if tm.columnCount() == 2 and tm.rowCount():
+            hh = tm.horizontalHeader()
+            if tm.columnWidth(1) != 90 or hh.sectionResizeMode(1) != QtWidgets.QHeaderView.Fixed:
+                hh.setSectionResizeMode(1, QtWidgets.QHeaderView.Fixed)
+                tm.setColumnWidth(1, 90)
+            hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+    except Exception:
+        pass
     for t in (win.table_series, win.table_series2):
         try:
             if t.columnCount() == 3 and t.rowCount():
                 hh = t.horizontalHeader()
-                for c, w in ((1, 78), (2, 72)):
+                for c, w in ((1, 76), (2, 64)):
                     if hh.sectionResizeMode(c) != QtWidgets.QHeaderView.Fixed or t.columnWidth(c) != w:
                         hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
                         t.setColumnWidth(c, w)
                 hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)      # 左は残り（設計は 118）
+                key = (t.rowCount(), t.width())
+                if getattr(t, '_big_key', None) != key:
+                    t._big_key = key
+                    t.resizeRowsToContents()
+                    if not getattr(win, '_big_refit', False):
+                        win._big_refit = True
+                        def _refit(_w=win):
+                            _w._big_refit = False
+                            try:
+                                _w._fit_table_height()
+                            except Exception:
+                                pass
+                        QtCore.QTimer.singleShot(0, _refit)
         except Exception:
             pass
     v = getattr(win, "lbl_verdict", None)
@@ -477,14 +544,33 @@ def _counts(win, on):
         if "setText" in c.__dict__:
             return
         c._orig = c.text()
-        from .main_top import ElidedLabel
+        lab = QtWidgets.QLabel("")
+        lab.setTextFormat(QtCore.Qt.RichText)
+        win._big_counts = lab
+        win._big_rep = ""
+        COL = {("ホイール", "CW"): "#1f77b4", ("傾斜", "CW"): "#1f77b4", ("ホイール", "CCW"): "#d62728", ("傾斜", "CCW"): "#d62728",
+               ("ウォーム", "CW"): "#2ca02c", ("ウォーム", "CCW"): "#ff7f0e"}
+
+        def render(_c=c):
+            parts = []
+            for m in _re.finditer(r"(ホイール|傾斜|ウォーム) (CW|CCW) (\d+/\d+)", _c._orig):
+                parts.append(f'<span style="color:{COL[(m.group(1), m.group(2))]};">{m.group(3)}</span>')
+            m = _re.search(r"^データ数:\s*(CW) (\d+/\d+)\s+(CCW) (\d+/\d+)$", _c._orig.strip())
+            if m:                                         # 再現性だけ: ○ 青 × 赤
+                parts += [f'<span style="color:#1f77b4;">○{m.group(2)}</span>', f'<span style="color:#d62728;">×{m.group(4)}</span>']
+            if getattr(win, "_big_rep", ""):
+                parts.append(win._big_rep)
+            lab.setText("&nbsp;&nbsp;".join(parts))
+            lab.setToolTip(_c._orig)
+            lab.setStyleSheet("font-weight:bold; padding:2px 6px;")
+            lab.setVisible(bool(parts))
+        win._big_counts_render = render
 
         def set_text(t, _c=c):
             _c._orig = str(t or "")
-            nums = _re.findall(r"\d+/\d+", _c._orig)
-            ElidedLabel.setText(_c, "  ".join(nums))
-            _c.setMinimumWidth(_c.fontMetrics().horizontalAdvance("  ".join(nums)) + 16)
-            _c.setToolTip(_c._orig)
+            if not _c._orig:
+                win._big_ops_seen = False if not win.b_cancel.isEnabled() else getattr(win, "_big_ops_seen", False)
+            render()
             try:
                 win._update_bar_buttons()
             except Exception:
@@ -492,20 +578,37 @@ def _counts(win, on):
         c.setText = set_text
         c.text = lambda _c=c: _c._orig
         win._wheel_leg_lay.removeWidget(c)
+        c.setVisible(False)
         for i in range(lay.count()):
             lay.setStretch(i, 0)
         lay.addStretch(1)
-        lay.addWidget(c, 0)
-        c.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
-        c._style0 = c.styleSheet()
-        c.setStyleSheet("color:#1d4ed8; padding:2px 6px; font-weight:bold;")
-        c.setVisible(True)
+        lay.addWidget(lab, 0)
+        og.setStyleSheet("QPushButton{padding:2px 6px;}")
         set_text(c._orig)
+        # 再現の題の行の数字は、この行へ移す
+        lr = win.legend_rep
+
+        def rep_text(html, _lr=lr):
+            html = str(html or "")
+            m = _re.search(r"<span style='color:#1d4ed8; font-weight:bold;'>(.*?)</span>", html)
+            win._big_rep = ""
+            if m:
+                nums = _re.findall(r"(CW|CCW) (\d+/\d+)", m.group(1))
+                win._big_rep = "&nbsp;&nbsp;".join(
+                    f'<span style="color:{"#1f77b4" if k == "CW" else "#d62728"};">{"○" if k == "CW" else "×"}{v}</span>' for k, v in nums)
+                html = html[:m.start()].rstrip("　") + html[m.end():]
+                html = html.replace("　<span style='color:#1d4ed8; font-weight:bold;'></span>", "")
+            QtWidgets.QLabel.setText(_lr, html.rstrip("　"))
+            render()
+        lr.setText = rep_text
     else:
         if "setText" not in c.__dict__:
             return
-        lay.removeWidget(c)
-        # 付けた stretch を外す（最後の空きの項目）
+        lab = getattr(win, "_big_counts", None)
+        if lab is not None:
+            lay.removeWidget(lab)
+            lab.setParent(None)
+            og.setStyleSheet("")
         for i in range(lay.count() - 1, -1, -1):
             if lay.itemAt(i).spacerItem() is not None:
                 lay.takeAt(i)
@@ -514,10 +617,8 @@ def _counts(win, on):
         orig = c._orig
         c.__dict__.pop("setText", None)
         c.__dict__.pop("text", None)
-        c.setStyleSheet(getattr(c, "_style0", c.styleSheet()))
-        c.setMinimumWidth(0)
+        win.legend_rep.__dict__.pop("setText", None)
         win._wheel_leg_lay.addWidget(c, 1)
-        c.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         c.setVisible(True)
         c.setText(orig)
 
@@ -598,6 +699,8 @@ def _flow(win, on):
         lb.setWordWrap(False)
         lb.setMinimumWidth(60)
         lb.setMaximumHeight(36)
+        lb.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        lb.setContentsMargins(0, 0, 0, 16)      # 丸い番号・ボタンと縦の中央をそろえる
         win._flow_elide = _FlowElide(win)
         lb.installEventFilter(win._flow_elide)
         lb._big_full = lb.text()
@@ -609,6 +712,7 @@ def _flow(win, on):
         lb.setWordWrap(True)
         lb.setMinimumWidth(200)
         lb.setMaximumHeight(16777215)
+        lb.setContentsMargins(0, 0, 0, 0)
         QtWidgets.QLabel.setText(lb, getattr(lb, "_big_full", lb.text()))
 
 

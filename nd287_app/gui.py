@@ -21763,7 +21763,10 @@ class MainWindow(QtWidgets.QMainWindow):
         全部並べると 1280 の画面で帯が横にあふれ、送りの棒が出てグラフの高さを取っていた（2026-12-22）。"""
         if not hasattr(self, "bar_scroll"):
             return
-        ops = any(b.isEnabled() for b in (self.b_cancel, self.b_take, self.b_undo)) or (main_big.is_big() and bool(getattr(self.counts, "_orig", "")))      # 字が大きいときは、データ数の行（押せない時も）
+        ops = any(b.isEnabled() for b in (self.b_cancel, self.b_take, self.b_undo))
+        if self.b_cancel.isEnabled():
+            self._big_ops_seen = True
+        ops = ops or (main_big.is_big() and bool(getattr(self, "_big_ops_seen", False)))      # 字が大きいときは、測り始めてから（終わった後も押せない形で）出す
         measuring = self.b_cancel.isEnabled()
         self.ops_group.setVisible(ops)
         self.b_pitch.setVisible(not measuring)
@@ -22632,7 +22635,7 @@ class MainWindow(QtWidgets.QMainWindow):
             sc.setFixedWidth(min(want, cap, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
         # 幅を決めたあと、左の「系列」の列だけ残りの幅まで伸ばす（表の右に白い空き欄を作らない。数値の列は中身ぶんのまま）
         for t in (self.table_series, self.table_series2):
-            if t.isVisible():
+            if t.isVisible() and not (main_big.is_big() and t.columnCount() == 5):      # 5列（再現性）は、列の幅を決めてある（main_big.tidy_tables）
                 t.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
                 if any(t.columnSpan(r, 1) > 1 for r in range(t.rowCount())):
                     self._fit_table_height(t)        # 長い文が折り返した分の高さ
@@ -22654,6 +22657,21 @@ class MainWindow(QtWidgets.QMainWindow):
                 cell.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
             elif "OK" in value:
                 cell.setForeground(QtGui.QBrush(QtGui.QColor("#16a34a")))
+            if main_big.is_big() and ncol >= 2:          # 字が大きいときは 名前｜値 の2列（設計）
+                name_cell = QtWidgets.QTableWidgetItem(item.replace("　", " "))
+                name_cell.setTextAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+                name_cell.setToolTip(text)
+                val_cell = QtWidgets.QTableWidgetItem((value or "").replace("　", " "))
+                val_cell.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+                val_cell.setToolTip(text)
+                if "NG" in value:
+                    val_cell.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
+                elif "OK" in value:
+                    val_cell.setForeground(QtGui.QBrush(QtGui.QColor("#16a34a")))
+                self.table_misc.setItem(i, 0, name_cell)
+                self.table_misc.setItem(i, 1, val_cell)
+                self.table_misc.setSpan(i, 1, 1, ncol - 1)
+                continue
             self.table_misc.setItem(i, 0, cell)
             self.table_misc.setSpan(i, 0, 1, ncol)
         self._fit_right_col_width()  # 結果が入った後の実寸で右カラム幅を合わせる
@@ -23361,6 +23379,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_verdict()                            # 「測ると、ここに…」の一言をすぐ消す（0.7秒ごとの見直しを待たない）
 
     def load_rs_file(self, path):
+        self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式の再現性（回転 .RS / 傾斜 .RSK）を読み戻す。機番はファイル名から取る。
         ファイルには指令角度が入っておらず、偏差["]だけが入っている。角度は次のときだけ出す:
           ・回転で4か所 → 0/90/180/270°（ゆうさん 12-05 の決まり）
@@ -23534,6 +23553,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.update_web_snapshot(with_png=True)
 
     def load_bs_file(self, path):
+        self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式(.BS)を読み戻す。機番はファイル名から取る"""
         try:
             doc = load_bs(path)
@@ -23612,6 +23632,7 @@ class MainWindow(QtWidgets.QMainWindow):
             )
 
     def load_ks_file(self, path):
+        self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式（傾斜分割 .KS）を読み戻す。機番はファイル名から取る"""
         try:
             doc = load_ks(path)

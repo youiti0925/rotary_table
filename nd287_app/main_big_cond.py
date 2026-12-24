@@ -9,7 +9,13 @@ from PySide6 import QtCore, QtWidgets
 LBL = 68
 SPIN_QSS = """
 QSpinBox, QDoubleSpinBox, QAbstractSpinBox { padding-top: 0px; padding-bottom: 0px; padding-left: 6px; padding-right: 18px; min-height: 22px; }
-QGroupBox { padding-top: 9px; padding-bottom: 2px; }
+QGroupBox { padding: 9px 3px 2px 3px; }
+QWidget#bcT { background: transparent; }
+QDateEdit::up-button { width: 0px; border: none; }
+QDateEdit::down-button { subcontrol-origin: border; subcontrol-position: center right; width: 17px; border: none; }
+QDateEdit::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 17px; border: none; }
+QDateEdit::down-arrow, QComboBox::down-arrow { image: url(%DOWN%); width: 9px; height: 6px; }
+QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 17px; border: none; }
 QComboBox { padding-top: 0px; padding-bottom: 0px; min-height: 22px; }
 QPushButton { padding-top: 1px; padding-bottom: 1px; min-height: 20px; }
 QAbstractSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 17px; border-left: 1px solid #94a3b8; }
@@ -106,6 +112,12 @@ def _on(win):
     win._arrange_cond = lambda narrow=True, *a, **k: _cond(win)
     win._arrange_repeat = lambda *a, **k: _cond(win)
     win._arrange_tight = lambda *a, **k: None
+    win._bc_names = {}
+    for g in (win.wheel_group, win.worm_group, win.eval_group, win.repeat_group, win.order_group, win.worm_eval_col, win.box_ranges):
+        win._bc_names[g] = g.objectName()
+        g.setObjectName("bcT")
+    win.cond_group.layout().setContentsMargins(3, 2, 3, 2)
+    win.info_group.layout().setContentsMargins(3, 4, 3, 4)
     _info(win)
     _cond(win)
     late(win)
@@ -120,6 +132,13 @@ def _off(win):
             win.__dict__.pop(n, None)
         else:
             setattr(win, n, v)
+    for g, n in getattr(win, '_bc_names', {}).items():
+        g.setObjectName(n)
+    win.cond_group.layout().setContentsMargins(6, 2, 6, 2)
+    win.info_group.layout().setContentsMargins(6, 4, 6, 4)
+    win.cond_group.setMaximumHeight(16777215)
+    _ranges_stretch(win, False)
+    _comment_up(win, False)
     _free_boxes(win)
     win.side_col.setStyleSheet(getattr(win, "_bc_style", ""))
     _info_back(win)
@@ -221,6 +240,8 @@ def _info(win):
     if getattr(win, "_who_deg", None) is not None:
         h3.addWidget(win._who_deg)
     win._bc_rows = (w1, w2, w3)
+    for w_ in (w1, w2, w3):
+        w_.setObjectName("bcT")
     ig.addWidget(w1, 0, 0, 1, 5)
     ig.addWidget(w2, 1, 0, 1, 5)
     ig.addWidget(w3, 2, 0, 1, 5)
@@ -316,6 +337,7 @@ def _cond(win):
         head = items[0]
         if isinstance(head, str) and head == "":
             head = QtWidgets.QWidget()
+            head.setObjectName("bcT")
             head.setFixedSize(LBL, 0)
             win._bc_labels.append(head)
         elif isinstance(head, str):
@@ -323,6 +345,7 @@ def _cond(win):
         g.addWidget(head, r, 0, _AL)
         head.setVisible(True)
         box = QtWidgets.QWidget()
+        box.setObjectName("bcT")
         h = QtWidgets.QHBoxLayout(box)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(4)
@@ -353,6 +376,7 @@ def _cond(win):
     eg = win._eg
     bl = mk("バックラッシ補正")
     eg.addWidget(bl, 0, 0, 1, 2, _AL)
+    bl.setVisible(True)
     eg.addWidget(win.e_blcorr, 0, 2, _AL)
     win.b_corr.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
     win.b_corr.setMaximumWidth(16777215)
@@ -394,17 +418,17 @@ def _cond(win):
 def _set_level(win, lv):
     """縦に入りきらない時だけ、行の間・枠の空き・欄の高さを詰める（0: 設計どおり／1: 行の間1／2: さらに欄を低く）。"""
     win._bc_level = lv
-    gap = (3, 1, 1)[lv]
+    gap = (3, 1, 1, 1)[lv]
     cv = win.cond_group.layout()
     cv.setSpacing(gap)
-    cv.setContentsMargins(6, (2, 1, 0)[lv], 6, (2, 1, 0)[lv])
+    cv.setContentsMargins(3, (2, 1, 0, 0)[lv], 3, (2, 1, 0, 0)[lv])
     win._groups_grid.setVerticalSpacing(gap)
     win.worm_eval_col.layout().setSpacing(gap)
     for g in (win._wg, win._wmg, win._eg, win._rg):
         g.setVerticalSpacing(gap)
     win.box_ranges.layout().setSpacing(gap)
     win.info_group.layout().setVerticalSpacing(gap)
-    h = (27, 27, 24)[lv]
+    h = (27, 27, 24, 22)[lv]
     for e in (win.e_wheel, win.e_evald, win.e_worm, win.e_range, win.e_start, win.e_wstart, win.e_wend, win.e_rstart,
               win.e_rend, win.e_blocks, win.e_repeats, win.e_blcorr, win.e_r1s, win.e_r1e, win.e_r2s, win.e_r2e):
         e.setMinimumHeight(h)
@@ -417,6 +441,33 @@ def _set_level(win, lv):
         lay.invalidate()
 
 
+def _ranges_stretch(win, on):
+    """評価範囲の行: ☐評価範囲1［ ］〜［ ］を左に詰める（後ろに空きを足す）。"""
+    for blk in win.box_ranges.findChildren(QtWidgets.QWidget, options=QtCore.Qt.FindDirectChildrenOnly):
+        lay = blk.layout()
+        if lay is None:
+            continue
+        blk.setObjectName("bcT" if on else "")
+        last = lay.itemAt(lay.count() - 1) if lay.count() else None
+        has = last is not None and last.spacerItem() is not None
+        if on and not has:
+            lay.addStretch(1)
+        elif not on and has:
+            lay.takeAt(lay.count() - 1)
+
+
+def _comment_up(win, on):
+    """コメントの行は測定順のすぐ下へ。空きは枠の外（下）へ。"""
+    cv = win.cond_group.layout()
+    for i in range(cv.count()):
+        it = cv.itemAt(i)
+        if it.layout() is win._groups_grid:
+            cv.setStretch(i, 0 if on else 1)
+        elif it.spacerItem() is not None:
+            cv.setStretch(i, 1 if on else 0)
+    win._groups_grid.setRowStretch(4, 0 if on else 1)
+
+
 def _vfit(win):
     """測定条件が縦の動かし棒なしで入るか見て、入らなければ詰め方を上げる。"""
     if not getattr(win, "_bc_on", False):
@@ -424,13 +475,16 @@ def _vfit(win):
     sc = win.cond_scroll
     if sc.height() < 60:
         return
-    for lv in (0, 1, 2):
+    win.cond_group.setMaximumHeight(16777215)
+    _ranges_stretch(win, True)
+    _comment_up(win, True)
+    for lv in (0, 1, 2, 3):
         _set_level(win, lv)
         win.cond_group.layout().activate()
         if win.cond_group.sizeHint().height() <= sc.viewport().height():
             break
-    for lay in (win.cond_group.layout(),):
-        lay.invalidate()
+    win.cond_group.layout().invalidate()
+    win.cond_group.setMaximumHeight(win.cond_group.sizeHint().height() + 2)      # 余った高さは枠の外（下）へ
 
 
 def late(win):

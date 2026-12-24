@@ -172,6 +172,9 @@ say(f"傾斜: 測定条件 必要 {win.cond_group.sizeHint().width()}x{win.cond_
 win.load_ks_file(str(fx / "261166ITY.ks")); pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7d_傾斜_測り終わり")
+win.right_scroll.verticalScrollBar().setValue(win.right_scroll.verticalScrollBar().maximum()); pump(5)
+shot(win, "7d2_傾斜_測り終わり_右の列を下まで")
+win.right_scroll.verticalScrollBar().setValue(0); pump(3)
 from PySide6 import QtWidgets as _QW
 say("  central min %s; " % win.centralWidget().minimumSizeHint() + "; ".join(f"{c.objectName() or type(c).__name__}={c.minimumSizeHint().width()}" for c in win.centralWidget().findChildren(_QW.QWidget) if c.parent() is win.centralWidget() or c.parent() is win.centralWidget().findChild(_QW.QSplitter)))
 say(f"傾斜 測り終わり: 窓 {win.width()}x{win.height()} 最低 {win.minimumSizeHint().width()}x{win.minimumSizeHint().height()} 左の列 {win.side_col.width()} 右の列 {win.right_scroll.width()} 右の最低 {win.right_scroll.minimumSizeHint().width()} 縦の動かし棒(測定条件)={win.cond_scroll.verticalScrollBar().isVisible()}")
@@ -223,6 +226,7 @@ while not win.seq.done() and _n < 500:
 pump(10)
 win._refresh_verdict(); pump()
 shot(win, "7g_再現性だけ_測り終わり")
+say("  再現性の表の列の幅: " + str([win.table_series.columnWidth(c) for c in range(win.table_series.columnCount())]) + f" 表の幅 {win.table_series.width()} 右の列 {win.right_scroll.width()}")
 report_png(win, "8a_成績表_再現性")
 win.close()
 win = plain_main()

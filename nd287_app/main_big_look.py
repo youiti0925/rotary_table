@@ -251,6 +251,13 @@ def _structure(win, on):
         for b in ops.findChildren(QtWidgets.QPushButton):
             if b.objectName() in ("", "lkOps"):
                 b.setObjectName("lkOps" if on else "")
+    ol = ops.layout() if ops is not None else None
+    if ol is not None:                                   # 中止・手動取込・1点戻る がくっついて見えるので、間をあける
+        if on:
+            win.__dict__.setdefault("_lk_ops_sp", ol.spacing())
+            ol.setSpacing(8)
+        elif "_lk_ops_sp" in win.__dict__:
+            ol.setSpacing(win._lk_ops_sp)
     for nm in ("b_read", "b_start"):
         b = getattr(win, nm, None)
         if b is not None:

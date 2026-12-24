@@ -174,9 +174,30 @@ class _Overlay(QtCore.QObject):
         return False
 
 
+def fit_axis_band(win):
+    """2軸の赤い帯: 文が幅に入らない時は折り返して、帯の高さを2行ぶんにする（安全の文を切らない）。"""
+    box = getattr(win, "axis_box", None)
+    lab = getattr(win, "lbl_axis_caution", None)
+    if box is None or lab is None:
+        return
+    if not getattr(win, "_big_on", False):
+        if box.minimumHeight():
+            box.setMinimumHeight(0)
+        return
+    if not box.isVisible():
+        return
+    w = max(40, lab.width())
+    need = lab.fontMetrics().boundingRect(0, 0, w, 2000, QtCore.Qt.TextWordWrap, lab.text()).height()
+    m = box.layout().contentsMargins()
+    h = need + m.top() + m.bottom() + 6
+    if box.minimumHeight() != h:
+        box.setMinimumHeight(h)
+
+
 def tick(win):
     """700ms ごと・結果が入ったとき・字を変えたときに呼ぶ。右の列と点検の札の置き場所を決め直す。"""
     sync_right(win)
+    fit_axis_band(win)
     place_note(win)
     tidy_tables(win)
     try:
@@ -393,7 +414,7 @@ def _axis(win, on):
         cap.setStyleSheet("color:#7A5600; background:#FFF3CF; border:1px solid #F0A400; border-radius:4px; padding:0px 4px; font-weight:normal;")
         cf = cap.font(); cf.setBold(False); cap.setFont(cf)         # 安全の文を切らないよう、札は普通の字に
         win.lbl_axis_state.setVisible(False)
-        lab.setWordWrap(False)
+        lab.setWordWrap(True)        # 狭い時は2行に折り返す（帯の高さは fit_axis_band が決める）。安全の文は切らない
         lab.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
         lab.setMinimumWidth(60)      # 窓の最低の幅を押し広げない（狭い時だけ右が切れる。全文は吹き出し）
     else:
@@ -443,6 +464,7 @@ def _ops(win, on):
 # ---- 結果の表の文: 設計の「短くした物」（値は変えない。名前・見出しだけ） ----
 import re as _re
 _CELL = (
+    (_re.compile(r"^バックラッシュ (MIN|MAX)$"), lambda m: f"バックラッシ {m.group(1)}"),
     (_re.compile(r"^再現 バックラッシ (MIN|MAX)$"), lambda m: f"バックラッシ {m.group(1)}"),
     (_re.compile(r"^総合バックラッシ (MIN|MAX|平均|差)$"), lambda m: m.group(1)),
     (_re.compile(r"^規格（(.+)）$"), lambda m: f"{m.group(1)}規格"),
@@ -476,6 +498,7 @@ def tidy_tables(win):
     _merge_pairs(win)
     for t in (win.table_series, win.table_series2, win.table_misc, getattr(win, "table_rep5", None) or win.table_misc):
         try:
+            t.setTextElideMode(QtCore.Qt.ElideMiddle)        # 入りきらない名前は真ん中を省く（MIN・MAX など末尾の大事な字を残す）
             for r in range(t.rowCount()):
                 for c in range(t.columnCount()):
                     it = t.item(r, c)
@@ -500,10 +523,35 @@ def tidy_tables(win):
                 hh = t.horizontalHeader()
                 hh.setMinimumSectionSize(20)
                 avail = max(240, t.viewport().width())
-                ws = [30, 54, 56, 56, 52]
-                sc = avail / float(sum(ws))
-                ws = [int(w_ * sc) for w_ in ws]
-                ws[4] += avail - sum(ws)                                        # 5列で幅いっぱいに
+                def _need(pt_down):
+                    fb = QtGui.QFont(t.font()); fb.setBold(True)
+                    if pt_down:
+                        fb.setPointSizeF(max(8.0, fb.pointSizeF() - pt_down))
+                    fmb = QtGui.QFontMetrics(fb)
+                    cols = [[(t.item(r, c).text() if t.item(r, c) is not None else "") for r in range(t.rowCount())]
+                            + [t.horizontalHeaderItem(c).text() if t.horizontalHeaderItem(c) is not None else ""] for c in range(5)]
+                    return [max(fmb.horizontalAdvance(x) for x in col) + (18 if i == 0 else 20) for i, col in enumerate(cols)]
+                need = _need(0)
+                small = 0.0
+                if sum(need) > avail:                                            # 幅に入らない字の大きさでは、この表だけ字を1.5pt小さくする
+                    small = 1.5
+                    need = _need(small)
+                for r in range(t.rowCount()):
+                    for c in range(5):
+                        it5 = t.item(r, c)
+                        if it5 is not None:
+                            f5 = it5.font()
+                            want = t.font().pointSizeF() - small
+                            if abs(f5.pointSizeF() - want) > 0.05:
+                                f5.setPointSizeF(want)
+                                it5.setFont(f5)
+                ws = list(need)
+                extra = avail - sum(ws)
+                if extra > 0:                                                    # 余りは角度・CW・CCW・LM へ均等に
+                    for c in (1, 2, 3, 4):
+                        ws[c] += extra // 4
+                    ws[4] += avail - sum(ws)
+                win._r5_dbg = (avail, need)
                 for c, w in zip(range(5), ws):
                     if t.columnWidth(c) != w:
                         hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
@@ -526,7 +574,10 @@ def tidy_tables(win):
         if tm.columnCount() >= 2 and tm.rowCount():
             hh = tm.horizontalHeader()
             w_ = 72 if tm.columnCount() == 2 else 64
+            only1 = tm.columnCount() == 3 and not any((tm.item(r_, 2) is not None and tm.item(r_, 2).text()) for r_ in range(tm.rowCount()))
             for c_ in range(1, tm.columnCount()):
+                if only1:                                   # 2つ目の値の列がずっと空（ISO230など）: 値は1列ぶん(72)だけ、名前の列を広く
+                    w_ = 72 if c_ == 1 else 6
                 if tm.columnWidth(c_) != w_ or hh.sectionResizeMode(c_) != QtWidgets.QHeaderView.Fixed:
                     hh.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
                     tm.setColumnWidth(c_, w_)

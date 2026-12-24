@@ -3,6 +3,7 @@
 アプリは機械を一切読まない・送らない・起動しない。人が機械を起動し、段の終わりは CARTO の「テストを完了しました」で決める。
 回転のホイール→ウォーム→再現を、偽の CARTO（時計で進む）で最後まで通す。"""
 import os
+from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
@@ -294,6 +295,7 @@ class TestAutoNoRepeat(unittest.TestCase):
         from nd287_app import kind_runtime as KR
         with tempfile.TemporaryDirectory() as d:
             win = self.make_main(Path(d))
+            win.e_model.setText("XYZ-100")                                # RBS は型式で決まる（下の試験）。ここは登録で決まる型式
             win.show_carto_run()
             dlg = win._carto_run
             self.assertFalse(dlg.x_no_repeat.isChecked())
@@ -311,6 +313,28 @@ class TestAutoNoRepeat(unittest.TestCase):
             self.assertTrue(dlg.x_no_repeat.isChecked())
             with mock.patch.object(KR, "resolve", lambda *a, **k: (None, None, "")):
                 win._carto_pull_main()                                    # 登録が無い・決まらない: 触らない
+            self.assertTrue(dlg.x_no_repeat.isChecked())
+
+
+    def test_rbs_is_no_repeat_even_if_registration_has_repeat(self):
+        """2026-12-24 会社PC: RBS-250 の登録に 再現4か所×7回 が残っていて、印が付かず再現性の段が出ていた。型式 RBS は登録に関わらず付ける。"""
+        from nd287_app import gui
+        from nd287_app import kind_runtime as KR
+        self.assertTrue(gui.no_repeat_model("RBS-250"))
+        self.assertTrue(gui.no_repeat_model(" rbs-160K,H"))
+        self.assertFalse(gui.no_repeat_model("RTT-457,WB"))
+        self.assertFalse(gui.no_repeat_model(""))
+        with tempfile.TemporaryDirectory() as d:
+            win = self.make_main(Path(d))
+            win.show_carto_run()
+            dlg = win._carto_run
+            yes = {"測定の種類": "セミ・モーター", "ホイール刻み": 10, "ブロック数": 4, "回数": 7, "再現開始": 0, "再現終了": 270}
+            with mock.patch.object(KR, "resolve", lambda *a, **k: (yes, {}, "")):
+                win._carto_pull_main()
+            self.assertTrue(dlg.x_no_repeat.isChecked())
+            self.assertEqual([n for _, n in dlg.kinds()], ["ホイール", "ウォーム"])
+            with mock.patch.object(KR, "resolve", lambda *a, **k: (None, None, "")):
+                win._carto_pull_main()                                    # 登録が無くても RBS は付いたまま
             self.assertTrue(dlg.x_no_repeat.isChecked())
 
 

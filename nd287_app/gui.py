@@ -15434,6 +15434,15 @@ def _guide_short_forms(text):
             f"{sh} {ang} ({n})"]
 
 
+NO_REPEAT_MODEL_PREFIXES = ("RBS",)
+
+
+def no_repeat_model(model):
+    """再現性を測らない型式（ゆうさん 2026-12-23「RBS は再現性はない」）。登録に再現が残っていても、この型式では測らない。"""
+    m = (model or "").strip().upper()
+    return bool(m) and m.startswith(NO_REPEAT_MODEL_PREFIXES)
+
+
 class MainWindow(QtWidgets.QMainWindow):
     # 接続スレッド完了通知（成功か, ステータス文）。スレッドからGUIへ安全に渡す
     _conn_done = QtCore.Signal(bool, str)
@@ -22876,8 +22885,12 @@ class MainWindow(QtWidgets.QMainWindow):
         dlg = getattr(self, "_carto_run", None)
         if dlg is None or self.is_tilt() or dlg.b_stop.isEnabled():
             return
+        model = self.e_model.text().strip()
+        if no_repeat_model(model):                      # RBS は再現性が無い（ゆうさん 12-23）。登録に再現が残っていても、型式で決める
+            dlg.set_registered_repeat(False, reason=f"{model} は再現性の無い型式なので")
+            return
         try:
-            rec, _p, _err = KR.resolve(self.kind_table, self.e_model.text().strip(), False, self.chosen_kind())
+            rec, _p, _err = KR.resolve(self.kind_table, model, False, self.chosen_kind())
         except Exception:
             return
         if rec is not None:

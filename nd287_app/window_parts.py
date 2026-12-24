@@ -337,6 +337,10 @@ def menu_button(text, items):
     return b, actions
 
 
+def _esc(text):
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 class MiniPanel(QtWidgets.QWidget):
     """CARTO が主役の間、画面の右下に出す小さい画面（340×207・案_6b）。段は丸の1列、今の段だけ棒と点数。
     押せるのは「元の大きさ」と「中止」だけ。人が動かした場所は覚える（settings）。"""
@@ -405,6 +409,7 @@ class MiniPanel(QtWidgets.QWidget):
         self.b_reset.clicked.connect(self.reset)
         self.resize(*self.SIZE)
         self.setMinimumSize(*self.SIZE)
+        self.setMaximumWidth(self.SIZE[0])                 # 長い案内でも横に伸ばさない（字は折り返す）
         self.set_state({k: ("wait", "", 0, None) for k in self.keys}, "", "", "idle")
 
     def set_state(self, states, head, now_text, now_kind):
@@ -444,15 +449,20 @@ class MiniPanel(QtWidgets.QWidget):
 
     HANDS_TEXT = "CARTOを動かしています。触らないでください"
 
-    def set_alert(self, text):
-        """人にしてほしい事を、赤い帯に大きな字で出す（機械の起動ボタン等）。None で元の文へ。
-        小さい画面は大きい窓を隠すので、起動待ちの合図はここに出す（2026-12-24 オークマ）。"""
+    def set_alert(self, text, detail=""):
+        """人にしてほしい事・知らせたい事を、赤い帯に大きな字で出す。None で元の文へ。detail は下に小さい字で足す（手順）。
+        小さい画面は大きい窓を隠すので、起動待ち・レーザーが弱い時の案内はここに出す（2026-12-24 オークマ）。"""
         self.hands.setWordWrap(True)
         if text:
-            self.hands.setText(text)
-            self.hands.setStyleSheet(f"background:{RED};color:#ffffff;font-weight:bold;font-size:16pt;padding:6px 8px;border-radius:3px;")
+            self.hands.setTextFormat(QtCore.Qt.RichText)
+            html = f"<span style='font-size:16pt'>{_esc(text)}</span>"
+            if detail:
+                html += f"<br><span style='font-size:11pt;font-weight:normal'>{_esc(detail).replace(chr(10), '<br>')}</span>"
+            self.hands.setText(html)
+            self.hands.setStyleSheet(f"background:{RED};color:#ffffff;font-weight:bold;padding:6px 8px;border-radius:3px;")
             self.hands.show()
         else:
+            self.hands.setTextFormat(QtCore.Qt.PlainText)
             self.hands.setText(self.HANDS_TEXT)
             self.hands.setStyleSheet(f"background:{RED};color:#ffffff;font-weight:bold;padding:3px 8px;border-radius:3px;")
 

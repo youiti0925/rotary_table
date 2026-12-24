@@ -179,6 +179,18 @@ class Capture:
         self._popup(els)
         return out
 
+    def signal_strength(self):
+        """光の強さ（DROView_SignalStrengthBar の値）。読めなければ None（読めない時は光の判断に使わない）。部品は最初に1回探して覚える。"""
+        el = getattr(self, "_sig_el", None)
+        try:
+            if el is None:
+                el = self._find("DROView_SignalStrengthBar")
+                self._sig_el = el
+            return None if el is None else el.range_value()
+        except Exception:
+            self._sig_el = None
+            return None
+
     popup_log = None                # 窓を閉じたときの一言を渡す先（say）。None なら記録だけ
     field_log = None                # 値が同じで入れなかった欄の一言を渡す先（say）。None なら言わない
 

@@ -10,6 +10,7 @@ import time
 from ctypes import wintypes
 
 _INVOKE, _VALUE, _EXPAND, _SELECT_ITEM, _TOGGLE = 10000, 10002, 10005, 10010, 10015
+_RANGE = 10003                                        # RangeValue（光の強さのバー）
 
 # 画面の部品の種類（ControlType）
 BUTTON, CHECKBOX, COMBOBOX, EDIT, LISTITEM, TEXT, WINDOW = 50000, 50002, 50003, 50004, 50007, 50020, 50032
@@ -161,6 +162,17 @@ class Element:
         p = self._pattern(_VALUE)
         try:
             return _bstr(p, 4)
+        finally:
+            _release(p)
+
+    def range_value(self):
+        """ProgressBar など RangeValue の今の値（数）。2026-12-24 光の強さ DROView_SignalStrengthBar（ふだん 74〜78。会社PCで読んだ）。
+        Windows の実機では未試験の書き方（ValuePattern と同じ並びの 4 番目 = get_CurrentValue）。読めなければ UiaError。"""
+        p = self._pattern(_RANGE)
+        try:
+            v = ctypes.c_double()
+            _call(p, 4, [ctypes.POINTER(ctypes.c_double)], ctypes.byref(v))
+            return float(v.value)
         finally:
             _release(p)
 

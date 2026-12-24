@@ -126,7 +126,7 @@ class TestOffline(unittest.TestCase):
         texts = [a for a, _ in shown]
         self.assertTrue(any("条件を入れています" in t for t in texts), texts)
         self.assertTrue(any("機械の起動ボタンを押してください" in t for t in texts), texts)
-        self.assertTrue(any(h == "機械の起動ボタンを押してください" for _, h in shown))     # 小さい画面の赤い帯
+        self.assertTrue(any("機械の起動ボタンを押してください" in h for _, h in shown))     # 小さい画面の赤い帯
         self.assertTrue(any("CARTO の準備中" in t for t in texts))
         self.assertGreaterEqual(beep.call_count, 1)
         self.assertIn("起動ボタンを押してください", log)
@@ -168,6 +168,47 @@ class TestOffline(unittest.TestCase):
         cap.angle_text = lambda: "0.02000°"
         F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append).wait(first=0.0)
         self.assertEqual(said, [])
+
+    def test_each_stage_start_asks_for_the_start_with_the_program_number(self):
+        """2026-12-24: 段ごとに起動する（O7921 → 準備 → O7922）。各段で「機械の起動ボタンを押してください（プログラムは …）」と大きく出す。"""
+        clk = Clock()
+        cap = OfflineCarto(clk)
+        d = self.make(cap, clk)
+        d.x_no_repeat.setChecked(True)
+        d.x_each.setChecked(True)
+        d._mini_panel()
+        shown = []
+        orig = d._push_mini
+        d._push_mini = lambda: (orig(), shown.append(d._mini.hands.text()))
+        err = self.go(d, clk)
+        self.assertIsNone(err, d.said_log[-6:])
+        asks = [t for t in d.said_log if t.startswith("機械の起動ボタンを押してください")]
+        self.assertEqual(len(asks), 2, d.said_log)
+        self.assertIn("O7921", asks[0])
+        self.assertIn("O7922", asks[1])
+        self.assertTrue(any("O7922" in h and "機械の起動ボタン" in h for h in shown), shown)
+        self.assertFalse(any("機械は 150 秒止まります" in t for t in d.said_log))       # 段のあいだのドゥエルは無い
+
+    def test_wrong_overrun_direction_is_announced(self):
+        """動き出しの最初の動きが + 側なら、機械の画面で見る所を出す（O7920 の頭が M98P7902 の可能性。2026-12-24）。窓は出さない。"""
+        import types
+        clk = Clock()
+        said = []
+        angles = iter(["0.00000°"] + ["0.00000°"] * 2 + ["5.51000°"] * 3)
+        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(angles), table=lambda: None)
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w.expect_negative_first = True
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=5.0, first=None)
+        self.assertTrue(any(t.startswith("★動き出しの向きが逆です") for t in said), said)
+        said.clear()
+        angles = iter(["0.00000°"] * 3 + ["-3.90000°"] * 3)
+        cap.angle_text = lambda: next(angles)
+        w2 = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w2.expect_negative_first = True
+        with self.assertRaises(R.CartoError):
+            w2.wait(start_limit=5.0)
+        self.assertFalse(any("向きが逆" in t for t in said), said)
 
     def test_no_repeat_machineless_wheel_and_worm_only(self):
         """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""

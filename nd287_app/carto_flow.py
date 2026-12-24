@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 
-from .carto_run import CartoError, classify
+from .carto_run import CartoError, classify, light_good
 
 LONG_STOP = 10.0              # これ以上のドウェルは「切り替えの停止」（ふだんは最長 5 秒）
 DONE_TEXT = "テストを完了しました"
@@ -188,6 +188,7 @@ class NoMachineWatch:
     stop_at = None
     split = False
     first_tolerance = 0.3
+    expect_negative_first = None     # 最初の動き（行き過ぎ）が - 側のはずか。_measure が段の条件から決める（None は見ない）
     ask_each = False              # True: 段ごとに「起動ボタンを押してください」を出す（段だけの本体で1つずつ測り直す時）
     start_note = None             # 段の番号 -> 合図に添える文（例「（プログラムは O7922 のウォームだけ）」）
 
@@ -199,6 +200,13 @@ class NoMachineWatch:
 
     def machine_position(self):
         return None
+
+    def _read_angle(self):
+        try:
+            from . import carto_read
+            return carto_read.parse_angle(self.capture.angle_text())
+        except Exception:
+            return None
 
     def _check_angle(self, first):
         """準備が済んだ時点で、XR20 の角度が最初のターゲットから 0.1° 以上ずれていたら、機械が動く前に知らせる
@@ -226,6 +234,8 @@ class NoMachineWatch:
         began = self.clock()
         told = None
         self._check_angle(first)
+        a0 = self._read_angle()
+        dir_done = False
         base = self._table()                 # 点が入る前の CARTO の表。変われば点が取れている（状態の文では分からない。2026-12-24 オークマ）
         while True:
             if stop_requested():
@@ -243,6 +253,16 @@ class NoMachineWatch:
                 bad = None
             if bad and bad[0] in ("failed", "data_loss"):
                 return "switch"           # CARTO が失敗した: 機械は読めないので終わりが来ない。呼んだ側の wait_state が失敗として止める
+            if not dir_done and a0 is not None and self.say:
+                a = self._read_angle()
+                if a is not None and abs(a - a0) > 1.0:
+                    dir_done = True
+                    first_move = a - a0
+                    expect_negative = getattr(self, "expect_negative_first", None)
+                    if expect_negative is not None and (first_move < 0) != bool(expect_negative):
+                        self.say("★動き出しの向きが逆です（最初の動きが " + ("+" if first_move > 0 else "-") + f"側、{abs(first_move):.1f}°）。"
+                                 "行き過ぎ（オーバーラン）の向きが、CARTO の待つ向きと逆です。この段の頭の呼び出し"
+                                 "（M98P7901 のはずが M98P7902 になっていないか）を、機械の画面で見てください")
             tab = self._table()
             n_tab = table_points(tab)
             changed = tab is not None and tab != base
@@ -494,6 +514,103 @@ def _resume(resume, angle, say):
         raise start_error("resume", "段と段のあいだで、機械の続きを起動できませんでした: ", msg)
 
 
+LASER_HOLD_S = 10.0        # 光が弱いままこの秒数たったら「止める手順」を出す（一瞬で戻る間は、そのまま続けてよい）
+
+
+class LaserWeak:
+    """測定中にレーザーの光が弱くなった・戻ったを見て、人への案内を say で出し、時刻・角度・点を events に残す
+    （2026-12-24 ゆうさん「レーザーが一瞬弱くて画面赤。赤くなったらどうした方がいいか画面に出して」）。
+    窓は出さない。案内の文は、アプリが失敗した時に出している手順（機械を止める→始めた角度へ戻す→レーザーを合わせ直す→失敗した段から測り直す）と同じ。"""
+
+    def __init__(self, capture, title, say, events):
+        self.capture, self.title, self.say, self.events = capture, title, say, events
+        self.since = None
+        self.angle = None
+        self.point = 0
+        self.rec = None
+        self.hold_told = False
+
+    def _angle(self):
+        try:
+            from . import carto_read
+            return carto_read.parse_angle(self.capture.angle_text())
+        except Exception:
+            return None
+
+    @staticmethod
+    def _deg(a):
+        return f"{a:g}°付近" if a is not None else "角度は読めませんでした"
+
+    LOW_RATIO = 0.6            # 光の強さが、ふだんの値のこの割合より下がったら「弱い」（弱い時の値はまだ実機で取れていない。仮の目安）
+    BASE_MIN = 8               # ふだんの値を決めるのに要る読みの数
+
+    def _strength(self):
+        try:
+            v = self.capture.signal_strength()
+            return None if v is None else float(v)
+        except Exception:
+            return None
+
+    def update(self, st, points, now):
+        laser = (st or {}).get("laser", "")
+        weak = bool(laser) and not light_good(laser)
+        s = self._strength()
+        base = None
+        if s is not None:
+            hist = self.__dict__.setdefault("_hist", [])
+            if len(hist) >= self.BASE_MIN:
+                base = sorted(hist)[len(hist) // 2]
+                if s < base * self.LOW_RATIO:
+                    weak = True
+                    laser = laser if laser and not light_good(laser) else f"光の強さ {s:g}（ふだん {base:g}）"
+            if not weak:
+                hist.append(s)
+                del hist[:-30]
+        if weak and self.since is None:
+            self.since, self.angle, self.point, self.hold_told = now, self._angle(), points, False
+            self.rec = {"title": self.title, "point": points, "kind": "laser_weak", "text": laser, "angle": self.angle,
+                        "at": time.strftime("%H:%M:%S"), "seconds": 0.0}
+            if self.events is not None:
+                self.events.append(self.rec)
+            self.say(f"★レーザーの光が弱くなりました（{laser}）。{self._deg(self.angle)}・{points}点目付近・{self.rec['at']}。"
+                     "一瞬で戻れば、そのまま続けてよい（何もしないでください）")
+        elif weak:
+            self.rec["seconds"] = now - self.since
+            if not self.hold_told and now - self.since >= LASER_HOLD_S:
+                self.hold_told = True
+                self.say(f"★レーザーの光が戻りません（{self._deg(self.angle)}）。1. 機械を止める（リセット）　2. テーブルを始めた角度へ戻す　"
+                         f"3. レーザーを合わせ直す　4.「失敗した段だけやり直す」で、{self.title.rsplit('_', 1)[-1]}を測り直す（保存済みの段は測り直しません）")
+        elif self.since is not None:
+            secs = now - self.since
+            self.rec["seconds"] = secs
+            self.since = None
+            if self.hold_told:
+                self.say(f"光が戻りました（{secs:.0f}秒）。ただし、{self._deg(self.angle)}の点は取れていない恐れがあります。結果を見て判断します")
+            else:
+                self.say(f"光が戻りました（{secs:.0f}秒）。そのまま続けてよい。{self._deg(self.angle)}の点は、測り終わってから前後と比べて確かめます")
+
+
+def jump_at(targets, devs, angle, window=1):
+    """レーザーが弱くなった角度の点が、前後の点から飛んでいないか。戻り (点の角度, 飛び[秒], 目安[秒], 飛んでいるか)。比べられなければ None。
+    飛び＝その点の偏差と、前後の点の偏差の平均との差。目安＝全体の隣り合う点の差の中央値の3倍（下限1秒）。"""
+    try:
+        import numpy as np
+        t = np.asarray(targets, dtype=float)
+        d = np.asarray(devs, dtype=float)
+    except Exception:
+        return None
+    if len(t) < 5 or len(t) != len(d) or angle is None:
+        return None
+    diff = (t - angle + 180.0) % 360.0 - 180.0
+    i = int(np.argmin(np.abs(diff)))
+    if i - window < 0 or i + window >= len(t):
+        return None
+    jump = abs(float(d[i] - (d[i - window] + d[i + window]) / 2.0))
+    step = np.abs(np.diff(d))
+    ref = max(3.0 * float(np.median(step)), 1.0)
+    return float(t[i]), jump, ref, bool(jump > ref)
+
+
 def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, launch=None, events=None, started=False, on_count=None,
              restart=None, m00=False):
     """launch: CARTO の準備（条件入れ・開始・解除）が終わったあとに機械を起動する関数 () -> (成功か, 一言)。
@@ -519,25 +636,34 @@ def _measure(capture, watch, i, title, say, stop_requested, empty=None, c=None, 
             say(f"★{title}: CARTO の表に点が入っていないようです。公差（今 {c.tolerance:g}°）とレーザーを CARTO の画面で確かめてください")
 
     seen, last = set(), [0.0]
+    lw = LaserWeak(capture, title, say, events)
 
     def on_tick(points):
-        """測っているあいだ、2秒ごとに CARTO の表示（光線遮断・Data loss・失敗）を読み、出た段とその点を記録する（止めはしない）。"""
+        """測っているあいだ、1秒ごとに CARTO の表示を読む。光が弱くなった・戻ったを記録して知らせる（毎秒）。
+        光線遮断・Data loss・失敗は2秒ごとに、出た段とその点を記録する（止めはしない）。"""
         if on_count is not None:
             on_count(points)
         now = time.monotonic()
-        if now - last[0] < 2.0:
+        if now - last[0] < 1.0:
             return
         last[0] = now
         try:
-            bad = classify(**capture.status())
+            st = capture.status()
         except Exception:
             return
+        try:
+            bad = classify(**st)
+        except Exception:
+            bad = None
         if bad and (bad[0], title) not in seen:
             seen.add((bad[0], title))
             if events is not None:
                 events.append({"title": title, "point": points, "kind": bad[0], "text": bad[1], "at": time.strftime("%H:%M:%S")})
             say(f"★{title}: {points} 点目の付近で CARTO が「{bad[1]}」と表示しました（記録しました）")
+        lw.update(st, points, now)
 
+    if hasattr(watch, "expect_negative_first") and c is not None:
+        watch.expect_negative_first = c.last >= c.first          # 行き過ぎは最初のターゲットの手前（- 側）から入る
     extra = {"done": lambda: DONE_TEXT in ((capture.status() or {}).get("state") or "")} if m00 else {}
     got = watch.wait(stop_requested=stop_requested, skip_current=i > 0 and not m00, on_points=on_points, on_tick=on_tick, **extra,
                      first=(c.first if c is not None and c.sequence != "pendulum" else None))

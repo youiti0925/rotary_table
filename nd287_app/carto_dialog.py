@@ -572,6 +572,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_no_repeat.toggled.connect(self._no_repeat_changed)
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
+        self.x_each = QtWidgets.QCheckBox("段ごとに起動する（ホイールは O7921、準備ができたら合図で O7922…）")
+        self.x_each.setChecked(bool(self.settings.get("carto_offline_each")))
+        self.x_each.setVisible(False)
         self.b_send = QtWidgets.QPushButton("送る…")
         self.b_start = primary_button("通し測定を始める")
         self.b_stop = QtWidgets.QPushButton("中止")
@@ -683,6 +686,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         f3.addRow("どこから測るか", pair((None, field(self.c_from, "model"))))
         f3.addRow("", self.x_launch)
         f3.addRow("", self.x_offline)
+        f3.addRow("", self.x_each)
         f3.addRow("", self.x_no_repeat)
         inner = QtWidgets.QGroupBox()                  # 開いた中身も、上の3かたまりと同じ枠・同じ字下げ
         f4 = QtWidgets.QFormLayout(inner)
@@ -913,7 +917,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         """つながない通しで、段ごとに合図へ添える文と、段ごとに起動するか。first=最初に測る段の番号（0=ホイール）。"""
         progset = self._subs_make(self._axis_letter() or "A", bool(self.settings.get("carto_offline_reverse")))
         names = carto_nc_subs.STAGE_JA
-        if first == 0 and count == len(self.kinds()):
+        if first == 0 and count == len(self.kinds()) and not self.x_each.isChecked():
             return [f"（プログラムは O{progset.main}＝通しの本体）"] + [""] * (count - 1), False
         notes = []
         for i in range(count):
@@ -934,6 +938,37 @@ class CartoRunDialog(QtWidgets.QDialog):
                      "　4. 早送りのオーバーライド（早送りの速さのつまみ）が 25% か。100% にするのは、オイルが入っているのを確かめた時だけです"):
             self._log_stamped(line)
         self._push_mini()
+
+    def _laser_report(self):
+        """測っている間にレーザーが弱くなった所（時刻・角度）を、結果と一緒に出す。その角度の点が前後から飛んでいないかも見る
+        （飛びの目安は、全体の隣り合う点の差の中央値の3倍。結果が画面に出ている時だけ）。"""
+        evs = [e for e in (getattr(self, "_run_events", None) or []) if e.get("kind") == "laser_weak"]
+        if not evs:
+            return
+        main = self.parent()
+        data = getattr(main, "data", None) or {}
+        try:
+            from .analysis import deviation_sec
+        except Exception:
+            deviation_sec = None
+        for e in evs:
+            ang = e.get("angle")
+            head = f"レーザーが弱くなった所: {e.get('at', '')}・{ang:g}° 付近・{e.get('seconds', 0):.0f}秒" if ang is not None \
+                else f"レーザーが弱くなった所: {e.get('at', '')}・角度は読めませんでした・{e.get('seconds', 0):.0f}秒"
+            lines = []
+            if ang is not None and deviation_sec is not None:
+                for key, val in data.items():
+                    try:
+                        t, m = val
+                        r = carto_flow.jump_at(list(t), list(deviation_sec(t, m)), ang)
+                    except Exception:
+                        r = None
+                    if r is not None and r[3]:
+                        lines.append(f"{key} の {r[0]:g}° の点が、前後から {r[1]:.1f} 秒飛んでいます（目安 {r[2]:.1f} 秒）")
+            if lines:
+                self.said.emit("★" + head + "。" + "／".join(lines) + "。この点を測り直すか、グラフで確かめてください")
+            else:
+                self.said.emit(head + "。前後から飛んだ点は見つかりませんでした（グラフでも確かめてください）")
 
     def _close_failure_dialog(self):
         """「測定が失敗しました」の窓が残っていれば閉じる（やり直しが始まった・成功した後まで一覧に残らないように）。"""
@@ -976,6 +1011,9 @@ class CartoRunDialog(QtWidgets.QDialog):
     def _offline_changed(self, *_):
         on = self.x_offline.isChecked()
         self.settings["carto_offline"] = on
+        self.x_each.setVisible(on and not self._tilt())
+        self.x_each.setToolTip("チェックを入れると、段ごとに別のプログラム（ホイールだけ O7921、ウォームだけ O7922）を、準備ができた合図のあとに起動します。\n"
+                               "機械の段のあいだのドゥエル（待ち）は要りません。")
         if on:
             self.x_launch.setChecked(False)                 # 起動は人
             self.c_switch_mode.setCurrentIndex(1)           # 「決めた秒数待つ」（機械のプログラムが自分で待つ）
@@ -1101,10 +1139,30 @@ class CartoRunDialog(QtWidgets.QDialog):
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
         except OSError:
             pass
-        alert = None
+        alert, detail = None, ""
         if "機械の起動ボタン" in text and "押してください" in text and "★" not in text:
             alert = "機械の起動ボタンを押してください"
-            self.now_band.show_text("CARTO の準備ができました。" + alert, "fail")
+            detail = text.split("押してください", 1)[1].strip("（） ")          # 段ごとの起動: 「プログラムは O7922＝ウォームだけ」
+            self.now_band.show_text("CARTO の準備ができました。" + alert + (f"（{detail}）" if detail else ""), "fail")
+        elif text.startswith("★動き出しの向きが逆です"):
+            alert = "行き過ぎの向きが逆です"
+            detail = "この段の頭の呼び出し（M98P7901 のはずが M98P7902 になっていないか）を、機械の画面で見てください"
+            self.now_band.show_text(alert + "。" + detail, "fail")
+        elif text.startswith("★レーザーの光が弱くなりました"):
+            alert = "レーザーの光が弱くなりました"
+            detail = "一瞬で戻れば、そのまま続けてよい。何もしないでください。光が戻ったら自動で消えます"
+            self.now_band.show_text(alert, "fail")
+        elif text.startswith("★レーザーの光が戻りません"):
+            alert = "光が戻りません。機械を止めてください"
+            detail = ("1. 機械を止める（リセット）\n2. テーブルを始めた角度へ戻す\n3. レーザーを合わせ直す\n"
+                      "4.「失敗した段だけやり直す」で、この段を測り直す")
+            self.now_band.show_text("光が戻りません。機械を止めてください", "fail")
+        elif text.startswith("光が戻りました"):
+            self.now_band.show_text("光が戻りました。測定を続けています", "now")
+            if self._mini is not None:
+                self._mini.set_alert(None)
+            self._push_mini()
+            return
         elif text.startswith("★準備が間に合いません"):
             alert = "準備が間に合いません。機械を送り停止にしてください"
             self.now_band.show_text(alert, "fail")
@@ -1125,7 +1183,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         else:
             return
         if self._mini is not None:
-            self._mini.set_alert(alert)
+            self._mini.set_alert(alert, detail)
         if alert:
             QtWidgets.QApplication.beep()
         self._push_mini()
@@ -1287,6 +1345,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.toggled.connect(lambda _on: self._sync_stage_rows())
         self.x_launch.toggled.connect(self._switch_changed)
         self.x_offline.toggled.connect(self._offline_changed)
+        self.x_each.toggled.connect(lambda on: self.settings.__setitem__("carto_offline_each", bool(on)))
         self._offline_changed()
         self._sync_rows()
         self._no_repeat_changed(self.x_no_repeat.isChecked())
@@ -2092,6 +2151,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             moved = []                            # 機械が動き出したか（動いていなければ、止まってもリセットも 0° 戻しもしない）
             freed = []                            # 枠を空けるために消した番号。終わったら（失敗・中止でも）必ず戻す
             events = []                           # 測っている間に CARTO が出した表示（光線遮断・Data loss・失敗）。出た段とその点
+            self._run_events = events
             send0 = lambda data: self._send_data(client, data, {number}, number)
 
             def send_measure():                       # C は段の数だけ続き番号を使う
@@ -2407,6 +2467,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         finish, self._auto_finish = getattr(self, "_auto_finish", None), None
         self.parent().load_carto(files)
         self.said.emit("取り込みました。元の画面で結果を見てください")
+        self._laser_report()
         ng = self.ng_kinds()
         if ng:
             self.said.emit("★規格から外れた段: " + "・".join(n for i, n in self.kinds() if i in ng)

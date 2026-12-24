@@ -288,7 +288,7 @@ def repeatability_summary(points, data):
     blocks = []
     bl_all = []
     for i, angle in enumerate(points):
-        row = dict(angle=float(angle))
+        row = dict(angle=angle if type(angle).__name__ == "UnknownAngle" else float(angle))
         devs = {}
         for dirn in ("cw", "ccw"):
             vals = data.get((dirn, i)) or []

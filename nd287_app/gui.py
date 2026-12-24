@@ -148,6 +148,7 @@ from . import main_top
 from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
+from .rs_format import UnknownAngles, fmt_angle, is_unknown
 from . import model_standard
 from . import serial_suffix as SS
 from .serial_suffix_ui import SuffixPanel
@@ -331,7 +332,7 @@ def rep_axis(plot, rep_points, rep_data):
     top = plot.getAxis("top")
     plot.showAxis("top", True)
     top.setStyle(tickLength=0)
-    top.setTicks([[(i * per + (per + 1) / 2.0, f"{float(rep_points[i]):g}°") for i in range(blocks)], []])
+    top.setTicks([[(i * per + (per + 1) / 2.0, fmt_angle(rep_points[i])) for i in range(blocks)], []])
     for i in range(1, blocks):
         ln = pg.InfiniteLine(pos=i * per + 0.5, angle=90, movable=False,
                              pen=pg.mkPen("#64748b", width=1, style=QtCore.Qt.DashLine))
@@ -21987,7 +21988,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for i, b in enumerate(rsum["blocks"]):
             cells = [
                 f"{i + 1}",                 # 5列になったので「ブロック1」は入らない（「ブロッ…」と切れた）。今までのソフトと同じ番号だけ
-                f'{b["angle"]:g}°',
+                fmt_angle(b["angle"]),
                 f'{b["cw"]:.1f}"' if b["cw"] is not None else "―",
                 f'{b["ccw"]:.1f}"' if b["ccw"] is not None else "―",
                 f'{b["lm"]:+.1f}"' if b.get("lm") is not None else "―",
@@ -23023,8 +23024,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def load_rs_file(self, path):
         """旧形式の再現性（回転 .RS / 傾斜 .RSK）を読み戻す。機番はファイル名から取る。
-        ファイルには指令角度が無く、偏差["]だけが入っている→指令角度は、回転は等分(360°÷箇所数)、
-        傾斜は主画面の再現の範囲（無ければ 0°から10°刻み）で置く。偏差・結果は元のまま。"""
+        ファイルには指令角度が入っておらず、偏差["]だけが入っている。角度は次のときだけ出す:
+          ・回転で4か所 → 0/90/180/270°（ゆうさん 12-05 の決まり）
+          ・型式の登録（再現の開始・終了・箇所数）が、このファイルの箇所数と合うとき
+        決まらないときは「1か所目・2か所目…」と出し、角度は書かない（保存のやり直しでも「不明」と残す）。"""
         try:
             from .rs_format import parse_rs
             with open(path, "r", encoding="cp932", errors="replace") as f:
@@ -23036,12 +23039,21 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "ロード", f".RS/.RSKの読み込みに失敗しました:\n{e}")
             return
         tilt = path.lower().endswith(".rsk")
-        if tilt:
-            a, b = float(self.e_rstart.value()), float(self.e_rend.value())
-            points = ([a + (b - a) * i / (n - 1) for i in range(n)] if n > 1 and b != a
-                      else [10.0 * i for i in range(n)])
+        points = None
+        if not tilt and n == 4:
+            points = [0.0, 90.0, 180.0, 270.0]
         else:
-            points = [360.0 * i / n for i in range(n)]
+            try:
+                rec = KR.K.find(self.kind_table, doc["model"], tilt)
+                r = KR.K.repeat(rec) if rec else None
+                if (r and r["blocks_n"] == n and rec.get("再現開始") not in (None, "")
+                        and rec.get("再現終了") not in (None, "") and r["end"] != r["start"]):
+                    points = [r["start"] + (r["end"] - r["start"]) * i / (n - 1) for i in range(n)] if n > 1 else [r["start"]]
+            except Exception:
+                points = None
+        known = points is not None
+        if not known:
+            points = UnknownAngles(n)
         values = {}
         for i, (cw, ccw) in enumerate(doc["blocks"]):
             values[("cw", i)] = [points[i] + v / 3600.0 for v in cw]
@@ -23054,11 +23066,16 @@ class MainWindow(QtWidgets.QMainWindow):
             META_KEYS["operator"]: doc["operator"],
             META_KEYS["blocks"]: str(n),
             META_KEYS["repeats"]: str(doc["repeats"]),
-            META_KEYS["rep_start"]: f"{points[0]:g}",
-            META_KEYS["rep_end"]: f"{points[-1]:g}",
         }
+        if known:
+            meta[META_KEYS["rep_start"]] = f"{points[0]:g}"
+            meta[META_KEYS["rep_end"]] = f"{points[-1]:g}"
         self._loaded_csv = ""
         self._show_loaded(meta, "repeat", (points, values), path)
+        if not known:
+            note = "角度はファイルに入っていないため、「1か所目・2か所目…」と出しています（偏差と結果の数値は元のまま）"
+            self.guide.setText(f"ロード: {Path(path).name}　{note}")
+            self.statusBar().showMessage(note, 20000)
 
     def _show_loaded(self, meta, kind, payload, path, rep=None):
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""
@@ -23776,7 +23793,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 # 片方向しか読みが無い等で None のときは「―」（finish_repeatと同じ）
                 return f'{v:.{self.sec_digits()}f}"' if v is not None else "―"
 
-            rows = [(f"ブロック{i + 1} ({b['angle']:g}°)",
+            rows = [(f"ブロック{i + 1} ({fmt_angle(b['angle'])})",
                      f'CW {_sec(b["cw"])} / CCW {_sec(b["ccw"])}'
                      + (f' / LM {b["lm"]:+.{self.sec_digits()}f}"' if b.get("lm") is not None else ""))
                     for i, b in enumerate(rsum["blocks"])

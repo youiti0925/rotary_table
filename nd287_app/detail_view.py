@@ -74,7 +74,8 @@ def fmt(v, sign=False, digits=2):
 
 
 def fmt_deg(a):
-    return f"{a:g}°"
+    from .rs_format import fmt_angle
+    return fmt_angle(a)
 
 
 class DetailDialog(QtWidgets.QDialog):

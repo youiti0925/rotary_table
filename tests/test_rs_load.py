@@ -9,6 +9,9 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+from nd287_app.rs_format import fmt_angle, is_unknown
+
+
 class TestRsLoad(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -56,9 +59,37 @@ class TestRsLoad(unittest.TestCase):
 
     def test_rs(self):
         self._roundtrip(".RS", [0.0, 90.0, 180.0, 270.0], "回転再現性")
+        self.assertEqual(list(self.w.rep_points), [0.0, 90.0, 180.0, 270.0])   # 4か所の回転は決まりの角度
+        self.assertFalse(is_unknown(self.w.rep_points))
 
-    def test_rsk(self):
+    def test_rsk_angles_unknown_are_not_shown_as_angles(self):
         self._roundtrip(".RSK", [0.0, 10.0, 20.0], "傾斜再現性")
+        w = self.w
+        self.assertTrue(is_unknown(w.rep_points))
+        from nd287_app.analysis import repeatability_summary
+        from nd287_app.export import repeat_result_rows, save_repeat_csv, load_measurement
+        from nd287_app.iso230 import iso_stats
+        rsum = repeatability_summary(w.rep_points, w.rep_data)
+        text = "\n".join(f"{a}{b}" for a, b in repeat_result_rows(rsum))
+        self.assertIn("ブロック2 (2か所目)", text)
+        self.assertNotIn("°", text.split("LM")[0].replace("1か所目", ""))
+        self.assertEqual(fmt_angle(rsum["blocks"][1]["angle"]), "2か所目")
+        self.assertEqual(iso_stats(w.rep_points, w.rep_data)["positions"][2]["angle"].index, 2)
+        # 保存のやり直し: 角度は「不明」と書かれ、読み戻しても不明のまま・偏差は同じ
+        path = str(self.tmp / "again_再現.csv")
+        save_repeat_csv(path, w.rep_points, w.rep_data, rsum)
+        raw = open(path, encoding="cp932").read()
+        self.assertIn("不明", raw)
+        self.assertNotIn("0.0000", raw)
+        _m, kind, (pts, data) = load_measurement(path)
+        self.assertTrue(is_unknown(pts))
+        rsum2 = repeatability_summary(pts, data)
+        self.assertEqual([round(b["cw"], 3) for b in rsum["blocks"]], [round(b["cw"], 3) for b in rsum2["blocks"]])
+        self.assertIn("か所目", w.guide.text())
+
+    def test_rs_not_four_blocks_is_unknown(self):
+        self._roundtrip(".RS", [0.0, 120.0, 240.0], "回転再現性")
+        self.assertTrue(is_unknown(self.w.rep_points))
 
     def test_ks_bs_still_open(self):
         w = self.w

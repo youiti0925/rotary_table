@@ -147,6 +147,16 @@ class TestSent(Base):
         self.assertIn("O7900", box.text())
         self.assertTrue(self.on_machine(7900))
 
+    def test_offline_carto_never_asks(self):
+        """2026-12-24 オークマ: 機械へ送っていないのに、取り込みの直後に一瞬出た。つながない通しでは聞かない。"""
+        self.send(7900)
+        self.settings["carto_offline"] = True
+        self.assertIsNone(UI.offer(None, self.settings, factory=self.factory))
+        self.settings["carto_offline"] = False
+        box = UI.offer(None, self.settings, factory=self.factory)
+        self.addCleanup(box.close)
+        self.assertIsNotNone(box)
+
     def test_broken_record_file_is_ignored(self):
         self.send(7900)
         SP.path(self.settings).write_text("{こわれた", encoding="utf-8")

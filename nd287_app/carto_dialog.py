@@ -935,6 +935,13 @@ class CartoRunDialog(QtWidgets.QDialog):
             self._log_stamped(line)
         self._push_mini()
 
+    def _close_failure_dialog(self):
+        """「測定が失敗しました」の窓が残っていれば閉じる（やり直しが始まった・成功した後まで一覧に残らないように）。"""
+        dlg = getattr(self, "_failure_dialog", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.result_code = "closed"
+            dlg.accept()
+
     def _offline_failed(self, key, kind, event):
         """つながない通しが途中で失敗した時の窓（機械は動き続けるので、人が止めて戻し、失敗した段だけ測り直す）。"""
         names = ("wheel", "worm", "repeat")
@@ -953,6 +960,10 @@ class CartoRunDialog(QtWidgets.QDialog):
                                              retry_ja=ja[idx], retry_number=number, retry_kind=kind, repeated=fails[idx] >= 2, axis=self._axis_letter(), parent=self)
         self._failure_dialog = dlg
         dlg.exec()
+        self._failure_dialog = None
+        dlg.deleteLater()
+        if dlg.result_code == "closed":                 # 測り直しが別の道（窓のボタン）で始まった・成功した。この窓は用済み
+            return
         if dlg.result_code == "retry":
             self.c_from.setCurrentIndex(idx)
             self.start(retry="step")
@@ -1056,6 +1067,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                 if self.stages.state_of(k) in ("now", "wait") and self.stages.rows[k]["visible"]:
                     self.stages.set_state(k, "done")
         self.fail_row.hide()
+        if event == "done" or (n and event == "points"):
+            self._close_failure_dialog()
         if event == "done":
             self.stages.set_state(key, "done")
             self.now_band.show_text("次の段へ進んでいます" if key != "import" else "全部済みました。元の画面で結果を見てください",
@@ -1969,6 +1982,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         ②1つで、プログラムを送る（被ったら控えを取って自動で入れ替え）→ つなぐ → 0° でなければリセットして戻す → リファレンス → 起動 → 測定 → 書き出して取り込む、まで進める。
         here（回転だけ。その回だけ有効）: 0° へ戻さず、今の位置を測定の 0° として始める（2026-12-22 ゆうさん「その位置でやって今回は」）。"""
         self.pull_main()                                  # 主画面の測定条件を受け取り直す（窓で入れ直させない）
+        self._close_failure_dialog()
         if retry in (None, "all"):
             self._ng_done = set()                         # 新しい測定: 規格外の測り直しの数え直し
         if retry == "all":

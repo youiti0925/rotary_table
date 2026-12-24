@@ -91,6 +91,8 @@ def _open_cleanup(parent, settings, factory, run, show):
 
 def offer(parent, settings, *, factory=None):
     """保存が終わった所で聞く（窓は固めない）。送った記録が無ければ何も出さない。戻り値は聞く窓か None。"""
+    if settings.get("carto_offline"):
+        return None                           # つながない通し: 機械へ送っていないので聞かない（2026-12-24 取り込みの直後に一瞬出た）
     rows = SP.pending(settings)
     if not rows:
         return None

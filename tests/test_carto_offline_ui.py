@@ -139,6 +139,21 @@ class TestRunDialogOffline(unittest.TestCase):
         self.assertEqual(ps.main, int(d.s_number.value()))
         self.assertEqual(ps.sections, len(d.sections()))
 
+    def test_failure_window_is_closed_when_the_retry_starts_or_succeeds(self):
+        """2026-12-24: 「測定が失敗しました」の窓が、やり直しが成功した後も一覧に残っていた。"""
+        d = self.make(OfflineCarto(Clock()))
+        for how in ("start", "points", "done"):
+            dlg = U.FailureDialog(failed_ja="ウォーム", detail="", angle=None, saved_ja=["ホイール"], retry_ja="ウォーム", retry_number=7922)
+            dlg.show()
+            d._failure_dialog = dlg
+            if how == "start":
+                d._close_failure_dialog()
+            else:
+                d._on_stage("worm", how, 3 if how == "points" else 0, 22)
+            self.assertFalse(dlg.isVisible(), how)
+            self.assertEqual(dlg.result_code, "closed")
+            dlg.deleteLater()
+
     def test_there_is_no_trial_window_or_button(self):
         """2026-12-24 ゆうさん「いらない機能は消せ」: 全速の前の試しは、窓にもボタンにも測定の流れにも無い。"""
         self.assertFalse(hasattr(U, "TrialDialog"))

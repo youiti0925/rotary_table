@@ -422,6 +422,22 @@ class _Worker(QtCore.QThread):
         self.done.emit(res)
 
 
+WAIT_BLUE = "background:#E3EDFB; color:#1e3a8a; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
+
+
+class _MsgLabel:
+    """search_wait の表示を、はじめてモードの上の帯（_msg）に出す入れ物。"""
+
+    def __init__(self, panel):
+        self.p = panel
+
+    def setText(self, text):
+        try:
+            self.p._msg(text, WAIT_BLUE)
+        except (RuntimeError, AttributeError):
+            pass
+
+
 SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color:#0E5A33; font-weight:bold;"
                 " border-radius:8px; padding:4px 12px;}")
 
@@ -669,6 +685,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 raise
 
     def _on_progress(self, text):
+        if text.startswith("seiban:"):                     # 伝票番号でさがす途中（search_wait の文に流す）
+            try:
+                g, wh, d, t = text[7:].split("\t")
+                if int(g) == getattr(self, "_sb_gen", -1) and getattr(self, "_sb_wait", None) is not None:
+                    self._sb_wait.set_progress(where=wh, done=int(d), total=int(t))
+            except (ValueError, RuntimeError):
+                pass
+            return
         if text.startswith("kata:"):                   # 型式でさがす途中: 札の上の帯と棒に出す（下の小さい字だけだと固まったように見える）
             self._kata_prog_text = text[5:]
             self._kata_prog_update()
@@ -1061,6 +1085,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_stage.setStyleSheet(f"font-size:{self._fs(14)}px; color:#5A6876;")
         self._clear(self.extra)
         self._msg("")
+        if getattr(self, "_sb_err", "") and self.page == "order":      # 探せなかった理由は、別の読み終わりで描き直されても残す
+            self._msg(self._sb_err, RED)
         self.lbl_text.setStyleSheet("")
         self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog", "dprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
@@ -2184,11 +2210,47 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.kata_pick = None
         self.kata_res = None                               # 前の「型式でさがす」の結果（見つからない・札）を残さない（2026-12-12 本物の画面）
         self._from_model = False                           # 伝票番号から: 初めは伝票どおり全部書く（設計 I4）
-        self._set_products(self.planner.search(sb))
+        if self.sync:                                      # 試験用: その場で
+            self._set_products(self.planner.search(sb))
+            return
+        # 共有フォルダを読むので数秒かかる → 裏で読み、「検索中なのでお待ちください」と どこを・何件目・経過・あと何秒 を出す。画面は止めない
+        from . import search_wait
+        self._sb_err = ""
+        self._sb_gen = getattr(self, "_sb_gen", 0) + 1      # 押し直し・番号の書き換え・窓を閉じた時、古い結果は入れない
+        gen = self._sb_gen
+        if getattr(self, "_sb_wait", None) is None:
+            self._sb_wait = search_wait.SearchWait(_MsgLabel(self), "seiban_search", parent=self)
+        elif self._sb_wait.running:
+            self._sb_wait.finish(remember=False)
+        self._sb_wait.start(f"受注伝票番号『{sb}』の製品データの場所を調べています")
+        w = self.planner.w
+        pd, cd = w._abs_dir("param_product_dir"), w._abs_dir("param_custom_dir")
+
+        def work():
+            w.prefetch_seiban(sb, pd, cd, lambda wh, d, t: self.progress_sig.emit(f"seiban:{gen}\t{wh}\t{d}\t{t}"))
+            return None
+
+        def done(res):
+            if gen != self._sb_gen or sb != self.seiban:
+                return                                     # 押し直された／番号が変わった: 古い結果は捨てる
+            self._sb_wait.finish()
+            self._msg("", "")
+            if isinstance(res, dict) and res.get("__error__"):
+                self._sb_err = f"探せませんでした: {res['__error__']}"
+                self._render()
+                self._msg(self._sb_err, RED)
+                return
+            try:
+                w._refresh_cidx_note()
+            except Exception:
+                pass
+            self._set_products(self.planner.search(sb))
+        self._spawn(work, done)
 
     def _set_products(self, products):
         """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
         self._forced_kind = {}
+        self._sb_err = ""
         self._no_data = False
         self.products = products
         self.temp_on, self.temp_by_kind = False, {}        # 製品が変わったら、仮モーターは言い直す

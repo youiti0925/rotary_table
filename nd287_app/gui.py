@@ -93,7 +93,7 @@ from .export import (
     save_repeat_csv,
     series_rows,
 )
-from . import excel_export, report
+from . import excel_export, report, search_wait
 from . import carto_import
 from . import data_type
 from . import work_record as WR
@@ -7326,9 +7326,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.e_seiban = QtWidgets.QLineEdit()
         self.e_seiban.setPlaceholderText("例 50013078（在庫品は型式）")
         self.e_seiban.setMaximumWidth(240)
-        self.e_seiban.returnPressed.connect(self.search)
-        b_search = QtWidgets.QPushButton("探す")
-        b_search.setObjectName("primary"); b_search.clicked.connect(self.search)
+        self._seiban_pre_done.connect(self._on_seiban_done)
+        self._seiban_pre_prog.connect(self._on_seiban_prog)
+        self.e_seiban.returnPressed.connect(self.search_clicked)
+        b_search = self.b_seiban_search = QtWidgets.QPushButton("探す")
+        b_search.setObjectName("primary"); b_search.clicked.connect(self.search_clicked)
         srow.addWidget(QtWidgets.QLabel("受注伝票番号")); srow.addWidget(self.e_seiban, 1)
         srow.addWidget(b_search)
         srow.addStretch(1)
@@ -9024,7 +9026,88 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._update_candidates()
 
     # ----- ① 探す -----
+    _seiban_pre_done = QtCore.Signal(int, str, str)       # 世代, 番号, 失敗の理由（空なら成功）
+    _seiban_pre_prog = QtCore.Signal(int, str, int, int)
+
     def search(self):
+        """［探す］の中身（その場で終わるまで待つ版。はじめてモードの案内役・試験が使う）。"""
+        self._search_impl()
+
+    def search_clicked(self):
+        """［探す］を押した。製品データの共有フォルダを読むので数秒かかることがある → 裏で読み、画面は動かしたまま
+        「検索中なのでお待ちください」と、どこを・何件目・経過秒・あと何秒かを出す。"""
+        seiban = self.e_seiban.text().strip()
+        if not seiban or model_standard.looks_like_model(seiban) or getattr(self, "sync_search", False):
+            self._search_impl()                          # 番号が空・型式（別の窓が自分で裏で探す）: 待つ所は無い
+            return
+        self._seiban_gen = getattr(self, "_seiban_gen", 0) + 1     # 押し直しは、前の結果を捨てて始め直す
+        gen = self._seiban_gen
+        self._clear_found()
+        if getattr(self, "_seiban_wait", None) is None:
+            self._seiban_wait = search_wait.SearchWait(self.lbl_found, "seiban_search", parent=self)
+        elif self._seiban_wait.running:
+            self._seiban_wait.finish(remember=False)
+        self._seiban_wait.start(f"受注伝票番号『{seiban}』の製品データの場所を調べています")
+        self.b_seiban_search.setEnabled(False)
+        pd, cd = self._abs_dir("param_product_dir"), self._abs_dir("param_custom_dir")
+
+        def work():
+            err = ""
+            try:
+                self.prefetch_seiban(seiban, pd, cd,
+                                     lambda w, d, t: self._seiban_pre_prog.emit(gen, w, d, t))
+            except Exception as e:                       # noqa: BLE001
+                err = str(e) or type(e).__name__
+            try:
+                self._seiban_pre_done.emit(gen, seiban, err)
+            except RuntimeError:
+                pass                                     # 窓が先に閉じた
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_seiban_prog(self, gen, where, done, total):
+        w = getattr(self, "_seiban_wait", None)
+        if gen == getattr(self, "_seiban_gen", 0) and w is not None:
+            w.set_progress(where=where, done=done, total=total)
+
+    def _on_seiban_done(self, gen, seiban, err):
+        if gen != getattr(self, "_seiban_gen", 0):
+            return                                       # 押し直された＝古い結果は捨てる
+        w = self._seiban_wait
+        w.finish()
+        self.b_seiban_search.setEnabled(True)
+        if self.e_seiban.text().strip() != seiban:       # 待っている間に番号を書き換えた: 古い番号の結果は入れない
+            self.lbl_found.setText("番号を変えたので、さっきの結果は使いません。もう一度［探す］を押してください。")
+            return
+        if err:
+            self.lbl_found.setText(f"探せませんでした: {err}")
+            return
+        try:
+            self._refresh_cidx_note()
+        except Exception:                                # noqa: BLE001
+            pass
+        self._search_impl()                              # 読み込み済みなので一瞬
+
+    def prefetch_seiban(self, seiban, pd, cd, progress=None):
+        """［探す］の時間のかかる所（共有フォルダの一覧・ファイルの読み込み・特注の索引の更新）だけを先に済ませる。
+        画面の部品には触らない（裏のスレッドから呼ぶ）。結果は _pre_files / _text_cache に置き、_search_impl が使う。"""
+        say = progress or (lambda *a: None)
+        say("製品データの場所の一覧を調べています", 0, 0)
+        files = []
+        if pd and Path(pd).is_dir():
+            files = seiban_flow.find_seiban_files(pd, seiban)
+        self._pre_files = getattr(self, "_pre_files", {})
+        self._pre_files[(pd, seiban)] = files
+        self._text_cache = getattr(self, "_text_cache", {})
+        for i, f in enumerate(files):
+            say(f"製品データ {len(files)} 件を読んでいます", i, len(files))
+            try:
+                self._text_cache[f["path"]] = Path(f["path"]).read_text(encoding="cp932", errors="replace")
+            except Exception:                            # noqa: BLE001
+                self._text_cache[f["path"]] = ""
+        say("特注パラの索引を確かめています（変わっていれば作り直します）", 0, 0)
+        self._tk_refresh_if_stale(cd=cd, gui=False)
+
+    def _search_impl(self):
         seiban = self.e_seiban.text().strip()
         if seiban and model_standard.looks_like_model(seiban):      # 伝票番号の欄に型式（在庫品など）→ 型式の標準／型式で探す
             self.search_model_entry(seiban)
@@ -9038,7 +9121,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         models = set()
         # ① 製品データ(.prm) を探す（フォルダ名一致だけ＝速い）。型式が分かる。
         if pd and Path(pd).is_dir():
-            items, models = self._load_product_fdicts(seiban_flow.find_seiban_files(pd, seiban))
+            pre = getattr(self, "_pre_files", {}).pop((pd, seiban), None)
+            items, models = self._load_product_fdicts(pre if pre is not None else seiban_flow.find_seiban_files(pd, seiban))
         # ② 特注パラ＝索引から「製品の型式」で引く（特注は製番が無い）。型式がそのまま同じ物だけ（設計 3-2）
         tk_found = []
         for m in models:
@@ -9071,8 +9155,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         受注番号で探したときと、型式で探して選んだとき（use_product_group）で同じ読み方にする。"""
         items, models = [], set()
         for fdict in fdicts:
+            cached = getattr(self, "_text_cache", {}).pop(fdict["path"], None)
             try:
-                text = Path(fdict["path"]).read_text(encoding="cp932", errors="replace")
+                text = cached if cached is not None else Path(fdict["path"]).read_text(encoding="cp932", errors="replace")
             except Exception:
                 text = ""
             fdict["meta"] = seiban_flow.read_product_meta(
@@ -9309,10 +9394,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._tk_index = idx
         self._custom_index = idx["products"]
 
-    def _tk_refresh_if_stale(self):
+    def _tk_refresh_if_stale(self, cd=None, gui=True):
         """Excel が増えた・変わったときだけ、その分を読み直す（『索引を更新』の押し忘れで古くならない）。
         共有ドライブが見えない（0本）ときは今の索引のまま使う。"""
-        cd = self._abs_dir("param_custom_dir")
+        if cd is None:
+            cd = self._abs_dir("param_custom_dir")
         if not cd or not Path(cd).is_dir():
             return
         try:
@@ -9320,12 +9406,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 return
             if not tokuchu.index_is_stale(self._tk_index, cd):
                 return
-            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            if gui:
+                QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
             try:
                 self._tk_rebuild(cd)
             finally:
-                QtWidgets.QApplication.restoreOverrideCursor()
-            self._refresh_cidx_note()
+                if gui:
+                    QtWidgets.QApplication.restoreOverrideCursor()
+            if gui:
+                self._refresh_cidx_note()
         except Exception as e:                                   # noqa: BLE001
             self.warnings = getattr(self, "warnings", []) + [f"特注パラの索引を更新できませんでした（今の索引のまま使います）: {e}"]
 
@@ -13660,6 +13749,7 @@ class PastDataDialog(QtWidgets.QDialog):
     """
 
     _search_done = QtCore.Signal(int, list)
+    _search_prog = QtCore.Signal(int, str, int, int)
 
     RESULT_COLUMNS = [
         ("ホイールCW 精度", "ホイール CW 精度PP"),
@@ -13741,6 +13831,7 @@ class PastDataDialog(QtWidgets.QDialog):
         self._records = []
         self._search_gen = 0
         self._search_done.connect(self._on_search_done)
+        self._search_prog.connect(self._on_search_prog)
         self.reload()
 
     def _bs_root(self):
@@ -13762,7 +13853,8 @@ class PastDataDialog(QtWidgets.QDialog):
             self.win.statusBar().showMessage(
                 f"検索できません：保存先フォルダが存在しません（{root}）")
             return
-        self.lbl_root.setText(f"検索中… {root}")
+        self._wait = getattr(self, "_wait", None) or search_wait.SearchWait(self.lbl_root, "past_data")
+        self._wait.start(f"探している場所: {root}")
         self._search_gen += 1
         gen = self._search_gen
         model = self.e_model.text()
@@ -13772,18 +13864,27 @@ class PastDataDialog(QtWidgets.QDialog):
         def work():
             try:
                 recs = report.search_inspection(
-                    root, model=model, machine=machine, limit=limit)
+                    root, model=model, machine=machine, limit=limit,
+                    progress=lambda w, d, t: self._search_prog.emit(gen, w, d, t))
             except Exception:
                 recs = []
             self._search_done.emit(gen, recs)
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_search_prog(self, gen, where, done, total):
+        if gen == self._search_gen and getattr(self, "_wait", None):
+            self._wait.set_progress(where=where, done=done, total=total)
+
     def _on_search_done(self, gen, records):
         if gen != self._search_gen:
             return  # 新しい検索が始まっているので古い結果は捨てる
         self._records = records
+        if getattr(self, "_wait", None):
+            self._wait.finish()
         self.lbl_root.setText(f"検索先: {self._bs_root()}")
+        if not records:
+            self.lbl_root.setText(f"検索先: {self._bs_root()}（見つかりませんでした）")
         self.table.setRowCount(len(records))
         for i, rec in enumerate(records):
             cells = ([rec.get("日付", ""), rec.get("型式", ""), rec.get("機番", ""),
@@ -13847,7 +13948,8 @@ class AnalysisDialog(QtWidgets.QDialog):
     どちらも CSV / Excel(.xlsx・グラフ入り) で出力でき、印刷もできる。
     """
 
-    _cmp_done = QtCore.Signal(int, list)   # 検索世代, 結果（過去データと同じ非同期方式）
+    _cmp_done = QtCore.Signal(int, list)
+    _cmp_prog = QtCore.Signal(int, str, int, int)   # 検索世代, 結果（過去データと同じ非同期方式）
 
     def __init__(self, win):
         super().__init__(win)
@@ -13863,6 +13965,7 @@ class AnalysisDialog(QtWidgets.QDialog):
         self._models_loaded = False
         self._cmp_gen = 0
         self._cmp_done.connect(self._on_compare_done)
+        self._cmp_prog.connect(self._on_compare_prog)
 
         tabs = QtWidgets.QTabWidget()
         tabs.addTab(self._build_compare_tab(), "横断比較")
@@ -14016,7 +14119,9 @@ class AnalysisDialog(QtWidgets.QDialog):
                 f"分析できません：保存先フォルダが存在しません（{root}）")
             self._cmp_done.emit(gen, [])
             return
-        self.win.statusBar().showMessage("過去データを検索中...")
+        self._cmp_wait = getattr(self, "_cmp_wait", None) or search_wait.SearchWait(
+            search_wait.StatusLabel(self.win.statusBar()), "past_compare", parent=self)
+        self._cmp_wait.start(f"探している場所: {root}")
         model = self.e_cmp_model.text()
         machine = self.e_cmp_machine.text()
         limit = self.sp_count.value()
@@ -14024,16 +14129,23 @@ class AnalysisDialog(QtWidgets.QDialog):
         def work():
             try:
                 recs = report.search_inspection(
-                    root, model=model, machine=machine, limit=limit)
+                    root, model=model, machine=machine, limit=limit,
+                    progress=lambda w, d, t: self._cmp_prog.emit(gen, w, d, t))
             except Exception:
                 recs = []
             self._cmp_done.emit(gen, recs)
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_compare_prog(self, gen, where, done, total):
+        if gen == self._cmp_gen and getattr(self, "_cmp_wait", None):
+            self._cmp_wait.set_progress(where=where, done=done, total=total)
+
     def _on_compare_done(self, gen, records):
         if gen != self._cmp_gen:
             return                      # 新しい検索が始まっている＝古い結果は捨てる
+        if getattr(self, "_cmp_wait", None):
+            self._cmp_wait.finish()
         self.records = records
         # 種別（回転分割/傾斜分割/再現…）で絞る＝表がごちゃつかない
         sel_mode = self.cmb_cmp_mode.currentData()
@@ -14052,8 +14164,7 @@ class AnalysisDialog(QtWidgets.QDialog):
             self.cmb_metric.setCurrentIndex(idx)
         self.cmb_metric.blockSignals(False)
         self.update_compare_plot()
-        if self.records:
-            self.win.statusBar().showMessage(f"分析: {len(self.records)}件")
+        self.win.statusBar().showMessage(f"分析: {len(self.records)}件" if self.records else "分析: 見つかりませんでした")
 
     def _compare_options(self):
         """グラフの選択状態 (指標, 横軸キー, 集計キー, グラフ種別) を返す"""

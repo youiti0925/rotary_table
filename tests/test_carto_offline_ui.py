@@ -177,73 +177,42 @@ class TestRunDialogOffline(unittest.TestCase):
         self.assertEqual(ps.main, int(d.s_number.value()))
         self.assertEqual(ps.sections, len(d.sections()))
 
-    def test_start_is_stopped_when_the_trial_is_cancelled(self):
-        clk = Clock()
-        cap = OfflineCarto(clk)
-        d = self.make(cap)
-        d._offline_trial = lambda: False
-        self.go(d, clk)
-        self.assertEqual(cap.saved, [])
-        self.assertEqual(cap.reference_n, 0)
+    def test_start_never_asks_for_the_trial(self):
+        """2026-12-24 ゆうさん「そんな機能、誰がいるって言ったの？」: 試しは測定の流れに入れない。始めても、日・軸・番号が変わっても出さない。"""
+        for retry in (None, "all", "step"):
+            clk = Clock()
+            d = self.make(OfflineCarto(clk))
+            d._offline_trial = mock.Mock(side_effect=AssertionError("試しを出した"))
+            d.TrialDialog = None
+            with mock.patch.object(U, "TrialDialog", side_effect=AssertionError("試しの窓を出した")):
+                if retry == "step":
+                    d.c_from.setCurrentIndex(1)
+                self.go(d, clk, **({"retry": retry} if retry else {}))
+            d._offline_trial.assert_not_called()
+            d.e_axis.setText("B")
+            clk = Clock()
+            d = self.make(OfflineCarto(clk))
+            d.e_axis.setText("C")
+            with mock.patch.object(U, "TrialDialog", side_effect=AssertionError("試しの窓を出した")):
+                self.go(d, clk)
 
-    def test_trial_runs_before_a_new_measurement_but_not_before_a_re_measure(self):
-        clk = Clock()
-        d = self.make(OfflineCarto(clk))
-        calls = []
-        d._offline_trial = lambda: calls.append(1) or True
-        self.go(d, clk)
-        self.assertEqual(len(calls), 1)
-        clk2 = Clock()
-        d2 = self.make(OfflineCarto(clk2))
-        calls2 = []
-        d2._offline_trial = lambda: calls2.append(1) or True
-        d2.c_from.setCurrentIndex(1)
-        self.go(d2, clk2, retry="step")
-        self.assertEqual(calls2, [])
+    def test_trial_button_runs_the_trial_only_when_pressed(self):
+        d = self.make(OfflineCarto(Clock()))
+        shown = []
 
-    def _fake_trial(self, shown):
         class Fake:
             def __init__(self, progset, show_programs=None, parent=None): shown.append(progset.main)
             def exec(self): return QtWidgets.QDialog.Accepted
             def angle(self): return 3.0
-        return mock.patch.object(U, "TrialDialog", Fake)
-
-    def test_trial_is_skipped_the_second_time_the_same_day_axis_number_and_direction(self):
-        """2026-12-24 ゆうさん: 5台続けて測る。測り直し・2台目以降で、同じ条件の試しを聞き直さない。軸・番号・向き・日が変われば聞く。"""
-        shown = []
-        d = self.make(OfflineCarto(Clock()))
-        with self._fake_trial(shown):
-            self.assertTrue(d._offline_trial())
-            self.assertEqual(len(shown), 1)
-            self.assertTrue(d._offline_trial())                                   # 同じ条件: 聞かない
-            self.assertEqual(len(shown), 1)
-            self.assertEqual(d._offline_angle, 3.0)
-            self.assertTrue(any("試しは飛ばします" in t for t in d.said_log))
-            d.e_axis.setText("B")                                                 # 軸が変わった
-            d._offline_trial()
-            self.assertEqual(len(shown), 2)
-            d._offline_trial()
-            self.assertEqual(len(shown), 2)
-            d.settings["carto_offline_reverse"] = True                            # 向きが変わった
-            d._offline_trial()
-            self.assertEqual(len(shown), 3)
-            d.s_number.setValue(d.s_number.value() - 10)                          # 番号が変わった
-            d._offline_trial()
-            self.assertEqual(len(shown), 4)
-            key = d.settings["carto_trial_ok"]
-            key["date"] = "2000-01-01"                                            # 日が変わった
-            d._offline_trial()
-            self.assertEqual(len(shown), 5)
-
-    def test_measuring_with_points_counts_as_a_passed_trial(self):
-        shown = []
-        d = self.make(OfflineCarto(Clock()))
-        d._offline_angle = 2.0                                                    # 前に通した試しの角度
-        d._on_stage("wheel", "points", 5, 74)                                     # 同じプログラムで点が入った
-        with self._fake_trial(shown):
-            self.assertTrue(d._offline_trial())
+        d.show()
+        self.assertFalse(d.b_trial.isHidden())                          # つながない時だけ出る
         self.assertEqual(shown, [])
-        self.assertEqual(d._offline_angle, 2.0)
+        with mock.patch.object(U, "TrialDialog", Fake):
+            d.b_trial.click()
+        self.assertEqual(len(shown), 1)
+        self.assertEqual(d._offline_angle, 3.0)
+        d.x_offline.setChecked(False)
+        self.assertTrue(d.b_trial.isHidden())
 
     def test_whole_run_names_the_main_program_once(self):
         clk = Clock()

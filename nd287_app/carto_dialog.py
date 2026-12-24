@@ -573,6 +573,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("送る…")
+        self.b_trial = QtWidgets.QPushButton("試す…")
+        self.b_trial.setToolTip("機械に打ったプログラムで、軸と向きを小さい動きで確かめます。押した時だけ出ます（測定を始める時には出ません）")
+        self.b_trial.setVisible(False)
         self.b_start = primary_button("通し測定を始める")
         self.b_stop = QtWidgets.QPushButton("中止")
         self.b_stop.setEnabled(False)
@@ -607,6 +610,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.lbl_hands_off.hide()
         self._build_layout()
         self.b_send.clicked.connect(self.send)
+        self.b_trial.clicked.connect(lambda *_: self._offline_trial())
         self.b_start.clicked.connect(self.start)
         self.b_stop.clicked.connect(self._stop.set)
         self.b_reset.clicked.connect(self.reset_now)
@@ -712,6 +716,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         # 右: 進み具合（段の一覧）・いまの帯・止まった時の2ボタン・記録
         self.stages = StageList(self.STAGES)
         self.stages.add_action("send", self.b_send)
+        self.stages.rows["send"]["slot"].addWidget(self.b_trial)
         self.stages.add_action("import", self.b_export)
         self.now_band = NowBand()
         self.b_fail_step = primary_button("失敗した段だけやり直す")
@@ -910,23 +915,16 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.settings["carto_offline_reverse"] = dlg.panel.reverse()
 
     def _offline_trial(self):
-        """全速の前の試し（向き → 1点だけ）。通れば True。書き写した角度は self._offline_angle。やめたら False。"""
+        """試し（向き → 1点だけ）。窓の「試す…」を人が押した時だけ。測定の流れからは呼ばない。通れば True。書き写した角度は self._offline_angle。やめたら False。"""
         axis = self._axis_letter()
         if not axis:
-            self.said.emit("始めません: 回す軸（A・B・C など1文字）を入れてください。「見る・印刷…」でも選べます")
+            self.said.emit("試せません: 回す軸（A・B・C など1文字）を入れてください。「見る・印刷…」でも選べます")
             return False
         try:
             progset = self._subs_make(axis, bool(self.settings.get("carto_offline_reverse")))
         except ValueError as e:
-            self.said.emit("始めません: " + str(e))
+            self.said.emit("試せません: " + str(e))
             return False
-        key = self._trial_key(axis, progset)
-        ok = self.settings.get("carto_trial_ok") or {}
-        if all(ok.get(k) == v for k, v in key.items()) and isinstance(ok.get("angle"), (int, float)):
-            self._offline_angle = float(ok["angle"])
-            self._offline_fails = {}
-            self.said.emit(f"今日、この軸（{axis}）・番号（O{progset.main}）・向きで試しが通っているので、試しは飛ばします（始める角度 {self._offline_angle:g}°）")
-            return True
         dlg = carto_offline_ui.TrialDialog(progset, show_programs=self._show_programs, parent=self)
         self._trial_dialog = dlg
         if dlg.exec() != QtWidgets.QDialog.Accepted:
@@ -934,26 +932,8 @@ class CartoRunDialog(QtWidgets.QDialog):
             return False
         self._offline_angle = dlg.angle()
         self._offline_fails = {}
-        self.settings["carto_trial_ok"] = dict(key, angle=float(self._offline_angle))
         self.said.emit(f"試しが通りました（始める角度 {self._offline_angle:g}°）")
         return True
-
-    def _trial_key(self, axis, progset):
-        """「全速の前の試し」が通った印の見分け: 日・軸・主プログラム番号・向き。どれかが変われば、また試す（2026-12-24 ゆうさん: 5台続けて測る）。"""
-        return {"date": time.strftime("%Y-%m-%d"), "axis": axis, "main": int(progset.main),
-                "reverse": bool(self.settings.get("carto_offline_reverse"))}
-
-    def _trial_mark_measured(self):
-        """同じプログラムで実際に測定が進んだ（点が入った）。試しを通したのと同じに数える。"""
-        angle = getattr(self, "_offline_angle", None)
-        if angle is None:
-            return
-        try:
-            axis = self._axis_letter()
-            progset = self._subs_make(axis, bool(self.settings.get("carto_offline_reverse")))
-            self.settings["carto_trial_ok"] = dict(self._trial_key(axis, progset), angle=float(angle))
-        except Exception:
-            pass
 
     def _offline_notes_for(self, first, count):
         """つながない通しで、段ごとに合図へ添える文と、段ごとに起動するか。first=最初に測る段の番号（0=ホイール）。"""
@@ -1017,6 +997,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.setEnabled(not on)
         self.c_switch_mode.setEnabled(not on)
         self.b_send.setText("見る・印刷…" if on else "送る…")
+        self.b_trial.setVisible(on and not self._tilt())
         self.b_send.setToolTip("機械に人が打つプログラムを画面に出します（印刷もできます）" if on else self._send_tip)
         self.b_m00_test.setEnabled(not on)
         self.b_reset.setVisible(not on)                     # つながない時は、アプリから機械を止められない。押しても何も起きないボタンは出さない
@@ -1108,8 +1089,6 @@ class CartoRunDialog(QtWidgets.QDialog):
                                     "now" if key != "import" else "done")
         else:
             self.stages.set_state(key, "now", done=n, total=total)
-            if n and self.x_offline.isChecked() and key in ("wheel", "worm", "repeat"):
-                self._trial_mark_measured()
             where = carto_flow.repeat_place(self._repeat_c, n) if key == "repeat" else ""
             if key in ("wheel", "worm", "repeat") and not n and event != "points":
                 name = dict(self.STAGES).get(key, "")
@@ -1557,6 +1536,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_fail_step.setEnabled(not on)
         self.b_fail_all.setEnabled(not on)
         self.b_fail_here.setEnabled(not on)
+        self.b_trial.setEnabled(not on)
         if not on:
             self.lbl_hands_off.hide()
             if self._mini is not None:
@@ -2061,8 +2041,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             return
         if offline:
             launch_on = False
-            if retry in (None, "all") and not self._offline_trial():          # 全速の前に必ず試す（向き → 1点だけ）。測り直し（失敗のあと）は、すでに通っている
-                return
+            # 「試す…」は人が押した時だけ（2026-12-24 ゆうさん: 頼んでいない・自動では出さない）。測定の流れには入れない
             try:
                 self._offline_notes, self._offline_each = self._offline_notes_for(first, len(sections))
             except ValueError as e:

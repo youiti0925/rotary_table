@@ -31,6 +31,9 @@ QLineEdit {{ placeholder-text-color: {S['text_unit']}; }}
 QMainWindow, QWidget#lkCentral {{ background: {S['ground']}; }}
 /* ---- 上のボタンの帯 ---- */
 QToolBar#topBar {{ background: {S['bar_bg']}; border: none; }}
+QToolBar#topBar QWidget {{ background: transparent; }}
+QToolBar#topBar QScrollArea {{ border: none; }}
+QToolBar#flowBar QWidget {{ background: transparent; }}
 QToolBar#topBar QPushButton, QToolBar#topBar QToolButton {{ background: transparent; border: none; border-radius: 15px;
     color: {S['bar_text']}; padding: 3px 9px; }}
 QToolBar#topBar QPushButton:hover, QToolBar#topBar QToolButton:hover {{ background: rgba(255,255,255,41); color: {S['bar_text']}; border: none; }}

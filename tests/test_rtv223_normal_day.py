@@ -495,7 +495,7 @@ class TestNormalProductMotor(Whole):
             wait()
             state("機械フル・選んだ種類セミ")
             self.shot(main, "赤い字_機械フル・種類セミ")
-            for pt in (7, 12):
+            for pt in (7, 12, 13):
                 main.settings["ui_font_pt"] = pt
                 G.apply_font(QtWidgets.QApplication.instance(), pt)
                 main.apply_ui_fonts()

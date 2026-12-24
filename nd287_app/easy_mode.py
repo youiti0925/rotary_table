@@ -4820,12 +4820,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         try:
             lay = self.foot_lay
             at = lay.indexOf(self.lbl_count) + 1
-            for k, w in enumerate((panel.lbl_prog, panel.b_prev, panel.b_main)):
+            for k, w in enumerate((panel.b_prev, panel.b_main)):        # 進み具合の文（lbl_prog）は長いので、窓の中の下に残す（下のボタンの段へ入れると切れた）
                 panel.foot_lay.removeWidget(w)
                 lay.insertWidget(at + k, w)
-            panel.lbl_prog.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-            panel.lbl_prog.setMinimumWidth(0)
             panel.lbl_prog.setStyleSheet("color:#D6E4FF; font-size:13px;")
+            panel.lbl_prog.setWordWrap(True)
             easy_fit.fit_text(panel.b_prev, 10, 24)
             easy_fit.fit_text(panel.b_main, 10, 24)
         except Exception:
@@ -4929,7 +4928,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.poller.resume()
         if w is not None:
             if type(w).__name__ == "MachineInPanel":          # 下のボタンの段へ移した「ひとつ前・次へ」も、一緒に片づける
-                for x in (getattr(w, "lbl_prog", None), getattr(w, "b_prev", None), getattr(w, "b_main", None)):
+                for x in (getattr(w, "b_prev", None), getattr(w, "b_main", None)):
                     try:
                         if x is not None:
                             self.foot_lay.removeWidget(x)

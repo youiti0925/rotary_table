@@ -38,7 +38,9 @@ class TestNormalProductMotor(Whole):
                     .replace("Motor Model=αiS8/4000-B", "Motor Model=αiS8/4000").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
                     .replace('"2020","A5","","","299"', f'"2020","A5","","","{self.PRODUCT_2020}"')
                     .replace('"2022","A5","","","1"', '"2022","A5","","","-111"')                  # 本物の 50015179 は 2022=-111
-                    + ('"1420","A5","","","4000",""\n' if self.REAL_VALUES else ""))                # 本物は 1420=4000
+                    .replace('"2018","A5","","","\'*******1"', '"2018","A5","","","\'*******0"')                # 本物は 2018=*******0
+                    + ('"1420","A5","","","4000",""\n"1005","A5","","","\'******10",""\n"1006","A5","","","\'**0*****",""\n'
+                       '"1425","A5","","","\'183.000",""\n' if self.REAL_VALUES else ""))                # 本物の 1420・1005・1006・1425
             (me.prod / "R50015179.prm").write_text(text, encoding="cp932")
         mp = mock.patch.object(ES_.SemiBase, "write_product", write_product)
         mp.start()

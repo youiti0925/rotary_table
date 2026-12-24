@@ -849,11 +849,11 @@ def prepare(raw: str, values: dict = None, *, axis=None, axis_values: dict = Non
         ax = next(iter(out_axis), axis)
         for (num, old, new) in preview_rows(raw, out_axis.get(ax, {}), ax):
             kind = KIND_MISSING if (is_fanuc and old == "") else KIND_PRODUCT
-            rows.append((num, "", old, new, kind, old != new))
+            rows.append((num, "", old, new, kind, old != new and not fanuc_param.same_decimal(old, new)))
     else:
         for (num, a, old, new) in preview_rows_multi(raw, out_axis, out_common):
             kind = KIND_MISSING if (is_fanuc and old == "") else KIND_PRODUCT
-            rows.append((num, a, old, new, kind, old != new))
+            rows.append((num, a, old, new, kind, old != new and not fanuc_param.same_decimal(old, new)))
     for (num, old, new) in preview_zero_rows(raw, zero_params, zero_axes):
         rows.append((num, "全軸" if zero_axes is None else "製品の軸", old, new,
                      KIND_ZERO, old != new))

@@ -30,15 +30,29 @@ def mark(text):
     WHERE["text"], WHERE["since"] = text, time.monotonic()
 
 
+OPS = []                            # 操作ごとにかかった秒（text, 秒）。準備の内訳を記録に出すための材料（2026-12-24 ゆうさん「CARTOの操作が遅い」）
+
+
 @contextmanager
 def doing(text):
     """この操作の間だけ目印を付ける。終われば（失敗でも）外側の目印に戻す＝測定中やジョグの待ちを「止まった」と言わない。"""
     before = dict(WHERE)
     mark(text)
+    t0 = time.monotonic()
     try:
         yield
     finally:
+        OPS.append((text, time.monotonic() - t0))
         WHERE.update(before, since=time.monotonic())
+
+
+def ops_summary(top=8):
+    """OPS を、秒の多い順に「名前 秒」で並べた1行にする。合計と、記録した操作の数も付ける。"""
+    if not OPS:
+        return ""
+    total = sum(t for _x, t in OPS)
+    big = sorted(OPS, key=lambda o: -o[1])[:top]
+    return f"操作 {len(OPS)} 回・合計 {total:.0f} 秒。長い順: " + "／".join(f"{x} {t:.1f}秒" for x, t in big)
 
 
 @dataclass(frozen=True)
@@ -515,14 +529,17 @@ class Capture:
 
     def start(self, timeout=180):
         """リファレンス → テスト開始 → 較正が終わって「オーバーランを待っています」になるまで待つ。"""
-        self.reference()
+        with doing("リファレンス確認"):
+            self.reference()
         self.step("データ取得")
         before = self.status().get("state", "")
         self._need("DataCaptureView_StartButton").invoke()
         # 開始の直後は、小窓（リファレンス）か状態の変わりが出るまで待つ（最長は今までの固定 3 秒と同じ）
         self._settle(lambda: self._find("DatumPromptView_Datum") is not None or self.status().get("state", "") != before, 3.0, first=0.5, tick=0.25)
-        self.reference()                     # 開始のあとに小窓が出たときはここで取る
-        return self.wait_state("オーバーランを待っています", timeout)
+        with doing("開始後のリファレンス確認"):
+            self.reference()                 # 開始のあとに小窓が出たときはここで取る
+        with doing("CARTO の較正待ち（縮められない）"):
+            return self.wait_state("オーバーランを待っています", timeout)
 
     def wait_state(self, text, timeout):
         end = time.monotonic() + timeout

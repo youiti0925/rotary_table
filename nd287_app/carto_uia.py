@@ -66,22 +66,13 @@ class Element:
 
     hwnd = None                     # この部品がある窓
 
-    def __init__(self, ptr, cached=False):
+    def __init__(self, ptr):
         self.ptr = ptr
-        # 現在の値を1つずつ読むと、1部品ごとに5回 CARTO と通信する（部品が数百ある画面を読むたびに数秒）。
-        # cached=True は、探すときにまとめて取った写しを読む（通信なし。2026-12-24 ゆうさん「CARTOの操作が遅い」）。
-        if cached:
-            self.control_type = _int(ptr, 45)
-            self.name = _bstr(ptr, 47)
-            self.enabled = bool(_int(ptr, 52))
-            self.auto_id = _bstr(ptr, 53)
-            self.offscreen = bool(_int(ptr, 62))
-        else:
-            self.control_type = _int(ptr, 21)
-            self.name = _bstr(ptr, 23)
-            self.enabled = bool(_int(ptr, 28))
-            self.auto_id = _bstr(ptr, 29)
-            self.offscreen = bool(_int(ptr, 38))
+        self.control_type = _int(ptr, 21)
+        self.name = _bstr(ptr, 23)
+        self.enabled = bool(_int(ptr, 28))
+        self.auto_id = _bstr(ptr, 29)
+        self.offscreen = bool(_int(ptr, 38))
 
     def __del__(self):
         try:
@@ -219,12 +210,7 @@ class Window:
             ctypes.byref(_guid("{ff48dba4-60ef-4201-aa87-54103eef594e}")), None, 1,
             ctypes.byref(_guid("{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")), ctypes.byref(self.uia))
 
-    _top = False                    # front() で手前に固定した状態か（すでに手前なら、待ちを省く）
-    cache_ok = True                 # まとめ読みが使えるか（失敗したら以後は今までの1つずつ読み）
-    scan_log = None                 # 画面を読むのにかかった秒を渡す先（None なら記録しない）
-
     def _topmost(self, on):
-        self._top = bool(on)
         u = ctypes.windll.user32
         u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
         u.SetWindowPos(self.hwnd, -1 if on else -2, 0, 0, 0, 0, 0x0001 | 0x0002)     # 大きさ・場所は変えない
@@ -238,55 +224,28 @@ class Window:
         u = ctypes.windll.user32
         if u.IsIconic(self.hwnd):                 # 最小化のときだけ戻す（最大化した窓は小さくしない）
             u.ShowWindow(self.hwnd, 9)
-        if self._top and u.GetForegroundWindow() == self.hwnd:
-            return                                # すでに手前に固定してあり、いま前にある（別の窓が前に来たときだけ出し直す）
         u.SetForegroundWindow(self.hwnd)
         self._topmost(True)
         time.sleep(0.5)                           # 重なりの順番が変わるのを待つ
 
-    def _cache_request(self):
-        if getattr(self, "_creq", None) is None:
-            req = ctypes.c_void_p()
-            _call(self.uia, 20, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(req))
-            for pid in (30003, 30005, 30010, 30011, 30022):       # 種類・名前・使えるか・自動ID・画面外か
-                _call(req, 3, [ctypes.c_int], pid)
-            self._creq = req
-        return self._creq
-
     def elements(self, visible_only=True):
-        t0 = time.monotonic()
         root, cond, arr = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
         _call(self.uia, 6, [wintypes.HWND, ctypes.POINTER(ctypes.c_void_p)], self.hwnd, ctypes.byref(root))
         _call(self.uia, 21, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(cond))
         try:
-            cached = False
-            if self.cache_ok:
-                try:
-                    _call(root, 8, [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
-                          4, cond, self._cache_request(), ctypes.byref(arr))   # 4 = 子孫すべて。値はまとめて持ってくる
-                    cached = True
-                except UiaError:
-                    self.cache_ok = False                # このPCで使えなければ、今までの読み方へ戻る
-                    arr = ctypes.c_void_p()
-            if not cached:
-                _call(root, 6, [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
-                      4, cond, ctypes.byref(arr))
+            _call(root, 6, [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                  4, cond, ctypes.byref(arr))          # 4 = 子孫すべて
             out = []
             for i in range(_int(arr, 3)):
                 p = ctypes.c_void_p()
                 _call(arr, 4, [ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)], i, ctypes.byref(p))
                 try:
-                    e = Element(p, cached=cached)
+                    e = Element(p)
                 except UiaError:                      # 読んでいる間に消えた部品
                     continue
                 e.hwnd = self.hwnd
                 if not (visible_only and e.offscreen):
                     out.append(e)
-            if self.scan_log:
-                try:
-                    self.scan_log(time.monotonic() - t0, len(out), cached)
-                except Exception:
-                    pass
             return out
         finally:
             for p in (arr, cond, root):

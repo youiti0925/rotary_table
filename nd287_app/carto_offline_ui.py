@@ -4,7 +4,6 @@
 通常画面（CARTO の通しの窓）とはじめてモードが、同じ部品を使う（二つ作らない）。機械には何も送らない・読まない。
   CartoProgramPanel  … 打つプログラムの札（軸の選び・向き・サブ→本体の順・青い数字・A4印刷）
   CartoProgramDialog … 上の部品を窓に入れたもの（窓の「打つプログラムを見る」）
-  TrialDialog        … W2 試し（全速の前に必ず。向き → 1点だけ）
   FailureDialog      … W3 途中で失敗した時（機械は動き続けるので、人が止めて戻し、失敗した段だけ測り直す）
 文の決まり: 手順には「何のためか」を書く。内部の言葉（kind 名・M00 など）は出さない。
 """
@@ -117,7 +116,7 @@ class CartoProgramPanel(QtCore.QObject):
         row.addWidget(self.e_other)
         row.addStretch(1)
         self._top.addLayout(row)
-        self.x_rev = QtWidgets.QCheckBox("向きを逆にする（試しで、見た目と逆に回った時だけ）")
+        self.x_rev = QtWidgets.QCheckBox("向きを逆にする（見た目と逆に回る時だけ）")
         self.x_rev.setChecked(self._reverse)
         self.x_rev.toggled.connect(self._rev_changed)
         self._top.addWidget(self.x_rev)
@@ -231,147 +230,6 @@ class CartoProgramDialog(QtWidgets.QDialog):
         b.clicked.connect(self.accept)
         row.addWidget(b)
         lay.addLayout(row)
-
-
-# ====================================================================== W2 試し
-
-TRIAL_FIRST = ("先に、試し用の1つめ（O{n1}）を動かします。テーブルが、ゆっくり {deg:g}°動いて、{dw:g} 秒止まり、元へ戻ります。")
-TRIAL_SECOND = ("次は、試し用の2つめ（O{n2}）を呼び出して、起動ボタンを押してください。"
-                "測定と同じ速さで、{ov:g}° 下がって、戻って、{dw:g} 秒止まります。")
-TRIAL_WHY_ANGLE = "途中で止めた時に、この角度へ戻すためです。プログラムは全部「今の位置から」動きます。"
-TRIAL_OK_FIRST = "軸は合っています。"
-TRIAL_WRONG_AXIS = ("すぐ止めてください。軸の文字が違います。止めた後、動いた軸を手動で元の位置へ戻してください。"
-                    "戻したら、「打つプログラムを見る」で軸を選び直して打ち直し、もう一回試します。")
-TRIAL_NO_MOVE = ("メモリ運転になっているか・試し用を呼び出したか・送りのオーバーライド（送りの速さのつまみ）が 0% でないかを見てください。"
-                 "アラームが出たら、番号と文を控えて、打ったプログラムを見直してください。")
-
-
-class TrialDialog(QtWidgets.QDialog):
-    """全速の前に、小さい動きで軸と向きを確かめる。通ったら accept()・書き写した角度は angle()。やめたら reject()。
-    試しを飛ばすボタンは作らない（まわりに物が無いかを見るため。同じ機械の2台目からも載せ替えのたびに通す）。"""
-
-    def __init__(self, progset, show_programs=None, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("全速の前の試し")
-        self.progset = progset
-        self.show_programs = show_programs
-        self.step = 1
-        nums = {p.number: p for p in progset.progs}
-        tests = [p for p in progset.progs if p.role == "test"]
-        self.n1, self.n2 = tests[0].number, tests[1].number
-        self.axis_name = progset.axis
-        lay = QtWidgets.QVBoxLayout(self)
-        self.lbl_head = QtWidgets.QLabel()
-        self.lbl_head.setWordWrap(True)
-        self.lbl_head.setStyleSheet("background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-weight:bold;")
-        lay.addWidget(self.lbl_head)
-        why = QtWidgets.QLabel("何のため: 全速で回す前に、違う軸が動かないか・打った数字が合っているかを、小さい動きで確かめます。"
-                               "違う軸が回るとケガをします。")
-        why.setWordWrap(True)
-        why.setStyleSheet("color:#5A6876;")
-        lay.addWidget(why)
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel(f"1. 機械の画面に出ている {self.axis_name}軸の今の角度を、書き写します。"))
-        self.e_angle = QtWidgets.QLineEdit()
-        self.e_angle.setObjectName("trialAngle")
-        self.e_angle.setMaximumWidth(110)
-        self.e_angle.textChanged.connect(self._sync)
-        row.addWidget(self.e_angle)
-        row.addWidget(QtWidgets.QLabel("°"))
-        row.addStretch(1)
-        lay.addLayout(row)
-        w = QtWidgets.QLabel("　　何のため: " + TRIAL_WHY_ANGLE)
-        w.setWordWrap(True)
-        w.setStyleSheet("color:#5A6876;")
-        lay.addWidget(w)
-        self.lbl_steps = QtWidgets.QLabel()
-        self.lbl_steps.setWordWrap(True)
-        lay.addWidget(self.lbl_steps)
-        self.lbl_result = QtWidgets.QLabel()
-        self.lbl_result.setWordWrap(True)
-        self.lbl_result.setObjectName("trialResult")
-        lay.addWidget(self.lbl_result)
-        q = QtWidgets.QLabel("どうなりましたか？")
-        q.setStyleSheet("font-weight:bold;")
-        lay.addWidget(q)
-        brow = QtWidgets.QHBoxLayout()
-        self.b_ok = QtWidgets.QPushButton()
-        self.b_ok.setObjectName("primary")
-        self.b_wrong = QtWidgets.QPushButton("別の軸が動いた")
-        self.b_none = QtWidgets.QPushButton("動かなかった・アラームが出た")
-        for b in (self.b_ok, self.b_wrong, self.b_none):
-            brow.addWidget(b)
-        lay.addLayout(brow)
-        self.b_ok.clicked.connect(self._ok)
-        self.b_wrong.clicked.connect(lambda: self._bad(TRIAL_WRONG_AXIS))
-        self.b_none.clicked.connect(lambda: self._bad(TRIAL_NO_MOVE))
-        frow = QtWidgets.QHBoxLayout()
-        if show_programs is not None:
-            b = QtWidgets.QPushButton("打つプログラムを見る…")
-            b.clicked.connect(show_programs)
-            frow.addWidget(b)
-        frow.addStretch(1)
-        self.b_quit = QtWidgets.QPushButton("やめる")
-        self.b_quit.clicked.connect(self.reject)
-        frow.addWidget(self.b_quit)
-        lay.addLayout(frow)
-        self._render()
-
-    # 文
-    def _ov(self):
-        p = [p for p in self.progset.progs if p.number == self.n2][0]
-        import re
-        for ln in p.lines:
-            m = re.match(r"G00[A-Z](-?[0-9.]+)$", ln)
-            if m:
-                return abs(float(m.group(1)))
-        return 0.0
-
-    def _dwell2(self):
-        p = [p for p in self.progset.progs if p.number == self.n2][0]
-        d = [ln for ln in p.lines if ln.startswith("G04")]
-        return float(d[-1][4:]) if d else 0.0
-
-    def _render(self):
-        if self.step == 1:
-            self.lbl_head.setText(TRIAL_FIRST.format(n1=self.n1, deg=S.TEST_DEG, dw=S.TEST_DWELL))
-            self.lbl_steps.setText("2. テーブルのまわりに、人と物が無いことを見ます。\n"
-                                   f"3. 試し用（O{self.n1}）を呼び出します。\n"
-                                   "4. 手を非常停止の近くに置いて、起動ボタンを押します。")
-            self.b_ok.setText("テーブルが少し動いて、元へ戻った ▶")
-        else:
-            self.lbl_head.setText(TRIAL_OK_FIRST + TRIAL_SECOND.format(n2=self.n2, ov=self._ov(), dw=self._dwell2()))
-            self.lbl_steps.setText(f"3. 試し用（O{self.n2}）を呼び出します。\n4. 手を非常停止の近くに置いて、起動ボタンを押します。")
-            self.b_ok.setText("動いて、元へ戻って、止まった ▶")
-        self._sync()
-
-    def _sync(self, *_):
-        ok = self.angle() is not None
-        for b in (self.b_ok, self.b_wrong, self.b_none):
-            b.setEnabled(ok)                           # 角度の欄が空のままでは押せない
-
-    def angle(self):
-        t = self.e_angle.text().strip().replace("°", "")
-        try:
-            return float(t) if t else None
-        except ValueError:
-            return None
-
-    def _ok(self):
-        self.lbl_result.setText("")
-        if self.step == 1:
-            self.step = 2
-            self._render()
-            self.lbl_result.setStyleSheet("color:#1B7A3D; font-weight:bold;")
-        else:
-            self.accept()
-
-    def _bad(self, text):
-        if text is TRIAL_WRONG_AXIS:                    # 軸を直して打ち直すので、試しは1つめからやり直す
-            self.step = 1
-            self._render()
-        self.lbl_result.setStyleSheet("color:#B02A20; font-weight:bold;")
-        self.lbl_result.setText(text)
 
 
 # ====================================================================== W3 失敗

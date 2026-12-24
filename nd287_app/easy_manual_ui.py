@@ -288,8 +288,6 @@ class ManualPagesMixin:
         self._mp_checks = []
         self._mp_carto = U.CartoProgramPanel(self.env["carto_subs"], self.extra, axis=axis, reverse=bool(self.settings.get("carto_offline_reverse")), fs=self._fs, note=False)
         self._mp_carto.changed.connect(self._mp_prog_refresh)
-        self._lab("このあと測る前に、「試し用」で、ゆっくり 2° だけ動かして、軸の文字と向きを確かめます。",
-                  f"color:#5A6876; font-size:{self._fs(13)}px;")
         self.b_main.setText("全部打ちました ▶")
         self._btn("もう機械に入っている（打たない）", lambda: self.env["skip_machine"](), "fallback")
         self._mp_prog_refresh()

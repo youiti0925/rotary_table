@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""機械につながない CARTO 通しの画面部品（打つプログラムの札・試し・失敗の窓）。2026-12-23。"""
+"""機械につながない CARTO 通しの画面部品（打つプログラムの札・失敗の窓）。2026-12-23。"""
 import os
 import tempfile
 import unittest
@@ -75,44 +75,6 @@ class TestPanel(unittest.TestCase):
         dlg.close()
 
 
-class TestTrial(unittest.TestCase):
-    def setUp(self):
-        app()
-        self.dlg = U.TrialDialog(make("A", False))
-
-    def test_buttons_wait_for_the_angle(self):
-        self.assertFalse(self.dlg.b_ok.isEnabled())
-        self.dlg.e_angle.setText("12.5")
-        self.assertTrue(self.dlg.b_ok.isEnabled())
-        self.assertEqual(self.dlg.angle(), 12.5)
-
-    def test_two_steps_then_accept(self):
-        self.dlg.e_angle.setText("0")
-        self.assertIn("O7991", self.dlg.lbl_head.text())
-        self.dlg.b_ok.click()
-        self.assertEqual(self.dlg.result(), 0)
-        self.assertIn("O7992", self.dlg.lbl_head.text())
-        self.assertIn("4°", self.dlg.lbl_head.text())
-        self.dlg.b_ok.click()
-        self.assertEqual(self.dlg.result(), QtWidgets.QDialog.Accepted)
-
-    def test_wrong_axis_and_no_move_keep_a_way_forward(self):
-        self.dlg.e_angle.setText("0")
-        self.dlg.b_ok.click()                                # 2つめまで進んでから別の軸が動いたら、1つめからやり直す
-        self.assertEqual(self.dlg.step, 2)
-        self.dlg.b_wrong.click()
-        self.assertEqual(self.dlg.step, 1)
-        self.assertIn("軸の文字が違います", self.dlg.lbl_result.text())
-        self.assertTrue(self.dlg.b_ok.isEnabled())           # もう一回試せる（行き止まりにしない）
-        self.dlg.b_none.click()
-        self.assertIn("オーバーライド", self.dlg.lbl_result.text())
-        self.assertTrue(self.dlg.b_quit.isEnabled())
-
-    def test_there_is_no_skip_button(self):
-        names = [b.text() for b in self.dlg.findChildren(QtWidgets.QPushButton)]
-        self.assertFalse([n for n in names if "飛ばす" in n or "省" in n])
-
-
 class TestFailureDialog(unittest.TestCase):
     def setUp(self):
         app()
@@ -177,48 +139,23 @@ class TestRunDialogOffline(unittest.TestCase):
         self.assertEqual(ps.main, int(d.s_number.value()))
         self.assertEqual(ps.sections, len(d.sections()))
 
-    def test_start_never_asks_for_the_trial(self):
-        """2026-12-24 ゆうさん「そんな機能、誰がいるって言ったの？」: 試しは測定の流れに入れない。始めても、日・軸・番号が変わっても出さない。"""
+    def test_there_is_no_trial_window_or_button(self):
+        """2026-12-24 ゆうさん「いらない機能は消せ」: 全速の前の試しは、窓にもボタンにも測定の流れにも無い。"""
+        self.assertFalse(hasattr(U, "TrialDialog"))
         for retry in (None, "all", "step"):
             clk = Clock()
             d = self.make(OfflineCarto(clk))
-            d._offline_trial = mock.Mock(side_effect=AssertionError("試しを出した"))
-            d.TrialDialog = None
-            with mock.patch.object(U, "TrialDialog", side_effect=AssertionError("試しの窓を出した")):
-                if retry == "step":
-                    d.c_from.setCurrentIndex(1)
-                self.go(d, clk, **({"retry": retry} if retry else {}))
-            d._offline_trial.assert_not_called()
-            d.e_axis.setText("B")
-            clk = Clock()
-            d = self.make(OfflineCarto(clk))
-            d.e_axis.setText("C")
-            with mock.patch.object(U, "TrialDialog", side_effect=AssertionError("試しの窓を出した")):
-                self.go(d, clk)
-
-    def test_trial_button_runs_the_trial_only_when_pressed(self):
-        d = self.make(OfflineCarto(Clock()))
-        shown = []
-
-        class Fake:
-            def __init__(self, progset, show_programs=None, parent=None): shown.append(progset.main)
-            def exec(self): return QtWidgets.QDialog.Accepted
-            def angle(self): return 3.0
-        d.show()
-        self.assertFalse(d.b_trial.isHidden())                          # つながない時だけ出る
-        self.assertEqual(shown, [])
-        with mock.patch.object(U, "TrialDialog", Fake):
-            d.b_trial.click()
-        self.assertEqual(len(shown), 1)
-        self.assertEqual(d._offline_angle, 3.0)
-        d.x_offline.setChecked(False)
-        self.assertTrue(d.b_trial.isHidden())
+            self.assertFalse(hasattr(d, "b_trial"))
+            self.assertFalse(hasattr(d, "_offline_trial"))
+            if retry == "step":
+                d.c_from.setCurrentIndex(1)
+            self.go(d, clk, **({"retry": retry} if retry else {}))
+            self.assertFalse(any("試し" in t for t in d.said_log), d.said_log)
 
     def test_whole_run_names_the_main_program_once(self):
         clk = Clock()
         cap = OfflineCarto(clk)
         d = self.make(cap)
-        d._offline_trial = lambda: True
         self.go(d, clk)
         asks = [t for t in d.said_log if t.startswith("機械の起動ボタンを押してください")]
         self.assertEqual(len(asks), 1)
@@ -229,7 +166,6 @@ class TestRunDialogOffline(unittest.TestCase):
         clk = Clock()
         cap = OfflineCarto(clk)
         d = self.make(cap)
-        d._offline_trial = lambda: True
         d.c_from.setCurrentIndex(1)                                    # ウォームから（ホイールは保存済みの想定）
         self.go(d, clk, retry="step")
         asks = [t for t in d.said_log if t.startswith("機械の起動ボタンを押してください")]

@@ -573,9 +573,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.s_span.valueChanged.connect(self._auto_read)
         self.s_div.valueChanged.connect(self._auto_read)
         self.b_send = QtWidgets.QPushButton("送る…")
-        self.b_trial = QtWidgets.QPushButton("試す…")
-        self.b_trial.setToolTip("機械に打ったプログラムで、軸と向きを小さい動きで確かめます。押した時だけ出ます（測定を始める時には出ません）")
-        self.b_trial.setVisible(False)
         self.b_start = primary_button("通し測定を始める")
         self.b_stop = QtWidgets.QPushButton("中止")
         self.b_stop.setEnabled(False)
@@ -610,7 +607,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.lbl_hands_off.hide()
         self._build_layout()
         self.b_send.clicked.connect(self.send)
-        self.b_trial.clicked.connect(lambda *_: self._offline_trial())
         self.b_start.clicked.connect(self.start)
         self.b_stop.clicked.connect(self._stop.set)
         self.b_reset.clicked.connect(self.reset_now)
@@ -716,7 +712,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         # 右: 進み具合（段の一覧）・いまの帯・止まった時の2ボタン・記録
         self.stages = StageList(self.STAGES)
         self.stages.add_action("send", self.b_send)
-        self.stages.rows["send"]["slot"].addWidget(self.b_trial)
         self.stages.add_action("import", self.b_export)
         self.now_band = NowBand()
         self.b_fail_step = primary_button("失敗した段だけやり直す")
@@ -914,27 +909,6 @@ class CartoRunDialog(QtWidgets.QDialog):
             self.e_axis.setText(axis)
         self.settings["carto_offline_reverse"] = dlg.panel.reverse()
 
-    def _offline_trial(self):
-        """試し（向き → 1点だけ）。窓の「試す…」を人が押した時だけ。測定の流れからは呼ばない。通れば True。書き写した角度は self._offline_angle。やめたら False。"""
-        axis = self._axis_letter()
-        if not axis:
-            self.said.emit("試せません: 回す軸（A・B・C など1文字）を入れてください。「見る・印刷…」でも選べます")
-            return False
-        try:
-            progset = self._subs_make(axis, bool(self.settings.get("carto_offline_reverse")))
-        except ValueError as e:
-            self.said.emit("試せません: " + str(e))
-            return False
-        dlg = carto_offline_ui.TrialDialog(progset, show_programs=self._show_programs, parent=self)
-        self._trial_dialog = dlg
-        if dlg.exec() != QtWidgets.QDialog.Accepted:
-            self.said.emit("試しの途中でやめました。測っていません")
-            return False
-        self._offline_angle = dlg.angle()
-        self._offline_fails = {}
-        self.said.emit(f"試しが通りました（始める角度 {self._offline_angle:g}°）")
-        return True
-
     def _offline_notes_for(self, first, count):
         """つながない通しで、段ごとに合図へ添える文と、段ごとに起動するか。first=最初に測る段の番号（0=ホイール）。"""
         progset = self._subs_make(self._axis_letter() or "A", bool(self.settings.get("carto_offline_reverse")))
@@ -954,7 +928,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             return
         self.now_band.show_text("CARTO の準備ができました。" + text, "done")
         QtWidgets.QApplication.beep()
-        for line in ("押す前に見る事: 1. 機械の画面のプログラムが、いま言った番号か（試し用のままだと、試しがもう一度動きます）",
+        for line in ("押す前に見る事: 1. 機械の画面のプログラムが、いま言った番号か",
                      "　2. テーブルのまわりに人と物が無いか（テーブルは1周より多く回ります）",
                      "　3. XR20 とレーザーのケーブルが、回っても巻き付かないか",
                      "　4. 早送りのオーバーライド（早送りの速さのつまみ）が 25% か。100% にするのは、オイルが入っているのを確かめた時だけです"):
@@ -997,7 +971,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_launch.setEnabled(not on)
         self.c_switch_mode.setEnabled(not on)
         self.b_send.setText("見る・印刷…" if on else "送る…")
-        self.b_trial.setVisible(on and not self._tilt())
         self.b_send.setToolTip("機械に人が打つプログラムを画面に出します（印刷もできます）" if on else self._send_tip)
         self.b_m00_test.setEnabled(not on)
         self.b_reset.setVisible(not on)                     # つながない時は、アプリから機械を止められない。押しても何も起きないボタンは出さない
@@ -1536,7 +1509,6 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.b_fail_step.setEnabled(not on)
         self.b_fail_all.setEnabled(not on)
         self.b_fail_here.setEnabled(not on)
-        self.b_trial.setEnabled(not on)
         if not on:
             self.lbl_hands_off.hide()
             if self._mini is not None:
@@ -2041,7 +2013,7 @@ class CartoRunDialog(QtWidgets.QDialog):
             return
         if offline:
             launch_on = False
-            # 「試す…」は人が押した時だけ（2026-12-24 ゆうさん: 頼んでいない・自動では出さない）。測定の流れには入れない
+            # 「全速の前の試し」は無い（2026-12-24 ゆうさん「いらない機能は消せ」）。始める時に試しの窓は出さない
             try:
                 self._offline_notes, self._offline_each = self._offline_notes_for(first, len(sections))
             except ValueError as e:

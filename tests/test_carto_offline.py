@@ -60,7 +60,6 @@ class TestOffline(unittest.TestCase):
         d.said.connect(d.said_log.append)
         d._run = lambda work, hands_off=False: work()
         d._confirm = lambda text: True
-        d._offline_trial = lambda: True                              # 試しの窓は別の試験で通す（ここでは窓を出さない）
         d._offline_failed = lambda *a: None                          # 失敗の窓も同じ
         d._connect = mock.Mock(side_effect=AssertionError("機械につながない通しで機械へつないだ"))
         d._capture = lambda settle: cap

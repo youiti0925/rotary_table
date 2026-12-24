@@ -207,3 +207,16 @@ class TestMiniPanel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStageSwitchClearsOldRun(Base):
+    def test_switch_full_to_semi_clears_done_and_log(self):
+        w = World()
+        d = self.make(w)
+        err = self.start(d, w)
+        self.assertIsNone(err, d.said_log[-5:])
+        self.assertEqual(d.stages.state_of("wheel"), "done")
+        d.log.appendPlainText("前の記録")
+        d.set_stage("セミクロ" if d.c_loop.currentText() != "セミクロ" else "フルクロ", d.c_kind.currentText() == "傾斜")
+        self.assertNotEqual(d.stages.state_of("wheel"), "done")
+        self.assertEqual(d.log.toPlainText(), "")

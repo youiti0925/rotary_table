@@ -42,6 +42,13 @@ def _practice_on():
         return False
 
 
+from .easy_fit import FIT_QSS as _FIT_QSS
+
+
+def easy_fit_qss():
+    return _FIT_QSS
+
+
 class _WrapLabel(QtWidgets.QLabel):
     """折り返す字の札。幅が決まったら、その幅で要る高さを確保する（黄色の枠の上下が欠けた 12-19）。"""
 
@@ -534,9 +541,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
-        self.lbl_stage = QtWidgets.QLabel("")
-        self.lbl_stage.setStyleSheet("font-size:14px; color:#5A6876;")
-        root.addWidget(self.lbl_stage)
+        self.lbl_stage = QtWidgets.QLabel("")              # 「伝票番号 › 号機 › つなぐ …」は、右の枠の題の帯の中へ（縦を詰める。2026-12-24 設計）
+        self.lbl_stage.setTextFormat(QtCore.Qt.RichText)
+        self.lbl_stage.setStyleSheet("font-size:14px; color:#D6E4FF; background:transparent;")
         self.badge = QtWidgets.QLabel("")                    # 壊れる注意が出ている間、ずっと見える小さい赤い札
         self.badge.setStyleSheet("background:#DC2626; color:white; border-radius:8px; padding:2px 10px; font-weight:bold; font-size:13px;")
         self.badge.setVisible(False)
@@ -562,16 +569,30 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         card = QtWidgets.QFrame()                    # 白い札にまとめて、上下まん中に置く
         card.setObjectName("rightcard")
-        outer.addStretch(1)
-        outer.addWidget(card)
-        outer.addStretch(1)
-        right = QtWidgets.QVBoxLayout(card)
-        right.setContentsMargins(24, 20, 24, 20)
-        right.setSpacing(8)
+        outer.addWidget(card, 1)
+        cv = QtWidgets.QVBoxLayout(card)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.setSpacing(0)
+        hdr = QtWidgets.QFrame()                            # 枠の題の帯（高さ32・青）。段の名前と頁の番号
+        hdr.setObjectName("cardhead")
+        hdr.setFixedHeight(32)
+        hdr.setStyleSheet("QFrame#cardhead{background:#1F3F96; border-top-left-radius:9px; border-top-right-radius:9px; border:0;}")
+        hh = QtWidgets.QHBoxLayout(hdr)
+        hh.setContentsMargins(12, 0, 12, 0)
+        hh.addWidget(self.lbl_stage, 1)
         self.lbl_pageno = QtWidgets.QLabel("")              # 頁の番号（口で伝えられる。2026-12-15）
-        self.lbl_pageno.setAlignment(QtCore.Qt.AlignRight)
-        self.lbl_pageno.setStyleSheet("color:#8A96A3; font-size:12px;")
-        right.addWidget(self.lbl_pageno)
+        self.lbl_pageno.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        self.lbl_pageno.setStyleSheet("color:#D6E4FF; font-size:13px; background:transparent;")
+        hh.addWidget(self.lbl_pageno, 0)
+        cv.addWidget(hdr)
+        self._card_head = hdr
+        cbody = QtWidgets.QWidget()
+        cbody.setObjectName("cbody")
+        cbody.setStyleSheet("QWidget#cbody{background:transparent;}")
+        cv.addWidget(cbody, 1)
+        right = QtWidgets.QVBoxLayout(cbody)
+        right.setContentsMargins(22, 12, 22, 14)
+        right.setSpacing(6)
         self.lbl_title = QtWidgets.QLabel("")
         self.lbl_title.setObjectName("title")
         self.lbl_title.setWordWrap(True)
@@ -587,6 +608,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_msg.setWordWrap(True)
         self.lbl_msg.setVisible(False)
         right.addWidget(self.lbl_msg)
+        right.addStretch(1)                                  # 枠が縦に広がっても、中の文の間をあけない（上に詰める）
         right_sc = QtWidgets.QScrollArea()           # 右の札が窓より高くても、中の文を潰さない（足りない分は縦に動かす）
         right_sc.setWidgetResizable(True)
         right_sc.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -597,6 +619,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         body.addWidget(right_sc, 6)
         root.addLayout(body, 1)
         foot = QtWidgets.QHBoxLayout()
+        self.foot_lay = foot                               # はじめてモードの窓に埋め込む時、ここの「ひとつ前・次へ」を窓の下のボタンの段へ移す（1段にする。2026-12-24）
         self.b_prev = QtWidgets.QPushButton("◀ ひとつ前")
         self.b_prev.setObjectName("back")
         self.b_prev.clicked.connect(self._prev)
@@ -634,6 +657,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(lambda _c=False: slot())
         self.extra.addWidget(b)
+        from .easy_fit import fit_text
+        fit_text(b)                                    # 幅の広い字体でも字が切れない（2026-12-24）
         return b
 
     WAIT_STYLE = ("color:#5A3B00; background:#FFF1C9; border:2px solid #E0A800; border-radius:8px;"
@@ -1099,8 +1124,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.right_w.setStyleSheet(
             f"QLabel#title{{font-size:{self._fs(26)}px;}} QLabel#line{{font-size:{self._fs(17)}px;}}"
             f"QPushButton#act{{font-size:{self._fs(19)}px;}} QPushButton#fallback{{font-size:{self._fs(15)}px;}}"
-            f"QPushButton#back{{font-size:{self._fs(15)}px;}}")
-        self.lbl_stage.setStyleSheet(f"font-size:{self._fs(14)}px; color:#5A6876;")
+            f"QPushButton#back{{font-size:{self._fs(15)}px;}}" + easy_fit_qss())
+        self.lbl_stage.setStyleSheet("font-size:14px; color:#D6E4FF; background:transparent;")
         self._clear(self.extra)
         self._msg("")
         if getattr(self, "_sb_err", "") and self.page == "order":      # 探せなかった理由は、別の読み終わりで描き直されても残す
@@ -1108,7 +1133,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_text.setStyleSheet("")
         self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog", "dprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
-        self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
+        self.lbl_stage.setText(" <span style='color:#7F9BD8;'>›</span> ".join(
+            (f"<span style='background:#FFFFFF; color:#1F3F96; font-weight:700;'>&nbsp;&nbsp;{n}&nbsp;&nbsp;</span>" if k == i else n) for k, n in enumerate(self.stages())))
         self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog")
                                   and not (getattr(self, "_how_first_on", False)
                                            and (self.page == "how" or (self.page == "order" and getattr(self, "_how_pre", "") in ("drive", "other")))))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）

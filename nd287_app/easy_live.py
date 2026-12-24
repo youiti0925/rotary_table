@@ -54,7 +54,7 @@ def status_chips(c, st, ctx=None):
     out = []
     model, serial = str(c.get("model") or "").strip(), str(c.get("serial") or "").strip()
     if model or serial:
-        out.append(("製品", "　".join(x for x in (model, ("機番 " + serial) if serial else "") if x), "plain"))
+        out.append(("製品", "　".join(x for x in (model, serial) if x), "plain"))
     else:
         prev = str(c.get("prev_model") or "").strip()
         out.append(("製品", "まだ決まっていません" + (f"（前回 {prev}）" if prev else ""), "wait"))
@@ -72,7 +72,7 @@ def status_chips(c, st, ctx=None):
         # 練習モード（機械につながない）・駆動装置（号機を使わない）: 偽物・前の状態の「つながっています」を出さない（写真の見直し E2）
         out.append(("機械", str(ctx["machine_note"]), "plain"))
     elif ctx.get("machine_paused") and ctx.get("machine_wiz_connected"):
-        out.append(("機械", head + "つながっています（この画面で読めました）", "ok"))
+        out.append(("機械", head + "つながっています", "ok"))
     elif ctx.get("machine_paused"):                 # 止めている間の見張りの値は古いことがある: つなぐ前に「つながっています」と出さない
         # 機械に入れる画面の間は、上の帯の見張りを止めて、その画面が自分でつなぐ（同じ機械へ2本つながない）。
         # 「見えていません」と出すと、つながらないと思わせる（2026-12-12 利用者）
@@ -81,22 +81,18 @@ def status_chips(c, st, ctx=None):
         out.append(("機械", head + "見えていません", "wait"))
     else:
         from . import easy_flow
-        parts = []
-        if st.get("aut") is not None:
-            parts.append(easy_flow.aut_name(st["aut"]))
+        # 札は短く（運転のモード・運転中は測る頁の右に出ている。非常停止だけは札に残す。2026-12-24 設計）
         if st.get("emergency") == 1:
-            parts.append("非常停止中")
-        if st.get("run") == easy_flow.RUN_RUNNING:
-            parts.append("運転中")
-        tone = "stop" if st.get("emergency") == 1 else "ok"
-        out.append(("機械", head + "つながっています" + ("・" + "・".join(parts) if parts else ""), tone))
+            out.append(("機械", head + "非常停止中", "stop"))
+        else:
+            out.append(("機械", head + "つながっています", "ok"))
     if axes:
-        out.append(("軸", "　".join(f"{k}→{a}軸" if k else f"{a}軸" for k, a in axes), "plain"))
+        out.append(("軸", "　".join(f"{k}→{a}" if k else f"{a}軸" for k, a in axes), "plain"))
     # 表示器
     if (ctx or {}).get("meter") == "carto":
         out.append(("測定器", "CARTO（レニショー）", "plain"))       # レニショーで測るときは ND287 の表示器を出さない（2026-12-19）
     elif c.get("nd_dummy"):
-        out.append(("表示器", "練習用（にせ物の値）", "wait"))
+        out.append(("表示器", "練習用", "wait"))
     elif c.get("nd_ok") is True:
         out.append(("表示器", "つながっています", "ok"))
     elif c.get("nd_ok") is False:
@@ -110,7 +106,7 @@ def status_chips(c, st, ctx=None):
 
 # 「今回の作業」の札（案1）: 今回決まったことを、出どころつきで。まだのものは「まだ」（黄色）、手で入れたものも黄色。
 SOURCE_WORDS = {"登録": "登録から", "会社の一覧": "会社の一覧から", "過去の測定": "過去の測定ファイルから",
-                "式の仮": "式の仮の値", "手(今回だけ)": "手で入れた（登録なし）"}
+                "式の仮": "式の仮の値", "手(今回だけ)": "手入力"}
 
 
 def now_chips(now, ctx=None, shown=(), kind_shown=False, unit_shown=False):

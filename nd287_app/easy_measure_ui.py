@@ -222,7 +222,7 @@ class _SeriesRow(QtWidgets.QWidget):
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(8)
         self.name = _label("", "txt", wrap=False)
-        self.name.setFixedWidth(118)
+        self.name.setFixedWidth(136)
         self.bar = QtWidgets.QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(9)
@@ -298,7 +298,7 @@ class MeasureView(QtWidgets.QWidget):
         c1, v1 = _card()
         # 3m 離れて読める大きさ（案12）: 「87 ／ 168 点」と「あと約 3 分」を上下に大きく
         self.lbl_count = _label("", "huge", wrap=False)
-        self.lbl_remain = _label("", "hugemid", wrap=False)
+        self.lbl_remain = _label("", "hugemid", wrap=True)
         v1.addWidget(self.lbl_count)
         v1.addWidget(self.lbl_remain)
         self.bar = QtWidgets.QProgressBar()

@@ -87,6 +87,10 @@ class Element:
         """いまの名前を読み直す（self.name は探した時の写しで、変わらない。XR20 のカウンターのように値が動く部品はこちらで読む）。"""
         return _bstr(self.ptr, 23)
 
+    def has_focus(self):
+        """この部品にキーボードの入力が向いているか（いまの値を読む）。"""
+        return bool(_int(self.ptr, 26))
+
     def rect(self):
         r = wintypes.RECT()
         _call(self.ptr, 43, [ctypes.POINTER(wintypes.RECT)], ctypes.byref(r))
@@ -211,6 +215,7 @@ class Window:
             ctypes.byref(_guid("{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")), ctypes.byref(self.uia))
 
     def _topmost(self, on):
+        self._top = bool(on)
         u = ctypes.windll.user32
         u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
         u.SetWindowPos(self.hwnd, -1 if on else -2, 0, 0, 0, 0, 0x0001 | 0x0002)     # 大きさ・場所は変えない
@@ -219,9 +224,14 @@ class Window:
         """front() で一番手前に固定したのを戻す。"""
         self._topmost(False)
 
+    _top = False                    # front() で手前に固定した状態か
+
     def front(self):
-        """前に出して一番手前に固定する（「常に手前」の窓が下の段のボタンにかぶると押せない。実機で確認）。"""
+        """前に出して一番手前に固定する（「常に手前」の窓が下の段のボタンにかぶると押せない。実機で確認）。
+        すでに固定してあって今も一番前なら、出し直さず待たない（段を押すたびの0.5秒を省く）。"""
         u = ctypes.windll.user32
+        if self._top and u.GetForegroundWindow() == self.hwnd and not u.IsIconic(self.hwnd):
+            return
         if u.IsIconic(self.hwnd):                 # 最小化のときだけ戻す（最大化した窓は小さくしない）
             u.ShowWindow(self.hwnd, 9)
         u.SetForegroundWindow(self.hwnd)
@@ -314,6 +324,23 @@ def _get_clipboard():
             k.GlobalUnlock(h)
     finally:
         u.CloseClipboard()
+
+
+def wait_until(ready, floor, ceiling, tick=0.05, sleep=time.sleep):
+    """最短 floor 秒は待ち、ready() が真になったらすぐ返る。真にならなくても ceiling 秒までは待つ（今までの固定の待ちが上限）。
+    ready() が失敗（例外）したら「まだ」とみなす＝読めない時は今までと同じ秒だけ待つ。真になって返れば True。"""
+    sleep(floor)
+    waited = floor
+    while True:
+        try:
+            if ready():
+                return True
+        except Exception:
+            pass
+        if waited >= ceiling:
+            return False
+        sleep(tick)
+        waited += tick
 
 
 def same_value(wanted, got):
@@ -424,9 +451,14 @@ def field_at(els, x, y):
 
 def type_at(x, y, text, field=None):
     """(x, y) の欄を押して、中身を text に貼り替えて Tab で確定する。
-    field（入力欄の部品）があれば、入れたあとの確かめは部品の値で行う（押してコピーする約2秒を省く）。値が読めない・違うときは従来の読み戻しで確かめ直す。"""
+    field（入力欄の部品）があれば、入れたあとの確かめは部品の値で行う（押してコピーする約2秒を省く）。値が読めない・違うときは従来の読み戻しで確かめ直す。
+    field があれば、固定の待ちを「できたのを読んで確かめたら次へ」に変える（上限は今までの秒。読めない時は今までと同じ秒だけ待つ）:
+    押したあとの入力待ち 1.0 秒→欄に入力が向いたら（最短 0.4）／貼ったあと 0.3→値が入ったら／Tab のあと 0.3→入力が外れたら（最短 0.1）。"""
     click_at(x, y)
-    time.sleep(1.0)                    # 欄が入力できる形になるまで待つ（早いと頭の文字が落ちる。実機で確認）
+    if field is not None:                     # 欄が入力できる形になるまで待つ（早いと頭の文字が落ちる。実機で確認）
+        wait_until(lambda: field.has_focus(), 0.4, 1.0)
+    else:
+        time.sleep(1.0)
     _key(vk=0x11)                      # Ctrl+A
     _key(vk=0x41)
     _key(vk=0x41, flags=2)
@@ -436,10 +468,16 @@ def type_at(x, y, text, field=None):
     _key(vk=0x56)
     _key(vk=0x56, flags=2)
     _key(vk=0x11, flags=2)
-    time.sleep(0.3)
+    if field is not None:
+        wait_until(lambda: same_value(text, field.value()), 0.05, 0.3)
+    else:
+        time.sleep(0.3)
     _key(vk=0x09)                      # Tab
     _key(vk=0x09, flags=2)
-    time.sleep(0.3)
+    if field is not None:
+        wait_until(lambda: not field.has_focus(), 0.1, 0.3)
+    else:
+        time.sleep(0.3)
     if field is not None:
         try:
             if same_value(text, field.value()):

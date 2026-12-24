@@ -2633,11 +2633,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
-            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}"
+            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}"
             try:                                          # 実績は、横に収まるときは同じ行・収まらないときだけ次の行
                 rec = _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
                 if rec:                                   # 全部を2行にすると5台目が画面の下に隠れた（会社PC 150%・2026-12-20）
-                    one = head.rstrip() + "　" + rec.strip()
+                    one = head.rstrip() + mark + "　" + rec.strip()
                     mark += "　" + rec.strip() if fm.horizontalAdvance(one) <= room else "\n　　" + rec.strip()
             except Exception:
                 pass

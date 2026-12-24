@@ -75,7 +75,7 @@ class TestFlow(unittest.TestCase):
 
     def test_auto_next_for_read_steps(self):
         self.assertTrue(F.auto_next("prog_select", False, F.AUTO_NEXT_TICKS))
-        self.assertFalse(F.auto_next("prog_select", True, 99))                     # 入ったときもう呼んであった → 人が確かめる
+        self.assertTrue(F.auto_next("prog_select", True, 99))                      # 入ったときもう呼んである（アプリが選んだ）→ そのまま進む（12-24 ゆうさん「できる事をさせるな」。早送りは人が確かめる）
 
 
 class TestPoller(unittest.TestCase):

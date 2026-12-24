@@ -139,6 +139,14 @@ class TestOffline(unittest.TestCase):
         self.assertTrue(any("回転だけ" in t for t in d.said_log), d.said_log)
         d._connect.assert_not_called()
 
+    def test_carto_failure_ends_the_wait_instead_of_waiting_an_hour(self):
+        clk = Clock()
+        w = F.NoMachineWatch(types_status("テストが失敗しました"), clock=clk.monotonic, sleep=clk.sleep)
+        self.assertEqual(w.wait(start_limit=3600.0), "switch")
+        self.assertLess(clk.t, 5.0)
+        w = F.NoMachineWatch(types_status("Data loss"), clock=clk.monotonic, sleep=clk.sleep)
+        self.assertEqual(w.wait(start_limit=3600.0), "switch")
+
     def test_no_start_in_limit_raises(self):
         clk = Clock()
         w = F.NoMachineWatch(types_status("オーバーランを待っています"), clock=clk.monotonic, sleep=clk.sleep)

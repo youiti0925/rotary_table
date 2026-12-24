@@ -11,6 +11,7 @@ SPIN_QSS = """
 QSpinBox, QDoubleSpinBox, QAbstractSpinBox { padding-top: 0px; padding-bottom: 0px; padding-left: 6px; padding-right: 18px; min-height: 22px; }
 QGroupBox { padding: 9px 3px 2px 3px; }
 QWidget#bcT { background: transparent; }
+QWidget#bcR { background: palette(base); }
 QDateEdit::up-button { width: 0px; border: none; }
 QDateEdit::down-button { subcontrol-origin: border; subcontrol-position: center right; width: 17px; border: none; }
 QDateEdit::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 17px; border: none; }
@@ -115,7 +116,7 @@ def _on(win):
     win._bc_names = {}
     for g in (win.wheel_group, win.worm_group, win.eval_group, win.repeat_group, win.order_group, win.worm_eval_col, win.box_ranges):
         win._bc_names[g] = g.objectName()
-        g.setObjectName("bcT")
+        g.setObjectName("bcR" if g is win.box_ranges else "bcT")      # 評価範囲の後ろは白（枠の背景は灰色）
     win.cond_group.layout().setContentsMargins(3, 2, 3, 2)
     win.info_group.layout().setContentsMargins(3, 4, 3, 4)
     _info(win)
@@ -488,6 +489,11 @@ def _vfit(win):
 
 
 def late(win):
+    try:                                                       # 後から名前を変えた枠にもQSSを当てる
+        for w_ in [win.box_ranges] + list(win.box_ranges.findChildren(QtWidgets.QWidget, options=QtCore.Qt.FindDirectChildrenOnly)):
+            w_.style().unpolish(w_); w_.style().polish(w_)
+    except Exception:
+        pass
     """欄の幅と高さ。設計の幅。ただし字が要る幅（上下ボタン分）は割らない。_apply_metrics の後にも呼ぶ。"""
     if not getattr(win, "_bc_on", False):
         return

@@ -22158,10 +22158,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # バックラッシ表（主点精度・任意誤差は上の精度表へ）
         rows = self.compact_misc_rows(summary)
+        _rep5 = False
         if self.is_combined() and self.rep_data:
             rows.append(("― 再現性 ―", ""))
-            rows.extend(repeat_result_rows(
-                repeatability_summary(self.rep_points, self.rep_data), self.sec_digits()))
+            _rs = repeatability_summary(self.rep_points, self.rep_data)
+            _rr = repeat_result_rows(_rs, self.sec_digits())
+            if main_big.is_big():
+                _rep5 = main_big.fill_rep5(self, _rs)          # ブロックごとの行は No・角度・CW・CCW・LM の5列の表へ
+                if _rep5:
+                    _rr = [r for r in _rr if not r[0].startswith("ブロック")]
+            rows.extend(_rr)
+        if not _rep5 and main_big.is_big():
+            main_big.fill_rep5(self, None)
         self.fill_misc_table(rows)
 
     def compact_misc_rows(self, summary, digits=None):
@@ -22182,6 +22190,8 @@ class MainWindow(QtWidgets.QMainWindow):
             cmax = comp[1] + self.applied_blcorr
             cavg = (cmin + cmax) / 2.0
             cdiff = cmax - cmin
+            if main_big.is_big():
+                rows.append(("― 総合バックラッシ ―", ""))          # 題の下に MIN・MAX・平均・差
             if mm:
                 smin, smax = mm
                 savg = (smin + smax) / 2.0
@@ -22657,6 +22667,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 cell.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
             elif "OK" in value:
                 cell.setForeground(QtGui.QBrush(QtGui.QColor("#16a34a")))
+            if main_big.is_big() and ncol >= 2 and not value:          # 題の行（― …… ―）は全幅・太字
+                tcell = QtWidgets.QTableWidgetItem(item.replace("―", "").strip())
+                tf = tcell.font(); tf.setBold(True); tcell.setFont(tf)
+                tcell.setBackground(QtGui.QBrush(QtGui.QColor("#e9edf2")))
+                tcell.setToolTip(text)
+                self.table_misc.setItem(i, 0, tcell)
+                self.table_misc.setSpan(i, 0, 1, ncol)
+                continue
             if main_big.is_big() and ncol >= 2:          # 字が大きいときは 名前｜値 の2列（設計）
                 name_cell = QtWidgets.QTableWidgetItem(item.replace("　", " "))
                 name_cell.setTextAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)

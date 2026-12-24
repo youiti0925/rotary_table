@@ -146,7 +146,7 @@ def sync_right(win):
             r = float(win.e_range.value())
             if r > 0 and getattr(win, "_big_worm_x", None) != r:
                 win._big_worm_x = r
-                win.plot_worm.setXRange(0, r, padding=0.02)
+                win.plot_worm.setXRange(-0.05 * r, r, padding=0.0)      # 0 の目盛りが左の端で消えない
         except Exception:
             pass
     else:
@@ -171,6 +171,9 @@ def tick(win):
     sync_right(win)
     place_note(win)
     tidy_tables(win)
+    _r5 = getattr(win, "table_rep5", None)
+    if _r5 is not None and _r5.isVisible() and not win.table_misc.rowCount() and not win.table_series.rowCount():
+        _r5.setRowCount(0); _r5.setVisible(False)
     for lb in win.statusBar().findChildren(QtWidgets.QLabel):
         if lb.text() == "接続先" and getattr(win, "_big_on", False):
             lb.setVisible(False)
@@ -297,6 +300,11 @@ def _plots(win, on):
                 QtWidgets.QLabel.setText(_leg, (f"<b>{t}</b>&nbsp;&nbsp;" if t and html else (f"<b>{t}</b>" if t else "")) + (html or ""))
             leg.setText = set_text
             leg.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+            if plot is win.plot_wheel:
+                try:
+                    win._wheel_leg_lay.setAlignment(leg, QtCore.Qt.AlignLeft)      # 題と凡例は左寄せ（ウォームと同じ）
+                except Exception:
+                    pass
             if plot is win.plot_worm:
                 leg.setStyleSheet('font-size:11pt;')      # ウォームのグラフは狭い（約165）。CCW まで入れる
             plot.getPlotItem().setTitle(None)
@@ -304,6 +312,11 @@ def _plots(win, on):
             plot.__dict__.pop("setTitle", None)
             leg.__dict__.pop("setText", None)
             leg.setAlignment(QtCore.Qt.AlignCenter)
+            if plot is win.plot_wheel:
+                try:
+                    win._wheel_leg_lay.setAlignment(leg, QtCore.Qt.Alignment())
+                except Exception:
+                    pass
             if plot is win.plot_worm:
                 leg.setStyleSheet('')
             plot.getPlotItem().setTitle(default if plot is win.plot_worm else getattr(win, "_wheel_title", default))
@@ -357,6 +370,10 @@ def _axis(win, on):
         win.chk_axis_both.setToolTip("やむを得ず、両軸を有効にしたまま測る。入れると、機械を読まずに始めます")
         win.axis_pic.setVisible(False)
         win.axis_pic.setFixedSize(0, 0)
+        cap = win.axis_pic_cap
+        win._big_cap_old = (cap.styleSheet(), cap.font())
+        cap.setStyleSheet("color:#7A5600; background:#FFF3CF; border:1px solid #F0A400; border-radius:4px; padding:0px 4px; font-weight:normal;")
+        cf = cap.font(); cf.setBold(False); cap.setFont(cf)         # 安全の文を切らないよう、札は普通の字に
         win.lbl_axis_state.setVisible(False)
         lab.setWordWrap(False)
         lab.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
@@ -365,6 +382,9 @@ def _axis(win, on):
         lab.__dict__.pop("setText", None)
         win.chk_axis_both.setText("やむを得ず、両軸有効のまま測る")
         win.axis_pic.setVisible(True)
+        old = getattr(win, "_big_cap_old", None)
+        if old:
+            win.axis_pic_cap.setStyleSheet(old[0]); win.axis_pic_cap.setFont(old[1])
         win.lbl_axis_state.setVisible(True)
         lab.setWordWrap(True)
         lab.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Minimum)
@@ -405,7 +425,7 @@ def _ops(win, on):
 # ---- 結果の表の文: 設計の「短くした物」（値は変えない。名前・見出しだけ） ----
 import re as _re
 _CELL = (
-    (_re.compile(r"^総合バックラッシ (MIN|MAX|平均|差)$"), lambda m: f"総合BL {m.group(1)}"),
+    (_re.compile(r"^総合バックラッシ (MIN|MAX|平均|差)$"), lambda m: m.group(1)),
     (_re.compile(r"^規格（(.+)）$"), lambda m: f"{m.group(1)}規格"),
     (_re.compile(r"^主点精度 (ホイール|ウォーム)(CW|CCW)$"), lambda m: f"{m.group(1)} {m.group(2)}"),
     (_re.compile(r"^任意誤差 (正|逆)（(.+)）$"), lambda m: f"{m.group(1)}（{m.group(2)}）"),
@@ -414,9 +434,9 @@ _CELL = (
     (_re.compile(r"^― 任意誤差（精度=H\+W・保存と同じ）―$"), lambda m: "任意誤差（精度=H+W）"),
     (_re.compile(r"^― センタハイト用 ±90° ―$"), lambda m: "センタハイト用（0°CW寄せ）"),
     (_re.compile(r"^([+-]90°)（0°をCWで寄せた所から）$"), lambda m: m.group(1)),
-    (_re.compile(r"^(.+?°)（[+-]?\d+°([+-][\d.]+[″\"])）$"), lambda m: f"{m.group(1)}（{m.group(2)}）"),
+    (_re.compile(r"^(.+?°)（[+-]?\d+°([+-][\d.]+[″\"])）$"), lambda m: f"{m.group(1)}({m.group(2)})"),
     (_re.compile(r"^精度規格 出典$"), lambda m: "出典"),
-    (_re.compile(r"^再現性 (CW|CCW)（全ブロック最大）$"), lambda m: f"{m.group(1)}（全ブロック最大）"),
+    (_re.compile(r"^再現性 (CW|CCW)（全ブロック最大）$"), lambda m: f"{m.group(1)} 最大"),
     (_re.compile(r"^再現性 総合$"), lambda m: "総合"),
     (_re.compile(r"^バックラッシ (MIN|MAX)（CCW−CW）$"), lambda m: f"バックラッシ {m.group(1)}"),
     (_re.compile(r'^≦(.+?)"（参考）$'), lambda m: f"≦{m.group(1)}\u2033参考"),
@@ -434,7 +454,7 @@ def short_cell(text):
 def tidy_tables(win):
     if not getattr(win, "_big_on", False):
         return
-    for t in (win.table_series, win.table_series2, win.table_misc):
+    for t in (win.table_series, win.table_series2, win.table_misc, getattr(win, "table_rep5", None) or win.table_misc):
         try:
             for r in range(t.rowCount()):
                 for c in range(t.columnCount()):
@@ -452,10 +472,17 @@ def tidy_tables(win):
                 if t.columnCount() == 3 and t.item(r, 1) is not None and t.item(r, 2) is not None \
                         and not t.item(r, 2).text() and len(t.item(r, 1).text()) > 9 and t.columnSpan(r, 1) == 1:
                     t.setSpan(r, 1, 1, 2)                                      # 長い値（出典など）は2列を使って1行に
+                    if len(t.item(r, 1).text()) > 12 and t.item(r, 1).text()[-1] == ")":
+                        f_ = t.item(r, 1).font(); f_.setPointSizeF(max(8.0, f_.pointSizeF() - 1.5)); t.item(r, 1).setFont(f_)      # 90.0008°(+3.0″) を1行に
             if t.columnCount() == 5 and t.rowCount():                          # 再現性の表: No・角度・CW・CCW・LM を全部見せる
                 hh = t.horizontalHeader()
                 hh.setMinimumSectionSize(20)
-                for c, w in ((0, 30), (1, 54), (2, 56), (3, 56), (4, 52)):
+                avail = max(240, t.viewport().width())
+                ws = [30, 54, 56, 56, 52]
+                sc = avail / float(sum(ws))
+                ws = [int(w_ * sc) for w_ in ws]
+                ws[4] += avail - sum(ws)                                        # 5列で幅いっぱいに
+                for c, w in zip(range(5), ws):
                     if t.columnWidth(c) != w:
                         hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
                         t.setColumnWidth(c, w)
@@ -476,9 +503,9 @@ def tidy_tables(win):
         tm = win.table_misc
         if tm.columnCount() == 2 and tm.rowCount():
             hh = tm.horizontalHeader()
-            if tm.columnWidth(1) != 90 or hh.sectionResizeMode(1) != QtWidgets.QHeaderView.Fixed:
+            if tm.columnWidth(1) != 72 or hh.sectionResizeMode(1) != QtWidgets.QHeaderView.Fixed:
                 hh.setSectionResizeMode(1, QtWidgets.QHeaderView.Fixed)
-                tm.setColumnWidth(1, 90)
+                tm.setColumnWidth(1, 72)
             hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
     except Exception:
         pass
@@ -491,7 +518,7 @@ def tidy_tables(win):
                         hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
                         t.setColumnWidth(c, w)
                 hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)      # 左は残り（設計は 118）
-                key = (t.rowCount(), t.width())
+                key = (t.rowCount(), t.width(), sum(1 for r_ in range(t.rowCount()) if t.columnSpan(r_, 1) > 1))
                 if getattr(t, '_big_key', None) != key:
                     t._big_key = key
                     t.resizeRowsToContents()
@@ -499,10 +526,11 @@ def tidy_tables(win):
                         win._big_refit = True
                         def _refit(_w=win):
                             _w._big_refit = False
-                            try:
-                                _w._fit_table_height()
-                            except Exception:
-                                pass
+                            for _t in (_w.table_series, _w.table_series2):
+                                try:
+                                    _w._fit_table_height(_t)
+                                except Exception:
+                                    pass
                         QtCore.QTimer.singleShot(0, _refit)
         except Exception:
             pass
@@ -737,3 +765,43 @@ def _status(win, on):
         sb.showMessage = show
     else:
         sb.__dict__.pop("showMessage", None)
+
+
+# ---- 分割+再現: 再現のブロックごとの行は No・角度・CW・CCW・LM の5列の表（右の列の中ほど） ----
+def fill_rep5(win, rsum):
+    """rsum=None なら表を隠す。入れたら True。"""
+    t = getattr(win, "table_rep5", None)
+    if rsum is None:
+        if t is not None:
+            t.clearSpans(); t.setRowCount(0); t.setFixedHeight(0); t.setVisible(False)
+        return False
+    from .gui import REPEAT_HEADERS
+    from .rs_format import fmt_angle
+    if t is None:
+        t = QtWidgets.QTableWidget(0, 5)
+        t.setHorizontalHeaderLabels(REPEAT_HEADERS)
+        t.verticalHeader().setVisible(False)
+        t.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        t.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        t.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
+        t.setFocusPolicy(QtCore.Qt.NoFocus)
+        t.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+        t.horizontalHeader().setStretchLastSection(False)
+        lay = win.right_col.layout()
+        lay.insertWidget(lay.indexOf(win.table_misc), t, 0)
+        win.table_rep5 = t
+    t.setHorizontalHeaderLabels(REPEAT_HEADERS)
+    t.setRowCount(len(rsum["blocks"]))
+    for i, b in enumerate(rsum["blocks"]):
+        cells = [f"{i + 1}", fmt_angle(b["angle"]),
+                 f'{b["cw"]:.1f}"' if b["cw"] is not None else "―",
+                 f'{b["ccw"]:.1f}"' if b["ccw"] is not None else "―",
+                 f'{b["lm"]:+.1f}"' if b.get("lm") is not None else "―"]
+        for j, tx in enumerate(cells):
+            t.setItem(i, j, QtWidgets.QTableWidgetItem(tx))
+    t.setVisible(True)
+    try:
+        win._fit_table_height(t)
+    except Exception:
+        pass
+    return True

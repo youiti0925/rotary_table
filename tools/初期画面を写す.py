@@ -39,8 +39,21 @@ def pump(n=6):
         app.processEvents(); QtCore.QThread.msleep(20)
 
 
+def settle(widget):
+    """実際の画面は700msごとの時計で点検の札・点滅が更新される。写す道具は待たないので、その分をここで1回進める。"""
+    try:
+        pre = getattr(getattr(widget, "better", None), "pre", None)
+        if pre is not None:
+            pre.tick()
+        widget._blink_tick()
+    except Exception:
+        pass
+    pump(3)
+
+
 def shot(widget, name):
     pump()
+    settle(widget)
     if hasattr(widget, '_refresh_flow'):
         widget._flow_key = None; widget._refresh_flow(); pump()
     f = OUT / f"{name}.png"
@@ -192,6 +205,9 @@ while not win.seq.done() and _n < 5000:
 pump(10)
 win._flow_measured = True; win.b_save.setEnabled(True); win._refresh_verdict(); pump()
 shot(win, "7e_回転分割と再現_測り終わり")
+win.right_scroll.verticalScrollBar().setValue(win.right_scroll.verticalScrollBar().maximum()); pump(5)
+shot(win, "7e2_回転分割と再現_右の列を下まで")
+win.right_scroll.verticalScrollBar().setValue(0); pump(3)
 for name in ("side_col", "cond_scroll", "plots_widget", "right_scroll", "plot_wheel", "plot_worm", "rep_box"):
     wd = getattr(win, name); say(f"  {name}: {wd.width()}x{wd.height()}")
 say(f"  測定条件の縦スクロール: 必要 {win.cond_group.sizeHint().height()} / 見える {win.cond_scroll.viewport().height()}")

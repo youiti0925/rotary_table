@@ -90,6 +90,42 @@ class BigDesignTest(unittest.TestCase):
         w.resize(1280, 672); w.show(); app.processEvents()
         return w
 
+
+    def test_big_keeps_same_behavior_blink_precheck_partial(self):
+        """字を大きくしても、要る欄の点滅・点検の札・部分再測定の押せる条件は10pt以下と同じ。"""
+        from PySide6 import QtWidgets
+        res = {}
+        for pt in (9, 12):
+            w = self._win(pt)
+            app = QtWidgets.QApplication.instance()
+            w.better.pre.tick(); w._blink_tick(); app.processEvents()
+            need0 = [x.objectName() or type(x).__name__ for x in w.needs_input()]
+            marked0 = [bool(x.styleSheet()) for x in (w.e_model, w.e_machine, w.e_operator, w.e_temp)]
+            pre0 = [r for r in w.better.pre.panel.findChildren(QtWidgets.QLabel) if r.isVisibleTo(w)]
+            w.e_model.setText("RT-283,F"); w.e_machine.setText("117073"); w.e_operator.setText("shimizu"); w.e_temp.setText("23.5")
+            w.better.pre.tick(); w._blink_tick(); app.processEvents()
+            marked1 = [bool(x.styleSheet()) for x in (w.e_model, w.e_machine, w.e_operator, w.e_temp)]
+            txt1 = " ".join(r.text() for r in w.better.pre.panel.findChildren(QtWidgets.QLabel) if r.isVisibleTo(w))
+            res[pt] = (marked0, marked1, w.b_partial.isEnabled(), "未入力" in txt1)
+            self.assertTrue(all(marked0[:3]), pt)              # 空の欄は枠が付く（点滅）
+            self.assertFalse(any(marked1[:3]), pt)             # 入れたら止まる
+            self.assertFalse("未入力" in txt1, pt)             # 点検の札も「未入力」を消す
+            w.close()
+        self.assertEqual(res[9], res[12])
+
+    def test_big_axis_caution_not_cut_when_right_column_shown(self):
+        w = self._win(12)
+        w.mode_combo.setCurrentText("傾斜分割")
+        from PySide6 import QtWidgets
+        QtWidgets.QApplication.instance().processEvents()
+        w.table_series.setRowCount(1)                                    # 右の列を出す
+        for _ in range(3):
+            w._fit_table_height(w.table_series); QtWidgets.QApplication.instance().processEvents()
+        lab = w.lbl_axis_caution
+        self.assertTrue(w.right_scroll.isVisible())
+        self.assertGreaterEqual(lab.width(), lab.sizeHint().width(), "安全の文が切れている")
+        w.close()
+
     def test_big_hides_right_column_before_measure_and_small_unchanged(self):
         w = self._win(12)
         self.assertTrue(w._big_on)

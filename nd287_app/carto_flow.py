@@ -212,6 +212,12 @@ class NoMachineWatch:
                 pass
             if DONE_TEXT in st:
                 return "switch"
+            try:
+                bad = classify(**(self.capture.status() or {}))
+            except Exception:
+                bad = None
+            if bad and bad[0] in ("failed", "data_loss"):
+                return "switch"           # CARTO が失敗した: 機械は読めないので終わりが来ない。呼んだ側の wait_state が失敗として止める
             if on_tick is not None:
                 on_tick(_count_in(st))
             now = self.clock()

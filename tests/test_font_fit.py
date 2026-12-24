@@ -103,6 +103,7 @@ class BigDesignTest(unittest.TestCase):
             marked0 = [bool(x.styleSheet()) for x in (w.e_model, w.e_machine, w.e_operator, w.e_temp)]
             pre0 = [r for r in w.better.pre.panel.findChildren(QtWidgets.QLabel) if r.isVisibleTo(w)]
             w.e_model.setText("RT-283,F"); w.e_machine.setText("117073"); w.e_operator.setText("shimizu"); w.e_temp.setText("23.5")
+            w._suffix_confirmed = True                          # 末尾も決めた（未決の間は点検が「未入力」を出す）
             w.better.pre.tick(); w._blink_tick(); app.processEvents()
             marked1 = [bool(x.styleSheet()) for x in (w.e_model, w.e_machine, w.e_operator, w.e_temp)]
             txt1 = " ".join(r.text() for r in w.better.pre.panel.findChildren(QtWidgets.QLabel) if r.isVisibleTo(w))

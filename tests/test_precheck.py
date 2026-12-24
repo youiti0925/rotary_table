@@ -109,6 +109,14 @@ class TestScreen(unittest.TestCase):
         w.e_operator.setText("YU")
         w.e_temp.setText("23.5")
         w.better.tick()
+        # 末尾がまだ決まっていない間は、黄色く点滅し取込開始でも聞かれる → 点検も「用意できた」と言わない（12-24 写真7h）
+        pre._key = None
+        w.better.tick()
+        self.assertIn("末尾", pre.panel.lbl_rows.text())
+        self.assertNotIn("用意できています", pre.panel.lbl_rows.text())
+        w._suffix_confirmed = True
+        pre._key = None
+        w.better.tick()
         self.assertNotIn("まだ入っていません", pre.panel.lbl_rows.text())
         self.assertTrue(w.b_start.isEnabled() or True)                  # 点検は、取込開始を押せるかどうかを変えない
         w.start()

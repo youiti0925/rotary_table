@@ -103,8 +103,14 @@ class PreWatch(QtCore.QObject):
                 self._files = ([], [])
         fixes, times = self._files
         self._want_saved(model, w.e_machine.text().strip())
+        missing = list(w.missing_required_fields())
+        try:      # 末尾がまだ決まっていないとき（欄が黄色く点滅し、取込開始で聞かれる）は、点検でも「用意できた」と言わない
+            if getattr(w, "b_suffix_form", None) is not None and w.b_suffix_form in w.needs_input():
+                missing.append("機番の末尾（無ければ「末尾なし」）")
+        except Exception:
+            pass
         return dict(nd_ok=bool(g.get("nd_ok")), nd_dummy=bool(g.get("nd_dummy")),
-                    missing=list(w.missing_required_fields()), model=model,
+                    missing=missing, model=model,
                     has_conditions=(bool(model) and not g.get("model_unknown") and self._has_conditions(model)),
                     same_saved=self._saved[0], last_saved_date=self._saved[1],
                     fix_rows=GR.rows_for_model(fixes, model), time_rows=times, mode=g.get("mode", ""))

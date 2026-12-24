@@ -96,6 +96,27 @@ class TestWizardAsync(WizardBase):
         gate.set()
         pump(lambda: False, 0.5)                    # 落ちなければ良い
 
+    def test_closing_the_window_while_the_worker_reports_never_crashes(self):
+        """窓を閉じた直後に、裏のスレッドが進みを知らせ続けても落ちない（直す前は Segmentation fault が数回に1回）。"""
+        for _ in range(15):
+            w = self.wizard()
+            gate = threading.Event()
+
+            def pre(seiban, pd, cd, progress=None, gate=gate):
+                for i in range(30):
+                    progress("製品データを読んでいます", i, 30)
+                    time.sleep(0.001)
+                gate.wait(5)
+            w.prefetch_seiban = pre
+            w.e_seiban.setText("50014984")
+            w.search_clicked()
+            QtWidgets.QApplication.processEvents()
+            w.close()
+            w.deleteLater()
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            gate.set()
+            pump(lambda: False, 0.05)
+
     def test_sync_search_still_works(self):
         w = self.wizard()
         w.e_seiban.setText("50014984")

@@ -132,3 +132,30 @@ class StatusLabel:
 
     def setText(self, text):
         self.bar.showMessage(text)
+
+
+_LIVE_RELAYS = set()
+
+
+def make_relay():
+    """裏のスレッドから画面へ知らせる受け口。画面（窓）より長く生きる。
+    裏のスレッドが、閉じかけの窓へ直接 emit すると落ちる（試験で Segmentation fault。窓が先に消えても、受け口は消えないので安全）。
+    prog(世代, 場所, 済み, 全部) と done(世代, 番号, 失敗の理由)。窓は受け口の信号につなぐ。窓が消えれば接続は自動で外れる。"""
+    from PySide6 import QtCore
+
+    class _Relay(QtCore.QObject):
+        prog = QtCore.Signal(int, str, int, int)
+        done = QtCore.Signal(int, str, str)
+
+        def __init__(self):
+            super().__init__()
+            self.done.connect(self._drop)
+
+        @QtCore.Slot(int, str, str)
+        def _drop(self, *_a):
+            _LIVE_RELAYS.discard(self)
+            self.deleteLater()
+
+    r = _Relay()
+    _LIVE_RELAYS.add(r)
+    return r

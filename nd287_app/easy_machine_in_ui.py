@@ -2603,7 +2603,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line() and not unknown_cap:            # 前提（何軸つなぐか）を一覧の上に出す。違えば「ひとつ前」で製品の頁へ
             self._lab(self.connect_line(), AMBER)              # 容量が不明なら絞っていないので出さない（写真の見直し E6・E15）
-        self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
+        self._lab("軸は、号機を選ぶと下に「この線を○軸につなぐ」と出ます（違えば［変える］）。つないだあとは、機械を読んで合うかを確かめるだけで、合わなければ「決まったこと」の画面で赤く知らせます。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap and not nodata:
             self._lab("つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
@@ -2633,7 +2633,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
-            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}{mark}"
+            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}"      # 「（前回）」は mark で後ろに付ける（head にも入れると2つ並んだ。2026-12-24）
             try:                                          # 実績は、横に収まるときは同じ行・収まらないときだけ次の行
                 rec = _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
                 if rec:                                   # 全部を2行にすると5台目が画面の下に隠れた（会社PC 150%・2026-12-20）
@@ -2694,7 +2694,67 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                       f"ほかの号機も出す（仮モーターで測るとき用。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
         if self.unit:
+            self._pre_axes_box()
             self._prep_choice()
+
+    # ---- つなぐ前の軸（2026-12-24 ゆうさん「繋いだ後だと、動力線をつなぐ時に制御装置の電源を落とす時間がかかる」）
+    def pre_rows(self):
+        """号機を選んだ時点の「この線を何軸につなぐか」（マスタの容量と製品の必要容量。つないだあとと同じ決め方）。人が［変える］で選んだ軸を優先。"""
+        if not self.unit or getattr(self, "_no_data", False) or not self.products:
+            return []
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        try:
+            rows = M.pre_axes(self.products, ctl, motors=self.motors())
+        except Exception:
+            return []
+        ov = getattr(self, "pre_override", None) or {}
+        for r in rows:
+            a = ov.get(r["kind"])
+            if a and a in M.AXES:
+                r.update(axis=a, reason="", chosen=True)
+        return rows
+
+    def _pre_axes_box(self):
+        rows = self.pre_rows()
+        if not rows:
+            return
+        fs = f"font-size:{self._fs(15)}px;"
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        lines = []
+        for r in rows:
+            if r["axis"]:
+                cap = (ctl.caps.get(r["axis"]) if ctl is not None else "") or ""
+                lines.append(f"{r['kind']}: この線を {r['axis']}軸（{cap}）につなぐ" + ("（選んだ軸）" if r.get("chosen") else ""))
+            else:
+                lines.append(f"{r['kind']}: この号機はつないでから決まります（{r['reason']}）")
+        self._lab(f"{self.unit}号機の線のつなぎ先（つなぐ前の見込み。電源を入れる前に線をつなげます）\n" + "\n".join(lines)
+                  + "\nつないだあと、機械を読んで、この軸と合うか確かめます。", f"color:#17212B; font-weight:bold; {fs}")
+        if getattr(self, "_pre_changing", False):
+            ax = list(M.machine_decide.machine_caps(M.master_probe(M.controller_of(self.planner.controllers(), self.unit))))
+            for r in rows:
+                cmb = QtWidgets.QComboBox()
+                cmb.addItem(f"{r['kind']} → つないでから決める", "")
+                for a in ax:
+                    cmb.addItem(f"{r['kind']} → {a}軸（{ctl.caps.get(a)}）", a)
+                cmb.setCurrentIndex(max(0, cmb.findData(r["axis"] if r.get("chosen") else "")))
+                cmb.currentIndexChanged.connect(lambda _i, k=r["kind"], c=cmb: self._pre_pick(k, c.currentData()))
+                cmb.setStyleSheet(f"QComboBox {{ font-size:{self._fs(15)}px; padding:5px 8px; }}")
+                self.extra.addWidget(cmb)
+        self._btn("決める" if getattr(self, "_pre_changing", False) else "変える", self._pre_toggle, "back")
+
+    def _pre_toggle(self):
+        self._pre_changing = not getattr(self, "_pre_changing", False)
+        self._render()
+
+    def _pre_pick(self, kind, axis):
+        ov = dict(getattr(self, "pre_override", None) or {})
+        if axis:
+            for k in [k for k, a in ov.items() if a == axis and k != kind]:
+                ov.pop(k)                                      # 2つの線が同じ軸にならない
+            ov[kind] = axis
+        else:
+            ov.pop(kind, None)
+        self.pre_override = ov
 
     def _prep_shown(self):
         try:
@@ -2833,6 +2893,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if not self.rows:
             ctl = M.controller_of(self.planner.controllers(), self.unit)
             self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors())
+            self._pre_check()                                   # 機械の読みで決めた軸を覚える（つなぐ前の軸と比べる）
             self._keep_last_axes()
             self._refresh_semi()
         self._set_bands([])
@@ -2892,12 +2953,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._btn("変える", self._change, "back")
         elif M.changeable(self.rows):
             self._btn("変える", self._change, "back")
+        self._pre_band()
         self.b_main.setText("書く画面へ ▶")
-        self.b_main.setEnabled(self.job is not None and not self._busy)
+        self.b_main.setEnabled(self.job is not None and not self._busy and not self._pre_block())
         if not self.planner.basic_path(self.unit):
             self._lab(f"{self.unit}号機の BASIC がありません。BASIC を取って登録すると、書く内容を作れます（この画面の先へは進めます）", AMBER)
             self._reg_inline()
-        elif self.job is None and not bad and not self._busy and not self._job_error:
+        elif self.job is None and not bad and not self._busy and not self._job_error and not self._pre_block():
             self._make_job()
             return
         if self._job_error and self._job_error.startswith("書くものがありません"):
@@ -2917,6 +2979,38 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._wait_box("機械の今の中身を控えています（読むだけです。1分ほどかかります）")
         if self.job is not None:
             self._choices_box()
+
+    def _pre_check(self):
+        """機械を読んで決めた軸（自動）を覚える。つなぐ前に決めた軸と違えば、書く画面へ進めない（_pre_band が赤く知らせる）。"""
+        self._pre_auto = {str(r.get("kind") or ""): r.get("axis") or "" for r in self.rows}
+
+    def _pre_diffs(self):
+        pre = self.pre_rows()
+        auto = [{"kind": k, "axis": a} for k, a in (getattr(self, "_pre_auto", None) or {}).items()]
+        return M.pre_mismatch(pre, auto)
+
+    def _pre_block(self):
+        return bool(self._pre_diffs()) if self.page == "decide" else False
+
+    def _pre_band(self):
+        d = self._pre_diffs()
+        if not d:
+            return
+        ctl_probe = (self.rd or {}).get("probe")
+        lines = [f"{k}: つなぐ前は {a}軸と決めましたが、機械を読むと {b}軸が合います" + (f"（機械: {M.axis_label(ctl_probe, b)}）" if M.axis_label(ctl_probe, b) else "")
+                 for k, a, b in d]
+        self._lab("つなぐ前に決めた軸と、機械の読みが合いません。このままでは機械に書きません。\n" + "\n".join(lines)
+                  + "\n動力線を機械の読みどおりの軸につなぎ直したら、下の［つなぎ直した］を押してください。", RED)
+        self._btn("つなぎ直した（機械の読みの軸にする）", self._pre_ack, "back")
+
+    def _pre_ack(self):
+        ov = dict(getattr(self, "pre_override", None) or {})
+        for k, _a, b in self._pre_diffs():
+            ov[k] = b
+        self.pre_override = ov
+        self.rows = []
+        self.job = None
+        self._render()
 
     def _retry_job(self):
         self._job_error = ""
@@ -2983,8 +3077,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         """人が号機を選んだ。覚えておく（次に開いたとき、初めから選ばれている）。"""
         first = not self._prep_shown()
         self._apply_unit(unit, render=True)
-        if first and unit and self.page == "unit" and isinstance(self.env, dict) and self.env.get("set_prep"):
-            QtCore.QTimer.singleShot(0, self._render_keep)    # 号機が決まったので、準備の仕方を下に出す（11章 E5）
+        if unit and self.page == "unit" and (self.pre_rows() or (first and isinstance(self.env, dict) and self.env.get("set_prep"))):
+            QtCore.QTimer.singleShot(0, self._render_keep)    # 号機が決まったので、準備の仕方（11章 E5）と、つなぐ前の軸（12-24）を下に出す
         try:
             if unit and (self.settings.get("last_ctrl") or {}).get("unit") != str(unit):
                 self.settings["last_ctrl"] = {"unit": str(unit), "axes": []}
@@ -2998,6 +3092,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         """号機を替える。つないで確かめた機械は、号機が違えば確かめ直し（keep_rd は、同じ仕様の別の号機に替えるとき）。"""
         if not unit:
             return
+        if unit != self.unit:
+            self.pre_override, self._pre_changing, self._pre_auto = {}, False, {}     # つなぐ前に決めた軸は、号機ごと
         self.unit = unit
         self._estop_now = None                         # 機械が替われば、非常停止は読み直す
         self.job, self._job_error = None, ""

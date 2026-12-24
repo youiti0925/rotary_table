@@ -310,6 +310,58 @@ def axes_summary(probe):
     return "　".join(f"{a} {c}" for a, c in caps.items())
 
 
+def master_probe(ctl):
+    """つなぐ前の見込み用に、制御装置マスタの軸ごとの容量を「機械から読んだ形」（2165）にしたもの。
+    決める規則は、つないだあとと同じ choose_axes を使う（別の規則を作らない。2026-12-24 ゆうさん「繋ぐ前に軸選択を」）。"""
+    axes = {}
+    if ctl is not None:
+        for a in ctl.axes():
+            m = re.match(r"\s*(\d+)", str(ctl.caps.get(a) or ""))
+            if m:
+                axes[AXES.index(a) + 1] = {"amr": str(int(m.group(1)) + 5)}
+    return {"axes": axes}
+
+
+def pre_axes(products, ctl, motors=None):
+    """つなぐ前に、「この線を何軸につなぐか」を決める（制御装置マスタの容量と製品の必要容量から）。
+    戻り値 [{"kind","axis","cands","reason"}]。axis が "" のときは reason に理由（推測の軸は出さない）:
+    マスタに容量が無い・製品の容量が分からない・合う軸が無い・同じ容量の軸が複数あり、モーター番号を読まないと決まらない。"""
+    motors = list(motors or [])
+    motors += [None] * (len(products) - len(motors))
+    prods = []
+    for p, m in zip(products, motors):
+        q = {"cap": p.get("cap") or "", "voltage": p.get("voltage") or "", "motor_id": p.get("motor_id") or "",
+             "values": p.get("values") or {}, "temp": m is not None}
+        if m is not None:
+            q.update(cap=m.get("cap") or "", voltage=m.get("voltage") or "")
+        prods.append(q)
+    mp = master_probe(ctl)
+    mv = re.search(r"(\d+)\s*V", str(getattr(ctl, "voltage", "") or "").upper()) if ctl is not None else None
+    chosen = machine_decide.choose_axes(prods, mp, f"{mv.group(1)}V" if mv else "")
+    out = []
+    for p, q, c in zip(products, prods, chosen):
+        row = {"kind": p.get("kind") or "", "axis": "", "cands": list(c["alternatives"]), "reason": ""}
+        if not mp["axes"]:
+            row["reason"] = "この号機は、会社の表（マスタ）に軸の容量が入っていません"
+        elif not q["cap"]:
+            row["reason"] = "容量が分かりません（製品データ・仮モーターに書いていません）"
+        elif not c["alternatives"]:
+            row["reason"] = "この号機に、必要な容量の軸がありません"
+        elif len(c["alternatives"]) > 1:
+            row["reason"] = "同じ容量の軸が " + "・".join(c["alternatives"]) + " にあり、どれかはモーター番号を読まないと決まりません"
+        else:
+            row["axis"] = c["alternatives"][0]
+        out.append(row)
+    return out
+
+
+def pre_mismatch(pre, rows):
+    """つないだあとに機械の読みで決めた軸（rows）が、つなぐ前に決めた軸（pre）と違う所。[(種類, 先の軸, 機械の読みの軸)]。"""
+    got = {str(r.get("kind") or ""): r.get("axis") or "" for r in rows or []}
+    return [(p["kind"], p["axis"], got[p["kind"]]) for p in pre
+            if p.get("axis") and got.get(p["kind"]) and got[p["kind"]] != p["axis"]]
+
+
 # ------------------------------------------------------------------ 決める
 def decide_rows(products, probe, ctl, motors=None):
     """製品ごとの {"kind","axis","alternatives","why","motor","motor_id","pid"}。

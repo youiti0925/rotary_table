@@ -74,6 +74,36 @@ class TestPut(unittest.TestCase):
             c._put("公差", "0.5", 100)
         t.assert_called_once_with(100, 110, "0.5")
 
+    def test_empty_readback_is_retried_and_then_passes(self):
+        """2026-12-24 オークマ: 読み戻しが空で止まった。待って入れ直し、2回目で入れば先へ進む。"""
+        f = Field("1")
+        c = self.cap([Label("最初のターゲット"), f])
+        calls = []
+
+        def type_at(x, y, t, field=None):
+            calls.append(t)
+            if len(calls) == 1:
+                raise U.UiaError("読み戻し: 「」")
+            f.val = t
+        with mock.patch.object(U, "type_at", type_at):
+            c._put("最初のターゲット", "0", 100)
+        self.assertEqual(len(calls), 2)
+
+    def test_value_already_in_field_after_empty_readback_passes(self):
+        f = Field("1")
+        c = self.cap([Label("最初のターゲット"), f])
+
+        def type_at(x, y, t, field=None):
+            f.val = t
+            raise U.UiaError("読み戻し: 「」")      # コピーは空だったが、欄には入っている
+        with mock.patch.object(U, "type_at", type_at):
+            c._put("最初のターゲット", "0", 100)
+
+    def test_never_matching_still_stops(self):
+        c = self.cap([Label("公差")])
+        with mock.patch.object(U, "type_at", side_effect=U.UiaError("x")), self.assertRaises(U.UiaError):
+            c._put("公差", "0.5", 100)
+
     def test_field_at_picks_smallest_edit_containing_point(self):
         small, big = Field("a"), Field("b")
         big.rect = lambda: (0, 0, 500, 500)

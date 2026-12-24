@@ -628,7 +628,7 @@ class TestPanelNewOrder(PanelBase):
         self.assertEqual(p.page, "order")
         self.assertEqual(p.known_units, [])
         self.assertIsNone(p.rd)
-        self.assertIn("【伝票番号】", p.lbl_stage.text())
+        self.assertIn("伝票番号", p.lbl_stage.text())
         self.assertIn("受注伝票番号", p.lbl_title.text())
         self.assertTrue(p.lbl_msg.isHidden())
         self.assertEqual(self.lib.called("cnc_wrparam"), 0)

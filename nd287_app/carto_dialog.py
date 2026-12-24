@@ -1297,8 +1297,21 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def set_stage(self, loop_text, tilt):
         """切替の後: 回転／傾斜とフルクロ／セミクロを、その段にする（選ぶだけ。何も送らない）。"""
+        changed = (self.c_kind.currentText() != ("傾斜" if tilt else "回転")) or self.c_loop.currentText() != loop_text
         self.c_kind.setCurrentText("傾斜" if tilt else "回転")
         self.c_loop.setCurrentText(loop_text)
+        if changed and not self.b_stop.isEnabled():
+            # 段が変わったら、前の段の「済」・赤い帯・記録を残さない（フル→セミで前の済と記録が残っていた。2026-12-24）
+            try:
+                self.stages.reset()
+                self.fail_row.hide()
+                self.log.clear()
+                self.now_band.show_text("切り替えました。始める前です", "now")
+                self._set_start_primary(True)
+                if self._mini is not None:
+                    self._mini.hide()
+            except Exception:
+                pass
 
     # --- 前回の条件を覚える（入れ替え・起動し直しのたびに入れ直さない。2026-12-21 ゆうさん「測定条件入れてるのにまたCARTOで入れるの？」） ---
     _SPINS = ("s_start", "s_end", "s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number")

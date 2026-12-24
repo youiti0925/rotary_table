@@ -14,7 +14,7 @@ from pathlib import Path
 
 def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, fix=False, scenes=False, flows=False, work_standard=False,
         tilt_center=False, two_units=False, version=False):
-    from PySide6 import QtCore, QtWidgets
+    from PySide6 import QtCore, QtGui, QtWidgets
     from . import easy_flow, easy_mode, nd287
     from . import gui as G
 
@@ -36,6 +36,10 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
     if _os.environ.get("FLOWS_FAMILY"):                             # 撮影だけ: 字体を変えて写す（会社PCの字体は幅が違うので、広い字体でも切れないか見る）
         _f = app.font()
         _f.setFamily(_os.environ["FLOWS_FAMILY"])
+        app.setFont(_f)
+    if _os.environ.get("FLOWS_WIDTH"):                              # 撮影だけ: 字の幅を広げて写す（115 = 会社PCの字体の幅を1.15倍で見積もる）
+        _f = app.font()
+        _f.setLetterSpacing(QtGui.QFont.PercentageSpacing, float(_os.environ["FLOWS_WIDTH"]))
         app.setFont(_f)
     scr = app.primaryScreen()
     a = scr.availableGeometry()

@@ -1144,6 +1144,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             f"QPushButton#act{{font-size:{self._fs(19)}px;}} QPushButton#fallback{{font-size:{self._fs(15)}px;}}"
             f"QPushButton#back{{font-size:{self._fs(15)}px;}}" + easy_fit_qss())
         self._clear(self.extra)
+        self.extra.setSpacing(8)
         self._msg("")
         if getattr(self, "_sb_err", "") and self.page == "order":      # 探せなかった理由は、別の読み終わりで描き直されても残す
             self._msg(self._sb_err, RED)
@@ -1489,18 +1490,28 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self.b_main.setEnabled(False)
             return
         self.lbl_title.setText("受注伝票番号を入れてください")
+        self.extra.setSpacing(4)                           # この頁は縦を詰める（1280×672 で縦の棒を出さない。2026-12-24 Fable）
         how = getattr(self, "_how_pre", "") if getattr(self, "_how_first_on", False) else ""
         self.lbl_text.setText({"drive": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。",
                                "other": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。"}.get(
                                   how, "型式・モーター・機械に書く値は、製品のデータから自動で入ります。"))
+        self.lbl_text.setStyleSheet(f"font-size:{self._fs(15)}px; color:#475569;")
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
-        e.setMaximumWidth(340)
+        e.setFixedWidth(340)
+        e.setMinimumHeight(42)
         e.setPlaceholderText("例 50014984 ／ RTV-510")
         e.returnPressed.connect(self._search)
-        self.extra.addWidget(e)
         self.e_seiban = e
-        self._btn("さがす", self._search)
+        row0 = QtWidgets.QHBoxLayout()                     # 伝票番号の欄と「さがす」は1行（欄の下に別の行にしない）
+        row0.setSpacing(8)
+        row0.addWidget(e)
+        b0 = self._btn("さがす", self._search)
+        self.extra.removeWidget(b0)
+        b0.setFixedHeight(42)
+        b0.setStyleSheet("QPushButton{padding:4px 22px; font-size:18px;}")
+        row0.addWidget(b0, 1)
+        self.extra.addLayout(row0)
         self._kata_box()
         if self.products:
             self._show_products()
@@ -1817,14 +1828,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         row.setSpacing(10)
         self.measure_btns = {}
         for val, text in ((True, "傾斜を測る"), (False, "回転を測る")):
-            b = ChoiceButton(text, easy_art.choice_tilt(val), compact=True)
+            b = ChoiceButton(text, easy_art.choice_tilt(val), compact=True, row=True)
             b.setChecked(self.measure_tilt is val)
             b.clicked.connect(lambda _c=False, v=val: self._measure_pick(v))
             row.addWidget(b)
             self.measure_btns[val] = b
         self.extra.addLayout(row)
         if self.measure_tilt is None:
-            self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER)
+            g_ = self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER + " padding:3px 12px;")
+            g_.setMinimumHeight(30)
             return
         if self._drive_kind():                         # 駆動装置は制御装置につながない（写真の見直し E3）
             return
@@ -1878,18 +1890,24 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _kata_box(self):
         """型式で製品データを探して、使える可能性のあるものを札で並べる。札を押すと、それを使う（その先は伝票番号のときと同じ）。"""
         from . import product_search as PS
-        self._lab("伝票番号が無いとき（修理品など）は、型式でさがせます。"
-                  "共有の製品データから、使えそうなものを並べます（読むだけです）。", GREY)
         row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        hd = QtWidgets.QLabel("伝票番号が無い時（修理品など）")      # 長い説明は、欄とボタンにマウスを乗せた時に出す（縦を詰める。2026-12-24 Fable）
+        hd.setStyleSheet("font-size:14px; color:#475569; background:transparent;")
+        row.addWidget(hd)
         # 測り方の頁で決めた型式を、初めから入れておく（2026-12-12 利用者「型式ぐらい入力されててもいいかな」。伝票番号が分かればそちらが先）
         e = QtWidgets.QLineEdit(getattr(self, "kata_query", "") or self._env_model())
         e.setObjectName("fld")
-        e.setMaximumWidth(340)
+        e.setFixedWidth(220)
+        e.setMinimumHeight(42)
+        e.setToolTip("伝票番号が無いとき（修理品など）は、型式でさがせます。共有の製品データから、使えそうなものを並べます（読むだけです）。")
         e.setPlaceholderText("型式 例 RTV-231")
         e.returnPressed.connect(self._kata_search)
         row.addWidget(e)
         b = QtWidgets.QPushButton("型式でさがす")
         b.setObjectName("back")
+        b.setFixedHeight(42)
+        b.setToolTip(e.toolTip())
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(lambda _c=False: self._kata_search())
         row.addWidget(b)
@@ -2137,7 +2155,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if nod:                                    # 製品データなし: 「入りました」の緑にしない（写真の見直し E7）
                 self._lab(f"{p['kind']}　製品データなし", "background:#EEF1F4; color:#5A6876; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;")
                 continue
-            self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB)
+            g_ = self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB + " padding:3px 12px;")
+            g_.setFixedHeight(34)
         try:                                           # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
             from . import cautions
             if nod:                                    # 製品データが無い: モーターが分からないので、黄で1行（黙らない）
@@ -2150,7 +2169,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             pass
         models = sorted({p["model"] for p in self.products if p["model"]})
         if models:
-            self._lab("型式: " + "・".join(models) + ("（手で入れた型式です。製品データはありません）" if getattr(self, "_no_data", False) else "（製品のデータから入れました）"), GREY)
+            tip_ = "型式: " + "・".join(models) + ("（手で入れた型式です。製品データはありません）" if getattr(self, "_no_data", False) else "（製品のデータから入れました）")
+            try:                                       # 型式は欄にもう出ている。同じ文は欄にマウスを乗せた時に出す（縦を詰める。2026-12-24 Fable）
+                self.e_kata.setToolTip(tip_ + "\n" + self.e_kata.toolTip())
+            except (AttributeError, RuntimeError):
+                self._lab(tip_, GREY)
         self._semi_choices()
 
     # ---------------------------------------------------------------- 位置を読む検出器（フルクロの製品だけ）

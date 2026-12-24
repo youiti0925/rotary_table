@@ -15585,10 +15585,12 @@ class MainWindow(QtWidgets.QMainWindow):
     _sync_done = QtCore.Signal(str)
     # Webアプリ連動の指令（Firestoreポーリングスレッド→GUIスレッド）
     _command_signal = QtCore.Signal(object)
+    # 検査アプリ（社内サーバー）につながっているか（指令を読んだ結果。"ok" / "login" / "down"）
+    _link_health = QtCore.Signal(str)
 
     def __init__(self, device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
         super().__init__()
-        thread_relay.make_safe(self, "_conn_done", "_focas_seen", "_loop_read", "_diag_done", "_bot_msg", "_sync_done", "_command_signal")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
+        thread_relay.make_safe(self, "_conn_done", "_focas_seen", "_loop_read", "_diag_done", "_bot_msg", "_sync_done", "_command_signal", "_link_health")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         # 題名に版を出す（入れ替えた後、アイコンから開いた窓でどの版かを見るため。2026-12-23。ソースから動かす時は出ない）
         try:
             from .shared_sync import own_build as _own_build
@@ -16909,6 +16911,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cmd_bus = make_web_sync(           # 社内サーバー or Firebase（webapp_backend）
                 self.settings,
                 str(self.settings.get("webapp_command_collection") or "rotaryCommands"))
+            # 指令を読めない時（ログインが切れた・社内サーバーにつながらない）だけ、下の右に赤い札を出す。
+            # 2026-12-24 点検: 黙って読めなくなり、検査アプリで測定開始を押しても動かない事に誰も気づけなかった。窓・確認は出さない。
+            self.lbl_link_health = QtWidgets.QLabel("")
+            self.lbl_link_health.setStyleSheet("color:#B02A20; font-weight:bold;")
+            self.lbl_link_health.setVisible(False)
+            self.statusBar().addPermanentWidget(self.lbl_link_health)
+            self._link_health.connect(self._on_link_health)
             self.cmd_timer = QtCore.QTimer(self)
             self.cmd_timer.timeout.connect(self.poll_commands)
             interval = int(float(self.settings.get("webapp_command_poll_sec") or 3.0) * 1000)
@@ -16950,8 +16959,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 try:
                     # 自分のPC宛て・まだの指令だけを読む（社内サーバーはサーバーで絞る。Firebase は全部読んで下で絞る）
                     docs = self.cmd_bus.list_documents(where={"station": station, "status": "pending"})
-                except Exception:
+                except Exception as e:
+                    self._link_health.emit("login" if e.__class__.__name__ == "NotLoggedIn" else "down")
                     return
+                self._link_health.emit("ok")
                 stale = self._cmd_first_poll
                 self._cmd_first_poll = False
                 for doc_id, fields in docs:
@@ -16969,6 +16980,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._cmd_poll_busy = False
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _on_link_health(self, state):
+        """指令を読めた結果を下の右の札に出す。読めている間は札を隠す（測定は止めない）。"""
+        lb = getattr(self, "lbl_link_health", None)
+        if lb is None:
+            return
+        text = {"login": "🔗検査アプリ: ログインが切れています",
+                "down": "🔗検査アプリ: 社内サーバーにつながりません"}.get(state, "")
+        tip = {"login": "検査アプリから測定の指令が届きません。上の「その他 ▾」→「検査アプリ（社内サーバー）にログイン…」でログインし直してください（測定そのものは続けられます）",
+               "down": "検査アプリから測定の指令が届きません。測り終わりや結果は、このPCに預かって、つながったら自動で送ります（測定は続けられます）"}.get(state, "")
+        lb.setText(text)
+        lb.setToolTip(tip)
+        lb.setVisible(bool(text))
 
     def on_command(self, command):
         """指令をGUIスレッドで実行する"""
@@ -17202,12 +17226,23 @@ class MainWindow(QtWidgets.QMainWindow):
         doc = dict(workId=work_id, station=station, type=event_type,
                    createdAtEpoch=int(_t.time() * 1000), **(extra or {}))
         doc_id = f"{work_id}_{event_type}_{int(_t.time() * 1000)}"
+        self._push_link_doc(bus, doc_id, doc, str(self.settings.get("webapp_event_collection") or "rotaryEvents"),
+                            f"検査アプリ {event_type} {work_id}")
+
+    def _push_link_doc(self, bus, doc_id, doc, collection, label):
+        """検査アプリへ1件送る。網の切れ・相手の不調で届かなければ、このPCの送り待ちに預ける（つながったら自動で送る）。
+        2026-12-24 点検: 切れているあいだの「測り終わり」が捨てられ、つながっても検査アプリの時間取りが止まらなかった。
+        測定は止めない（送る処理は後ろの糸）。設定の誤り（未設定・HTTP 4xx）は送り直しても通らないので預けない。"""
         try:
-            bus.push_document(doc_id, doc,
-                              collection=str(self.settings.get("webapp_event_collection")
-                                             or "rotaryEvents"))
-        except Exception:
-            pass
+            ok, message = bus.push_document(doc_id, doc, collection=collection)
+        except Exception as e:
+            ok, message = False, f"送信失敗: {e}"
+        if not ok and OB.web_retry(message):
+            try:
+                OB.put_web(app_dir(), doc_id, doc, collection=collection, label=label)
+            except OSError:
+                pass
+        return ok
 
     def _push_link_graph(self, work_id, rnd):
         """測ったグラフ（ホイール・ウォーム）を画像にして rotaryGraphs/<workId> へ。失敗しても測定には影響させない。"""
@@ -17235,10 +17270,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bus = self.cmd_bus
 
         def send():
-            try:
-                bus.push_document(work_id, doc, collection="rotaryGraphs")
-            except Exception:
-                pass
+            self._push_link_doc(bus, work_id, doc, "rotaryGraphs", f"検査アプリ グラフ {work_id}")
 
         threading.Thread(target=send, daemon=True).start()
 
@@ -23036,6 +23068,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def sync_to_webapp(self, machine_no, saved_files=None):
         """product-inspection（Firestore）へ測定結果を送信する（セーブ時）"""
         if not self.settings.get("webapp_sync_enabled"):
+            if getattr(self, "cmd_bus", None) is not None and (self.active_work_id or getattr(self, "last_work_id", None)):
+                # 検査アプリの台を測ったのに、結果を送らない設定のまま（2026-12-24 CR0579: 12/21 に何かが settings.json を書き直して false になっていた）。
+                # 黙って送らないと、検査アプリに結果が届かない事に誰も気づけない。窓・確認は出さない（下の帯と連動の小窓に出す）。
+                note = "検査アプリの台ですが、結果を送らない設定です（設定 webapp_sync_enabled が false）。結果は検査アプリへ届きません"
+                self.statusBar().showMessage(note)
+                if self.link_panel is not None:
+                    self.link_panel.show_msg(note)
             return
         sync = make_web_sync(self.settings)          # 社内サーバー or Firebase（webapp_backend）
         if not sync.configured():

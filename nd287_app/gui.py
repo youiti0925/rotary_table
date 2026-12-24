@@ -22811,6 +22811,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._carto_run = CartoRunDialog(self, self.settings, self.e_model.text(), self.e_machine.text())
             self._carto_run.remember = lambda: save_settings(self.settings)
             self._carto_run.pull_main = self._carto_pull_main
+            self._carto_watch_ids(self._carto_run)
             self._carto_run.suffix_args = lambda: self.suffix_auto_args()
             self._carto_run.judge = self._carto_ng_sections
             if getattr(self, "_carto_stage", None):
@@ -22822,9 +22823,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._carto_run_dialog()
         dlg = self._carto_run
         if not dlg.b_stop.isEnabled():                 # 主画面で型式・機番を変えていたら、窓にも入れる（入れ直しさせない）
-            for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
-                if text.strip() and edit.text() != text and not self._window_has_tail(edit.text(), text):
-                    edit.setText(text)
+            self._carto_sync_ids(dlg)
         self._carto_loop_from_main()
         self._carto_preset_from_main()
         self._carto_repeat_from_registration()
@@ -22860,6 +22859,35 @@ class MainWindow(QtWidgets.QMainWindow):
         if text:
             dlg.c_loop.setCurrentText(text)
 
+    def _carto_watch_ids(self, dlg):
+        """型式・機番を、主画面と通しの窓のどちらで最後に打ったか覚える（2026-12-24: 窓で 261699 に変えたのに、始める時に主画面の 261398 へ戻った）。"""
+        self._id_last = {"model": None, "machine": None}
+        self._id_syncing = False
+
+        def mark(key, who):
+            return lambda *_: None if self._id_syncing else self._id_last.__setitem__(key, who)
+        for key, main_edit, win_edit in (("model", self.e_model, dlg.e_model), ("machine", self.e_machine, dlg.e_machine)):
+            main_edit.textChanged.connect(mark(key, "main"))
+            win_edit.textChanged.connect(mark(key, "win"))
+
+    def _carto_sync_ids(self, dlg):
+        """最後に打った方を正にして、型式・機番を主画面と窓で同じにする。黙って古い方へ戻さない。
+        窓が最後なら主画面へ（保存・取り込み・テスト名が主画面の値を使うため）。主画面が最後なら窓へ。どちらも打っていなければ今までどおり主画面から。"""
+        last = getattr(self, "_id_last", None) or {}
+        self._id_syncing = True
+        try:
+            for key, main_edit, win_edit in (("model", self.e_model, dlg.e_model), ("machine", self.e_machine, dlg.e_machine)):
+                m, w = main_edit.text(), win_edit.text()
+                if m == w:
+                    continue
+                if last.get(key) == "win" and w.strip():
+                    if not self._window_has_tail(m, w) and not self._window_has_tail(w, m):
+                        main_edit.setText(w)
+                elif m.strip() and not self._window_has_tail(w, m):
+                    win_edit.setText(m)
+        finally:
+            self._id_syncing = False
+
     @staticmethod
     def _window_has_tail(window, main):
         """窓の機番が、主画面の機番に末尾（CRY など）を足したものか。そうなら主画面の値で消さない
@@ -22872,9 +22900,7 @@ class MainWindow(QtWidgets.QMainWindow):
         dlg = getattr(self, "_carto_run", None)
         if dlg is None or dlg.b_stop.isEnabled():
             return
-        for edit, text in ((dlg.e_model, self.e_model.text()), (dlg.e_machine, self.e_machine.text())):
-            if text.strip() and edit.text() != text and not self._window_has_tail(edit.text(), text):
-                edit.setText(text)
+        self._carto_sync_ids(dlg)
         self._carto_loop_from_main()
         self._carto_preset_from_main()
         self._carto_repeat_from_registration()

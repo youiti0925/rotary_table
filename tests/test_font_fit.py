@@ -70,3 +70,34 @@ class TestFontFit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BigDesignTest(unittest.TestCase):
+    """字11pt以上の主画面（Fable設計）: 受信・点検の札が重ならず、10pt以下は今までどおり。"""
+
+    def _win(self, pt):
+        import copy, tempfile
+        from pathlib import Path
+        from PySide6 import QtWidgets
+        from nd287_app import settings as S, gui as G
+        from nd287_app.nd287 import DummyDevice
+        from nd287_app.settings import DEFAULTS
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        t = tempfile.mkdtemp(); S.settings_path = lambda: Path(t) / "s.json"
+        G.apply_font(app, pt)
+        st = copy.deepcopy(DEFAULTS); st.update(focas_auto_find=False, save_root=t, bs_save_root="", webapp_sync_enabled=False, ui_font_pt=pt)
+        w = G.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st); w.flow_timer.stop()
+        w.resize(1280, 672); w.show(); app.processEvents()
+        return w
+
+    def test_big_hides_right_column_before_measure_and_small_unchanged(self):
+        w = self._win(12)
+        self.assertTrue(w._big_on)
+        self.assertFalse(w.right_scroll.isVisible())
+        self.assertFalse(w.who_group.isVisible())          # 測る人は製品の枠へ
+        w.close()
+        w = self._win(9)
+        self.assertFalse(w._big_on)
+        self.assertTrue(w.right_scroll.isVisible())
+        self.assertTrue(w.who_group.isVisible())
+        w.close()

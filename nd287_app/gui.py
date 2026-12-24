@@ -145,7 +145,7 @@ from . import sent_cleanup_ui, sent_programs
 from . import swap_go
 from . import wizard_steps as W
 from . import flow_guide
-from . import main_top
+from . import main_top, main_big
 from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
@@ -17332,6 +17332,8 @@ class MainWindow(QtWidgets.QMainWindow):
         short = f"測り方:{KR.label(kind)}／規格:{srcs[0]}" if same else (
             f"測り方:{KR.label(kind)}／" + "／".join(f"{n}:{x}" for n, x in zip(("バックラッシ", "傾き"), srcs)))
         short = short.replace("前の表（合否判定.csv）", "会社の一覧")
+        if main_big.is_big():
+            short = main_big.short_kind_source(short)     # 字が大きいときは「規格: 未登録」（測り方は押してあるボタンで分かる）
         lb.setText(short)
         lb.setToolTip(full)
         lb.setVisible(True)
@@ -17631,7 +17633,12 @@ class MainWindow(QtWidgets.QMainWindow):
         except ValueError as e:
             text = f"保存する名前を作れません: {e}"
         full = text                     # 「名前の区別は仮です…」は作る側の覚え書きなので画面に出さない（写真の矛盾 B16）
-        lb.setText(full)
+        if main_big.is_big():
+            lb.setToolTip(full)
+            lb.setText(main_big.short_save(full))       # 字が大きいときは「保存名 260976K」（全部の文は吹き出し）
+        else:
+            lb.setToolTip("")
+            lb.setText(full)
         alive = []
         for x in getattr(self, "_save_name_labels", []):          # ほかの画面（はじめてモード）の名前の表示も同じ文にそろえる
             try:
@@ -17790,7 +17797,7 @@ class MainWindow(QtWidgets.QMainWindow):
             b.clicked.connect(lambda _c=False, k=k: self._on_kind_button(k))
             self._kind_btns[k] = b
             lay.addWidget(b, 1, n)
-        self.b_kind_register = QtWidgets.QPushButton("この型式・種類で登録")
+        self.b_kind_register = QtWidgets.QPushButton("この条件を登録" if main_big.is_big() else "この型式・種類で登録")
         self.b_kind_register.setStyleSheet("padding:2px 4px;")
         self.b_kind_register.setToolTip("いま画面に入っている測定条件を、この型式・選んだ種類の測り方として"
                                         "測定条件_種類別.xlsx に登録します（規格の欄・ほかの種類は触りません）")
@@ -18181,9 +18188,9 @@ class MainWindow(QtWidgets.QMainWindow):
         e.setMinimumWidth(min(160, adv("266492CRYK") + 18 + em // 2))
         e.setMaximumWidth(max(130, e.minimumWidth()))
         self.e_model.setMaximumWidth(max(160, adv("RWE-200XXX") + 2 * em))
-        self.e_date.setMinimumWidth(adv("2026-11-25") + 40 + em)
+        self.e_date.setMinimumWidth(adv("2026-11-25") + 36 + (em // 2 if big else 4))
         self.e_date.setMaximumWidth(max(112, self.e_date.minimumWidth()))
-        self.e_operator.setMinimumWidth(adv("shimizu00") + 16 + em // 2)
+        self.e_operator.setMinimumWidth(adv("shimizu00") + 16 + em // 2 if big else adv("shimizu00") + 16)
         self.e_operator.setMaximumWidth(max(90, self.e_operator.minimumWidth()))
         tw = adv("23.5") + 28 + em // 2
         self.e_temp.setMinimumWidth(tw)
@@ -18258,6 +18265,7 @@ class MainWindow(QtWidgets.QMainWindow):
             wf = w.font()
             wf.setPointSize(base + 1)
             w.setFont(wf)
+        main_big.apply(self)         # 字が大きいときの配置（11pt以上。10pt以下は今まで通り）
         self._apply_metrics()       # 字を変えたあとも、欄の幅・上の段の高さを今の字で測り直す（起動時の1回だけにしない）
         # フォント変更後に右カラムの幅と各表の高さを実寸へ合わせ直す
         # （幅だけだと、行が新フォントで高くなったとき固定高が足りず最終行が切れる）
@@ -18867,6 +18875,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 dpr = max(1.0, self.devicePixelRatioF()) * 2
                 self.axis_pic.setPixmap(main_top.svg_pixmap(easy_art.two_axis_icon(self.is_tilt()), w, h, dpr))
                 self.axis_pic.setFixedSize(w, h)
+                if main_big.is_big():
+                    self.axis_pic.setFixedSize(0, 0)             # 字が大きいときは絵を出さない（同じ絵がモードの欄にある）
             if reset:                                  # 型式が変わったら、チェックはやり直し
                 self.chk_axis_both.setChecked(False)
                 self._axis_shown = None
@@ -19167,7 +19177,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.repeat_group.setVisible(show_repeat)
         self._arrange_tight(0)                                   # いちばん詰めた並べ方は、入りきらない時だけ（_fit_side_width が決める）
         self._arrange_repeat(show_division and show_repeat)     # 分割+再現は縦に並べて幅を詰める
-        self._arrange_cond(not is_tilt and not (show_division and show_repeat))      # 分割+再現は行が多いので、細くすると縦に入りきらない
+        self._arrange_cond(True if main_big.is_big() else (not is_tilt and not (show_division and show_repeat)))      # 分割+再現は行が多いので、細くすると縦に入りきらない
         # ホイールの開始/終了角度は傾斜分割のときだけ（回転は0〜360固定）
         for w in (self.l_wstart2, self.e_wstart, self.l_wend2, self.e_wend):
             w.setVisible(is_tilt)
@@ -20299,15 +20309,18 @@ class MainWindow(QtWidgets.QMainWindow):
                            and self.data and any(t for t, _ in self.data.values()) and self.table_series.rowCount())
                 btn.setVisible(can)
                 if can:
-                    btn.setText("規格から外れた系列だけ測り直す…" if self._ng_series() else "一部の系列だけ測り直す…")
+                    _ng = bool(self._ng_series())
+                    btn.setText(("規格外だけ測り直す…" if _ng else "一部だけ測り直す…") if main_big.is_big()
+                                else ("規格から外れた系列だけ測り直す…" if _ng else "一部の系列だけ測り直す…"))
             empty = not self.has_view_data() and not capturing
             for lab in getattr(self, "_plot_hints", ()):
-                lab.setVisible(empty and lab.parent() is not None and lab.parent().isVisible())
+                lab.setVisible(empty and not main_big.is_big() and lab.parent() is not None and lab.parent().isVisible())      # 字が大きいときは案内の字を出さない
         except Exception:
             pass
 
     def _refresh_flow(self):
         self._refresh_verdict()
+        main_big.tick(self)
         if not self.flow_bar.isVisible():
             return
         self._refresh_chips()
@@ -20333,7 +20346,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._flow_action = g["action"]
         self.flow_steps.set_stage(g["stage"])
         head = {"do": "次にやること: ", "wait": "", "stop": "", "done": "✓ "}[g["kind"]]
-        self.lbl_flow.setText(head + g.get("short", g["text"]))     # 短い文。全部の文はマウスを乗せると出る
+        if main_big.is_big():
+            head = {"do": "", "wait": "", "stop": "", "done": "✓ "}[g["kind"]]
+            self.lbl_flow.setText(head + main_big.short_flow(g.get("short", g["text"])))
+        else:
+            self.lbl_flow.setText(head + g.get("short", g["text"]))     # 短い文。全部の文はマウスを乗せると出る
         self.lbl_flow.setToolTip(g["text"])
         self.lbl_flow.setStyleSheet("font-weight:bold;" + self.FLOW_STYLE[g["kind"]])
         self._fit_flow_text(0)
@@ -22310,6 +22327,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_no_result.setVisible(not any(
                 t.rowCount() for t in (self.table_series, self.table_series2, self.table_misc)))
         self._update_type_banner()
+        main_big.tick(self)
         if table.rowCount() == 0:
             table.setFixedHeight(0)          # 空の表は見出しだけの枠を出さない（右上に小さい空き欄が並んで見えた）
             return
@@ -22438,7 +22456,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if sp.minimumHeight() != h:
                 sp.setMinimumHeight(h)
         # 細い並べ方（範囲と開始を別の行・測定順を名前の下）は縦に2行ぶん増える。縦に入りきらない画面では、元の1行の並べ方に戻す
-        if self._cond_narrow and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height():
+        if (self._cond_narrow and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height()
+                and not main_big.is_big()):          # 字が大きいときは、縦に動かす方を選ぶ（横に広げて右の列・グラフを狭くしない）
             self._arrange_cond(False)
         # 分割+再現で、まだ縦に入りきらない時は、再現の4つの欄を横2×縦2にして2行ぶん詰める
         if (self.is_combined() and getattr(self, "_rg_stacked", False) and sc.height() > 60

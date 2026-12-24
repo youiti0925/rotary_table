@@ -29,7 +29,8 @@ def say(s):
 
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-G.apply_font(app, 7)
+FPT = int(os.environ.get("FPT", "7"))      # 字の大きさ(pt)。12 なら FPT=12
+G.apply_font(app, FPT)
 G.apply_theme(app, "ネイビー・コーポレート")
 
 
@@ -49,7 +50,7 @@ def shot(widget, name):
 
 def make_main():
     st = copy.deepcopy(DEFAULTS)
-    st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=7,
+    st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=FPT,
               carto_jog_wait=300.0)
     w = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
     w.flow_timer.stop()
@@ -129,7 +130,7 @@ w = make_main_plain = None
 
 def plain_main():
     st = copy.deepcopy(DEFAULTS)
-    st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=7)
+    st.update(focas_auto_find=False, save_root=str(_tmp / "save"), bs_save_root="", webapp_sync_enabled=False, ui_font_pt=FPT)
     win = G.MainWindow(nd287.DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
     win.flow_timer.stop()
     win.statusBar().setSizeGripEnabled(False)          # 最大にしない写真用の窓だけに出る右下の白い四角（最大の窓には出ない）

@@ -46,6 +46,18 @@ class PrePanel(QtWidgets.QFrame):
             return
         self._key = key
         head, todo = PC.summary(rows)
+        from . import main_big
+        if main_big.is_big():                 # 字が大きいとき: 見出しは無くし、やることだけを短く出す（ほかの行は吹き出しに）
+            self.setToolTip("\n".join(PC.MARK[r["level"]] + " " + str(r["text"]) for r in rows))
+            todos = [r for r in rows if r["level"] == "todo"]
+            self.lbl_head.setVisible(False)
+            self.lbl_rows.setText("".join(
+                f'<p style="margin:0 0 3px 0; color:{COLOR["todo"]};"><b>{PC.MARK["todo"]}</b> '
+                f'{str(main_big.short_check(r["text"])).replace("&", "&amp;").replace("<", "&lt;")}</p>' for r in todos)
+                or f'<p style="margin:0; color:{COLOR["ok"]};"><b>✓</b> 用意できています</p>')
+            return
+        self.lbl_head.setVisible(True)
+        self.setToolTip("")
         self.lbl_head.setText(head)
         self.lbl_head.setStyleSheet(f"color:{COLOR['todo'] if todo else COLOR['ok']};")
         esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")   # noqa: E731

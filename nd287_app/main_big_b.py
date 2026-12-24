@@ -235,7 +235,10 @@ class _Outside(QtCore.QObject):
     def eventFilter(self, obj, ev):
         w = self._win
         p = getattr(w, "_b_panel", None)
-        if p is None or not p.isVisible():
+        try:
+            if p is None or not p.isVisible():
+                return False
+        except RuntimeError:        # 窓の後片付け中に板が先に消えている（例外を出すと後片付けが暴走する）
             return False
         if ev.type() == QtCore.QEvent.KeyPress and ev.key() == QtCore.Qt.Key_Escape:
             close_panel(w)

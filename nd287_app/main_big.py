@@ -181,6 +181,9 @@ def tick(win):
         main_big_b.refresh(win)
     except Exception:
         pass
+    _sp = getattr(win, "table_spec", None)
+    if _sp is not None and _sp.isVisible() and not win.table_series.rowCount() and not win.table_misc.rowCount():
+        _sp.setRowCount(0); _sp.setFixedHeight(0); _sp.setVisible(False)
     _r5 = getattr(win, "table_rep5", None)
     if _r5 is not None and _r5.isVisible() and not win.table_misc.rowCount() and not win.table_series.rowCount():
         _r5.setRowCount(0); _r5.setVisible(False)
@@ -872,6 +875,12 @@ def _merge_pairs(win):
                 r += 1
     except Exception:
         pass
+    try:
+        if _split_spec(win):
+            changed.append(win.table_series)
+            changed.append(win.table_spec)
+    except Exception:
+        pass
     for tt in set(changed):
         try:
             win._fit_table_height(tt)
@@ -892,3 +901,69 @@ def _head_row(t, r, a, b):
         if bg is not None:
             it.setBackground(bg)
         t.setItem(r, c_, it)
+
+
+def _split_spec(win):
+    """「型式の精度規格」の行（割出精度・再現精度・出典）を、単一・隣接の表のすぐ下の別の表へ上げる（下へ送らずに見える）。"""
+    t = win.table_series
+    if t.columnCount() != 3:
+        return False
+    start = None
+    for r in range(t.rowCount()):
+        it = t.item(r, 0)
+        if it is not None and "型式の精度規格" in it.text():
+            start = r
+            break
+    if start is None:
+        return False
+    sp = getattr(win, "table_spec", None)
+    if sp is None:
+        sp = QtWidgets.QTableWidget(0, 3)
+        sp.horizontalHeader().setVisible(False)
+        sp.verticalHeader().setVisible(False)
+        sp.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        sp.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        sp.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
+        sp.setFocusPolicy(QtCore.Qt.NoFocus)
+        sp.setWordWrap(True)
+        sp.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+        hh = sp.horizontalHeader()
+        hh.setStretchLastSection(False)
+        lay = win.right_col.layout()
+        lay.insertWidget(lay.indexOf(win.table_series), sp, 0)
+        win.table_spec = sp
+    sp.clearSpans()
+    n = t.rowCount() - start
+    sp.setRowCount(n)
+    for i in range(n):
+        r = start + i
+        for c in range(3):
+            it = t.item(r, c)
+            if it is not None:
+                it = it.clone()
+                if c == 0:
+                    tx = it.text().replace("精度規格 ", "").replace("（型式の規格 ", "（規格").replace("（型式の規格", "（規格").replace("― 型式の精度規格 ―", "― 型式の精度規格 ―").replace("一 型式の精度\n規格 一", "― 型式の精度規格 ―")
+                    it.setText(tx)
+                sp.setItem(i, c, it)
+        v1 = t.item(r, 1)
+        if i == 0 or v1 is None or not v1.text().strip():
+            if i == 0 and sp.item(0, 0) is not None:
+                sp.item(0, 0).setText("― 型式の精度規格 ―")
+            sp.setSpan(i, 0, 1, 3)
+            sp.setRowHeight(i, 24)
+        else:
+            sc = t.columnSpan(r, 1)
+            if sc > 1:
+                sp.setSpan(i, 1, 1, min(sc, 2))
+    t.clearSpans() if False else None
+    for r in range(t.rowCount() - 1, start - 1, -1):
+        t.setSpan(r, 0, 1, 1)
+        t.setSpan(r, 1, 1, 1)
+        t.removeRow(r)
+    hh = sp.horizontalHeader()
+    hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+    for c, w in ((1, 76), (2, 34)):
+        hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
+        sp.setColumnWidth(c, w)
+    sp.setVisible(True)
+    return True

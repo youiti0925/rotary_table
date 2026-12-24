@@ -28,7 +28,7 @@ def _t(qss):
     return qss
 
 COL_W = 316
-TAG_H = 52
+TAG_H = 58
 COLORS = {"wheel": S["tag_wheel"], "worm": S["tag_worm"], "rep": S["tag_rep"]}
 ORANGE = S["changed"]
 
@@ -84,12 +84,12 @@ class _Cell(QtWidgets.QWidget):
         while px > 14:
             f = QtGui.QFont(self.val.font()); f.setPixelSize(px); f.setBold(True)
             fm = QtGui.QFontMetrics(f)
-            sm = QtGui.QFont(self.val.font()); sm.setPixelSize(13)
+            sm = QtGui.QFont(self.val.font()); sm.setPixelSize(15)
             w = fm.horizontalAdvance(num) + QtGui.QFontMetrics(sm).horizontalAdvance(unit + tail)
             if w <= avail:
                 break
             px -= 1
-        sp = 13
+        sp = 15
         self.val.setText(f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{num}</span>"
                          f"<span style='font-size:{sp}px;color:#475569'>{unit}{tail}</span>")
         self.chg.setVisible(changed)
@@ -139,6 +139,11 @@ def refresh(win):
     """札の数字・「変更」札・「ほかの設定」を、いまの欄の値から作り直す（読むだけ）。"""
     if not active(win):
         return
+    for w_ in (win.e_model, win.e_machine, win.e_operator):          # 欄は枠の右端まで（幅の上限を外す）
+        if w_.maximumWidth() != 16777215:
+            w_.setMaximumWidth(16777215)
+        if w_.minimumWidth() > 60:
+            w_.setMinimumWidth(0)
     d = _diff_keys(win)
     tilt = win.is_tilt()
     vis = lambda g: g.isVisibleTo(win.cond_group)       # noqa: E731  そのモードで使う物だけ（元の出し分けをそのまま使う）
@@ -314,7 +319,10 @@ def place_extras(win, none_b, reg, src):
     src.setParent(win._b_panel)
     src.setVisible(True)
     none_b.setVisible(True)
-    reg.setVisible(bool(win.chosen_kind()))
+    reg.setVisible(True)
+    reg.setEnabled(bool(win.chosen_kind()))
+    if not win.chosen_kind():
+        reg.setToolTip('測定の種類（モーター・駆動装置・フルクロ）を選ぶと、この条件を登録できます')
     src.setMinimumWidth(0)
 
 
@@ -739,12 +747,12 @@ def _build_rows(win):
     add(L, _Row(win, "モード", [win._b_pmode], lambda: True))
     if cond_var is not None:
         add(L, _Row(win, "条件の名前", [cond_var], lambda: not cond_var.isHidden()))
-    add(L, _Row(win, "ホイール刻み", [win.e_wheel, "°"], wv, ("wheel",), reg("wheel")))
+    add(L, _Row(win, "ホイール刻み", [win.e_wheel], wv, ("wheel",), reg("wheel")))
     add(L, _Row(win, "角度", [win.e_wstart, "〜", win.e_wend], lambda: wv() and win.is_tilt(), ("wstart", "wend"), reg("wstart", "wend")))
     add(L, _Row(win, "主点評価", [win.e_evald], wv))
-    add(L, _Row(win, "ウォーム刻み", [win.e_worm, "°"], mv, ("worm",), reg("worm")))
-    add(L, _Row(win, "ウォーム範囲", [win.e_range, "°"], mv, ("range",), reg("range")))
-    add(L, _Row(win, "ウォーム開始", [win.e_start, "°"], mv, ("start",), reg("start")))
+    add(L, _Row(win, "ウォーム刻み", [win.e_worm], mv, ("worm",), reg("worm")))
+    add(L, _Row(win, "ウォーム範囲", [win.e_range], mv, ("range",), reg("range")))
+    add(L, _Row(win, "ウォーム開始", [win.e_start], mv, ("start",), reg("start")))
     add(R2, _Row(win, "バックラッシ補正", [win.e_blcorr, win.b_corr], ev))
     add(R2, _Row(win, "再現", [win.e_blocks, "×", win.e_repeats], rv, ("blocks", "repeats"), regbr))
     add(R2, _Row(win, "再現の角度", [win.e_rstart, "〜", win.e_rend], rv, ("rstart", "rend"), reg("rstart", "rend")))
@@ -795,7 +803,7 @@ def layout_panel(win):
         nb = QtWidgets.QPushButton(b.text())
         nb.setCheckable(True)
         nb.setChecked(b.isChecked())
-        nb.setStyleSheet(_t(b.styleSheet()))
+        nb.setStyleSheet("padding:2px 4px;")        # 枠は左の列と同じ（板の QSS が付ける）。二重にしない
         nb.setMinimumHeight(30)
         nb.setMinimumWidth(nb.fontMetrics().horizontalAdvance(b.text()) + 30)
         nb.clicked.connect(lambda _c=False, k=k: (win._on_kind_button(k), QtCore.QTimer.singleShot(0, lambda: layout_panel(win))))

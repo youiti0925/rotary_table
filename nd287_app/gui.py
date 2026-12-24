@@ -17849,8 +17849,8 @@ class MainWindow(QtWidgets.QMainWindow):
             for _b in list(self._kind_btns.values()) + [self.b_kind_register]:
                 _b.setFixedHeight(25)                 # 設計の欄の高さ（27）に近い低さ
         for c in range(len(kinds) + (2 if _big else 0)):
-            lay.setColumnStretch(c, 0 if _big else 1)
-        if _big:
+            lay.setColumnStretch(c, 0 if (_big and not _bb) else 1)
+        if _big and not _bb:
             lay.setColumnStretch(len(kinds) + 1, 1)
             lay.setHorizontalSpacing(4)
 
@@ -17858,6 +17858,10 @@ class MainWindow(QtWidgets.QMainWindow):
         b = getattr(self, "b_kind_register", None)
         if b is not None:
             try:
+                if main_big_b.active(self):                  # 案B: 板の下に いつも出す（種類を選ぶまでは押せない）
+                    b.setVisible(True)
+                    b.setEnabled(bool(on) or bool(self.chosen_kind()))
+                    return
                 b.setVisible(bool(on) or bool(self.chosen_kind()))
             except RuntimeError:
                 pass
@@ -22392,13 +22396,13 @@ class MainWindow(QtWidgets.QMainWindow):
         # られない（＝描画高＞計算高で末尾が切れる）ようにしておく
         table.verticalHeader().setMinimumSectionSize(1)
         fm = table.fontMetrics()
-        floor = fm.height() + 6  # 文字が収まる最低限＋わずかな余白（詰めすぎない）
+        floor = fm.height() + (2 if main_big_b.active(self) else 6)  # 文字が収まる最低限＋わずかな余白（詰めすぎない。案Bは行の高さ24まで詰める）
         header_h = 0 if table.horizontalHeader().isHidden() else max(table.horizontalHeader().sizeHint().height(), floor)
         height = header_h + 2 * table.frameWidth() + 4
         for r in range(table.rowCount()):
             rh = max(table.rowHeight(r), floor)
             if rh < 2 * fm.height():         # 1行に収まる行だけ詰める（折り返した行は触らない）。右下の表が下で切れた（150%で縦の送りが70残った）
-                rh = floor + 2
+                rh = floor + (0 if main_big_b.active(self) else 2)
             table.setRowHeight(r, rh)  # 明示設定＝描画もこの高さ。測定との食い違い防止
             height += rh
         table.setFixedHeight(height)

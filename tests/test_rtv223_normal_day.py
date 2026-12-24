@@ -22,6 +22,7 @@ class TestNormalProductMotor(Whole):
     PRODUCT_2020 = "285"          # 製品の2020（αiS8/4000）
     MACHINE_2020 = "288"          # 機械の2020（23号機の控えのA軸=288）
     AX = "A4"                     # 80A の軸（23号機のA軸）
+    REAL_VALUES = True            # 本物の 50015179 で分かった値（2022=-111・1420=4000）を入れる。2000・2018・2209 は未読で仮のまま
 
     def setUp(self):
         # 伝票 50015179・RTV-223,SA・αiS8/4000 の製品データ（仮。実物は未読）に差し替えて、同じ通しをする
@@ -35,7 +36,11 @@ class TestNormalProductMotor(Whole):
             text = (text.replace("Model=RTV-510,WA", "Model=RTV-223,SA").replace("Seiban=50014984", "Seiban=50015179")
                     .replace("Motor Number=A06B-2215-B000", "Motor Number=A06B-0235-B000#0100")
                     .replace("Motor Model=αiS8/4000-B", "Motor Model=αiS8/4000").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
-                    .replace('"2020","A5","","","299"', f'"2020","A5","","","{self.PRODUCT_2020}"'))
+                    .replace('"2020","A5","","","299"', f'"2020","A5","","","{self.PRODUCT_2020}"')
+                    .replace('"2022","A5","","","1"', '"2022","A5","","","-111"')                  # 本物の 50015179 は 2022=-111
+                    .replace('"2018","A5","","","\'*******1"', '"2018","A5","","","\'*******0"')                # 本物は 2018=*******0
+                    + ('"1420","A5","","","4000",""\n"1005","A5","","","\'******10",""\n"1006","A5","","","\'**0*****",""\n'
+                       '"1425","A5","","","\'183.000",""\n' if self.REAL_VALUES else ""))                # 本物の 1420・1005・1006・1425
             (me.prod / "R50015179.prm").write_text(text, encoding="cp932")
         mp = mock.patch.object(ES_.SemiBase, "write_product", write_product)
         mp.start()

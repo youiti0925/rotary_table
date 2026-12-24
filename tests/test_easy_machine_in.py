@@ -950,6 +950,84 @@ class TestPanelNoDeadEnd20261212(PanelBase):
     labels = TestPanelNewOrder.labels
     rows = TestPanelNewOrder.rows
 
+    def two_axis_panel(self, t_cap="80A", r_cap="160A"):
+        """傾斜＋回転の2製品（T・R の2ファイル）。23号機のマスタ: 80A は A・B（同じ容量）、160A は C。"""
+        from pathlib import Path
+        from test_wizard_machine_write import PRODUCT
+        data = Path(self.settings["param_product_dir"])
+        (data / "R50014984.prm").write_text(PRODUCT, encoding="cp932")
+        (data / "T50014984.prm").write_text(PRODUCT.replace("Axis=R", "Axis=T").replace('"2020","A5","","","299"', '"2020","A5","","","250"'),
+                                            encoding="cp932")
+        self.up[0] = True
+        p = self.panel()
+        built = []
+        orig = p.planner.build
+        p.planner.build = lambda seiban, unit, rows, **kw: (built.append([(r["kind"], r["axis"]) for r in rows]), orig(seiban, unit, rows, **kw))[1]
+        self.built = built
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        self.assertEqual(sorted(x["kind"] for x in p.products), ["傾斜", "回転"])
+        for x in p.products:
+            x["cap"], x["voltage"] = (t_cap if x["kind"] == "傾斜" else r_cap), "200V"
+        p.planner.candidates = lambda: {"units": ["23"], "assign": {}, "notes": []}     # 号機の候補は、この容量で決める（上で容量を書き換えたため）
+        p.cand = p.planner.candidates()
+        p._render()
+        p._main()
+        p.measure_btns[True].click()
+        p.connect_btns[True].click()
+        if p._kind_missing():
+            p._cond_pick_kind("セミ・モーター")
+        p._main()
+        p._how_choose("unit")
+        TestPanel.pick(self, p, "23")
+        return p
+
+    def test_two_axis_each_product_goes_to_the_axis_chosen_before_connecting(self):
+        p = self.two_axis_panel()
+        pre = {r["kind"]: r["axis"] for r in p.pre_rows()}
+        self.assertEqual(pre, {"傾斜": "", "回転": "C"})                  # 傾斜(80A)は A か B（同じ容量）、回転(160A)は C だけ
+        p._pre_press("傾斜", "B")
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertEqual({r["kind"]: r["axis"] for r in p.rows}, {"傾斜": "B", "回転": "C"})      # 傾斜と回転は取り違えない
+        self.assertEqual(p._pre_diffs(), [])
+        self.assertIsNotNone(p.job, p._job_error)
+        self.assertEqual(p.job["axes"], ["B", "C"])
+        self.assertIn([("傾斜", "B"), ("回転", "C")], self.built)             # 傾斜の値は B、回転の値は C へ作る
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
+    def test_two_axis_same_capacity_never_gets_the_same_axis_twice(self):
+        p = self.two_axis_panel(t_cap="80A", r_cap="80A")                  # どちらも A・B
+        self.assertEqual([r["axis"] for r in p.pre_rows()], ["", ""])
+        p._pre_press("傾斜", "A")
+        p._pre_press("回転", "A")                                           # 同じ軸を選び直しても、2つが A にはならない
+        axes = [r["axis"] for r in p.pre_rows() if r["axis"]]
+        self.assertEqual(axes, ["A"])
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        got = [r["axis"] for r in p.rows]
+        self.assertEqual(len(set(got)), 2, got)
+        self.assertEqual({r["kind"]: r["axis"] for r in p.rows}["回転"], "A")      # 最後に選んだ回転→A を守る。傾斜は残りの B
+
+    def test_two_axis_capacity_mismatch_on_one_product_writes_nothing(self):
+        for kind, wrong in (("傾斜", "Z"), ("回転", "Y")):                  # 傾斜(80A)を 40A の Z へ／回転(160A)を 20A の Y へつなぐと決めてしまった
+            p = self.two_axis_panel()
+            p._pre_press("傾斜", "B")
+            p._pre_pick(kind, wrong)
+            p._main()
+            p._read()
+            p._main()
+            self.assertEqual(p.page, "decide")
+            self.assertTrue(p._pre_diffs(), kind)
+            self.assertFalse(p.b_main.isEnabled(), kind)                    # どちらの製品も、書く画面へ進めない
+            self.assertIsNone(p.job)
+            self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
     def test_other_units_can_be_shown_and_chosen(self):
         p = self.panel()
         TestPanel.to_unit(self, p)

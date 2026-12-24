@@ -119,6 +119,16 @@ class TwoAxisBase(WizardBase):
     def combo_texts(self, cmb):
         return [cmb.itemText(i) for i in range(cmb.count())]
 
+    def search_wait(self, w):
+        for _ in range(10):
+            mx = w._mx
+            if not (mx and mx["busy"]):
+                break
+            for j in list(w._axis_jobs):
+                j.wait(10000)
+            self.app.processEvents()
+        self.app.processEvents()
+
 
 class TestTwoAxisAuto(TwoAxisBase):
     def test_both_decided_by_2165_and_values_and_written_to_both_axes(self):
@@ -310,3 +320,48 @@ class TestTwoAxisSemi(TwoAxisBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPreChosenAxesTwoAxis(TwoAxisBase):
+    """2026-12-24 つなぐ前に選んだ軸を、つないだ後も守る。2軸（傾斜＋回転）は取り違えるとケガをするので、②→③→［機械へ書く］まで通す。"""
+
+    def test_each_product_is_written_to_its_own_chosen_axis(self):
+        w, client = self.make(t_hv=False, r_hv=True, r_hits=(5,))
+        self.search(w)
+        self.assertEqual(self.cur(w), ("23", ["Z", "B"]))
+        g = w._gather(need_out=False)
+        self.assertEqual({a: f["kind"] for a, (f, _l) in g["per_meta"].items()}, {3: "傾斜", 5: "回転"})
+        self.assertEqual({a: v["2020"] for a, v in g["axis_values"].items()}, {3: "250", 5: "299"})   # 傾斜の値は傾斜の軸へ、回転の値は回転の軸へ
+        self.assertEqual(client.machine.writes, [])
+
+    def test_chosen_swap_of_same_capacity_axes_is_kept_and_never_the_same_axis_twice(self):
+        w, client = self.make(t_hv=True, r_hv=True, t_hits=(4,), r_hits=(5,))      # 値の手がかりは 傾斜→A・回転→B
+        self.search(w)
+        for c, asg in w._cand:
+            self.assertEqual(len(set(asg)), len(asg), asg)                       # 候補の中に、同じ軸を2つに割り当てた物は無い
+        swapped = [i for i, (_c, asg) in enumerate(w._cand) if asg == ["B", "A"]]
+        self.assertTrue(swapped, [a for _c, a in w._cand])                       # 入れ替えも、つなぐ前に選べる
+        w.cmb_ctrl.setCurrentIndex(w.cmb_ctrl.findData(swapped[0]))              # 人が「傾斜→B・回転→A」を選んだ（容量は両方 80A で機械と合う）
+        w._auto_key = None
+        w._apply_probe()
+        self.search_wait(w)
+        self.assertEqual(w._decided_axes, {"傾斜": "B", "回転": "A"})              # 値の手がかり（A・B）より、選んだ軸を守る
+        g = w._gather(need_out=False)
+        self.assertEqual({a: f["kind"] for a, (f, _l) in g["per_meta"].items()}, {5: "傾斜", 4: "回転"})
+        self.assertEqual(len(g["per_meta"]), 2)
+        self.assertEqual(client.machine.writes, [])
+
+    def test_one_axis_capacity_mismatch_writes_nothing_for_either_product(self):
+        for kind_axis, amr in (("Z", "85"), ("B", "45")):                        # 傾斜の Z が 80A だった／回転の B が 40A だった
+            w, client = self.make(t_hv=False, r_hv=True, r_hits=(5,))
+            self.search(w)
+            pr = w._machine_probe
+            k = next(k for k in pr["axes"] if w._axis_letter(k) == kind_axis)
+            pr["axes"][k]["amr"] = amr
+            w.e_out.setText("")
+            self.opened = []
+            w.warnings = []
+            self.run_machine(w)
+            self.assertEqual(self.opened, [], kind_axis)                         # 書く窓を開かない（両方とも書かない）
+            self.assertTrue(any("つなぐ前に決めた" in str(x) and "書きません" in str(x) for x in w.warnings), w.warnings)
+            self.assertEqual(client.machine.writes, [])

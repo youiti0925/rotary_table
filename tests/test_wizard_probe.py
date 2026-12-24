@@ -167,6 +167,38 @@ class TestWizardAutoProbe(WizardBase):
         c, a = w._cand[w.cmb_ctrl.currentData()]
         self.assertEqual((str(c.unit), a), ("23", ["Z"]))
 
+    def test_same_capacity_axes_become_separate_candidates_but_a_single_axis_does_not(self):
+        from nd287_app import controllers, seiban_flow
+        c = controllers.Controller("23", caps={"X": "20A", "Y": "20A", "Z": "40A"}, voltage="AC200V")
+        one = seiban_flow.expand_axis_ties(seiban_flow.capable_controllers([c], ["40A"], "200V"))
+        self.assertEqual([(str(u.unit), a) for u, a in one], [("23", ["Z"])])           # 1つに決まる: 何も押させない
+        two = seiban_flow.expand_axis_ties(seiban_flow.capable_controllers([c], ["20A"], "200V"))
+        self.assertEqual([a for _u, a in two], [["X"], ["Y"]])                          # 若い順を先に、X か Y を選ぶ
+        both = seiban_flow.expand_axis_ties(seiban_flow.capable_controllers([c], ["20A", "20A"], "200V"))
+        self.assertEqual([a for _u, a in both], [["X", "Y"], ["Y", "X"]])
+
+    def test_pre_chosen_axis_is_kept_when_capacity_matches_and_blocks_when_it_does_not(self):
+        from PySide6 import QtWidgets
+        w, client = self.make({1: 293, 2: 293, 3: 299, 4: 293, 5: 293, 6: 293})
+        self.run_probe(w)
+        self.search(w)
+        sel = w._selected_files()
+        kind = sel[0]["kind"]
+        pr = w._machine_probe
+        zk = next(k for k in pr["axes"] if w._axis_letter(k) == "Z")
+        self.assertEqual(w._pre_axis_number(kind, pr), zk)                   # 容量（40A）が機械と合う: 選んだ軸を守る
+        warned = []
+        orig = QtWidgets.QMessageBox.warning
+        QtWidgets.QMessageBox.warning = staticmethod(lambda *a, **k: warned.append(a[2] if len(a) > 2 else ""))
+        try:
+            pr["axes"][zk]["amr"] = "85"                                     # 機械の Z が 80A だった（容量違い）
+            self.assertEqual(w._pre_axis_number(kind, pr), 0)
+            self.assertIsNone(w._gather(need_out=False))
+        finally:
+            QtWidgets.QMessageBox.warning = orig
+        self.assertTrue(any("つなぐ前に決めた" in str(x) and "書きません" in str(x) for x in warned), warned)
+        self.assertEqual(client.machine.writes, [])
+
     def test_temp_motor_and_number_from_the_odd_axis(self):
         w, _ = self.make({1: 293, 2: 293, 3: 293, 4: 293, 5: 1234, 6: 293})
         self.run_probe(w)

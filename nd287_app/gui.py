@@ -17360,6 +17360,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         k = KR.kind_from_serial(text)
         if not k:
+            k = KR.kind_from_serial_registered(text, KR.kinds_for(self.kind_table, self.e_model.text().strip(), self.is_tilt()),
+                                               getattr(self, "machine_closed_loop", None))
+        if not k:
             return
         self.measure_kind = k
         self._kind_model = self.e_model.text().strip()
@@ -17550,6 +17553,8 @@ class MainWindow(QtWidgets.QMainWindow):
         last = (self.settings.get("last_kinds") or {}).get(model.upper(), "") if hasattr(self.settings, "get") else ""
         if kinds and not self.measure_kind and not self._kind_user_none:
             self.measure_kind = KR.pick_kind(kinds, getattr(self, "machine_closed_loop", None), last)
+            if not self.measure_kind:                 # 決まらない（複数登録・機械から読めない）: 機番から。人が選んだ物は上書きしない
+                self.measure_kind = KR.kind_from_serial_registered(self.e_machine.text(), kinds, getattr(self, "machine_closed_loop", None))
         if model and not kinds and not self.measure_kind and not self._kind_user_none:
             self.measure_kind = KR.kind_from_loop(getattr(self, "machine_closed_loop", None), last)
         self.cmb_kind.blockSignals(True)

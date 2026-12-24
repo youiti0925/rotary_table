@@ -121,6 +121,18 @@ def kind_from_serial(serial):
     return "セミ・モーター"
 
 
+def kind_from_serial_registered(serial, kinds, machine_loop=None):
+    """機番から、登録のある種類（kinds）のどれか。末尾の英字があれば kind_from_serial と同じ。英字が無い数字だけの機番は
+    「正規（末尾なし）＝モーター」（12-06 の決まり・機番末尾の表）。ただし、登録に無い種類は選ばない・機械がフルクロと読めている時は選ばない。
+    決まらなければ ""（人が選ぶ。人が選んだ種類は呼ぶ側が上書きしない）。2026-12-24 RBS-250 261700 で、種類が2つ登録されていて印が付かなかった。"""
+    import re
+    k = kind_from_serial(serial)
+    if not k and re.search(r"\d", str(serial or "")) and not re.search(r"[A-Za-z]", re.sub(r"-X\d*$", "", str(serial or ""), flags=re.I)):
+        if machine_loop != "フル":
+            k = "セミ・モーター"
+    return k if k in list(kinds or []) else ""
+
+
 def kind_from_loop(machine_loop, last=""):
     """登録の無い型式で、機械の 1815 の読み（"フル"/"セミ"）から先に選んでおく種類。決まらなければ ""。
     フル → フルクロ。セミ → 前回がセミの種類ならそれ、無ければモーター（駆動装置は人が選び直す）。"""

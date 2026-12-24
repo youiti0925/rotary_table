@@ -181,6 +181,56 @@ class TestOffline(unittest.TestCase):
             w.wait(start_limit=100.0)
         self.assertEqual(cm.exception.kind, "not_started")
 
+    def test_table_points_reads_last_target_with_a_value(self):
+        """2026-12-24 オークマ: 画面は 61 点まで取れていたのに、アプリは 0/74 のまま。CARTO の表から数える。"""
+        cells = ["実行番号 (1 回中)", "1", "1", "1", "1", "1", "1", "ターゲット番号 (74 個中)", "57", "58", "59", "60", "61", "62",
+                 "方向", "ターゲット (°)", "170.00000", "160.00000", "CTC (μrad)", "-627.8", "-642.8", "-669.4", "-707.5", "-762.2"]
+        self.assertEqual(F.table_points(cells), 61)
+        self.assertEqual(F.table_points(None), 0)
+        self.assertEqual(F.table_points(["何か", "別の表"]), 0)
+
+    def _watch_with_table(self, tables):
+        import types
+        clk = Clock()
+        said, it = [], iter(tables)
+        cur = [tables[0]]
+        cap = types.SimpleNamespace(status=lambda: {"state": "オーバーランを待っています"},
+                                    table=lambda: cur[0])
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        counts = []
+
+        def tick(n):
+            counts.append(n)
+            if clk.t > 130:
+                cur[0] = tables[-1]
+        return w, clk, said, counts, tick, cur
+
+    def test_no_false_alarm_when_the_table_has_points(self):
+        base = ("ターゲット番号", "1", "CTC", "")
+        got = ("ターゲット番号", "1", "2", "CTC", "-1.0", "-2.0")
+        w, clk, said, counts, tick, cur = self._watch_with_table([base, got])
+        cur[0] = got                       # 始まる前の表と違う＝点が入った、のあとで比べる
+        w._table = lambda: cur[0]
+        first = [True]
+        orig = w._table
+
+        def table():
+            if first[0]:
+                first[0] = False
+                return base
+            return got
+        w._table = table
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=200.0, on_tick=lambda n: counts.append(n))
+        self.assertEqual(said, [])         # 点が入っているのに「まだ点が取れていません」と言わない
+        self.assertIn(2, counts)
+
+    def test_alarm_when_the_table_never_changes(self):
+        w, clk, said, counts, tick, cur = self._watch_with_table([("a",), ("a",)])
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=200.0)
+        self.assertTrue(said and "まだ点が取れていません" in said[0])
+
 
 def types_status(text):
     import types

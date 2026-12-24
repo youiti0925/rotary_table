@@ -262,9 +262,10 @@ class _LanSignal(QtCore.QObject):
 class ChoiceButton(QtWidgets.QAbstractButton):
     """分かれ道の小さなボタン（絵と短い言葉。選ぶと緑の枠とチェックが付く）。"""
 
-    def __init__(self, title, svg, parent=None, compact=False):
+    def __init__(self, title, svg, parent=None, compact=False, row=False):
         super().__init__(parent)
         self._title = title
+        self._row = row                              # 絵を字の左に置いた横長（高さ46。2026-12-24 Fable）
         self._compact = compact                      # 2軸の製品など、選びが縦に並ぶとき: 低くする
         self._r = QtSvg.QSvgRenderer(QtCore.QByteArray(svg.encode("utf-8")), self)
         self.setCheckable(True)
@@ -272,10 +273,13 @@ class ChoiceButton(QtWidgets.QAbstractButton):
         self.setFocusPolicy(QtCore.Qt.NoFocus)
         self.setMinimumSize(110 if compact else 120, 66 if compact else 96)       # 3つ並べても狭い窓の右に切れない
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        if row:
+            self.setMinimumSize(110, 46)
+            self.setFixedHeight(46)
         self.setAccessibleName(title)
 
     def sizeHint(self):
-        return QtCore.QSize(190, 68 if self._compact else 100)
+        return QtCore.QSize(190, 46 if self._row else (68 if self._compact else 100))
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
@@ -286,6 +290,29 @@ class ChoiceButton(QtWidgets.QAbstractButton):
         p.setBrush(QtGui.QColor("#E3F5EA" if on else "#EAF2FF" if hot else "#FFFFFF"))
         p.drawRoundedRect(r, 12, 12)
         size = self._r.defaultSize()
+        if self._row:
+            ph = r.height() - 8
+            k = min(ph / max(1, size.height()), 90.0 / max(1, size.width())) if not size.isEmpty() else 0
+            pw_ = size.width() * k
+            f = p.font()
+            f.setPixelSize(16)
+            f.setBold(True)
+            p.setFont(f)
+            tw = p.fontMetrics().horizontalAdvance(self._title)
+            x0 = r.center().x() - (pw_ + 10 + tw) / 2
+            if k:
+                self._r.render(p, QtCore.QRectF(x0, r.center().y() - size.height() * k / 2, pw_, size.height() * k))
+            p.setPen(QtGui.QColor("#17212B"))
+            p.drawText(QtCore.QRectF(x0 + pw_ + 10, r.top(), tw + 6, r.height()), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft, self._title)
+            if on:
+                p.setPen(QtCore.Qt.NoPen)
+                p.setBrush(QtGui.QColor("#16864C"))
+                c = QtCore.QRectF(r.right() - 26, r.center().y() - 11, 22, 22)
+                p.drawEllipse(c)
+                p.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF"), 3, QtCore.Qt.SolidLine, QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
+                p.drawPolyline([QtCore.QPointF(c.left() + 5, c.center().y()), QtCore.QPointF(c.center().x() - 1, c.bottom() - 6),
+                                QtCore.QPointF(c.right() - 5, c.top() + 6)])
+            return
         pic_h = r.height() - 30
         if pic_h > 10 and not size.isEmpty():
             k = min((r.width() - 12) / size.width(), pic_h / size.height())

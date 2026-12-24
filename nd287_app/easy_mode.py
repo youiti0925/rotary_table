@@ -1345,6 +1345,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.history = [INDEX["home"]]
         self.ctx["offline_go"] = False
         if flow == "measure":
+            try:
+                self.host.easy_new_work()
+            except Exception:
+                pass
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)

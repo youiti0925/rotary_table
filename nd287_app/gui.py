@@ -16196,7 +16196,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_cancel.clicked.connect(self.cancel)
         self.b_take.clicked.connect(self.take_manual)
         self.b_undo.clicked.connect(self.undo)
-        self.b_partial.clicked.connect(self.show_partial_remeasure)
+        self.b_partial.clicked.connect(lambda: self.show_partial_remeasure())      # ボタンの信号の引数(bool)を渡さない
         # 取込開始・自動測定は上部ツールバー（セーブの横）へ。
         # ここには取込中の操作（中止・手動取込・1点戻る）だけ置く。
         # 枠の見出し（取込中の操作）の段は高さを取るので、横一列の「取込中:」ラベル＋ボタンにする（2026-12-05 すき間を詰める）

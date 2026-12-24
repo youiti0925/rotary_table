@@ -46,7 +46,7 @@ class DriveProgramsDialog(QtWidgets.QDialog):
         self.b_export = QtWidgets.QPushButton("書き出す…")
         self.b_export.clicked.connect(self.export_csv)
         self.b_save = QtWidgets.QPushButton("保存")
-        self.b_save.clicked.connect(self.save)
+        self.b_save.clicked.connect(lambda: self.save())      # 信号の bool を confirm に入れない（入れると確認が抜ける）
         self.b_close = QtWidgets.QPushButton("閉じる")
         self.b_close.clicked.connect(self.reject)
         row2 = QtWidgets.QHBoxLayout()                  # 大きい字でも 1024 幅に入るよう2段に分ける

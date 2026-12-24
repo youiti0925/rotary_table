@@ -19802,6 +19802,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_kind_warn.setWordWrap(True)
         self.lbl_kind_warn.setTextFormat(QtCore.Qt.PlainText)
         self.lbl_kind_warn.setStyleSheet("color:#b91c1c; font-weight:bold;")
+        self.lbl_kind_warn.setMinimumWidth(200)
         self.lbl_kind_warn.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         self.lbl_kind_warn.setVisible(False)
         flow_col = QtWidgets.QVBoxLayout()
@@ -19921,11 +19922,6 @@ class MainWindow(QtWidgets.QMainWindow):
         h = self.lbl_flow.heightForWidth(w) if w > 0 else 0
         if h > 0 and h != self.lbl_flow.maximumHeight():
             self.lbl_flow.setFixedHeight(h)     # 高さを決め打つ（決めないと、幅 200 のときの行数ぶんの高さを帯が取ってしまう）
-        kw = getattr(self, "lbl_kind_warn", None)
-        if kw is not None and kw.isVisibleTo(self):
-            kh = kw.heightForWidth(max(kw.width(), self.lbl_flow.width()))
-            if kh > 0 and kh != kw.maximumHeight():
-                kw.setFixedHeight(kh)
         if again > 0:
             QtCore.QTimer.singleShot(40, lambda: self._fit_flow_text(again - 1))
 
@@ -21007,12 +21003,17 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if want and now and want != now:
             kn = {"フル": "フルクロ", "セミ": "セミクロ"}
-            lb.setText(f"機械は{kn[now]}の値のままです。このまま測ると、{kn[now]}で測った物が「{kn[want]}」の名前で保存されます。"
-                       f"『機械に入れる』で{kn[want]}の値を書いてから測ってください。")
+            lb.setText(f"機械は{kn[now]}の値のままです")
+            lb.setToolTip(f"このまま測ると、{kn[now]}で測った物が「{kn[want]}」の名前で保存されます。"
+                          f"『機械に入れる』で{kn[want]}の値を書いてから測ってください。")
+            lb.setStyleSheet(f"color:#b91c1c; font-weight:bold; font-size:{self.lbl_flow.font().pointSizeF():g}pt;")   # 案内の文と同じ字の大きさ
+            lb.setFixedHeight(max(self.lbl_flow.maximumHeight(), self.lbl_flow.fontMetrics().lineSpacing()))
             lb.setVisible(True)
+            self.lbl_flow.setVisible(False)              # 帯の高さを増やさないため、同じ場所に出す（次にやることは、元の位置に戻れば出る）
         else:
             lb.setVisible(False)
             lb.setText("")
+            self.lbl_flow.setVisible(True)
         QtCore.QTimer.singleShot(0, self._fit_flow_text)
 
     def show_focas(self):

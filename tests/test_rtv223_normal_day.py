@@ -500,9 +500,10 @@ class TestNormalProductMotor(Whole):
                 G.apply_font(QtWidgets.QApplication.instance(), pt)
                 main.apply_ui_fonts()
                 wait(1.0)
+                main._update_kind_warn()
                 main._fit_flow_text()
                 wait(0.5)
-                out.append((f"字{pt}", main.lbl_kind_warn.geometry().getRect(), main.flow_bar.geometry().getRect(), main.lbl_kind_warn.heightForWidth(main.lbl_kind_warn.width())))
+                out.append((f"字{pt}", "字の大きさ 案内/赤", main.lbl_flow.font().pointSizeF(), main.lbl_kind_warn.font().pointSizeF(), main.lbl_kind_warn.geometry().getRect(), main.flow_bar.geometry().getRect(), main.lbl_kind_warn.heightForWidth(main.lbl_kind_warn.width())))
                 self.shot(main, f"赤い字_字{pt}")
             main.settings["ui_font_pt"] = 7
             G.apply_font(QtWidgets.QApplication.instance(), 7)

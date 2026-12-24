@@ -126,6 +126,79 @@ class BigDesignTest(unittest.TestCase):
         self.assertGreaterEqual(lab.width(), lab.sizeHint().width(), "安全の文が切れている")
         w.close()
 
+
+    def test_b_left_column_cards_and_panel(self):
+        """案B: 左の列は幅316・動かし棒なし・札が全部のモードで切れず、板は窓の中に入り、入力欄が1つも無くならない。"""
+        from PySide6 import QtWidgets, QtCore
+        from nd287_app import main_big_b
+        w = self._win(12)
+        app = QtWidgets.QApplication.instance()
+        self.assertTrue(main_big_b.active(w))
+        w.e_model.setText("RT-283,F"); w.e_machine.setText("117073"); w.e_operator.setText("shimizu"); w.e_temp.setText("23.5")
+        for mode in ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性", "回転分割+再現", "傾斜分割+再現", [m for m in [w.mode_combo.itemText(i) for i in range(w.mode_combo.count())] if "ISO" in m][0]):
+            w.mode_combo.setCurrentText(mode)
+            for _ in range(6): app.processEvents()
+            main_big_b.refresh(w)
+            self.assertEqual(w.side_col.width(), 316, mode)
+            self.assertFalse(any(b.isVisible() for b in w.side_col.findChildren(QtWidgets.QScrollBar)), mode)
+            self.assertLessEqual(w._b_col.sizeHint().height(), w.side_col.height(), mode)
+            for key, tag in w._b_tags.items():          # 札の字が切れない・重ならない
+                if tag.isVisible():
+                    for c in (tag.c1, tag.c2):
+                        self.assertGreaterEqual(c.width() - 12, c.val.sizeHint().width() - 1, (mode, key, c.val.text()))
+            main_big_b.open_panel(w)
+            for _ in range(4): app.processEvents()
+            p = w._b_panel
+            self.assertTrue(p.isVisible(), mode)
+            self.assertTrue(w.centralWidget().rect().contains(p.geometry()), (mode, p.geometry()))     # 板が窓からはみ出さない
+            need = [w.e_wheel, w.e_worm, w.e_range, w.e_start, w.e_blcorr, w.b_corr, w.order_list, w.e_comment]
+            if w.is_tilt():
+                need += [w.e_wstart, w.e_wend]
+            if w.is_repeat() or w.is_combined():
+                need += [w.e_blocks, w.e_repeats, w.e_rstart, w.e_rend]
+            for x in need:
+                if x.isVisibleTo(w.cond_group):
+                    self.assertTrue(x.isVisibleTo(w), (mode, x))      # 板の中で見える
+            main_big_b.close_panel(w)
+            self.assertFalse(p.isVisible())
+        # 欄・ボタンは無くならない
+        for x in (w.e_model, w.e_machine, w.b_suffix_form, w.e_date, w.e_operator, w.e_temp, w.mode_combo):
+            self.assertTrue(x.isVisibleTo(w), x)
+        w.close()
+
+    def test_b_off_restores_small_font(self):
+        from nd287_app import main_big_b
+        w = self._win(12)
+        self.assertTrue(main_big_b.active(w))
+        import nd287_app.main_big as MB
+        from nd287_app import gui as G
+        from PySide6 import QtWidgets
+        G.apply_font(QtWidgets.QApplication.instance(), 9)
+        w.apply_ui_fonts() if hasattr(w, "apply_ui_fonts") else None
+        QtWidgets.QApplication.instance().processEvents()
+        self.assertFalse(main_big_b.active(w))
+        self.assertTrue(w.info_group.isVisibleTo(w))
+        self.assertIs(w.mode_combo.window(), w)
+        self.assertTrue(w.cond_scroll.isVisibleTo(w))
+        self.assertIs(w.cond_scroll.widget(), w.cond_group)
+        w.close()
+
+
+    def test_b_changed_value_mark_and_other_settings(self):
+        from PySide6 import QtWidgets
+        from nd287_app import main_big_b
+        w = self._win(12)
+        w.mode_combo.setCurrentText("傾斜分割+再現")
+        QtWidgets.QApplication.instance().processEvents()
+        w._reg_snap = dict(w.easy_cond_get())
+        main_big_b.refresh(w)
+        self.assertFalse(w._b_tags["worm"].c2.chg.isVisibleTo(w))
+        w.e_range.setValue(4.0); w.e_start.setValue(0.5)
+        main_big_b.refresh(w)
+        self.assertTrue(w._b_tags["worm"].c2.chg.isVisibleTo(w))        # 登録と違うます→「変更」札
+        self.assertIn("ウォーム開始", w._b_other.toolTip())              # ウォーム開始が0でない時は必ず出す
+        w.close()
+
     def test_big_hides_right_column_before_measure_and_small_unchanged(self):
         w = self._win(12)
         self.assertTrue(w._big_on)

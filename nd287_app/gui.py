@@ -145,7 +145,7 @@ from . import sent_cleanup_ui, sent_programs
 from . import swap_go
 from . import wizard_steps as W
 from . import flow_guide
-from . import main_top, main_big
+from . import main_top, main_big, main_big_b
 from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
@@ -17768,10 +17768,14 @@ class MainWindow(QtWidgets.QMainWindow):
         head = QtWidgets.QLabel(("種類" if _big else "測定の種類") + (f"（機械: {loop}クロ）" if loop in ("フル", "セミ") and not _big else ""))
         head.setToolTip("機械につながっていれば、パラメータ 1815 を読んで、フルクロ／セミクロを先に選んでおきます。違えば押し直してください。"
                         "● はこの型式・種類の測り方が登録されているものです。")
+        _bb = _big and main_big_b.active(self)           # 案B: 種類は札の上の1行・「今の値のまま」などは板の下
         if _big:
             head.setMinimumWidth(36)
             head.setToolTip(head.toolTip() + (f"\n（機械: {loop}クロ）" if loop in ("フル", "セミ") else ""))
-            lay.addWidget(head, 0, 0, QtCore.Qt.AlignVCenter)
+            if _bb:
+                head.deleteLater()
+            else:
+                lay.addWidget(head, 0, 0, QtCore.Qt.AlignVCenter)
         else:
             lay.addWidget(head, 0, 0, 1, max(1, len(kinds) - 1), QtCore.Qt.AlignVCenter)
         # 種類は1行の切り替え（モーター｜駆動装置｜フルクロ。選んだものが紺）。「今の値のまま」は種類を選ばない時の小さな札を見出しの右へ
@@ -17791,7 +17795,9 @@ class MainWindow(QtWidgets.QMainWindow):
         none_b.setToolTip("測定の種類: " + (KR.HINT.get("") or "種類を選ばず、今までの登録で測ります。"))
         none_b.clicked.connect(lambda _c=False: self._on_kind_button(""))
         self._kind_btns[""] = none_b
-        if _big:
+        if _bb:
+            pass                                                         # 板の下へ（下で置く）
+        elif _big:
             lay.addWidget(none_b, 1, 0, 1, 2, QtCore.Qt.AlignLeft)      # 2行目: ［今の値のまま］［この条件を登録］ 規格: …（設計）
         else:
             lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
@@ -17811,14 +17817,17 @@ class MainWindow(QtWidgets.QMainWindow):
             b.setToolTip("測定の種類: " + tip)
             b.clicked.connect(lambda _c=False, k=k: self._on_kind_button(k))
             self._kind_btns[k] = b
-            lay.addWidget(b, 0, n + 1) if _big else lay.addWidget(b, 1, n)
+            (lay.setColumnStretch(n, 1), b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)) if _bb else None
+            lay.addWidget(b, 0, n) if _bb else (lay.addWidget(b, 0, n + 1) if _big else lay.addWidget(b, 1, n))
         self.b_kind_register = QtWidgets.QPushButton("この条件を登録" if main_big.is_big() else "この型式・種類で登録")
         self.b_kind_register.setStyleSheet("padding:2px 4px;")
         self.b_kind_register.setToolTip("いま画面に入っている測定条件を、この型式・選んだ種類の測り方として"
                                         "測定条件_種類別.xlsx に登録します（規格の欄・ほかの種類は触りません）")
         self.b_kind_register.clicked.connect(lambda _c=False: self.register_kind_here())
         self.b_kind_register.setVisible(bool(self.chosen_kind()))
-        if _big:
+        if _bb:
+            main_big_b.place_extras(self, none_b, self.b_kind_register, self.lbl_kind_source)
+        elif _big:
             lay.addWidget(self.b_kind_register, 1, 2, 1, 2, QtCore.Qt.AlignLeft)
             lay.addWidget(self.lbl_kind_source, 1, 4, 1, 2, QtCore.Qt.AlignVCenter)
             self.lbl_kind_source.setMinimumWidth(0)

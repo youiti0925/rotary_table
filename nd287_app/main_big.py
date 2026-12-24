@@ -22,6 +22,9 @@ def apply(win):
             _refresh(win)
         return
     win._big_on = on
+    if not on:
+        from . import main_big_b as _mb
+        _mb.apply(win, False)          # 案Bの左の列を先に元へ（欄を元の置き場へ返してから、ほかを戻す）
     _top(win, on)
     _who(win, on)
     _save_name(win, on)
@@ -31,8 +34,10 @@ def apply(win):
     _plots(win, on)
     _right(win, on)
     _ops(win, on)
-    from . import main_big_cond
+    from . import main_big_cond, main_big_b
     main_big_cond.apply(win, on)
+    if on:
+        main_big_b.apply(win, True)
     _axis_row(win, on)
     _counts(win, on)
     _live(win, on)
@@ -171,6 +176,11 @@ def tick(win):
     sync_right(win)
     place_note(win)
     tidy_tables(win)
+    try:
+        from . import main_big_b
+        main_big_b.refresh(win)
+    except Exception:
+        pass
     _r5 = getattr(win, "table_rep5", None)
     if _r5 is not None and _r5.isVisible() and not win.table_misc.rowCount() and not win.table_series.rowCount():
         _r5.setRowCount(0); _r5.setVisible(False)

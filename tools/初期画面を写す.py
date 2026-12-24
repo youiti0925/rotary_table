@@ -220,6 +220,23 @@ for _mode in ("傾斜分割+再現", "傾斜再現性"):
     shot(win, "7h_" + _mode.replace("+", "と") + "_始める前")
     say(f"  {_mode}: 左の列 {win.side_col.width()} 測定条件 必要{win.cond_group.sizeHint().height()}/見える{win.cond_scroll.viewport().height()} 縦の動かし棒={win.cond_scroll.verticalScrollBar().isVisible()}")
 win.close()
+from nd287_app import main_big_b as _MB
+for _mode in ("回転分割", "傾斜分割+再現", "回転再現性", "傾斜再現性", "回転分割+再現", "傾斜分割"):
+    win = plain_main()
+    win.e_model.setText("RT-283,F"); win.e_machine.setText("117073"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+    win.mode_combo.setCurrentText(_mode); pump(10)
+    shot(win, "10a_" + _mode.replace("+", "と") + "_始める前")
+    _MB.open_panel(win); pump(10)
+    shot(win, "10b_" + _mode.replace("+", "と") + "_板を開いた所")
+    _pn = win._b_panel
+    say(f"  板 {_mode}: 位置 {_pn.geometry().x()},{_pn.geometry().y()} 大きさ {_pn.width()}x{_pn.height()} 窓の中央 {win.centralWidget().width()}x{win.centralWidget().height()} 左の列 {win.side_col.width()} 左に動かし棒=" + str(any(s_.isVisible() for s_ in win.side_col.findChildren(_QW.QScrollBar))))
+    win.close()
+win = plain_main()
+win.e_model.setText("RT-283,F"); win.e_machine.setText("117073"); win.e_operator.setText("shimizu"); win.e_temp.setText("23.5")
+win.mode_combo.setCurrentText("傾斜分割+再現"); pump(10)
+win._reg_snap = dict(win.easy_cond_get()); win.e_range.setValue(4.0); win.e_start.setValue(0.5); pump(10)
+shot(win, "10c_傾斜分割と再現_登録と違う値")
+win.close()
 win = plain_main()
 win.mode_combo.setCurrentText("回転再現性"); pump(10)
 shot(win, "7f_再現性だけ_始める前")

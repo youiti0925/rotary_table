@@ -256,6 +256,12 @@ class Capture:
         e = self._find("DroView_PositionTextBlock", visible=False)
         return e.name if e is not None else ""
 
+    def xr_text(self):
+        """XR20 の読み（XR20StatusView_Reading）の文字。機械が実際に動くと追って変わる。大きい角度の表示（DroView_PositionTextBlock）は、
+        光学キャリブレーションや「ターゲットに移動」で機械が止まったままでも飛ぶ（2026-12-24 261700: pos +4.57 の時 xr は 0.00002 のまま）ので、動いた判断には使わない。"""
+        e = self._find("XR20StatusView_Reading", visible=False)
+        return e.name if e is not None else ""
+
     def table(self):
         """測定の表（DataCaptureView_DataGrid）に出ている文字。表が無ければ None。"""
         grid = self._find("DataCaptureView_DataGrid")

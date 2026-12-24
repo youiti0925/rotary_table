@@ -194,16 +194,16 @@ class TestOffline(unittest.TestCase):
         import types
         clk = Clock()
         said = []
-        angles = iter(["0.00000°"] + ["0.00000°"] * 2 + ["5.51000°"] * 3)
-        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(angles), table=lambda: None)
+        angles = iter(["0.00000°"] + ["0.00000°"] * 2 + ["-5.51000°"] * 3)
+        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, xr_text=lambda: next(angles), table=lambda: None)
         w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
         w.expect_negative_first = True
         with self.assertRaises(R.CartoError):
             w.wait(start_limit=5.0, first=None)
         self.assertTrue(any(t.startswith("★動き出しの向きが逆です") for t in said), said)
         said.clear()
-        angles = iter(["0.00000°"] * 3 + ["-3.90000°"] * 3)
-        cap.angle_text = lambda: next(angles)
+        angles = iter(["0.00000°"] * 3 + ["3.90000°"] * 3)
+        cap.xr_text = lambda: next(angles)
         w2 = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
         w2.expect_negative_first = True
         with self.assertRaises(R.CartoError):
@@ -215,11 +215,11 @@ class TestOffline(unittest.TestCase):
         import types
         clk = Clock()
         said = []
-        seq = iter(["0.00000°"] + ["0.00000°"] * 2 + ["1.70000°"] * 4)
+        seq = iter(["0.00000°"] + ["0.00000°"] * 2 + ["-1.70000°"] * 4)
         def slow_status():
             clk.sleep(2.5)                                       # 画面を読むのに時間がかかり、1周が 3 秒以上
             return {"state": "トリガー中"}
-        cap = types.SimpleNamespace(status=slow_status, angle_text=lambda: next(seq), table=lambda: None)
+        cap = types.SimpleNamespace(status=slow_status, xr_text=lambda: next(seq), table=lambda: None)
         w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
         w.expect_negative_first = True
         w.overrun_deg = 4.0
@@ -228,8 +228,8 @@ class TestOffline(unittest.TestCase):
         self.assertFalse(any("向きが逆" in t for t in said), said)
         # 間隔が細かくても、行き過ぎ（4°）より小さい普通の点の動き（+1.7°）は判断しない
         said.clear()
-        seq2 = iter(["0.00000°"] * 3 + ["1.70000°"] * 4)
-        cap2 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(seq2), table=lambda: None)
+        seq2 = iter(["0.00000°"] * 3 + ["-1.70000°"] * 4)
+        cap2 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, xr_text=lambda: next(seq2), table=lambda: None)
         w2 = F.NoMachineWatch(cap2, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
         w2.expect_negative_first = True
         w2.overrun_deg = 4.0
@@ -238,8 +238,8 @@ class TestOffline(unittest.TestCase):
         self.assertFalse(any("向きが逆" in t for t in said), said)
         # 本当に逆（行き過ぎの大きさで +側）で、間隔も細かければ出す
         said.clear()
-        seq3 = iter(["0.00000°"] * 3 + ["5.51000°"] * 4)
-        cap3 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(seq3), table=lambda: None)
+        seq3 = iter(["0.00000°"] * 3 + ["-5.51000°"] * 4)
+        cap3 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, xr_text=lambda: next(seq3), table=lambda: None)
         w3 = F.NoMachineWatch(cap3, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
         w3.expect_negative_first = True
         w3.overrun_deg = 4.0
@@ -247,13 +247,36 @@ class TestOffline(unittest.TestCase):
             w3.wait(start_limit=6.0)
         self.assertTrue(any("向きが逆" in t for t in said), said)
 
+    def test_big_angle_display_jump_alone_is_not_a_direction(self):
+        """2026-12-24 261700（会社PCの記録）: 大きい角度の表示は +4.57° と飛んだが、XR20 の読みは 0.00002° のまま＝機械は動いていない。向きの知らせは出さない。"""
+        import types
+        clk = Clock()
+        said = []
+        pos = iter(["0.00000°"] + ["+0.00004°"] * 2 + ["4.57485°"] * 3 + ["-0.10599°"] * 30)
+        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(pos),
+                                    xr_text=lambda: "0.00002°", table=lambda: None)
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w.expect_negative_first = True
+        w.overrun_deg = 4.0
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=20.0)
+        self.assertFalse(any("向きが逆" in t for t in said), said)
+        said.clear()                                              # XR20 の読みが読めない時は、判断しない（pos だけでは決めない）
+        cap2 = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: "4.57485°", xr_text=lambda: "", table=lambda: None)
+        w2 = F.NoMachineWatch(cap2, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w2.expect_negative_first = True
+        w2.overrun_deg = 4.0
+        with self.assertRaises(R.CartoError):
+            w2.wait(start_limit=5.0)
+        self.assertFalse(any("向きが逆" in t for t in said), said)
+
     def test_start_angle_trail_is_logged_once(self):
         """動き出しの角度の読みを、後で見間違いを調べられるよう1行だけ記録に出す（2026-12-24）。"""
         import types
         clk = Clock()
         said = []
-        seq = iter(["0.00000°"] * 2 + ["-3.95000°"] * 2 + ["0.02000°"] * 40)
-        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, angle_text=lambda: next(seq), table=lambda: None)
+        seq = iter(["0.00000°"] * 2 + ["3.95000°"] * 2 + ["-0.02000°"] * 40)
+        cap = types.SimpleNamespace(status=lambda: {"state": "トリガー中"}, xr_text=lambda: next(seq), table=lambda: None)
         w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
         w.expect_negative_first = True
         w.overrun_deg = 4.0
@@ -261,7 +284,7 @@ class TestOffline(unittest.TestCase):
             w.wait(start_limit=30.0)
         lines = [t for t in said if t.startswith("動き出しの角度の読み")]
         self.assertEqual(len(lines), 1, said)
-        self.assertIn("-3.95", lines[0])
+        self.assertIn("+3.95", lines[0])
         self.assertFalse(any("向きが逆" in t for t in said), said)
 
     def test_no_repeat_machineless_wheel_and_worm_only(self):

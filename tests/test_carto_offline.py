@@ -132,6 +132,43 @@ class TestOffline(unittest.TestCase):
         self.assertIn("起動ボタンを押してください", log)
         self.assertRegex(log, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ")
 
+    def test_late_preparation_is_announced_before_the_machine_moves(self):
+        """2026-12-24 ウォーム: 条件入れに約2分かかり、150秒のドゥエルに間に合わなかった。動き出す前に知らせ、準備が済んだら解除を頼む。"""
+        clk = Clock()
+        cap = OfflineCarto(clk)
+        orig = cap.set_tolerance
+        cap.set_tolerance = lambda c: (clk.sleep(120.0) if cap.section >= 1 else None, orig(c))[1]       # 2段目の準備が遅い
+        d = self.make(cap, clk)
+        d.x_no_repeat.setChecked(True)
+        err = self.go(d, clk)
+        self.assertIsNone(err, d.said_log[-6:])
+        late = [t for t in d.said_log if t.startswith("★準備が間に合いません")]
+        self.assertEqual(len(late), 1, d.said_log)
+        self.assertTrue(any(t.startswith("準備ができました。機械の送り停止を解除") for t in d.said_log))
+        i_late = next(i for i, t in enumerate(d.said_log) if t.startswith("★準備が間に合いません"))
+        i_start = max(i for i, t in enumerate(d.said_log) if t.startswith("機械の起動ボタンを押してください") or "測っています" in t)
+        self.assertLess(i_late, i_start)
+
+    def test_a_normal_preparation_says_nothing_about_being_late(self):
+        clk = Clock()
+        d = self.make(OfflineCarto(clk), clk)
+        d.x_no_repeat.setChecked(True)
+        self.go(d, clk)
+        self.assertFalse(any("準備が間に合いません" in t for t in d.said_log))
+
+    def test_angle_off_the_first_target_is_announced_before_the_machine_moves(self):
+        import types
+        clk = Clock()
+        said = []
+        cap = types.SimpleNamespace(status=lambda: {"state": "テストを完了しました"}, angle_text=lambda: "0.15255°", table=lambda: None)
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        w.wait(first=0.0)
+        self.assertTrue(said and said[0].startswith("★XR20 の角度が 0.15255°"), said)
+        said.clear()
+        cap.angle_text = lambda: "0.02000°"
+        F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append).wait(first=0.0)
+        self.assertEqual(said, [])
+
     def test_no_repeat_machineless_wheel_and_worm_only(self):
         """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""
         clk = Clock()

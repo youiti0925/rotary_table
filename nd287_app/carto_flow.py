@@ -174,6 +174,9 @@ class MachineWatch:
             self.say(f"最初の測定点: 機械 {pos:g}°（ターゲット {first:g}°）で合っています")
 
 
+LATE_LEAD = 45.0          # 準備が間に合わない知らせを出す、ドゥエルの終わりより前の秒数（ドゥエルの始まりが保存の終わりより約19秒早い分＋余裕）
+
+
 class NoMachineWatch:
     """機械につながない通し（オークマ・ブラザー等。2026-12-23 ゆうさん「ブラザーとかオークマだとプログラム送れない」）。
     機械の状態は読めないので、段の終わりは CARTO の表示「テストを完了しました」で決める。人が機械を起動し、
@@ -197,6 +200,20 @@ class NoMachineWatch:
     def machine_position(self):
         return None
 
+    def _check_angle(self, first):
+        """準備が済んだ時点で、XR20 の角度が最初のターゲットから 0.1° 以上ずれていたら、機械が動く前に知らせる
+        （動きは相対なので、ずれたまま始まると最初の点を外す。2026-12-24 ウォーム「最初のターゲットを外しました」。ずれが原因かは未確認）。"""
+        if first is None or not self.say:
+            return
+        try:
+            from . import carto_read
+            ang = carto_read.parse_angle(self.capture.angle_text())
+        except Exception:
+            return
+        if ang is not None and abs(ang - float(first)) > 0.1:
+            self.say(f"★XR20 の角度が {ang:g}° です。最初のターゲット {float(first):g}° から {abs(ang - float(first)):.3f}° ずれています。"
+                     "このまま動かすと最初の点を外す恐れがあります。機械を動かす前に、手で 0° 付近（±0.05°）に合わせてください")
+
     def _table(self):
         try:
             return self.capture.table()
@@ -208,6 +225,7 @@ class NoMachineWatch:
         """戻り値は常に "switch"（CARTO が測り終えた）。機械が起動されない・測れない時は、start_limit 秒で CartoError。"""
         began = self.clock()
         told = None
+        self._check_angle(first)
         base = self._table()                 # 点が入る前の CARTO の表。変われば点が取れている（状態の文では分からない。2026-12-24 オークマ）
         while True:
             if stop_requested():
@@ -312,7 +330,7 @@ def repeat_place(c, n):
 
 
 def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_requested=lambda: False,
-            launch=None, guard=False, events=None, progress=None, read_section=None, resume=None, stops=None):
+            launch=None, guard=False, events=None, progress=None, read_section=None, resume=None, stops=None, switch_s=None):
     """sections を順に測って保存する。戻り値は保存した題名の一覧。
 
     失敗は CartoError（kind と人への案内）。そこまでに保存した分は CARTO に残る。
@@ -352,9 +370,20 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         say(f"{title}: CARTO に条件を入れています")
         if i == 0 and not guard and hasattr(capture, "recover_home"):                         # 前に止めたテストが実行中のまま残っていると条件が入らない（傾斜は align_single で済み）
             capture.recover_home(say)
+        told_late = []
+
+        def late():
+            """機械がドゥエルで待つ形（つながない通し）: 前の段の保存の終わりから、ドゥエルの終わりまでが近いのに準備が終わっていなければ、機械が動く前に知らせる。
+            ドゥエルの始まりは保存の終わりより約19秒早い（2026-12-24 11:31 の記録から）ので、その分と余裕を引いて知らせる。"""
+            if switch_s and t_done is not None and not told_late and time.monotonic() - t_done > float(switch_s) - LATE_LEAD:
+                told_late.append(1)
+                say("★準備が間に合いません。機械がもうすぐ動き出します。機械を送り停止（フィードホールド）にして、アプリの準備が終わるのを待ってください")
         try:
+            late()
             capture.set_targets(c)
+            late()
             capture.set_tolerance(c)
+            late()
             capture.start()
         except Exception:
             try:
@@ -368,6 +397,8 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         capture.release()
         if hasattr(capture, "show"):
             capture.show()                               # 機械が動き出す時は CARTO の画面が前に見えている
+        if told_late:
+            say("準備ができました。機械の送り停止を解除してください")
         if guard:
             _guard_armed_before_motion(watch, title, say)
         k = i + lead                                      # この段の後の M00。最後の段の後には無い（リセットで終わる）

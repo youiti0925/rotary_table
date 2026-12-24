@@ -1092,6 +1092,14 @@ class CartoRunDialog(QtWidgets.QDialog):
         if "機械の起動ボタン" in text and "押してください" in text and "★" not in text:
             alert = "機械の起動ボタンを押してください"
             self.now_band.show_text("CARTO の準備ができました。" + alert, "fail")
+        elif text.startswith("★準備が間に合いません"):
+            alert = "準備が間に合いません。機械を送り停止にしてください"
+            self.now_band.show_text(alert, "fail")
+        elif text.startswith("準備ができました。機械の送り停止を解除"):
+            self.now_band.show_text("準備ができました。機械の送り停止を解除してください", "done")
+        elif text.startswith("★XR20 の角度が"):
+            alert = "角度がずれています。機械を動かす前に合わせてください"
+            self.now_band.show_text(alert, "fail")
         elif text.startswith("★まだ点が取れていません"):
             alert = "点が取れていません。起動したか・レーザーが戻っているか見てください"
             self.now_band.show_text(alert, "fail")
@@ -2193,6 +2201,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 carto_flow.run_all(cap, watch, sections,
                                    titles, say=say, stop_requested=self._stop.is_set, launch=launch,
                                    guard=bool(second), events=events, progress=progress,
+                                   switch_s=self.s_switch.value() if offline and holder["mode"] == "dwell" else None,
                                    resume=resumer(origin), stops=holder["stops"],
                                    read_section=lambda i, c, title, on_count, start_: self._read_section(
                                        client, cap, i, c, title, say, on_count, start_, waiting=holder["mode"] == "dwell"))

@@ -55,6 +55,23 @@ def _check_image(fill="#ffffff"):
     return path.replace("\\", "/")
 
 
+def _arrow_image(direction, color):
+    """選ぶ欄(▾)・数の欄(▲▼)の矢印の SVG を一時フォルダに置く（QSS の枠線で作る三角は四角になって出ないため）。
+    2026-12-24 全動作確認: 枠のある欄は矢印が出ず、プルダウン・数の増減が見分けにくかった。"""
+    import os
+    import tempfile
+    pts = "3,5.5 13,5.5 8,11" if direction == "down" else "3,10.5 13,10.5 8,5"
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><polygon points="{pts}" fill="{color}"/></svg>'
+    path = os.path.join(tempfile.gettempdir(), f"nd287_arrow_{direction}_{color.lstrip('#')}.svg")
+    try:
+        if not os.path.isfile(path) or open(path, encoding="utf-8").read() != svg:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(svg)
+    except OSError:
+        return ""
+    return path.replace("\\", "/")
+
+
 def _light(accent, accent_hover, accent_press, bg, panel, border,
            header_bg, header_fg, text, muted, primary_fg="#ffffff",
            pad="2px 8px", btn_pad="4px 11px"):
@@ -82,6 +99,7 @@ QTextEdit, QAbstractSpinBox {{
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QDateEdit:focus, QAbstractSpinBox:focus {{ border: 1px solid {accent}; }}
 QComboBox::drop-down {{ border: none; width: 20px; }}
+QComboBox::down-arrow {{ image: url({_arrow_image("down", muted)}); width: 12px; height: 12px; margin-right: 4px; }}
 QComboBox QAbstractItemView {{
     background: {panel}; border: 1px solid {border}; outline: none;
     selection-background-color: {accent}; selection-color: {sel_fg};

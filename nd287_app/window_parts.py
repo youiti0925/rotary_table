@@ -520,9 +520,12 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
     band.setObjectName("connectBand")
     band.setStyleSheet("QFrame#connectBand{background:#ffffff; border:1px solid #cbd5e1; border-radius:8px;}"
                        "QFrame#connectBand QLabel{background:transparent; border:none;}")
-    h = QtWidgets.QHBoxLayout(band)
-    h.setContentsMargins(10, 6, 10, 6)
+    outer = QtWidgets.QVBoxLayout(band)                # 上の行=欄とボタン／下の行=状態の文（長くても切れない）
+    outer.setContentsMargins(10, 6, 10, 6)
+    outer.setSpacing(2)
+    h = QtWidgets.QHBoxLayout()
     h.setSpacing(8)
+    outer.addLayout(h)
     fm = e_host.fontMetrics()                       # 字が大きい時(12pt)も、IPと番号が切れない幅にする
     e_host.setFixedWidth(max(120, fm.horizontalAdvance("255.255.255.255") + 20))
     sp_port.setFixedWidth(max(64, sp_port.minimumSizeHint().width() + 6))
@@ -540,11 +543,12 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
         b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         h.addWidget(b)
     h.addStretch(1)
-    lbl_state.setWordWrap(False)
+    lbl_state.setWordWrap(True)                       # 長い知らせ（例: FOCAS 用の Python が見つかりません）を切らずに2行で出す
     lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
     lbl_state.setMinimumWidth(max(110, lbl_state.fontMetrics().horizontalAdvance("つながっていません") + 28))
     lbl_state.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
-    h.addWidget(lbl_state, 1)
+    lbl_state.setContentsMargins(18, 0, 0, 0)
+    outer.addWidget(lbl_state)
     return band
 
 

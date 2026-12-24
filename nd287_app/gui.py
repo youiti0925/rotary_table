@@ -7442,7 +7442,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             "FANUC: DGPR を 0 にすると、電源を入れ直したときに自動で 1 に戻ります。モーターを変えたときに使います")
         f3.addRow("オプション", self.chk_zero)
         self.cmb_motor = QtWidgets.QComboBox()
-        self.cmb_motor.setMaximumWidth(300)
+        self.cmb_motor.setMaximumWidth(max(300, self.cmb_motor.fontMetrics().horizontalAdvance("選んでください（機械へ直接書くときに必要）") + 48))      # 字が大きい時も切れない
         self.cmb_motor.addItem("選んでください（機械へ直接書くときに必要）", "")
         self.cmb_motor.addItem("製品のモーター（製品データどおり）", "product")
         self.cmb_motor.addItem("社内の仮モーター（機械のまま。モーター番号 2020 は書かない）", "temp")

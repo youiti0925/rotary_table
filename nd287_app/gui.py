@@ -22803,8 +22803,9 @@ class MainWindow(QtWidgets.QMainWindow):
         root = resolve_save_root(self.settings)
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "測定データを開く", str(root),
-            "測定データ (*.csv *.bs *.BS *.ks *.KS *.rta);;CSV (*.csv);;"
-            "旧形式 回転 (*.bs *.BS);;旧形式 傾斜 (*.ks *.KS);;CARTO (*.rta)",
+            "測定データ (*.csv *.bs *.BS *.ks *.KS *.rs *.RS *.rsk *.RSK *.rta);;CSV (*.csv);;"
+            "旧形式 回転 (*.bs *.BS);;旧形式 傾斜 (*.ks *.KS);;"
+            "旧形式 再現性 (*.rs *.RS *.rsk *.RSK);;CARTO (*.rta)",
         )
         if not paths:
             return
@@ -23005,6 +23006,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if path.lower().endswith(".ks"):
             self.load_ks_file(path)
             return
+        if path.lower().endswith((".rs", ".rsk")):
+            self.load_rs_file(path)
+            return
         if path.lower().endswith(".rta"):
             self.load_carto([path])
             return
@@ -23016,6 +23020,45 @@ class MainWindow(QtWidgets.QMainWindow):
         self._loaded_csv = path                            # 「保存した作業の記録を見る」が開くファイル
         self._show_loaded(meta, kind, payload, path)
         self._refresh_verdict()                            # 「測ると、ここに…」の一言をすぐ消す（0.7秒ごとの見直しを待たない）
+
+    def load_rs_file(self, path):
+        """旧形式の再現性（回転 .RS / 傾斜 .RSK）を読み戻す。機番はファイル名から取る。
+        ファイルには指令角度が無く、偏差["]だけが入っている→指令角度は、回転は等分(360°÷箇所数)、
+        傾斜は主画面の再現の範囲（無ければ 0°から10°刻み）で置く。偏差・結果は元のまま。"""
+        try:
+            from .rs_format import parse_rs
+            with open(path, "r", encoding="cp932", errors="replace") as f:
+                doc = parse_rs(f.read())
+            n = len(doc["blocks"])
+            if n == 0 or not any(cw or ccw for cw, ccw in doc["blocks"]):
+                raise ValueError("測定データが入っていません")
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "ロード", f".RS/.RSKの読み込みに失敗しました:\n{e}")
+            return
+        tilt = path.lower().endswith(".rsk")
+        if tilt:
+            a, b = float(self.e_rstart.value()), float(self.e_rend.value())
+            points = ([a + (b - a) * i / (n - 1) for i in range(n)] if n > 1 and b != a
+                      else [10.0 * i for i in range(n)])
+        else:
+            points = [360.0 * i / n for i in range(n)]
+        values = {}
+        for i, (cw, ccw) in enumerate(doc["blocks"]):
+            values[("cw", i)] = [points[i] + v / 3600.0 for v in cw]
+            values[("ccw", i)] = [points[i] + v / 3600.0 for v in ccw]
+        meta = {
+            MODE_KEY: "傾斜再現性" if tilt else "回転再現性",
+            "型式": doc["model"],
+            "機番": Path(path).stem,
+            META_KEYS["date"]: doc["date"].replace("/", "-"),
+            META_KEYS["operator"]: doc["operator"],
+            META_KEYS["blocks"]: str(n),
+            META_KEYS["repeats"]: str(doc["repeats"]),
+            META_KEYS["rep_start"]: f"{points[0]:g}",
+            META_KEYS["rep_end"]: f"{points[-1]:g}",
+        }
+        self._loaded_csv = ""
+        self._show_loaded(meta, "repeat", (points, values), path)
 
     def _show_loaded(self, meta, kind, payload, path, rep=None):
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""

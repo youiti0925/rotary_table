@@ -22,26 +22,29 @@ class TestNormalProductMotor(Whole):
     PRODUCT_2020 = "285"          # 製品の2020（αiS8/4000）
     MACHINE_2020 = "288"          # 機械の2020（23号機の控えのA軸=288）
     AX = "A4"                     # 80A の軸（23号機のA軸）
+    MODEL, SEIBAN = "RTV-223,SA", "50015179"
+    UNIT = "23"
+    MOTOR_NO, MOTOR_MODEL = "A06B-0235-B000#0100", "αiS8/4000"
     REAL_VALUES = True            # 本物の 50015179 で分かった値（2022=-111・1420=4000）を入れる。2000・2018・2209 は未読で仮のまま
 
     def setUp(self):
         # 伝票 50015179・RTV-223,SA・αiS8/4000 の製品データ（仮。実物は未読）に差し替えて、同じ通しをする
         self._orig = (SW.MODEL, SW.SEIBAN)
-        SW.MODEL, SW.SEIBAN = "RTV-223,SA", "50015179"
+        SW.MODEL, SW.SEIBAN = self.MODEL, self.SEIBAN
         self.addCleanup(lambda: setattr(SW, "MODEL", self._orig[0]) or setattr(SW, "SEIBAN", self._orig[1]))
         import test_easy_semi as ES_
         _orig_wp = ES_.SemiBase.write_product
 
         def write_product(me, text):
-            text = (text.replace("Model=RTV-510,WA", "Model=RTV-223,SA").replace("Seiban=50014984", "Seiban=50015179")
-                    .replace("Motor Number=A06B-2215-B000", "Motor Number=A06B-0235-B000#0100")
-                    .replace("Motor Model=αiS8/4000-B", "Motor Model=αiS8/4000").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
+            text = (text.replace("Model=RTV-510,WA", f"Model={self.MODEL}").replace("Seiban=50014984", f"Seiban={self.SEIBAN}")
+                    .replace("Motor Number=A06B-2215-B000", f"Motor Number={self.MOTOR_NO}")
+                    .replace("Motor Model=αiS8/4000-B", f"Motor Model={self.MOTOR_MODEL}").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
                     .replace('"2020","A5","","","299"', f'"2020","A5","","","{self.PRODUCT_2020}"')
                     .replace('"2022","A5","","","1"', '"2022","A5","","","-111"')                  # 本物の 50015179 は 2022=-111
                     .replace('"2018","A5","","","\'*******1"', '"2018","A5","","","\'*******0"')                # 本物は 2018=*******0
                     + ('"1420","A5","","","4000",""\n"1005","A5","","","\'******10",""\n"1006","A5","","","\'**0*****",""\n'
                        '"1425","A5","","","\'183.000",""\n' if self.REAL_VALUES else ""))                # 本物の 1420・1005・1006・1425
-            (me.prod / "R50015179.prm").write_text(text, encoding="cp932")
+            (me.prod / f"R{self.SEIBAN}.prm").write_text(text, encoding="cp932")
         mp = mock.patch.object(ES_.SemiBase, "write_product", write_product)
         mp.start()
         self.addCleanup(mp.stop)
@@ -102,7 +105,7 @@ class TestNormalProductMotor(Whole):
         if semi:
             dlg.cmb_semi.setCurrentIndex(dlg.cmb_semi.findData("semi"))
         dlg._update_candidates()
-        i = next(k for k, (c, _a) in enumerate(dlg._cand) if str(c.unit) == "23")
+        i = next(k for k, (c, _a) in enumerate(dlg._cand) if str(c.unit) == self.UNIT)
         dlg.cmb_ctrl.setCurrentIndex(dlg.cmb_ctrl.findData(i))
         dlg._apply_mode()
         self.shot(dlg, "制御装置を選んだ" + ("_セミ" if semi else ""))
@@ -543,3 +546,82 @@ class TestNormalProductMotor(Whole):
         finally:
             for x in out:
                 print("LOGW", x)
+
+
+class TestSC(TestNormalProductMotor):
+    """明日の伝票が 50015080（RTV-223,SC・αiF8/3000HV・400V・2020=279）だった時。"""
+    MODEL, SEIBAN = "RTV-223,SC", "50015080"
+    MOTOR_NO, MOTOR_MODEL = "A06B-0229-B000#0100", "αiF8/3000HV"
+    PRODUCT_2020 = "279"
+    REAL_VALUES = False
+    UNIT = "35"
+
+    def test_candidates(self):
+        out = []
+
+        def look(dlg):
+            dlg.setMaximumSize(1280, 640)
+            dlg.resize(1280, 640)
+            dlg.e_seiban.setText(self.SEIBAN)
+            dlg.search()
+            for f in dlg._files:
+                f["chk"].setChecked(True)
+            dlg.cmb_motor.setCurrentIndex(dlg.cmb_motor.findData("product"))
+            dlg._update_candidates()
+            for _ in range(100):
+                QtWidgets.QApplication.processEvents()
+            out.append(("製品", [(f["kind"], f["meta"].get("motor"), f["meta"].get("motor_no"), f["meta"].get("voltage")) for f in dlg._files]))
+            out.append(("候補の数", len(dlg._cand)))
+            out.append(("候補", [(str(c.unit), getattr(c, "voltage", ""), asg) for c, asg in dlg._cand]))
+            out.append(("一覧の文", [dlg.cmb_ctrl.itemText(i) for i in range(dlg.cmb_ctrl.count())]))
+            out.append(("案内", dlg.lbl_guide.text()))
+            for w in dlg.findChildren(QtWidgets.QLabel):
+                t = w.text()
+                if w.isVisibleTo(dlg) and any(k in t for k in ("400V", "容量", "不明", "候補", "見つかりません", "動かせ")):
+                    out.append(("文", t[:300]))
+            dlg.close()
+        self.estop(True)
+        try:
+            with self.wizard(look):
+                self.day.main.show_param_dialog()
+        finally:
+            for x in out:
+                print("LOGS", x)
+
+    def test_semi_route_with_sc(self):
+        """SC（セミクロのデータだけ・登録なし）で、通常画面の道を④まで。偽の機械は23号機のくせのまま（号機の識別は合わない）。"""
+        main = self.day.main
+        out = []
+
+        def hook(dlg):
+            out.append(("書く画面の帯", dlg.lbl_now.text() if hasattr(dlg, "lbl_now") else ""))
+        self.step4_hook = None
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.estop(True)
+        try:
+            def route(dlg):
+                dlg.setMaximumSize(1280, 640)
+                dlg.resize(1280, 640)
+                dlg.e_seiban.setText(self.SEIBAN)
+                dlg.search()
+                dlg._on_wkind("セミ・モーター")
+                for f in dlg._files:
+                    f["chk"].setChecked(True)
+                dlg.cmb_motor.setCurrentIndex(dlg.cmb_motor.findData("product"))
+                out.append(("切替の選び", [(dlg.cmb_semi.itemText(i), dlg.cmb_semi.itemData(i)) for i in range(dlg.cmb_semi.count())], dlg.cmb_semi.isVisibleTo(dlg)))
+                dlg._update_candidates()
+                for _ in range(100):
+                    QtWidgets.QApplication.processEvents()
+                out.append(("候補の号機", [str(c.unit) for c, _a in dlg._cand]))
+                for w in dlg.findChildren(QtWidgets.QLabel):
+                    t = w.text()
+                    if w.isVisibleTo(dlg) and any(k in t for k in ("フルクロ", "セミクロ", "測定条件", "登録")):
+                        out.append(("文", t[:260]))
+                dlg.close()
+            with self.wizard(route):
+                main.show_param_dialog()
+        finally:
+            for x in out:
+                print("LOGS", x)

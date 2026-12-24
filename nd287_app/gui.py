@@ -26,6 +26,7 @@ import time
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
+from . import thread_relay
 import pyqtgraph as pg
 
 # グラフは白背景・濃い軸にする。黒背景だと印刷で黒インクを大量に消費するため。
@@ -7141,6 +7142,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
     def __init__(self, parent, settings, *, model="", probe_machine=False, kind="", kind_table=None,
                  normal=False, chosen_kind="", which=""):
         super().__init__(parent)
+        thread_relay.make_safe(self, "_semi_ref_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         # 主画面で型式と測り方（回転分割／傾斜分割）を決めてから開いたとき、2軸の製品でも同じことを聞き直さない（2026-12-12 写真の矛盾）
         self._which_pref = which if which in ("tilt", "rotary", "both") else ""
         self._which_model = str(model or "").strip().upper()
@@ -13802,6 +13804,7 @@ class PastDataDialog(QtWidgets.QDialog):
 
     def __init__(self, win):
         super().__init__(win)
+        thread_relay.make_safe(self, "_search_done", "_search_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("過去データ検索（.BS/.KS）")
         fit_to_screen(self, 900, 316)
@@ -13990,6 +13993,7 @@ class AnalysisDialog(QtWidgets.QDialog):
 
     def __init__(self, win):
         super().__init__(win)
+        thread_relay.make_safe(self, "_cmp_done", "_cmp_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("分析")
         fit_to_screen(self, 1040, 720)
@@ -15611,6 +15615,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def __init__(self, device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
         super().__init__()
+        thread_relay.make_safe(self, "_conn_done", "_focas_seen", "_loop_read", "_diag_done", "_bot_msg", "_sync_done", "_command_signal")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         # 題名に版を出す（入れ替えた後、アイコンから開いた窓でどの版かを見るため。2026-12-23。ソースから動かす時は出ない）
         try:
             from .shared_sync import own_build as _own_build

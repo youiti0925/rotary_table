@@ -7,6 +7,7 @@
 import threading
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import product_search as PS
 from . import search_wait
@@ -60,6 +61,7 @@ class ProductPickDialog(QtWidgets.QDialog):
     def __init__(self, parent, *, folder, query="", index_path="", motor_caps=None, loop=("1815", 1, 1),
                  extra_rows=None, auto=True):
         super().__init__(parent)
+        thread_relay.make_safe(self, "_done", "_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.setWindowTitle("型式で製品データを探す（伝票番号が無いとき）")
         self.folder, self.index_path, self.motor_caps, self.loop = folder, index_path, motor_caps, loop
         self.extra_rows = extra_rows or (lambda q: [])

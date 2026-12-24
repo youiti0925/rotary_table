@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import growth as GR
 from . import precheck as PC
@@ -60,6 +61,7 @@ class PreWatch(QtCore.QObject):
 
     def __init__(self, win, search=None, threaded=True):
         super().__init__(win)
+        thread_relay.make_safe(self, "_saved_ready")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.search = search
         self.threaded = threaded

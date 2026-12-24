@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import prog_slots, prog_slots_ui, sent_cleanup_ui, sent_programs, swap_go
 from . import carto_reset
@@ -464,6 +465,7 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, settings, model="", machine=""):
         super().__init__(parent)
+        thread_relay.make_safe(self, "said", "done", "exported", "resume_at", "stage", "failed", "link", "m00_tested", "pick_titles", "ask_user", "ask_slots", "slot_alert", "alert")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.settings = settings
         self.setWindowTitle("CARTOで通し測定")
         self._stop = threading.Event()

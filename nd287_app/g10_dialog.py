@@ -7,6 +7,7 @@ import re
 import threading
 
 from PySide6 import QtCore, QtGui, QtWidgets
+from . import thread_relay
 
 from . import g10_list as G
 from . import nc_param, switch_trial as T
@@ -37,6 +38,7 @@ class G10ListDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, settings, items, client):
         super().__init__(parent)
+        thread_relay.make_safe(self, "said", "done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.settings, self.client = settings, client
         self.axes, self.other = split_axes(items)
         self.touched = False                      # 機械に書いた（かもしれない）。親は控えを取り直す

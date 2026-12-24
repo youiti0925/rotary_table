@@ -1207,7 +1207,8 @@ def auto_next(step_id, done0, done_ticks):
     s = step(step_id)
     if s.get("kind") != "machine" or (s.get("detect") or s.get("read")) not in AUTO_NEXT_DETECTS:
         return False
-    return (not done0) and done_ticks >= AUTO_NEXT_TICKS
+    # プログラムの呼び出しだけは、入ったときにもう選ばれていても進める（アプリが自分で選んだ物を、人に確かめさせない。2026-12-24 ゆうさん「できる事をさせるな」）
+    return (step_id == "prog_select" or not done0) and done_ticks >= AUTO_NEXT_TICKS
 
 
 # ------------------------------------------------------------------ 画面に出す一行（いまの機械の様子）

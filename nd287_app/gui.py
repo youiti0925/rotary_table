@@ -17058,6 +17058,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """測り終わった台(wid)の段を知らせる（active_work_id は測り終わりで外れているので台を渡す）。"""
         if self.cmd_bus is None or self.link_panel is None or not wid or not stage:
             return
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミ: 製品検査の段は動かさない（フルの測定・結果の段が戻ってしまう）
         import time as _t
         if stage == self._link_stage and wid == self._link_stage_wid:
             return
@@ -17073,6 +17075,8 @@ class MainWindow(QtWidgets.QMainWindow):
         wid = self._link_wid()
         if not wid:
             return                                  # 検査アプリから指令が来ていない（連動していない測定）
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミ: 製品検査の段は動かさない（2026-12-24 フルの結果の段のあとに「測定」へ戻してしまう）
         if stage == self._link_stage and wid == self._link_stage_wid:
             return
         import time as _t
@@ -19704,6 +19708,8 @@ class MainWindow(QtWidgets.QMainWindow):
         wid = getattr(self, "active_work_id", None) or getattr(self, "last_work_id", None)
         if self.cmd_bus is None or not wid:
             return
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミの測り直しは、製品検査の追加測定にしない
         self.active_work_id = wid                 # 測り終わりの notify_measurement_done で done をもう一度送る
         kind = "tilt" if str(reason or "").startswith("傾き") else ("precision" if str(reason or "").startswith("精度") else "")
         self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
@@ -19718,6 +19724,8 @@ class MainWindow(QtWidgets.QMainWindow):
         wid = self.active_work_id
         if self.cmd_bus is None or not wid:
             return
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミを中止しても、製品検査の修正作業にはしない（製品検査に返すのはフルだけ）
         self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
         rnd = self._link_round
         self.push_event(wid, "abort", round=rnd)

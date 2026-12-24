@@ -301,6 +301,38 @@ class TestFullThenSemi(Base):
         self.assertEqual(len({k for k, _ in docs}), 2)
         self.assertEqual({d["workId"] for _, d in docs}, {"LOT_rz"})
 
+    def test_semi_first_does_not_stop_or_move_inspection(self):
+        """セミを先に測る順（明日もある）: セミの測り終わり・段・中止・測り直しは製品検査へ送らない。フルを測り終わった時に初めて done が1回返る。"""
+        from types import SimpleNamespace
+        from nd287_app import renzoku as RZ
+        w = self.make()
+        w._ask_overwrite = lambda existing, x_name: "x"
+        self.prepare("LOT_sf", "RTV-223", "266493", "回転分割")
+        rz = SimpleNamespace(stages=[{"stage": RZ.STAGE_SEMI}, {"stage": RZ.STAGE_FULL}], current={"stage": RZ.STAGE_SEMI})
+        w._easy_dlg = SimpleNamespace(rz=rz, ctx={"rz_return_mode": False}, link_note=lambda *a: None,
+                                      link_start_requested=lambda: "capturing")
+        self.cmd("s_sf", type="start_capture", workId="LOT_sf")
+        w.poll_commands()
+        pump(2)
+        w.start()                                                  # セミの取込
+        before = [d["type"] for d in self.events()]
+        w._link_local_stage("measure")
+        w._link_local_stage("result")
+        w._link_abort()
+        w._link_remeasure("傾きNG → 測り直し")
+        self.measure()
+        pump(1)
+        after = [d["type"] for d in self.events()]
+        self.assertEqual(after.count("done"), 0)
+        self.assertEqual(after.count("abort") + after.count("remeasure"), 0)
+        self.assertEqual(after.count("stage"), before.count("stage"))          # セミの段は送らない
+        self.assertEqual(w.active_work_id, "LOT_sf")               # 台の印は残す（フルの測り終わりで返す）
+        rz.current = {"stage": RZ.STAGE_FULL}                      # 次はフル
+        w.start()
+        self.measure()
+        pump(1)
+        self.assertEqual([d["type"] for d in self.events()].count("done"), 1)
+
 
 class TestEasyMode(Base):
     def test_start_before_start_page_waits_then_captures(self):

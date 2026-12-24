@@ -102,6 +102,33 @@ class TestOffline(unittest.TestCase):
         d._send_data.assert_not_called()
         self.assertTrue(any("起動ボタンを押してください" in t for t in d.said_log))
 
+    def test_small_panel_and_file_show_each_waiting_phase(self):
+        """2026-12-24 オークマ: 小さい表示が「測っています」のままで、起動待ちが見えなかった。段階ごとに別の文・起動待ちは大きな字・時刻つきの記録。"""
+        clk = Clock()
+        cap = OfflineCarto(clk)
+        d = self.make(cap, clk)
+        d._mini_panel()
+        shown = []
+        orig = d._push_mini
+
+        def push():
+            orig()
+            shown.append((d._mini.now.text(), d._mini.hands.text()))
+        d._push_mini = push
+        with mock.patch.object(QtWidgets.QApplication, "beep") as beep:
+            err = self.go(d, clk)
+            with open(D.CartoRunDialog.PHASE_FILE, encoding="utf-8") as f:
+                log = f.read()
+        self.assertIsNone(err, d.said_log[-6:])
+        texts = [a for a, _ in shown]
+        self.assertTrue(any("条件を入れています" in t for t in texts), texts)
+        self.assertTrue(any("機械の起動ボタンを押してください" in t for t in texts), texts)
+        self.assertTrue(any(h == "機械の起動ボタンを押してください" for _, h in shown))     # 小さい画面の赤い帯
+        self.assertTrue(any("CARTO の準備中" in t for t in texts))
+        self.assertGreaterEqual(beep.call_count, 1)
+        self.assertIn("起動ボタンを押してください", log)
+        self.assertRegex(log, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ")
+
     def test_no_repeat_machineless_wheel_and_worm_only(self):
         """RBS は再現性が無い（2026-12-23 ゆうさん）。機械につながず、ホイール→ウォームだけ測って保存する。"""
         clk = Clock()

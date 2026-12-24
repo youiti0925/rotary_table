@@ -656,7 +656,7 @@ class SettingsDialog(QtWidgets.QDialog):
         for _e in (self.e_baud, self.e_parity):
             _e.setFixedWidth(WP.FIELD_W["pick"])
         self.e_port.setFixedWidth(WP.FIELD_W["pick"])
-        self.e_theme.setFixedWidth(200)
+        self.e_theme.setFixedWidth(max(200, self.e_theme.sizeHint().width() + 8))
         self.e_font.setFixedWidth(WP.FIELD_W["num"])
         f_view = stay(QtWidgets.QFormLayout())
         f_view.addRow("画面テーマ", self.e_theme)
@@ -1320,8 +1320,9 @@ def fit_to_screen(dialog, want_w, want_h, margin=60):
     """
     screen = dialog.screen() or QtWidgets.QApplication.primaryScreen()
     avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 800)
-    w = max(360, min(int(want_w), avail.width() - margin))
-    h = max(280, min(int(want_h), avail.height() - margin))
+    k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 8.0)        # 字を大きくした時(12pt)は窓も大きくする（画面を越えない）
+    w = max(360, min(int(want_w * k), avail.width() - margin))
+    h = max(280, min(int(want_h * k), avail.height() - margin))
     dialog.setMaximumSize(avail.width(), avail.height())
     dialog.resize(w, h)
     return w, h
@@ -3688,7 +3689,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
         self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
-        self.cmb_unit.setMaximumWidth(130)
+        self.cmb_unit.setMaximumWidth(max(130, self.cmb_unit.sizeHint().width() + 8))      # 字が大きい時も「（号機を決めない）」が切れない
         self.cmb_unit.currentIndexChanged.connect(lambda _i: self._show_target())
         self.cmb_unit.activated.connect(self._unit_chosen)
         self.b_connect = QtWidgets.QPushButton("つなぐ")
@@ -15292,6 +15293,8 @@ class HelpDialog(QtWidgets.QDialog):
         split = QtWidgets.QHBoxLayout()
         self.list = QtWidgets.QListWidget()
         self.list.setMaximumWidth(240)
+        self.list.setWordWrap(True)                                     # 長い見出しは折り返す（横に切れない・横スクロールを出さない）
+        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.body = QtWidgets.QTextBrowser()
         self.body.setOpenExternalLinks(False)
         # ヘルプ本文中の <img src="xxx.png"> を nd287_app/help_images から解決する
@@ -16223,7 +16226,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_cancel.clicked.connect(self.cancel)
         self.b_take.clicked.connect(self.take_manual)
         self.b_undo.clicked.connect(self.undo)
-        self.b_partial.clicked.connect(self.show_partial_remeasure)
+        self.b_partial.clicked.connect(lambda: self.show_partial_remeasure())      # ボタンの信号の引数(bool)を渡さない
         # 取込開始・自動測定は上部ツールバー（セーブの横）へ。
         # ここには取込中の操作（中止・手動取込・1点戻る）だけ置く。
         # 枠の見出し（取込中の操作）の段は高さを取るので、横一列の「取込中:」ラベル＋ボタンにする（2026-12-05 すき間を詰める）

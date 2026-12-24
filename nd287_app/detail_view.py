@@ -153,7 +153,7 @@ class DetailDialog(QtWidgets.QDialog):
         note.setStyleSheet("color: gray;")
         lay.addWidget(note)
         self._blocks_sig = None
-        self.resize(560, 700)
+        self.resize(560, min(700, max(420, QtWidgets.QApplication.primaryScreen().availableGeometry().height() - 40)))   # 画面より高くしない
         self.refresh()
 
     # ----- 中身 -----

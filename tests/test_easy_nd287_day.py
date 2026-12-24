@@ -18,7 +18,8 @@ import test_rtv223_normal_day as R                                       # noqa:
 from test_easy_switch import setUpModule, tearDownModule                 # noqa: E402,F401
 from test_easy_semi import full_product                                  # noqa: E402
 import test_easy_machine_in as EM                                       # noqa: E402
-TestPanel = EM.TestPanel
+class TestPanel:                                                          # 号機を選ぶ部品だけ借りる。EM.TestPanel をそのまま置くと、その試験（と EM の後片付け）まで一緒に動き、終わりで落ちることがあった（12-24）
+    pick = EM.TestPanel.pick
 
 AX, AXN = "A", "A4"
 FULL, SEMI = W.FULL, W.SEMI

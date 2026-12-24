@@ -100,6 +100,11 @@ QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QDateEdit:focus, QAbstractSpinBox:focus {{ border: 1px solid {accent}; }}
 QComboBox::drop-down {{ border: none; width: 20px; }}
 QComboBox::down-arrow {{ image: url({_arrow_image("down", muted)}); width: 12px; height: 12px; margin-right: 4px; }}
+QSpinBox, QDoubleSpinBox, QDateEdit {{ padding-right: 0px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button, QDateEdit::up-button {{ subcontrol-origin: border; subcontrol-position: top right; width: 8px; border: none; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button, QDateEdit::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right; width: 8px; border: none; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QDateEdit::up-arrow {{ image: url({_arrow_image("up", muted)}); width: 8px; height: 8px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QDateEdit::down-arrow {{ image: url({_arrow_image("down", muted)}); width: 8px; height: 8px; }}
 QComboBox QAbstractItemView {{
     background: {panel}; border: 1px solid {border}; outline: none;
     selection-background-color: {accent}; selection-color: {sel_fg};

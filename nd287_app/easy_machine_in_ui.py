@@ -2725,10 +2725,17 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if r["axis"]:
                 cap = (ctl.caps.get(r["axis"]) if ctl is not None else "") or ""
                 lines.append(f"{r['kind']}: この線を {r['axis']}軸（{cap}）につなぐ" + ("（選んだ軸）" if r.get("chosen") else ""))
+            elif len(r["cands"]) > 1:
+                cap = (ctl.caps.get(r["cands"][0]) if ctl is not None else "") or ""
+                lines.append(f"{r['kind']}: {'軸か'.join(r['cands'])}軸（どちらも{cap}）。線をつなぐ方を押してください")
             else:
                 lines.append(f"{r['kind']}: この号機はつないでから決まります（{r['reason']}）")
         self._lab(f"{self.unit}号機の線のつなぎ先（つなぐ前の見込み。電源を入れる前に線をつなげます）\n" + "\n".join(lines)
                   + "\nつないだあと、機械を読んで、この軸と合うか確かめます。", f"color:#17212B; font-weight:bold; {fs}")
+        for r in rows:                                         # 同じ容量の軸が複数: 線をつなぐ方を1回押して選ぶ
+            if not r["axis"] and len(r["cands"]) > 1:
+                for a_ in r["cands"]:
+                    self._btn(f"{r['kind']}: {a_}軸につなぐ", lambda k=r["kind"], ax_=a_: self._pre_press(k, ax_), "back")
         if getattr(self, "_pre_changing", False):
             ax = list(M.machine_decide.machine_caps(M.master_probe(M.controller_of(self.planner.controllers(), self.unit))))
             for r in rows:
@@ -2741,6 +2748,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 cmb.setStyleSheet(f"QComboBox {{ font-size:{self._fs(15)}px; padding:5px 8px; }}")
                 self.extra.addWidget(cmb)
         self._btn("決める" if getattr(self, "_pre_changing", False) else "変える", self._pre_toggle, "back")
+
+    def _pre_press(self, kind, axis):
+        self._pre_pick(kind, axis)
+        self._render()
 
     def _pre_toggle(self):
         self._pre_changing = not getattr(self, "_pre_changing", False)
@@ -2981,13 +2992,27 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._choices_box()
 
     def _pre_check(self):
-        """機械を読んで決めた軸（自動）を覚える。つなぐ前に決めた軸と違えば、書く画面へ進めない（_pre_band が赤く知らせる）。"""
+        """機械を読んで決めた軸（自動）を覚える。つなぐ前に決めた軸の容量が機械と合っていれば、その軸を守る
+        （モーター番号の違いでは止めない。違いは下の文で知らせる）。"""
         self._pre_auto = {str(r.get("kind") or ""): r.get("axis") or "" for r in self.rows}
+        probe = (self.rd or {}).get("probe")
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        bad = {k for k, *_ in M.pre_unsafe(self.pre_rows(), probe, ctl)}
+        for pr in self.pre_rows():
+            if not pr.get("axis") or pr["kind"] in bad:
+                continue
+            for k, r in enumerate(self.rows):
+                if r.get("kind") == pr["kind"] and r.get("axis") != pr["axis"] and pr["axis"] in r.get("alternatives", []):
+                    try:
+                        self.rows = M.change_axis(self.rows, k, pr["axis"], probe)
+                        self.rows[k]["why"] = f"つなぐ前に決めた {pr['axis']}軸（容量は機械の読みと合っています）"
+                    except Exception:
+                        pass
 
     def _pre_diffs(self):
-        pre = self.pre_rows()
-        auto = [{"kind": k, "axis": a} for k, a in (getattr(self, "_pre_auto", None) or {}).items()]
-        return M.pre_mismatch(pre, auto)
+        probe = (self.rd or {}).get("probe")
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        return M.pre_unsafe(self.pre_rows(), probe, ctl)
 
     def _pre_block(self):
         return bool(self._pre_diffs()) if self.page == "decide" else False
@@ -2996,17 +3021,20 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         d = self._pre_diffs()
         if not d:
             return
-        ctl_probe = (self.rd or {}).get("probe")
-        lines = [f"{k}: つなぐ前は {a}軸と決めましたが、機械を読むと {b}軸が合います" + (f"（機械: {M.axis_label(ctl_probe, b)}）" if M.axis_label(ctl_probe, b) else "")
-                 for k, a, b in d]
-        self._lab("つなぐ前に決めた軸と、機械の読みが合いません。このままでは機械に書きません。\n" + "\n".join(lines)
+        auto = getattr(self, "_pre_auto", None) or {}
+        lines = [f"{k}: つなぐ前は {a}軸（{want}）と決めましたが、機械の {a}軸は " + (have or "読めません（軸がありません）")
+                 + (f"。機械を読むと {auto[k]}軸が合います" if auto.get(k) else "") for k, a, have, want in d]
+        self._lab("つなぐ前に決めた軸の容量が、機械の読みと合いません。このままでは機械に書きません。\n" + "\n".join(lines)
                   + "\n動力線を機械の読みどおりの軸につなぎ直したら、下の［つなぎ直した］を押してください。", RED)
         self._btn("つなぎ直した（機械の読みの軸にする）", self._pre_ack, "back")
 
     def _pre_ack(self):
         ov = dict(getattr(self, "pre_override", None) or {})
-        for k, _a, b in self._pre_diffs():
-            ov[k] = b
+        for k, _a, _h, _w in self._pre_diffs():
+            if (getattr(self, "_pre_auto", None) or {}).get(k):
+                ov[k] = self._pre_auto[k]
+            else:
+                ov.pop(k, None)
         self.pre_override = ov
         self.rows = []
         self.job = None

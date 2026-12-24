@@ -111,6 +111,19 @@ class TestSuffixBlink(unittest.TestCase):
         self.assertFalse(w._suffix_confirmed)
 
 
+class TestSuffixDialogSize(unittest.TestCase):
+    def test_opens_wide_enough_to_show_every_column(self):
+        d = SuffixDialog(None, serial="266492")
+        d.show()
+        app.processEvents()
+        tbl = d.picker.findChildren(QtWidgets.QTableWidget)
+        if tbl:
+            t = tbl[0]
+            need = sum(t.columnWidth(c) for c in range(t.columnCount())) + t.verticalHeader().width()
+            self.assertLessEqual(need, t.viewport().width() + t.verticalHeader().width() + 4)
+        d.close()
+
+
 if __name__ == "__main__":
     unittest.main()
 

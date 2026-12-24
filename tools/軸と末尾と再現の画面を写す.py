@@ -54,7 +54,7 @@ def main():
     suite = unittest.TestSuite([Shots("test_zz_shots")])
     unittest.TextTestRunner(verbosity=1).run(suite)
     from nd287_app.serial_suffix_ui import SuffixDialog
-    d = SuffixDialog(None, serial="266492"); d.resize(int(os.environ.get("SW", "394")), int(os.environ.get("SH", "305"))); d.show(); shot(d, "末尾1_機番の末尾の表")
+    d = SuffixDialog(None, serial="266492"); d.show(); shot(d, "末尾1_機番の末尾の表")
     # RSK（角度が決まらない）を主画面で
     import copy as cp
     from nd287_app.settings import DEFAULTS

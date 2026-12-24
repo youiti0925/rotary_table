@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """機番末尾の表（社内の表そのまま）。マスを押すと、その記号が機番の末尾に付く。
 自動で決まった記号は最初から選ばれた状態で、押して選び直せる。複数は表の左から順に並べる。精度NGは -X の数字。"""
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import serial_suffix as S
 
@@ -146,6 +146,11 @@ class SuffixDialog(QtWidgets.QDialog):
         lay.addLayout(b)
         self.setMinimumSize(0, 0)
         self._show()
+        # 開いた時から全部の列が見える大きさに（会社PC 1280×672 の中。前は 394×305 で横に動かさないと列が見えなかった。2026-12-24）
+        scr = QtGui.QGuiApplication.primaryScreen()
+        av = scr.availableGeometry() if scr is not None else None
+        w, h = (min(900, av.width() - 40), min(520, av.height() - 60)) if av is not None else (900, 520)
+        self.resize(max(394, w), max(305, h))
 
     def _show(self):
         self.lbl_serial.setText(f"保存する名前: {self.serial}{self.picker.suffix()}　（マスを1回押すとその末尾に決まります）")

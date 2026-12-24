@@ -10,6 +10,7 @@
   機械の様子   … easy_machine.MachinePoller（読むだけ。非常停止・操作モード・運転中・アラーム）
 手順の決め方は easy_flow（Qt なし）。絵は easy_art（SVG。Qt なし）。
 """
+import re
 import threading
 from pathlib import Path
 
@@ -790,6 +791,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._apply_scale()
+        try:
+            self._fit_chips()
+        except Exception:
+            pass
 
     def _apply_scale(self):
         """画面が大きいほど、右の文字を大きくする（右がスカスカにならないように）。小さい画面では今のまま。"""
@@ -2237,10 +2242,46 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 v = QtWidgets.QLabel(text)
                 v.setObjectName("chip")
             v.setStyleSheet(f"background:{bg}; color:{fg};{small}")
+            h.setProperty("base_qss", small)
+            v.setProperty("base_qss", f"background:{bg}; color:{fg};{small}")
             lay.addWidget(h)
             lay.addWidget(v)
             lay.addSpacing(6)
         lay.addStretch(1)
+        self._fit_chips()
+
+    def _fit_chips(self):
+        """上の札が窓の幅に入りきらないとき、字を1段ずつ小さくして全部収める（札が縮んで「転分割（セミ…」と頭と尻が切れていた。2026-12-24）。
+        字数でなく、実際の幅で決める（PC の字体で幅が違うので）。それでも入らないときだけ、いちばん小さい字のまま。"""
+        lay = self.status_lay
+        try:
+            ws = [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
+            if not ws:
+                return
+            m = lay.contentsMargins()
+            avail = (self.status.width() if self.status.width() > 200 else max(300, self.width() - 40)) - m.left() - m.right()
+
+            def need():
+                return sum(w.sizeHint().width() for w in ws) + lay.spacing() * (lay.count() - 1) + 6 * (len(ws) // 2)
+
+            def apply(px):
+                for w in ws:
+                    base = re.sub(r"font-size:\d+px;?", "", w.property("base_qss") or "")
+                    if px:
+                        base += f"font-size:{px - 2 if w.objectName() == 'chiphead' else px}px;"
+                    elif w.property("base_qss"):
+                        base = w.property("base_qss")
+                    w.setStyleSheet(base)
+            m_ = re.search(r"font-size:(\d+)px", ws[1].property("base_qss") or "")
+            cur = int(m_.group(1)) if m_ else 13
+            apply(0)
+            for px in (12, 11, 10, 9, 8):
+                if need() <= avail:
+                    break
+                if px < cur:
+                    apply(px)
+        except RuntimeError:
+            pass
 
     CHIP_CLICK = ("測り方", "種類", "条件")
 
@@ -3093,8 +3134,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         # 長い文は、ボタンには前半だけ、カッコの中は下に折り返す小さい字で出す
         # （ボタンは折り返せず、右の欄が横にはみ出して文が切れていた。会社PC 1280×672 の写真 12-12）
         main, sep, rest = text.partition("（")
+        dots = ""
+        if sep and rest.endswith("）…"):                  # 「…（しくみから案内）…」: 最後の「…」はボタンに残す（長いままだと右の欄が横にはみ出した。2026-12-24）
+            rest, dots = rest[:-1], "…"
         note = (sep + rest) if sep and rest.endswith("）") else ""
-        b = QtWidgets.QPushButton(main if note else text)
+        b = QtWidgets.QPushButton((main + dots) if note else text)
         b.setObjectName("act")
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(slot)

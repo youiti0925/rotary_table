@@ -243,6 +243,21 @@ def repeat_points(seq, rep_unwrap=None):
 
 
 # ------------------------------------------------------------------ こういう結果でした
+def _full_name(it):
+    """表のます1つの文字。通常画面が字を大きくした時に短くした名前（「任意誤差 正」→「正」）は、ここでは元の名前にもどす
+    （はじめてモードの結果は、短い名前だと何の値か分からない。2026-12-24）。短くした物かは main_big の決まりで確かめる。"""
+    txt = it.text()
+    tip = it.toolTip()
+    if tip and tip != txt:
+        try:
+            from . import main_big
+            if main_big.short_cell(tip) == txt:
+                return tip
+        except Exception:
+            pass
+    return txt
+
+
 def read_tables(host):
     """測定の画面の右の表（精度・単一/隣接・バックラッシ）を、そのまま読む。
     [{"headers":[…], "rows":[[(文字, 色) か None, …], …]}]。見えていない表は読まない（_flow_verdict と同じ）。"""
@@ -260,7 +275,7 @@ def read_tables(host):
                 row = []
                 for j in range(t.columnCount()):
                     it = t.item(i, j)
-                    row.append(None if it is None else (it.text(), it.foreground().color().name().lower()))
+                    row.append(None if it is None else (_full_name(it), it.foreground().color().name().lower()))
                 rows.append(row)
             out.append({"headers": heads, "rows": rows})
         except Exception:

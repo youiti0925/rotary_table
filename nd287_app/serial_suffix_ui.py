@@ -21,9 +21,11 @@ NA_STYLE = "background:#ddd;color:#999;"
 class SuffixPicker(QtWidgets.QWidget):
     """表＋精度NGの数字。changed(末尾の文字列) を出す。"""
     changed = QtCore.Signal(str)
+    decided = QtCore.Signal()          # one_click のとき、マスを1回押した（押せるマス）
 
     def __init__(self, parent=None, selection=None):
         super().__init__(parent)
+        self.one_click = False         # True（別窓）: 押したマスで決定。すでに選ばれているマスは切り替えずそのまま決定
         self.sel = selection or S.Selection()
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -80,11 +82,16 @@ class SuffixPicker(QtWidgets.QWidget):
         motor, clamp, _l = ROWS[r]
         kind, axis, _h = COLUMNS[c]
         try:
-            self.sel.press(motor, clamp, kind, axis)
+            if self.one_click and self.sel.is_on(motor, clamp, kind, axis):
+                S.cell(motor, clamp, kind, axis)           # 押せないマスならここで ValueError
+            else:
+                self.sel.press(motor, clamp, kind, axis)
         except ValueError:
             return
         self._refresh()
         self.changed.emit(self.sel.suffix())
+        if self.one_click:
+            self.decided.emit()
 
     def _ng(self, n):
         self.sel.ng = int(n)
@@ -115,6 +122,8 @@ class SuffixDialog(QtWidgets.QDialog):
         lay.addWidget(self.lbl_serial)
         self.picker = SuffixPicker(self, selection)
         self.picker.changed.connect(lambda *_: self._show())
+        self.picker.one_click = True                      # マスを1回押したら、その末尾で決定（2026-12-24 ゆうさん）
+        self.picker.decided.connect(self.accept)
         lay.addWidget(self.picker, 1)
         self.serial = str(serial)
         b = QtWidgets.QHBoxLayout()
@@ -122,6 +131,7 @@ class SuffixDialog(QtWidgets.QDialog):
         self.b_none = QtWidgets.QPushButton("末尾なし")
         self.b_none.setToolTip("機番に何も付けずに保存します")
         self.b_none.clicked.connect(self._choose_none)
+        self.b_none.setMinimumSize(120, 36)               # ほかのボタンと同じ見やすい大きさ（小さいと言われた）
         b.addWidget(self.b_none)
         b.addStretch(1)
         ok = QtWidgets.QPushButton("この末尾にする")
@@ -129,8 +139,8 @@ class SuffixDialog(QtWidgets.QDialog):
         ng = QtWidgets.QPushButton("やめる")
         ng.clicked.connect(self.reject)
         ok.setObjectName("primary")
-        ok.setMinimumWidth(88)
-        ng.setMinimumWidth(88)
+        for x in (ok, ng):
+            x.setMinimumSize(120, 36)
         b.addWidget(ng)                      # 順は やめる → 主ボタン
         b.addWidget(ok)
         lay.addLayout(b)
@@ -138,7 +148,7 @@ class SuffixDialog(QtWidgets.QDialog):
         self._show()
 
     def _show(self):
-        self.lbl_serial.setText(f"保存する名前: {self.serial}{self.picker.suffix()}　（押したマスの記号が末尾に付きます。表の左から順に並びます）")
+        self.lbl_serial.setText(f"保存する名前: {self.serial}{self.picker.suffix()}　（マスを1回押すとその末尾に決まります）")
 
     def _choose_none(self):
         sel = self.picker.sel

@@ -192,6 +192,14 @@ class TestOffline(unittest.TestCase):
         self.assertEqual(F.table_points(None), 0)
         self.assertEqual(F.table_points(["何か", "別の表"]), 0)
 
+    def test_table_points_reads_the_real_column_layout(self):
+        """2026-12-24 会社PCで読んだ実際の並び: ヘッダーの行名4つのあと、点ごとに 実行番号・ターゲット番号・ターゲット・CTC の4つ。"""
+        cells = ["実行番号 (1 回中)", "方向", "ターゲット (°)", "CTC (µrad)",
+                 "1", "20", "190.00000", "-71.8", "1", "21", "200.00000", "-69.0", "1", "22", "210.00000", "-67.9",
+                 "1", "23", "220.00000"]                                   # 23 番目はまだ CTC が無い
+        self.assertEqual(F.table_points(cells), 22)
+        self.assertEqual(F.table_points(["実行番号", "1", "3", "30.00000", "-25.9"]), 3)
+
     def _watch_with_table(self, tables):
         import types
         clk = Clock()
@@ -227,6 +235,18 @@ class TestOffline(unittest.TestCase):
             w.wait(start_limit=200.0, on_tick=lambda n: counts.append(n))
         self.assertEqual(said, [])         # 点が入っているのに「まだ点が取れていません」と言わない
         self.assertIn(2, counts)
+
+    def test_table_that_cannot_be_counted_is_written_to_the_log_once(self):
+        import types
+        clk = Clock()
+        said = []
+        seq = [("a",), ("x", "y", "z")]
+        cap = types.SimpleNamespace(status=lambda: {"state": "ターゲットに移動しています"}, table=lambda: seq[0 if clk.t < 5 else 1])
+        w = F.NoMachineWatch(cap, clock=clk.monotonic, sleep=clk.sleep, say=said.append)
+        with self.assertRaises(R.CartoError):
+            w.wait(start_limit=30.0)
+        self.assertEqual(len([t for t in said if "表の読み方が合っていません" in t]), 1)
+        self.assertIn("x | y | z", said[0])
 
     def test_alarm_when_the_table_never_changes(self):
         w, clk, said, counts, tick, cur = self._watch_with_table([("a",), ("a",)])

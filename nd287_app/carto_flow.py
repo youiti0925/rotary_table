@@ -228,6 +228,9 @@ class NoMachineWatch:
             tab = self._table()
             n_tab = table_points(tab)
             changed = tab is not None and tab != base
+            if changed and not n_tab and not getattr(self, "_told_table", False) and self.say:
+                self._told_table = True                  # 点は入ったのに数えられない: 表の並びを記録に残す（読み方を直す材料。2026-12-24）
+                self.say("表の読み方が合っていません。表の文字: " + " | ".join(str(c) for c in list(tab)[:80]))
             if on_tick is not None:
                 on_tick(n_tab or _count_in(st))
             now = self.clock()
@@ -247,6 +250,15 @@ def table_points(cells):
         return 0
     import re
     t = [str(c).strip() for c in cells]
+    # 実機の表（2026-12-24 会社PCで読んだ事実）: 列＝1点ずつ。1点は4つの文字「実行番号・ターゲット番号・ターゲット(°)・CTC」の順。
+    # 例 '1','22','210.00000','-67.9'。CTC が空の列は3つだけ。見えている列だけが返る。点の番号の最大（CTC のある列）を数にする
+    best = 0
+    for i in range(len(t) - 2):
+        if re.fullmatch(r"\d+", t[i]) and re.fullmatch(r"\d+", t[i + 1]) and re.fullmatch(r"-?\d+\.\d{5}", t[i + 2]) \
+                and i + 3 < len(t) and re.fullmatch(r"-?\d+\.\d+", t[i + 3]):
+            best = max(best, int(t[i + 1]))
+    if best:
+        return best
     try:
         i = next(k for k, c in enumerate(t) if c.startswith("ターゲット番号"))
         j = next(k for k, c in enumerate(t) if c.startswith("CTC"))

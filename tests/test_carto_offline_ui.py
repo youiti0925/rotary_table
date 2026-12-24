@@ -201,6 +201,50 @@ class TestRunDialogOffline(unittest.TestCase):
         self.go(d2, clk2, retry="step")
         self.assertEqual(calls2, [])
 
+    def _fake_trial(self, shown):
+        class Fake:
+            def __init__(self, progset, show_programs=None, parent=None): shown.append(progset.main)
+            def exec(self): return QtWidgets.QDialog.Accepted
+            def angle(self): return 3.0
+        return mock.patch.object(U, "TrialDialog", Fake)
+
+    def test_trial_is_skipped_the_second_time_the_same_day_axis_number_and_direction(self):
+        """2026-12-24 ゆうさん: 5台続けて測る。測り直し・2台目以降で、同じ条件の試しを聞き直さない。軸・番号・向き・日が変われば聞く。"""
+        shown = []
+        d = self.make(OfflineCarto(Clock()))
+        with self._fake_trial(shown):
+            self.assertTrue(d._offline_trial())
+            self.assertEqual(len(shown), 1)
+            self.assertTrue(d._offline_trial())                                   # 同じ条件: 聞かない
+            self.assertEqual(len(shown), 1)
+            self.assertEqual(d._offline_angle, 3.0)
+            self.assertTrue(any("試しは飛ばします" in t for t in d.said_log))
+            d.e_axis.setText("B")                                                 # 軸が変わった
+            d._offline_trial()
+            self.assertEqual(len(shown), 2)
+            d._offline_trial()
+            self.assertEqual(len(shown), 2)
+            d.settings["carto_offline_reverse"] = True                            # 向きが変わった
+            d._offline_trial()
+            self.assertEqual(len(shown), 3)
+            d.s_number.setValue(d.s_number.value() - 10)                          # 番号が変わった
+            d._offline_trial()
+            self.assertEqual(len(shown), 4)
+            key = d.settings["carto_trial_ok"]
+            key["date"] = "2000-01-01"                                            # 日が変わった
+            d._offline_trial()
+            self.assertEqual(len(shown), 5)
+
+    def test_measuring_with_points_counts_as_a_passed_trial(self):
+        shown = []
+        d = self.make(OfflineCarto(Clock()))
+        d._offline_angle = 2.0                                                    # 前に通した試しの角度
+        d._on_stage("wheel", "points", 5, 74)                                     # 同じプログラムで点が入った
+        with self._fake_trial(shown):
+            self.assertTrue(d._offline_trial())
+        self.assertEqual(shown, [])
+        self.assertEqual(d._offline_angle, 2.0)
+
     def test_whole_run_names_the_main_program_once(self):
         clk = Clock()
         cap = OfflineCarto(clk)

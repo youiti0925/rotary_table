@@ -920,6 +920,13 @@ class CartoRunDialog(QtWidgets.QDialog):
         except ValueError as e:
             self.said.emit("始めません: " + str(e))
             return False
+        key = self._trial_key(axis, progset)
+        ok = self.settings.get("carto_trial_ok") or {}
+        if all(ok.get(k) == v for k, v in key.items()) and isinstance(ok.get("angle"), (int, float)):
+            self._offline_angle = float(ok["angle"])
+            self._offline_fails = {}
+            self.said.emit(f"今日、この軸（{axis}）・番号（O{progset.main}）・向きで試しが通っているので、試しは飛ばします（始める角度 {self._offline_angle:g}°）")
+            return True
         dlg = carto_offline_ui.TrialDialog(progset, show_programs=self._show_programs, parent=self)
         self._trial_dialog = dlg
         if dlg.exec() != QtWidgets.QDialog.Accepted:
@@ -927,8 +934,26 @@ class CartoRunDialog(QtWidgets.QDialog):
             return False
         self._offline_angle = dlg.angle()
         self._offline_fails = {}
+        self.settings["carto_trial_ok"] = dict(key, angle=float(self._offline_angle))
         self.said.emit(f"試しが通りました（始める角度 {self._offline_angle:g}°）")
         return True
+
+    def _trial_key(self, axis, progset):
+        """「全速の前の試し」が通った印の見分け: 日・軸・主プログラム番号・向き。どれかが変われば、また試す（2026-12-24 ゆうさん: 5台続けて測る）。"""
+        return {"date": time.strftime("%Y-%m-%d"), "axis": axis, "main": int(progset.main),
+                "reverse": bool(self.settings.get("carto_offline_reverse"))}
+
+    def _trial_mark_measured(self):
+        """同じプログラムで実際に測定が進んだ（点が入った）。試しを通したのと同じに数える。"""
+        angle = getattr(self, "_offline_angle", None)
+        if angle is None:
+            return
+        try:
+            axis = self._axis_letter()
+            progset = self._subs_make(axis, bool(self.settings.get("carto_offline_reverse")))
+            self.settings["carto_trial_ok"] = dict(self._trial_key(axis, progset), angle=float(angle))
+        except Exception:
+            pass
 
     def _offline_notes_for(self, first, count):
         """つながない通しで、段ごとに合図へ添える文と、段ごとに起動するか。first=最初に測る段の番号（0=ホイール）。"""
@@ -1083,6 +1108,8 @@ class CartoRunDialog(QtWidgets.QDialog):
                                     "now" if key != "import" else "done")
         else:
             self.stages.set_state(key, "now", done=n, total=total)
+            if n and self.x_offline.isChecked() and key in ("wheel", "worm", "repeat"):
+                self._trial_mark_measured()
             where = carto_flow.repeat_place(self._repeat_c, n) if key == "repeat" else ""
             if key in ("wheel", "worm", "repeat") and not n and event != "points":
                 name = dict(self.STAGES).get(key, "")

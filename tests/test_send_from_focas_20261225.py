@@ -72,7 +72,8 @@ class TestSendFromFocasDialog(unittest.TestCase):
         self.assertTrue(self._wait(lambda: d._connected and not d._busy))
         self.assertTrue(p._connected)
         self.assertIs(p.client, d.client)                         # 同じ接続を使う
-        p.send_now()                                              # 「制御装置へ送る」1回
+        self.assertTrue(p.b_write.isEnabled())                    # 控えが無くても押せる（押すと取って続ける）
+        p.b_write.click()                                         # 「制御装置へ送る」1回
         self.assertTrue(self._wait(lambda: p._result is not None), p.txt_result.toPlainText())
         self.assertTrue(p._result["ok"], p.txt_result.toPlainText())
         self.assertEqual(self.client.calls.count("connect"), 1)   # つなぎ直していない

@@ -3146,6 +3146,8 @@ class FocasDialog(QtWidgets.QDialog):
         p.lbl_lead.setVisible(False)
         p.lbl_programs.setVisible(True)
         p.b_write.setText("制御装置へ送る")
+        p.b_write.clicked.disconnect()
+        p.b_write.clicked.connect(p.send_now)        # 控えがまだなら取ってから、続けて点検→送る→読み戻し
         p.box_write.setTitle("控えと結果")
         p.on_state = self._sync_send
         bv.addWidget(p)
@@ -6060,8 +6062,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         idle = not self._busy and not self._host_busy
         self.b_connect.setEnabled(idle and not self._connected)
         self.b_disconnect.setEnabled(idle and self._connected)
+        backup_ok = self._backup is not None and self._backup[1].get("complete") is True
         self.b_write.setEnabled(idle and self._connected and bool(self._programs)
-                                and self._backup is not None and self._backup[1].get("complete") is True
+                                and (backup_ok or not self._owns_client)        # 借りている接続では、押すと控えを取ってから続ける
                                 and not self.lbl_estop.isVisible())
         if hasattr(self, "b_cleanup"):
             self.b_cleanup.setEnabled(idle and self._connected and self._backup is not None)
@@ -6437,6 +6440,12 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             self._backup = (b[0], dict(b[1], complete=bool(getattr(host, "_session_backup_complete", False))))
         else:
             self._backup = None
+        if self._backup is not None and self._backup[1].get("complete"):
+            self.lbl_backup.setText(f"控え: 取りました（{self._backup[0]}）")
+            self.lbl_backup.setStyleSheet("color:#166534;")
+        else:
+            self.lbl_backup.setText("控え: まだ取っていません（「制御装置へ送る」を押すと取って、続けて送ります。機械は読むだけです）")
+            self.lbl_backup.setStyleSheet("")
         if not self._connected:
             self._status, self._alarms = None, []
             self.lbl_estop.setVisible(False)

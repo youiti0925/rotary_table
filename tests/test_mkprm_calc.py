@@ -66,6 +66,36 @@ class T(unittest.TestCase):
         r, _ = run(rows, "セミ", SEMI)
         self.assertTrue(all(v[0] == "一致" for v in r.values()))
 
+    def test_derive_from_semi_prm(self):
+        d = mc.derive(mc.spec_from_rows(ROWS), SEMI)
+        self.assertTrue(d["ok"], d)
+        self.assertEqual((d["have"], d["target"]), ("セミ", "フル"))
+        for n, v in FULL.items():
+            self.assertEqual(d["values"][n], v)
+
+    def test_derive_from_full_prm(self):
+        d = mc.derive(mc.spec_from_rows(ROWS), {**FULL, 2023: "8192"})
+        self.assertTrue(d["ok"], d)
+        self.assertEqual(d["values"][1821], "2000")
+        self.assertEqual(d["values"][2018], mc.ABSENT)
+
+    def test_derive_refuses_when_same_side_disagrees(self):
+        bad = {**SEMI, 1821: "4000"}              # 本物の1821が計算と違う（減速比が違う機械など）
+        d = mc.derive(mc.spec_from_rows(ROWS), bad)
+        self.assertFalse(d["ok"])
+        self.assertEqual(d["values"], {})
+        self.assertIn("1821", d["reason"])
+
+    def test_derive_refuses_without_full_encoder(self):
+        rows = [r if not r[0].startswith("ﾌﾙｸﾛｰｽﾞ") else (r[0], "") for r in ROWS]
+        d = mc.derive(mc.spec_from_rows(rows), SEMI)
+        self.assertFalse(d["ok"])
+        self.assertEqual(d["values"], {})
+
+    def test_derive_unreadable_mode(self):
+        d = mc.derive(mc.spec_from_rows(ROWS), {})
+        self.assertFalse(d["ok"])
+
     def test_tilt_pick(self):
         rows = [("ﾓｰﾀ回転方向", "CCW"), ("ﾓｰﾀ回転方向", "CW")]
         self.assertEqual(mc.spec_from_rows(rows, "回転")["ﾓｰﾀ回転方向"], "CCW")

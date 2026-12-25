@@ -172,3 +172,38 @@ def compare(calc_values, calc_unknown, prm_values):
             ok = act is not None and semi_convert._same_value(mine, act)
         out[n] = ("一致" if ok else "不一致", mine, ABSENT if act is None else semi_convert._clean(act))
     return out
+
+
+def _prm_mode(prm_values):
+    from . import fanuc_param
+    return fanuc_param.closed_loop_mode(prm_values.get(1815, ""), 1, 1)
+
+
+def derive(spec, prm_values):
+    """会社の .prm（片方だけ在る）を土台に、もう片方（フル⇔セミ）の値を出す。
+
+    使ってよい条件（2026-12-25 突き合わせ5,060組の結果から）: .prm と同じ側の計算が、出せた番号の全部で本物と一致した時だけ。
+    1つでも不一致・出せない番号があれば、もう片方も作らない（値は作らず理由を返す）。
+    戻り値 dict: ok / have（今の .prm の側）/ target（出す側）/ values / unknown / reason。"""
+    mode = _prm_mode(prm_values)
+    out = {"ok": False, "have": mode, "target": "", "values": {}, "unknown": {}, "reason": ""}
+    if mode not in ("フル", "セミ"):
+        out["reason"] = "会社の .prm の 1815 から、フルかセミか読めません"
+        return out
+    vals, unk = compute(spec, mode)
+    res = compare(vals, unk, prm_values)
+    bad = [n for n, (r, _a, _b) in res.items() if r != "一致"]
+    if bad:
+        why = "・".join(f"{n}{'(不一致)' if res[n][0] == '不一致' else '(計算できない)'}" for n in bad)
+        out["reason"] = f"会社の .prm の側（{mode}）の計算が本物と合いません: {why}"
+        return out
+    target = "セミ" if mode == "フル" else "フル"
+    out["target"] = target
+    if target == "フル" and not is_full(spec):
+        out["reason"] = "csv がフルクロの製品ではありません（エンコーダ欄が空）"
+        return out
+    v2, u2 = compute(spec, target)
+    out.update(ok=bool(v2) and not u2, values=v2, unknown=u2)
+    if not out["ok"]:
+        out["reason"] = "もう片方の側の一部が計算できません: " + "・".join(str(n) for n in (u2 or NUMBERS))
+    return out

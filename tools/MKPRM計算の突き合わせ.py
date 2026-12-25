@@ -67,6 +67,8 @@ def main(argv=None):
             groups[f"{cmode}/prm不明"]["-"]["件"] += 1
             continue
         g = f"{cmode}/prm{pmode}"
+        dv = mkprm_calc.derive(spec, pv)                       # もう片方を出してよいか（本物と同じ側が全部合う時だけ）
+        groups[g]["もう片方を出す"]["出せる" if dv["ok"] else "出さない"] += 1
         vals, unk = mkprm_calc.compute(spec, pmode)
         for n, (res, mine, act) in mkprm_calc.compare(vals, unk, pv).items():
             groups[g][n][res] += 1

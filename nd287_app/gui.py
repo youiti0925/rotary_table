@@ -10717,6 +10717,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return
         head = {"do": "▶ 次にやること: ", "wait": "… ", "stop": "■ 止まっています: ", "done": "✓ "}[g["kind"]]
         self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
+        if (self._quick is not None and not self._quick.get("progs") and d._wplan is not None and not d._wplan["items"]
+                and not d._busy and not d._stage1 and d._connected):
+            QtCore.QTimer.singleShot(0, self._quick_to_programs)      # 書くものが無い（もう同じ値）: 非常停止の有無に関係なく、そのままプログラムへ
         same = bool(g["next"]) and not self._params_ok
         if same != self._params_same:
             self._params_same = same

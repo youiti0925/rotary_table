@@ -77,6 +77,23 @@ class Quick(W.TestNormal):
     """通常画面（効率モード）。前に入れた物を覚える → 同じ型式で「この実績ですぐ送る」。"""
     locals().update({k: None for k in dir(W.TestNormal) if k.startswith("test_")})
 
+    def setUp(self):
+        super().setUp()
+        from nd287_app import gui as G
+        p = mock.patch.object(G.FocasProgramSendDialog, "axes_left_on", lambda self: [])     # 偽の機械は1軸（取り外しの確認の窓は出さない）
+        p.start()
+        self.addCleanup(p.stop)
+        self.lib.m.remaining = 20                      # 偽の機械の登録枠（Whole は0にしてある。枠が無い時の止まり方は別の試験が見ている）
+        st = self.day.main.settings
+        cond = self.work / "測定条件.csv"
+        cond.write_text("回転,,,,,,,,,,,,傾斜\n型式,クローズ,間隔H,間隔W,1/N_H,1/N_W,分割数1,分割数2,"
+                        "測定順HR,測定順WR,測定順WL,測定順HL,\n" + "\"" + W.MODEL + "\",,100000,3000,1,1,36,10,1,2,3,4,\n", encoding="utf-8-sig")
+        rep = self.work / "再現.csv"
+        rep.write_text("型式,ブロック数,回数,再現開始,再現終了\n" + "\"" + W.MODEL + "\",4,5,0,270\n", encoding="utf-8-sig")
+        st.update(conditions_csv=str(cond), user_rotary_repeat_csv=str(rep), user_rotary_csv=str(self.work / "none1.csv"),
+                  user_tilt_csv=str(self.work / "none2.csv"), user_tilt_repeat_csv=str(self.work / "none3.csv"),
+                  judgement_csv=str(self.work / "none4.csv"))
+
     def fav(self):
         """お気に入りに入れる（測り終えたあとの「今の実績を…」と同じ中身）。"""
         main = self.day.main
@@ -87,7 +104,11 @@ class Quick(W.TestNormal):
 
     def quick(self, act):
         f = self.fav()
-        with self.wizard(act):
+
+        def go(dlg):
+            dlg._prog_auto = False                    # 試験: LAN を探さない（偽の機械は make_client の差し替えで1台だけ）
+            act(dlg)
+        with self.wizard(go):
             self.day.main.start_quick_send(f)
 
     def wait_programs(self, dlg):
@@ -105,7 +126,8 @@ class Quick(W.TestNormal):
         self.quick(self.wait_programs)
         self.assertEqual(self.writes(), n)                                   # 値は同じだったので1件も書いていない
         d = self.opened_dlg
-        self.assertTrue(all(r.get("ok") or r.get("skip_reason") == "same" for r in d._p_results.values()) or d._p_states)
+        self.assertEqual(sorted(d._p_results), [7900, 7910])                   # 送る1回は、アプリが押した
+        self.assertTrue(all(r["written"] and r["match"] for r in d._p_results.values()), d._p_results)
         self.assertEqual(self.now7(), W.FULL)
 
     def test_changed_machine_is_rewritten_without_pressing_write_when_values_match_the_past(self):
@@ -116,6 +138,8 @@ class Quick(W.TestNormal):
         with mock.patch.object(quick_send, "gate", lambda items, *a: (True, [])):
             def act(dlg):
                 self.until(lambda: dlg._quick is not None and dlg._quick.get("progs"), lambda: f"{dlg.lbl_swap.text()}")
+                self.assertEqual(self.now7(), W.FULL)                          # 書き終えている（人は書くボタンを押していない）
+                self.estop(False)                                              # 人が非常停止を戻す → 自動でプログラムが送られる
                 self.wait_programs(dlg)
             self.quick(act)
         self.assertEqual(self.now7(), W.FULL)                                # 自動で書き戻された（人は書くボタンを押していない）

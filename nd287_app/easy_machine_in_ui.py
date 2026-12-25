@@ -3600,6 +3600,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                                             port=probe["port"], semi_name=semi_name,
                                             product_axes=[r["axis"] for r in rows_now
                                                           if r.get("said_product") and r.get("motor") == "product"])
+                self.job_full["origin"] = self._origin_planned
                 self.job_full["dd"] = bool(prods) and all(str(p.get("dd") or "") in ("1", "True", "true") for p in prods)   # 特注の DD初期設定は1回で書く
                 self.job_full = F.strip(self.job_full)          # FSSB の番号は画面で入れる（アプリは書かない）
                 if self.excluded is None and not getattr(self, "_from_model", False):
@@ -3920,10 +3921,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     # ---------------------------------------------------------------- ④ 書く
     def _page_write(self):
         job = self.job
+        if job is None:                                          # 書く内容を作り直している間（原点確立を切り替えた時）
+            self._set_bands([])
+            self.lbl_title.setText("機械に書きます")
+            self.lbl_text.setText("書く内容を作り直しています…")
+            return
         needs = M.write_needs(job["items"])
         self.power_needed, self.ref_axes = needs["power_cycle"], (needs["ref_axes"] if self.switch else [])      # 原点の頁は出さない（決め直しは任意。切替の道だけ、読み戻しのあとで選ぶ）
         _om, _why = self._origin_now()
-        if _om != getattr(self, "_origin_planned", "off"):        # 書く物を見て ON が決まった（ピッチエラー補正）: ON で作り直す
+        if hasattr(self, "_origin_planned") and _om != self._origin_planned:        # 書く物を見て ON が決まった（ピッチエラー補正）: ON で作り直す
             self._make_job()
             return
         if _om == "on":                                          # ON のときだけ、原点復帰の頁を出す
@@ -3963,6 +3969,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab("原点のビット（N1815 の APZ）が変わります。原点は決め直さなくて構いません（原点のアラーム DS0300 が出ても、測定プログラムは送れます）。"
                       "機械が起動を受け付けない時だけ、操作盤の原点復帰で決め直します。", GREY)
         self._origin_box(_om, _why)
+        _mine = M.focas_ops.own_apc_for(job.get("cnc_id")) if _om == "off" else ()
+        if _mine:
+            self._lab("この回に 1815 を書いた軸の原点のアラーム（DS0300）が残っています。原点確立なしなので、止めずに続けて書きます。", GREY)
         zl = "" if self.switch else self._zero_lines(job["items"])
         if zl:
             self._lab(zl, GREY)
@@ -4106,7 +4115,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if res["state"] == "done":
                 r = res["res"]
                 self.power_needed = self.power_needed or r.power_cycle
-                self._own_apc = M.own_apc_allowed(self.job) if r.ref_return else ()      # この書込で出た DS0300 は、プログラムを送る時も止めない
+                self._own_apc = M.own_apc_allowed(self.job) if r.ref_return else ()
+                focas_ops.remember_own_apc(self.job.get("cnc_id"), self.job["items"], r.ref_return)      # 続けて書く点検でも使う（原点OFFの時だけ）      # この書込で出た DS0300 は、プログラムを送る時も止めない
                 if r.ref_return and not self.ref_axes and (self.switch or self._origin_now()[0] == "on"):
                     self.ref_axes = [""]
                 self._go(self._after_write())

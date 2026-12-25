@@ -580,6 +580,7 @@ PARAM_WAIT_ALARMS = ("PW0000",)
 # この回の書込で 1815 を書いて出た DS0300（原点が決まっていない）。{CNC ID: ("DS0300@軸番号", …)}。
 # プログラムを送る点検で、その軸の DS0300 だけは止めない（ほかの軸・書く前からのは今までどおり止める。2026-12-25 ゆうさんの決まり: 原点の決め直しは任意）
 OWN_APC = {}
+USE_OWN_APC = False          # 原点確立 OFF の書込の間だけ True（easy_machine_in が立てる）。書く直前の確認でも、自分が書いた軸の DS0300 は止めない
 
 
 def remember_own_apc(cnc_id, items, ref_return):
@@ -787,6 +788,8 @@ def _gate(client, *, cnc_id, backup_info, allowed, pwe_by_alarm=True, items=None
     ident = client.call("identify")
     st = client.call("status")
     al = client.call("alarms")["alarms"]
+    if USE_OWN_APC:
+        allowed = tuple(allowed) + tuple(own_apc_for(ident.get("cnc_id")))
     reasons = []
     mode = rule.mode if rule is not None else estop_mode()
     noestop = None
@@ -944,8 +947,9 @@ def _write_one(client, it, value, *, verified, expect_before, allowed, cnc_id, b
                             pwe_by_alarm=pwe_by_alarm, items=[it], rule=rule, started=True)
     base = {_alarm_key(a) for a in base_alarms}
     if own_alarms:
+        mine = own_apc_for(cnc_id) if USE_OWN_APC else ()      # 原点確立 OFF: この回に 1815 を書いて出た軸の DS0300 は、続けて書く時も許す
         old = [a for a in al_now if a.get("code") in OWN_ALARMS and _alarm_key(a) in base
-               and a.get("code") not in tuple(allowed)]
+               and a.get("code") not in tuple(allowed) and f"{a.get('code')}@{a.get('axis')}" not in mine]
         if old:
             reasons.append("書く前からあったアラームです: " + "、".join(f"{a['code']} {a.get('text', '')}" for a in old))
     if reasons:

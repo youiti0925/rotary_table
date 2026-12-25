@@ -24,8 +24,8 @@ class ClampBox(QtWidgets.QGroupBox):
     """［クランプ分割］のチェック＋クランプ/アンクランプのM番号＋それぞれのあとの待ち（秒）。変えたら edited(dict) を出す。"""
     edited = QtCore.Signal(dict)
 
-    def __init__(self, cfg=None, parent=None):
-        super().__init__("クランプ分割（各測定点で クランプ → 読取 → アンクランプ）", parent)
+    def __init__(self, cfg=None, parent=None, compact=False):
+        super().__init__("" if compact else "クランプ分割（各測定点で クランプ → 読取 → アンクランプ）", parent)
         self.setStyleSheet("QGroupBox{font-size:15px; font-weight:bold;} QLabel,QCheckBox,QLineEdit,QDoubleSpinBox{font-size:16px; font-weight:normal;}")
         lay = QtWidgets.QGridLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
@@ -42,25 +42,44 @@ class ClampBox(QtWidgets.QGroupBox):
             s.setDecimals(2)
             s.setSingleStep(0.5)
             s.setSuffix(" 秒")
-        lay.addWidget(self.chk, 0, 0, 1, 6)
-        lay.addWidget(QtWidgets.QLabel("クランプ"), 1, 0)
-        lay.addWidget(self.e_c, 1, 1)
-        lay.addWidget(QtWidgets.QLabel("のあと待つ"), 1, 2)
-        lay.addWidget(self.s_c, 1, 3)
-        lay.addWidget(QtWidgets.QLabel("アンクランプ"), 2, 0)
-        lay.addWidget(self.e_u, 2, 1)
-        lay.addWidget(QtWidgets.QLabel("のあと待つ"), 2, 2)
-        lay.addWidget(self.s_u, 2, 3)
-        lay.addWidget(QtWidgets.QLabel("クランプする所"), 3, 0)
-        self.chk_part = {}
-        for i, (name, key) in enumerate(PART_KEYS):
-            cb = QtWidgets.QCheckBox(name)
-            self.chk_part[key] = cb
-            lay.addWidget(cb, 3, 1 + i)
         self.lbl_note = QtWidgets.QLabel("")              # 欄の横の一行: 番号の出どころ／未登録（窓は出さない）
         self.lbl_note.setWordWrap(True)
-        lay.addWidget(self.lbl_note, 4, 0, 1, 6)
-        lay.setColumnStretch(5, 1)
+        self.chk_part = {}
+        for name, key in PART_KEYS:
+            self.chk_part[key] = QtWidgets.QCheckBox(name)
+        if compact:                                       # はじめてモードの送る頁: 3行にまとめる（1画面に収める。2026-12-26 の絵）
+            self.chk.setText("クランプ分割にする（各測定点で クランプ → 読取 → アンクランプ）")
+            self.setStyleSheet("QGroupBox{border:1px solid #c3cfe6; border-radius:8px; margin:0; padding:0;}"
+                               " QLabel,QCheckBox,QLineEdit,QDoubleSpinBox{font-size:15px; font-weight:normal;}")
+            lay.setVerticalSpacing(3)
+            lay.addWidget(self.chk, 0, 0, 1, 9)
+            for col, w in enumerate((QtWidgets.QLabel("クランプ"), self.e_c, QtWidgets.QLabel("待ち"), self.s_c,
+                                     QtWidgets.QLabel("アンクランプ"), self.e_u, QtWidgets.QLabel("待ち"), self.s_u)):
+                lay.addWidget(w, 1, col)
+            row = QtWidgets.QHBoxLayout()
+            row.setSpacing(16)
+            row.addWidget(QtWidgets.QLabel("クランプする所"))
+            for cb in self.chk_part.values():
+                row.addWidget(cb)
+            row.addStretch(1)
+            lay.addLayout(row, 2, 0, 1, 9)
+            lay.addWidget(self.lbl_note, 3, 0, 1, 9)
+            lay.setColumnStretch(8, 1)
+        else:
+            lay.addWidget(self.chk, 0, 0, 1, 6)
+            lay.addWidget(QtWidgets.QLabel("クランプ"), 1, 0)
+            lay.addWidget(self.e_c, 1, 1)
+            lay.addWidget(QtWidgets.QLabel("のあと待つ"), 1, 2)
+            lay.addWidget(self.s_c, 1, 3)
+            lay.addWidget(QtWidgets.QLabel("アンクランプ"), 2, 0)
+            lay.addWidget(self.e_u, 2, 1)
+            lay.addWidget(QtWidgets.QLabel("のあと待つ"), 2, 2)
+            lay.addWidget(self.s_u, 2, 3)
+            lay.addWidget(QtWidgets.QLabel("クランプする所"), 3, 0)
+            for i, cb in enumerate(self.chk_part.values()):
+                lay.addWidget(cb, 3, 1 + i)
+            lay.addWidget(self.lbl_note, 4, 0, 1, 6)
+            lay.setColumnStretch(5, 1)
         self.set_values(cfg or DEFAULTS)
         self.chk.toggled.connect(self._changed)
         for e in (self.e_c, self.e_u):

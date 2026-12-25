@@ -194,7 +194,8 @@ class TestWriteEstop(PanelBase):
             from PySide6 import QtWidgets
             ws = lambda: [p.extra.itemAt(i).widget() for i in range(p.extra.count()) if p.extra.itemAt(i).widget()]
             trial = lambda: p.b_main                                         # 確かめのボタンは無い。「書く」が、非常停止が合ったときだけ押せる
-            self.labels = lambda p_: [w.text() for w in ws() if isinstance(w, QtWidgets.QLabel)]
+            # 非常停止の行は枠の中に入っているので、中の字まで見る（2026-12-26）
+            self.labels = lambda p_: [x.text() for w in ws() for x in [w] + w.findChildren(QtWidgets.QLabel) if isinstance(x, QtWidgets.QLabel)]
             p._estop_read({"emergency": 0})
             self.assertFalse(trial().isEnabled())
             self.assertTrue(any("まだ押されていません" in t for t in self.labels(p)))

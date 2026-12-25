@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import re
 import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -89,23 +90,32 @@ class LiveGraph(QtWidgets.QWidget):
     """測定の画面と同じ値を描くグラフ（縦: ずれ[秒]）。分割はホイールとウォーム（横: 指令角度）。
     再現性は通常画面と同じ部品（rep_graph）: 横=測った順の通し番号、CW ○・CCW ×、上に角度、区切りの点線。"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, stack=False):
         super().__init__(parent)
         import pyqtgraph as pg
         from . import pg_axis_fix  # noqa: F401
         self.pg = pg
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        self.stack = bool(stack)
+        if self.stack:
+            lay = QtWidgets.QVBoxLayout(self)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(8)
+            low = QtWidgets.QHBoxLayout()
+            low.setSpacing(8)
+        else:
+            lay = low = QtWidgets.QHBoxLayout(self)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(8)
+        self.head_rows = {}
         self.boxes, self.plots, self.legends, self.heads = {}, {}, {}, {}
         self.titles = {}            # グラフの見出し（長い, 短い）。3つ並ぶときは短い方（切れないように）
-        for name, title, stretch in (("wheel", "ホイール（1周を大きな刻みで）", 7), ("worm", "ウォーム（短い範囲を細かく）", 4),
+        for name, title, stretch in (("wheel", "ホイール（1周を大きな刻みで）", 7), ("worm", "ウォーム（細かく）", 4),
                                      ("rep", "再現性（同じ位置に何回も止める）", 7)):
-            box = QtWidgets.QWidget()
-            box.setObjectName("gbox")
+            box = QtWidgets.QFrame() if self.stack else QtWidgets.QWidget()
+            box.setObjectName("mcard" if self.stack else "gbox")
             box.setAttribute(QtCore.Qt.WA_StyledBackground, True)
             bv = QtWidgets.QVBoxLayout(box)
-            bv.setContentsMargins(0, 0, 0, 0)
+            bv.setContentsMargins(*((8, 5, 8, 2) if self.stack else (0, 0, 0, 0)))
             bv.setSpacing(2)
             head = _label(title, "cap", wrap=False)
             self.heads[name], self.titles[name] = head, (title, title.split("（")[0])
@@ -128,11 +138,19 @@ class LiveGraph(QtWidgets.QWidget):
             pw.setLabel("left", "ずれ [秒]", **{"color": "#475569", "font-size": "13px"})
             pw.addLine(y=0, pen=pg.mkPen("#9AA6B2", width=1, style=QtCore.Qt.DashLine))
             pw.setMinimumSize(120, 110)
-            bv.addWidget(head)
-            bv.addWidget(leg)
+            hr = QtWidgets.QHBoxLayout()
+            hr.setSpacing(10)
+            hr.addWidget(head)
+            hr.addWidget(leg)
+            hr.addStretch(1)
+            self.head_rows[name] = hr
+            bv.addLayout(hr)
             bv.addWidget(pw, 1)
-            lay.addWidget(box, stretch)
+            (lay if (self.stack and name == "wheel") else low).addWidget(box, stretch)
             self.boxes[name], self.plots[name], self.legends[name] = box, pw, leg
+        if self.stack:                                  # 上のホイールを大きく（高さ 3:2）
+            lay.setStretch(0, 3)
+            lay.addLayout(low, 2)
         self.curves = {}
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             c = EL.SERIES_COLOR[key]
@@ -198,7 +216,7 @@ class LiveGraph(QtWidgets.QWidget):
                                                     (div is not None and EL.x_range(seq, "worm") is not None))
                                       and not (kind == "combined" and rep_now))
         self.boxes["rep"].setVisible(kind == "repeat" or (kind == "combined" and (rep_now or (has_rep and not live))))
-        many = sum(1 for b in self.boxes.values() if not b.isHidden()) >= 3
+        many = self.stack or sum(1 for b in self.boxes.values() if not b.isHidden()) >= 3
         tilt = _host_tilt(host)                # 傾斜は回らない: 「1周」「時計回り」と言わない（2026-12-13）
         for name, head in self.heads.items():
             t = self.titles[name][1 if many else 0]
@@ -262,31 +280,30 @@ class LiveGraph(QtWidgets.QWidget):
                 else "横が角度、縦がずれ（秒）。線が上下に広いほど、ずれが大きいです。")
 
 
-class _SeriesRow(QtWidgets.QWidget):
+class _SeriesRow(QtWidgets.QFrame):
+    """向きごとの進みの1つ分の枠: 左に向き、右に「点 ／ 要る数」。"""
+
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("series")
         h = QtWidgets.QHBoxLayout(self)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(8)
+        h.setContentsMargins(8, 3, 8, 3)
+        h.setSpacing(4)
         self.name = _label("", "txt", wrap=False)
-        self.name.setFixedWidth(136)
-        self.bar = QtWidgets.QProgressBar()
-        self.bar.setTextVisible(False)
-        self.bar.setFixedHeight(9)
         self.num = _label("", "txt", wrap=False)
-        self.num.setFixedWidth(74)
         self.num.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-        h.addWidget(self.name)
-        h.addWidget(self.bar, 1)
+        h.addWidget(self.name, 1)
         h.addWidget(self.num)
 
     def set(self, label, cur, req, now):
-        mark = "▶ " if now else ("✓ " if cur >= req else "　 ")
+        mark = "▶ " if now else ("✓ " if cur >= req else "")
         self.name.setText(mark + label)
-        self.name.setStyleSheet("font-weight:900; color:#1560D4;" if now else ("color:#16864C;" if cur >= req else ""))
-        self.bar.setRange(0, max(1, req))
-        self.bar.setValue(cur)
+        color = "#1f3f96" if now else ("#16864C" if cur >= req else "#17212B")
+        for lb in (self.name, self.num):
+            lb.setStyleSheet(f"font-weight:{900 if now else 700}; color:{color};")
         self.num.setText(f"{cur} ／ {req}")
+        self.setStyleSheet("QFrame#series{background:%s; border:1px solid %s; border-radius:7px;}"
+                           % (("#e3ecff", "#1f3f96") if now else ("#f8fafc", "#dbe3ee")))
 
 
 class MeasureView(QtWidgets.QWidget):
@@ -312,30 +329,23 @@ class MeasureView(QtWidgets.QWidget):
         outer.addLayout(root, 1)
         # ---- 左: グラフ
         gcard, gv = _card()
-        top = QtWidgets.QHBoxLayout()
-        self.lbl_gtitle = _label("測定中のグラフ（1か所止まるたびに、点が1つ増えます）", "mid", wrap=False)
-        top.addWidget(self.lbl_gtitle, 1)
+        top = QtWidgets.QHBoxLayout()                  # 題と説明は1行（グラフを高くする。2026-12-26 の絵）
+        top.setSpacing(12)
+        self.lbl_gtitle = _label("測定中のグラフ", "mid", wrap=False)
+        top.addWidget(self.lbl_gtitle, 0, QtCore.Qt.AlignTop)
+        self.lbl_ghelp = _label("1か所止まるたびに点が1つ増えます。横が角度、縦がずれ（秒＝1度の 3600 分の1）。0 の線に近いほど、指令どおりです。黄色い丸が、いま入った点です。", "small")
+        top.addWidget(self.lbl_ghelp, 1)
         gv.addLayout(top)
-        self.lbl_ghelp = _label("横が角度、縦がずれ（秒＝1度の 3600 分の1）。0 の線に近いほど、指令どおりに止まっています。黄色い丸が、いま入った点です。", "small")
-        gv.addWidget(self.lbl_ghelp)
         self.graph = LiveGraph()
         gv.addWidget(self.graph, 1)
-        gv.addWidget(_label("向きごとの進み（▶ がいま測っている位置、✓ は測り終わりです）", "cap", wrap=False))
         self.rows = [_SeriesRow() for _ in range(6)]
-        rg = QtWidgets.QGridLayout()
-        rg.setContentsMargins(0, 0, 0, 0)
-        rg.setHorizontalSpacing(26)
-        rg.setVerticalSpacing(2)
-        for i, r in enumerate(self.rows):
-            rg.addWidget(r, i // 2, i % 2)
-        gv.addLayout(rg)
         self.lbl_interim = _label("", "txt")
         self.lbl_interim.setTextFormat(QtCore.Qt.RichText)
         gv.addWidget(self.lbl_interim)
         root.addWidget(gcard, 1)
         # ---- 右: いまの状況
         side = QtWidgets.QWidget()
-        side.setFixedWidth(372)
+        side.setFixedWidth(384)
         sv = QtWidgets.QVBoxLayout(side)
         sv.setContentsMargins(0, 0, 0, 0)
         sv.setSpacing(8)
@@ -347,23 +357,39 @@ class MeasureView(QtWidgets.QWidget):
         self.lbl_count = _label("", "huge", wrap=False)
         self.lbl_remain = _label("", "hugemid", wrap=True)
         v1.addWidget(self.lbl_count)
-        v1.addWidget(self.lbl_remain)
         self.bar = QtWidgets.QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(12)
-        v1.addWidget(self.bar)
+        line = QtWidgets.QHBoxLayout()
+        line.setSpacing(10)
+        line.addWidget(self.bar, 1)
+        line.addWidget(self.lbl_remain, 0)
+        self.lbl_remain.setWordWrap(False)
+        v1.addLayout(line)
         self.lbl_dir = _label("", "mid")
         self.lbl_note = _label("", "txt")
         self.lbl_usual = _label("", "small")
         for w in (self.lbl_dir, self.lbl_note, self.lbl_usual):
             v1.addWidget(w)
+        cap_ = _label("向きごとの進み（▶ 測っている所・✓ 終わり）", "cap", wrap=False)
+        v1.addWidget(cap_)
+        rg = QtWidgets.QGridLayout()
+        rg.setContentsMargins(0, 0, 0, 0)
+        rg.setHorizontalSpacing(8)
+        rg.setVerticalSpacing(5)
+        for i, r in enumerate(self.rows):
+            rg.addWidget(r, i // 2, i % 2)
+        v1.addLayout(rg)
         sv.addWidget(c1)
         c2, v2 = _card()
-        v2.addWidget(_label("いま入った値", "cap", wrap=False))
         self.lbl_last = _label("", "txt")
-        self.lbl_dev = _label("", "mid", wrap=False)
+        self.lbl_dev = _label("", "hugemid", wrap=False)
+        top2 = QtWidgets.QHBoxLayout()
+        top2.addWidget(_label("いま入った値", "cap", wrap=False))
+        top2.addStretch(1)
+        top2.addWidget(self.lbl_dev)
+        v2.addLayout(top2)
         v2.addWidget(self.lbl_last)
-        v2.addWidget(self.lbl_dev)
         sv.addWidget(c2)
         c4, v4 = _card()
         v4.addWidget(_label("見張り（PC が見ています。測定は止めません）", "cap", wrap=False))
@@ -380,7 +406,7 @@ class MeasureView(QtWidgets.QWidget):
         self.side_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.side_scroll.setStyleSheet("QScrollArea{background:transparent;} QScrollArea > QWidget > QWidget{background:transparent;}")
         self.side_scroll.setWidget(side)
-        self.side_scroll.setFixedWidth(372 + 14)
+        self.side_scroll.setFixedWidth(384 + 12)
         root.addWidget(self.side_scroll, 0)
 
     # ---- 読むだけ
@@ -504,21 +530,44 @@ class SummaryView(QtWidgets.QWidget):
         super().__init__(parent)
         self.setObjectName("summaryView")
         self.setStyleSheet(QSS)
-        root = QtWidgets.QVBoxLayout(self)
+        root = QtWidgets.QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(8)
+        root.setSpacing(10)
+        # ---- 左: グラフ3つ（上にホイール、下にウォームと再現性）
+        self.graph = LiveGraph(stack=True)
+        root.addWidget(self.graph, 1)
+        self.lbl_ghelp = _label("横が角度、縦がずれ（秒）。0 の線に近いほど、指令どおりです。", "small", wrap=False)
+        self.lbl_ghelp.setMinimumWidth(10)
+        self.lbl_ghelp.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.lbl_ghelp.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        hr = self.graph.head_rows["wheel"]
+        hr.takeAt(hr.count() - 1)
+        hr.addWidget(self.lbl_ghelp, 1)
+        # ---- 右: 判定・表・バックラッシ補正
+        side = QtWidgets.QWidget()
+        side.setFixedWidth(360)
+        self.side = side
+        sv = QtWidgets.QVBoxLayout(side)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.setSpacing(8)
+        root.addWidget(side, 0)
         self.banner = QtWidgets.QFrame()
-        bh = QtWidgets.QHBoxLayout(self.banner)
-        bh.setContentsMargins(16, 8, 12, 8)
-        bh.setSpacing(14)
-        bv = QtWidgets.QVBoxLayout()
-        bv.setSpacing(1)
+        self.banner.setObjectName("verdict")
+        bv = QtWidgets.QVBoxLayout(self.banner)
+        bv.setContentsMargins(10, 7, 10, 8)
+        bv.setSpacing(5)
         self.lbl_verdict = QtWidgets.QLabel("")
+        self.lbl_verdict.setWordWrap(True)
         self.lbl_sub = QtWidgets.QLabel("")
         self.lbl_sub.setWordWrap(True)
         bv.addWidget(self.lbl_verdict)
         bv.addWidget(self.lbl_sub)
-        bh.addLayout(bv, 1)
+        self.ng_grid = QtWidgets.QGridLayout()             # 外れた所の札
+        self.ng_grid.setHorizontalSpacing(5)
+        self.ng_grid.setVerticalSpacing(4)
+        bv.addLayout(self.ng_grid)
+        bh = QtWidgets.QHBoxLayout()
+        bh.setSpacing(6)
         self.b_read = QtWidgets.QPushButton("グラフで、くわしく見る")
         self.b_read.setObjectName("second")
         self.b_read.setCursor(QtCore.Qt.PointingHandCursor)
@@ -529,23 +578,16 @@ class SummaryView(QtWidgets.QWidget):
         self.b_again.clicked.connect(self.remeasure_requested.emit)
         bh.addWidget(self.b_read)
         bh.addWidget(self.b_again)
-        root.addWidget(self.banner)
-        mid = QtWidgets.QHBoxLayout()
-        mid.setSpacing(12)
-        gcard, gv = _card()
-        gv.addWidget(_label("測ったグラフ", "mid", wrap=False))
-        self.lbl_ghelp = _label("横が角度、縦がずれ（秒）。線が上下に広いほど、ずれが大きいです。", "small")
-        gv.addWidget(self.lbl_ghelp)
-        self.graph = LiveGraph()
-        gv.addWidget(self.graph, 1)
-        mid.addWidget(gcard, 5)
+        bh.addStretch(1)
+        bv.addLayout(bh)
+        sv.addWidget(self.banner)
         tcard, tv = _card()
-        tv.addWidget(_label("項目ごとの値（赤い字が、規格を超えた項目です。「？」で、その項目の説明が出ます）", "cap"))
+        tv.setContentsMargins(8, 6, 6, 6)
         self.table_w = QtWidgets.QWidget()
         self.grid = QtWidgets.QGridLayout(self.table_w)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(3)
+        self.grid.setHorizontalSpacing(5)
+        self.grid.setVerticalSpacing(2)
         sc = QtWidgets.QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -554,8 +596,14 @@ class SummaryView(QtWidgets.QWidget):
         inner = QtWidgets.QWidget()
         iv = QtWidgets.QVBoxLayout(inner)
         iv.setContentsMargins(0, 0, 4, 0)
-        iv.setSpacing(6)
+        iv.setSpacing(5)
         iv.addWidget(self.table_w)
+        self.total_w = QtWidgets.QWidget()                 # 総合バックラッシ（2列の小さい表）
+        self.total = QtWidgets.QGridLayout(self.total_w)
+        self.total.setContentsMargins(0, 2, 0, 0)
+        self.total.setHorizontalSpacing(8)
+        self.total.setVerticalSpacing(1)
+        iv.addWidget(self.total_w)
         self.notes_w = QtWidgets.QWidget()
         self.notes = QtWidgets.QVBoxLayout(self.notes_w)
         self.notes.setContentsMargins(0, 0, 0, 0)
@@ -563,15 +611,19 @@ class SummaryView(QtWidgets.QWidget):
         iv.addWidget(self.notes_w)
         self.lbl_mean = _label("", "small")
         iv.addWidget(self.lbl_mean)
+        self.lbl_corr = _label("", "small")              # 補正の説明（全文はここ。欄のそばには短く）
+        self.lbl_zero = _label("", "small")
+        iv.addWidget(self.lbl_corr)
+        iv.addWidget(self.lbl_zero)
         iv.addStretch(1)
         sc.setWidget(inner)
         tv.addWidget(sc, 1)
-        mid.addWidget(tcard, 4)
-        root.addLayout(mid, 1)
+        sv.addWidget(tcard, 1)
         # バックラッシ補正（通常画面と同じ機能。機械には書かない。結果と合否・保存を補正後の値にする）
         self.corr_w, cv = _card()
+        cv.setContentsMargins(8, 6, 8, 6)
         ch = QtWidgets.QHBoxLayout()
-        ch.setSpacing(8)
+        ch.setSpacing(6)
         ch.addWidget(_label("バックラッシ補正", "cap", wrap=False))
         self.sp_corr = QtWidgets.QDoubleSpinBox()
         self.sp_corr.setRange(-999.0, 999.0)
@@ -581,25 +633,22 @@ class SummaryView(QtWidgets.QWidget):
         self.b_corr.setObjectName("second")
         self.b_corr.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_corr.clicked.connect(lambda _c=False: self.correction_requested.emit(self.sp_corr.value()))
-        ch.addWidget(self.sp_corr)
+        ch.addWidget(self.sp_corr, 1)
         ch.addWidget(self.b_corr)
-        self.lbl_corr = _label("", "small")
-        ch.addWidget(self.lbl_corr, 1)
         cv.addLayout(ch)
         # 0°合わせ（旧アプリの「原点」ボタン。作業標準「測定終了後 原点を押す」）。通常画面の［補正後］と同じ処理（gui.set_corrected）
         zh = QtWidgets.QHBoxLayout()
-        zh.setSpacing(8)
-        zh.addWidget(_label("補正前／補正後", "cap", wrap=False))
+        zh.setSpacing(6)
         self.b_zero = QtWidgets.QPushButton("補正後にする（原点を押す）")
         self.b_zero.setObjectName("second")
         self.b_zero.setCheckable(True)
         self.b_zero.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_zero.clicked.connect(lambda _c=False: self.corrected_requested.emit(self.b_zero.isChecked()))
         zh.addWidget(self.b_zero)
-        self.lbl_zero = _label("", "small")
-        zh.addWidget(self.lbl_zero, 1)
+        self.lbl_zero_short = _label("", "small", wrap=True)
+        zh.addWidget(self.lbl_zero_short, 1)
         cv.addLayout(zh)
-        root.addWidget(self.corr_w)
+        sv.addWidget(self.corr_w)
         self.corr_w.setVisible(False)
         self._key = None
         self.cells = []            # [(文字, 赤いか)]（試験が見る）
@@ -617,11 +666,15 @@ class SummaryView(QtWidgets.QWidget):
         """補正欄: 分割（再現性ではない）で結果があるときだけ。回転と傾斜で入れる値の意味が違うので、そのつど説明を変える。"""
         try:
             tilt = bool(host.is_tilt())
-            self.corr_w.setVisible(bool(show) and bool(host.has_view_data()))
+            vis = bool(show) and bool(host.has_view_data())
+            self.corr_w.setVisible(vis)
+            self.lbl_corr.setVisible(vis)
+            self.lbl_zero.setVisible(vis)
             if not self.sp_corr.hasFocus():
                 self.sp_corr.setValue(float(host.e_blcorr.value()))
         except Exception:
-            self.corr_w.setVisible(False)
+            for w_ in (self.corr_w, self.lbl_corr, self.lbl_zero):
+                w_.setVisible(False)
             return
         self.lbl_corr.setText(
             "傾斜: 減らす量（秒）を入れます。例 今20秒・実測12秒 なら「8」。機械には書きません。" if tilt else
@@ -631,7 +684,8 @@ class SummaryView(QtWidgets.QWidget):
         except Exception:
             on = False
         self.b_zero.setChecked(on)
-        self.b_zero.setText("いまは補正後です（補正前にもどす）" if on else "補正後にする（原点を押す）")
+        self.b_zero.setText("補正前にもどす" if on else "補正後にする（原点を押す）")
+        self.lbl_zero_short.setText("いまは補正後です" if on else "いまは補正前")
         self.lbl_zero.setText(
             "補正後＝傾きを直し、CWの0°の点を0に合わせました（CCWも同じ量ずらします）。合否もこの値です。保存する測定ファイルは補正前の値のままです。" if on else
             "いまは補正前（機械から来た値のまま）です。測定が終わったら［補正後にする］＝旧アプリの「原点」。傾きを直し、CWの0°の点を0に合わせます。")
@@ -643,12 +697,23 @@ class SummaryView(QtWidgets.QWidget):
     def refresh(self, host, ng, has_spec, ng_items, can_remeasure=True):
         tone, title, sub = EL.verdict(ng, has_spec, ng_items)
         bg, fg = TONE[tone]
-        self.banner.setStyleSheet(f"QFrame{{background:{bg}; border-radius:12px;}} QLabel{{background:transparent;}}")
-        self.lbl_verdict.setStyleSheet(f"font-size:24px; font-weight:900; color:{fg};")
+        self.banner.setStyleSheet(f"QFrame#verdict{{background:{bg}; border:1px solid {fg}; border-radius:10px;}} QLabel{{background:transparent;}}"
+                                  "QPushButton#second{font-size:13px; padding:5px 9px; border:1px solid #173A8A; border-radius:8px;}")
+        self.lbl_verdict.setStyleSheet(f"font-size:17px; font-weight:900; color:{fg};")
         self.lbl_verdict.setText(("✕ " if tone == "stop" else "✓ " if tone == "ok" else "") + title)
         self.lbl_sub.setStyleSheet(f"font-size:13px; font-weight:700; color:{fg};")
         self.lbl_sub.setText(sub)
-        self.lbl_sub.setVisible(bool(sub))
+        chips = list(ng_items or [])[:6] if tone == "stop" else []
+        changed = repr(chips) != getattr(self, "_chips_key", None)     # 毎回作り直すと、出る前に消える
+        self._chips_key = repr(chips)
+        if changed:
+            self._clear(self.ng_grid)
+        for i, (n_, v_) in enumerate(chips if changed else []):
+            lb = _label(f"{n_}　<b>{v_}</b>", "small", wrap=True)
+            lb.setTextFormat(QtCore.Qt.RichText)
+            lb.setStyleSheet("background:#ffffff; color:#7f1d1d; border:1px solid #f3b4b4; border-radius:6px; padding:1px 5px;")
+            self.ng_grid.addWidget(lb, i // 2, i % 2)
+        self.lbl_sub.setVisible(bool(sub) and (not chips or len(ng_items or []) > len(chips)))
         self.b_again.setVisible(bool(can_remeasure))
         can_read = True
         try:
@@ -670,17 +735,109 @@ class SummaryView(QtWidgets.QWidget):
             self._fill(m)
         try:
             self.graph.refresh(host, live=False)
-            self.lbl_ghelp.setText(self.graph.help_text(False))
+            full = self.graph.help_text(False)             # 題の行は短く。全文は乗せると出る
+            short = "横が角度、縦がずれ（秒）。0 の線に近いほど、指令どおりです。"
+            if getattr(self.graph, "rep_shown", False):
+                short = ("横は測った順の回数、縦がずれ（秒）。" if not getattr(self.graph, "div_shown", True) else
+                         "分割は横が角度、再現性は測った順。縦はずれ（秒）。")
+            self.lbl_ghelp.setText(short)
+            self.lbl_ghelp.setToolTip(full)
         except Exception:
             pass
+
+    ITEM_ORDER = ("傾き", "隣接誤差", "単一誤差", "精度PP")
+    SERIES_RE = re.compile(r"^(ホイール|傾斜|ウォーム)\s*(CW|CCW)$")
+
+    def _turned(self, m):
+        """系列の表かどうか。そうなら (系列の行, 規格の行) 。違えば None（今までの向きで出す）。"""
+        data, spec = [], []
+        for row in m["rows"]:
+            name = str(row[0][0])
+            if name.startswith("規格"):
+                spec.append(row)
+            elif self.SERIES_RE.match(name):
+                data.append(row)
+            else:
+                return None
+        return (data, spec) if data and len(data) <= 4 else None
+
+    def _cell(self, txt, name, color="", align=True, wrap=False):
+        lb = _label(txt, name, wrap=wrap)
+        if align:
+            lb.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        if color == EL.RED:
+            lb.setStyleSheet("color:#C8362B; font-weight:900; background:#FBE9E7; border-radius:5px; padding:0 3px;")
+        self.cells.append((txt, color == EL.RED))
+        self.cell_labels.append(lb)
+        return lb
+
+    def _head_button(self, h, text):
+        b = QtWidgets.QPushButton(text)
+        b.setObjectName("qhead")
+        b.setCursor(QtCore.Qt.PointingHandCursor)
+        b.setToolTip(EL.HEAD_MEANING.get(h, ""))
+        b.setStyleSheet("padding:0 4px; font-size:13px;")
+        b.clicked.connect(lambda _c=False, x=EL.HEAD_CARD.get(h): self.card_requested.emit(x))
+        return b
+
+    def _fill_turned(self, m, data, spec, used):
+        heads = m["headers"]
+        colors = {("W", "CW"): "#1f6fb4", ("W", "CCW"): "#c8362b", ("w", "CW"): "#16864c", ("w", "CCW"): "#b45309"}
+        self.grid.addWidget(_label("項目", "th", wrap=False), 0, 0)
+        for k, row in enumerate(data, start=1):
+            part, dirn = self.SERIES_RE.match(str(row[0][0])).groups()
+            lb = self._cell(str(row[0][0]), "th", align=False)
+            lb.setText(f"{part}\n{dirn}")
+            lb.setAlignment(QtCore.Qt.AlignRight)
+            lb.setStyleSheet(f"color:{colors[('w' if part == 'ウォーム' else 'W', dirn)]};")
+            self.grid.addWidget(lb, 0, k)
+        order = [h for h in self.ITEM_ORDER if h in heads] + [h for h in heads[1:] if h not in self.ITEM_ORDER]
+        for r, h in enumerate(order, start=1):
+            j = heads.index(h)
+            name = QtWidgets.QWidget()
+            nv = QtWidgets.QVBoxLayout(name)
+            nv.setContentsMargins(0, 0, 0, 0)
+            nv.setSpacing(0)
+            if EL.HEAD_CARD.get(h):
+                nv.addWidget(self._head_button(h, f"{h} ？"), 0, QtCore.Qt.AlignLeft)
+                used.append(h)
+            else:
+                nv.addWidget(_label(h, "tdname", wrap=False))
+            limits = []
+            for row in spec:
+                if j < len(row) and row[j][0] and row[j][0] not in ("—", "―", "-"):
+                    part = str(row[0][0])[3:].strip("）)")
+                    limits.append((part[:1], row[j][0]))
+            if limits:
+                texts = [t for _p, t in limits]
+                shown = texts[0] if len(set(texts)) == 1 else " ".join(f"{p}{t}" for p, t in limits)
+                lim = _label(shown, "small", wrap=True)
+                nv.addWidget(lim)
+            self.grid.addWidget(name, r, 0)
+            for k, row in enumerate(data, start=1):
+                txt, color = row[j]
+                self.grid.addWidget(self._cell(txt, "td", color), r, k)
+        for row in spec:                                    # 規格の行の字（上では項目の下にまとめて出した）
+            for txt, _c in row:
+                self.cells.append((txt, False))
+        self.grid.setColumnStretch(0, 1)
 
     def _fill(self, m):
         self._clear(self.grid)
         self._clear(self.notes)
+        self._clear(self.total)
         self.cells = []
         self.cell_labels = []
         heads = m["headers"]
         used = []
+        for j in range(self.grid.columnCount()):
+            self.grid.setColumnStretch(j, 0)
+        turned = self._turned(m)
+        if turned:
+            self._fill_turned(m, turned[0], turned[1], used)
+            heads, rows_ = [], []
+        else:
+            rows_ = m["rows"]
         for j, h in enumerate(heads):
             if j == 0:
                 self.grid.addWidget(_label("", "th", wrap=False), 0, 0)
@@ -698,7 +855,7 @@ class SummaryView(QtWidgets.QWidget):
                 lb = _label(h, "th", wrap=False)
                 lb.setAlignment(QtCore.Qt.AlignRight)
                 self.grid.addWidget(lb, 0, j)
-        for i, row in enumerate(m["rows"], start=1):
+        for i, row in enumerate(rows_, start=1):
             spec = str(row[0][0]).startswith("規格")
             for j, (txt, color) in enumerate(row):
                 lb = _label(txt, "tdname" if j == 0 else "td", wrap=(j == 0))        # 左の名前は列が狭いと切れる→折り返す（数字の列は折り返さない）
@@ -717,7 +874,30 @@ class SummaryView(QtWidgets.QWidget):
                 self.cell_labels.append(lb)
         self.grid.setColumnStretch(0, 1)
         self.table_w.setVisible(bool(m["rows"]))
-        for txt, color in m["notes"]:
+        notes = list(m["notes"])
+        totals = [n_ for n_ in notes if str(n_[0]).startswith("総合バックラッシ ") and len(str(n_[0]).split()) == 3]
+        self.total_w.setVisible(bool(totals))
+        if totals:
+            notes = [n_ for n_ in notes if n_ not in totals]
+            head_ = QtWidgets.QHBoxLayout()
+            head_.addWidget(_label("総合バックラッシ", "cap", wrap=False))
+            if EL.HEAD_CARD.get("総合バックラッシ"):
+                head_.addWidget(self._head_button("総合バックラッシ", "？"))
+                used.append("総合バックラッシ")
+            head_.addStretch(1)
+            if notes:
+                head_.addWidget(_label("▼ 再現性の値は下に続きます", "small", wrap=False))
+            hw = QtWidgets.QWidget()
+            hw.setLayout(head_)
+            head_.setContentsMargins(0, 0, 0, 0)
+            self.total.addWidget(hw, 0, 0, 1, 2)
+            for i, (txt, color) in enumerate(totals):
+                _a, key_, val_ = txt.split()
+                lb = self._cell(txt, "td", color, align=False)
+                lb.setText(f"{key_}　<b>{val_}</b>")
+                lb.setTextFormat(QtCore.Qt.RichText)
+                self.total.addWidget(lb, 1 + i // 2, i % 2)
+        for txt, color in notes:
             if txt.startswith("―") or txt.startswith("—"):          # 区切りの見出し（― 主点精度 ―）は出さない（下の行に名前がある）
                 continue
             red = color == EL.RED
@@ -746,7 +926,7 @@ class SummaryView(QtWidgets.QWidget):
         # 外れた項目だけ、ひとことの意味を下に出す（全部は「？」のカードで）
         heads_bad = set()
         for i, row in enumerate(m["rows"]):
-            for h, (txt, color) in zip(heads[1:], row[1:]):
+            for h, (txt, color) in zip(m["headers"][1:], row[1:]):
                 if color == EL.RED:
                     heads_bad.add(h)
         for txt, color in m["notes"]:

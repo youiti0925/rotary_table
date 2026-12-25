@@ -629,9 +629,16 @@ class TestPanelNewOrder(PanelBase):
         return super().panel(**extra)
 
     def labels(self, p):
+        """頁に出ている字（番号の表は枠の中に入っているので、中まで見る。2026-12-26）。"""
         from PySide6 import QtWidgets
-        return [p.extra.itemAt(i).widget().text() for i in range(p.extra.count())
-                if isinstance(p.extra.itemAt(i).widget(), (QtWidgets.QLabel, QtWidgets.QCheckBox, QtWidgets.QPushButton))]
+        kinds = (QtWidgets.QLabel, QtWidgets.QCheckBox, QtWidgets.QPushButton)
+        out = []
+        for i in range(p.extra.count()):
+            w = p.extra.itemAt(i).widget()
+            if w is None:
+                continue
+            out += [x.text() for x in [w] + w.findChildren(QtWidgets.QWidget) if isinstance(x, kinds)]
+        return out
 
     def rows(self, p):
         return [p.lst_unit.item(r).text() for r in range(p.lst_unit.count())]
@@ -1235,9 +1242,16 @@ class TestPanelPrograms(PanelBase):
         self.assertEqual(p.page, "prog")
 
     def labels(self, p):
+        """頁に出ている字（番号の表は枠の中に入っているので、中まで見る。2026-12-26）。"""
         from PySide6 import QtWidgets
-        return [p.extra.itemAt(i).widget().text() for i in range(p.extra.count())
-                if isinstance(p.extra.itemAt(i).widget(), (QtWidgets.QLabel, QtWidgets.QCheckBox, QtWidgets.QPushButton))]
+        kinds = (QtWidgets.QLabel, QtWidgets.QCheckBox, QtWidgets.QPushButton)
+        out = []
+        for i in range(p.extra.count()):
+            w = p.extra.itemAt(i).widget()
+            if w is None:
+                continue
+            out += [x.text() for x in [w] + w.findChildren(QtWidgets.QWidget) if isinstance(x, kinds)]
+        return out
 
     def old_program(self, main):
         return b"%\nO" + b"%04d" % main + b"(OLD) \nM30 \n%"

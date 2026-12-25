@@ -7,6 +7,8 @@
   測る予定 → 先にどちらか選ぶ → 〔機械に入れる → 電源・原点〕 → 測る → 保存
   → 次の工程の案内（切り替える） → … → 最後に、フルへもどすか選ぶ → 次の1台（載せ替え）
 """
+import re
+
 from PySide6 import QtCore, QtWidgets
 
 from . import easy_art, easy_flow, easy_switch as ES, sent_programs
@@ -18,6 +20,14 @@ RZ_CTX_RESET = dict(rz_once={}, rz_how="", rz_planned=False, rz_unit=1, rz_pos=0
                     rz_machine=None, rz_machine_note="", rz_prev_model="", rz_center=False, rz_center_done=False, rz_center_back=False, rz_ctrl="one")
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"
 READY_TEXT = "切り替えの用意ができています。非常停止を押して、確認ボタンを押すだけです（途中で電源の入れ直しがあります）。"
+
+
+def _short_rz(text):
+    """札に出す短い形。どの工程も同じ中身（…）なら、それは「測り方」の札にもう出ているので省く（全文は札に乗せると出る）。"""
+    ins = re.findall(r"（[^（）]*）", text)
+    if len(ins) > 1 and len(set(ins)) == 1 and len(ins) == text.count("→") + 1:
+        text = text.replace(ins[0], "")
+    return text.replace("つづけて測る　", "")
 
 
 class RenzokuMixin:
@@ -180,14 +190,21 @@ class RenzokuMixin:
                 cur = rz.pos + (1 if sid in ("finish", "rz_return") else 0)           # 保存が済んだ画面では、いまの工程も済んだ印
                 parts = [("✓ " if i < cur else ("● " if i == cur else "○ ")) + s["label"] for i, s in enumerate(rz.stages)]
                 text = (f"{rz.unit}台目　" if rz.unit >= 2 else "つづけて測る　") + " → ".join(parts)
-            lb.setText(text)
+            lb.setToolTip(text)
+            lb.setText(_short_rz(text))
             li = getattr(self, "lbl_rz_in", None)
             if li is not None:
                 li.setText(text)
+        # 上の「いまの様子」の札の1つとして出す（帯で1行使わない。2026-12-26 の絵）。機械に入れる画面の間も、同じ札が見える
+        lb.setStyleSheet("background:#FFF4D6; color:#854D0E; border:1px solid #F0D48A; border-radius:6px; padding:2px 8px;"
+                         " font-size:14px; font-weight:700;")
         lb.setVisible(bool(show))
         li = getattr(self, "lbl_rz_in", None)
         if li is not None:
-            li.setVisible(bool(show and sid == "machine_in"))
+            li.setVisible(False)
+        if show:
+            self.status.setVisible(True)
+        self._pack_chips()
 
     def _rz_stage_label(self, st):
         return RZ.STAGE_JA[st["stage"]] if st else ""

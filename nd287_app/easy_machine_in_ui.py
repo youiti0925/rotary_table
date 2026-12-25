@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import controllers, easy_art, easy_photo, easy_machine_in as M, easy_machine_pages as MP, first_unit, focas_client, focas_find, focas_ops
+from . import controllers, easy_art, easy_look, easy_photo, easy_machine_in as M, easy_machine_pages as MP, first_unit, focas_client, focas_find, focas_ops
 from . import fssb as F
 from . import temp_motor as TM
 from . import wizard_programs as WP
@@ -30,7 +30,7 @@ STAGE_OF = {"order": "伝票番号", "how": "号機", "kind": "号機", "drive":
 BACK = {"how": "order", "kind": "how", "drive": "how", "motor": "kind", "unit": "kind", "connect": "unit", "decide": "connect", "write": "decide", "mparams": "how", "mprog": "mparams", "dprog": "drive"}                 # ひとつ前
 RED = "background:#FBE9E7; color:#B02A20; border:2px solid #D43A2F; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 AMBER = "background:#FFF3CF; color:#7A5200; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
-GREY = "color:#5A6876; font-size:12px;"
+GREY = "color:#475569; font-size:14px;"
 GREENB = "background:#E3F4EA; color:#16864C; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;"
 
 
@@ -462,6 +462,12 @@ SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color
                 " border-radius:8px; padding:4px 12px;}")
 
 
+# 左の枠が幅400の決まった形になる頁（絵を大きく使う別の作りの頁は、今のまま）
+LOOK_PAGES = ("order", "how", "kind", "motor", "unit", "connect", "decide", "write", "power", "prog")
+LOOK_MACHINE_PAGES = ("connect", "write", "power")
+LOOK_SUMMARY_PAGES = ("order", "how", "kind", "motor", "unit", "decide")
+
+
 class _StageBar(QtWidgets.QWidget):
     """題の帯の「伝票番号 › 号機 › つなぐ …」。今の段は左右8pxの余白と丸みのある白い札（高さ22〜24。Fable 2026-12-24）。"""
 
@@ -600,8 +606,28 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         frame = QtWidgets.QFrame()
         frame.setObjectName("art")
         fl = QtWidgets.QVBoxLayout(frame)
-        fl.setContentsMargins(12, 12, 12, 12)
-        fl.addWidget(self.art)
+        fl.setContentsMargins(1, 8, 1, 1)
+        fl.setSpacing(4)
+        self.tag = easy_look.art_tag(False)
+        tag_row = QtWidgets.QHBoxLayout()
+        tag_row.setContentsMargins(10, 0, 10, 0)
+        tag_row.addWidget(self.tag)
+        tag_row.addStretch(1)
+        fl.addLayout(tag_row)
+        art_row = QtWidgets.QVBoxLayout()
+        art_row.setContentsMargins(10, 0, 10, 8)
+        art_row.addWidget(self.art)
+        fl.addLayout(art_row, 1)
+        self.decided = easy_look.Summary()
+        self.decided.setContentsMargins(10, 0, 10, 8)
+        fl.addWidget(self.decided)
+        self.lbl_cap = QtWidgets.QLabel("")                  # 絵の下の紺の帯（機械をさわる頁の一言）
+        self.lbl_cap.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_cap.setWordWrap(True)
+        self.lbl_cap.setStyleSheet("background:#1F3F96; color:#FFFFFF; font-size:17px; font-weight:700; padding:9px 12px;"
+                                   " border-bottom-left-radius:9px; border-bottom-right-radius:9px;")
+        self.lbl_cap.setVisible(False)
+        fl.addWidget(self.lbl_cap)
         body.addWidget(frame, 5)
         self._body, self._art_frame = body, frame
         right_w = QtWidgets.QWidget()
@@ -677,6 +703,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self._frame_width()
         k = round(max(1.0, min(1.4, min(self.width() / 950.0, self.height() / 540.0))), 2)
         if k != self._k:
             self._k = k
@@ -698,7 +725,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         b.setObjectName(style)
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(lambda _c=False: slot())
-        self.extra.addWidget(b)
+        if style == "act":
+            b.setMinimumWidth(220)
+        self.extra.addWidget(b, 0, QtCore.Qt.AlignLeft)        # ボタンは中身の幅（全幅に伸ばさない。2026-12-26 の絵）
         from .easy_fit import fit_text
         fit_text(b)                                    # 幅の広い字体でも字が切れない（2026-12-24）
         return b
@@ -1146,6 +1175,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _tick(self):
         self._phase += 1
+        self._apply_look()
         if self.page == "power" and (self._checked is None or not self._checked["ok"]):
             self.art.set_svg(easy_art.power(False, True, (self._phase % 2) * 0.9))
         if (self.page == "write" and not self.trial_ok and not self._busy and not self.sync
@@ -1193,7 +1223,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 client.call("connect", {"host": job["host"], "port": job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
                                         "families": dict(self.settings.get("focas_families") or {})})
-                out = {"emergency": ((client.call("status") or {}).get("values") or {}).get("emergency")}
+                vals = (client.call("status") or {}).get("values") or {}
+                out = {"emergency": vals.get("emergency"), "aut": vals.get("aut")}
                 try:
                     out["alarms"] = [str(a.get("code")) for a in ((client.call("alarms") or {}).get("alarms") or [])]
                 except Exception:
@@ -1210,8 +1241,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _estop_read(self, res):
         self._estop_reading = False
         v = res.get("emergency") if isinstance(res, dict) and "__error__" not in res else None
-        if v != getattr(self, "_estop_now", None):
-            self._estop_now = v
+        aut = res.get("aut") if isinstance(res, dict) and "__error__" not in res else None
+        if v != getattr(self, "_estop_now", None) or aut != getattr(self, "_aut_now", None):
+            self._estop_now, self._aut_now = v, aut
             if self.page == "write" and not self._busy:
                 self._render()
         codes = res.get("alarms") if isinstance(res, dict) and "__error__" not in res else None
@@ -1249,6 +1281,30 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 row.addWidget(b)
             self.bands.addLayout(row)
 
+    def _state_row(self, title, value, ok):
+        """「やること」の1行: ok=True 緑の✓／False 橙の!／None 読めない（灰）。出すだけ（押せる条件は変えない）。"""
+        bg, line, fg, mk = {True: ("#e7f6ec", "#9fd6b3", "#166534", "✓"), False: ("#fff4d6", "#f0d48a", "#854d0e", "!"),
+                            None: ("#f1f5f9", "#cbd5e1", "#475569", "－")}[ok]
+        row = QtWidgets.QFrame()
+        row.setObjectName("staterow")
+        row.setStyleSheet(f"QFrame#staterow{{background:{bg}; border:1px solid {line}; border-radius:8px;}} QLabel{{background:transparent; border:0;}}")
+        h = QtWidgets.QHBoxLayout(row)
+        h.setContentsMargins(12, 6, 12, 6)
+        h.setSpacing(10)
+        m = QtWidgets.QLabel(mk)
+        m.setFixedSize(22, 22)
+        m.setAlignment(QtCore.Qt.AlignCenter)
+        m.setStyleSheet(f"background:{ {True: '#22c55e', False: '#f59e0b', None: '#94a3b8'}[ok] }; color:#ffffff; border-radius:11px; font-size:14px; font-weight:900;")
+        t = QtWidgets.QLabel(title)
+        t.setWordWrap(True)
+        t.setStyleSheet(f"font-size:{self._fs(16)}px; font-weight:700; color:#0f172a;")
+        v = QtWidgets.QLabel(value)
+        v.setStyleSheet(f"font-size:{self._fs(15)}px; font-weight:700; color:{fg};")
+        h.addWidget(m)
+        h.addWidget(t, 1)
+        h.addWidget(v)
+        self.extra.addWidget(row)
+
     def _msg(self, text, style=""):
         self.lbl_msg.setText(text)
         self.lbl_msg.setStyleSheet(style)
@@ -1270,6 +1326,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if pos:
             for ms in (0, 30, 200):
                 QtCore.QTimer.singleShot(ms, lambda p_=pos: self._keep_scroll(p_))
+        self._apply_look()
         try:
             self.page_changed.emit()
         except RuntimeError:            # 閉じたあと
@@ -1277,11 +1334,77 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _art_small(self, small):
         try:
-            self._body.setStretch(0, 2 if small else 5)
-            self.art.setMinimumSize(*((170, 120) if small else (260, 200)))
-            self.right_w.setMinimumWidth(560 if small else 470)
+            fixed = self.page in LOOK_PAGES
+            self._body.setStretch(0, 0 if fixed else (2 if small else 5))
+            self._body.setStretch(1, 6)
+            self.art.setMinimumSize(*((170, 120) if (small or fixed) else (260, 200)))
+            self.right_w.setMinimumWidth(560 if small and not fixed else 470)
+            self._frame_width()
         except (AttributeError, RuntimeError):
             pass
+
+    def _frame_width(self):
+        """決まった形の頁: 左の枠は幅400（窓が狭いときは、右が潰れないように細くする）。"""
+        if self.page in LOOK_PAGES:
+            self._art_frame.setFixedWidth(max(250, min(400, int(self.width() * 0.33))) if self.width() < 1200 else 400)
+        else:
+            self._art_frame.setMinimumWidth(0)
+            self._art_frame.setMaximumWidth(16777215)
+
+    def _apply_look(self):
+        """頁の出し方（左の札・帯・決まったこと・大きいボタンの色）。流れや押せる条件は変えない。"""
+        try:
+            fixed = self.page in LOOK_PAGES
+            easy_look.set_tag(self.tag, self.page in LOOK_MACHINE_PAGES)
+            self.tag.setVisible(fixed)
+            self.decided.setVisible(self.page in LOOK_SUMMARY_PAGES)
+            if self.decided.isVisibleTo(self):
+                self.decided.set_rows(self._decided_rows())
+            cap = self._art_caption()
+            self.lbl_cap.setText(cap)
+            self.lbl_cap.setVisible(bool(cap))
+            easy_look.settle_primary(self.right_w, self.b_main)
+        except RuntimeError:            # 閉じたあと
+            pass
+
+    def _art_caption(self):
+        if self.page == "prog" and not self.prog_sent:
+            return "PC が送ります。機械にはさわりません"
+        return ""
+
+    def _decided_rows(self):
+        """「ここまでに決まったこと」の5行。今持っている値だけを出す。"""
+        none = not self.products
+        nod = bool(getattr(self, "_no_data", False))
+        model = "" if none else self._model()
+        rows = {"製品": (model, True) if model else ("まだです", False)}
+        if none or nod:
+            rows["モーター"] = ("製品データなし" if nod else "製品が決まると出ます", False)
+        else:
+            temp = [m for m in (self.motors() or []) if m is not None]
+            if temp:
+                rows["モーター"] = ("仮モーター " + "・".join(str(m.get("model") or m.get("no") or "番号は不明") for m in temp), True)
+            else:
+                rows["モーター"] = ("・".join(" ".join(x for x in (str(p.get("motor") or ""), str(p.get("cap") or "")) if x) or "不明"
+                                            for p in self.products), True)
+        rows["号機"] = (f"{self.unit}号機", True) if self.unit else ("次の画面で選びます" if self.page == "order" else "まだです", False)
+        axes = [r.get("axis") for r in (self.rows or [])]
+        if axes and all(axes):
+            rows["つなぐ軸"] = ("・".join(f"{a}軸" for a in axes), True)
+        elif self.unit and self.cand["assign"].get(self.unit):
+            rows["つなぐ軸"] = ("・".join(f"{a}軸" for a in self.cand["assign"][self.unit]) + "（つないで確かめます）", False)
+        else:
+            rows["つなぐ軸"] = ("つないだあと自動で", False)
+        items = (self.job or {}).get("items")
+        if self.params_skipped:
+            rows["書く値"] = ("書きません（プログラムだけ）", False)
+        elif self.page in ("power", "prog") and self.job is not None:
+            rows["書く値"] = (f"{len(items or [])} 件を書きました", True)
+        elif items is not None:
+            rows["書く値"] = (f"{len(items)} 件", False)
+        else:
+            rows["書く値"] = ("つないだあと自動で", False)
+        return rows
 
     def _render_page(self):
         k = self._k
@@ -1437,7 +1560,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _page_connect(self):
         rd = self.rd
-        self.b_main.setText("次へ ▶")
+        self.b_main.setText("次へ ▶" if rd is not None and rd.get("ok") and not self._busy else "つないだら進めます")
         if rd is None or self._busy:
             self._set_bands([])
             self.art.set_svg(easy_art.plug(False))
@@ -1662,8 +1785,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         b0 = self._btn("さがす", self._search)
         self.extra.removeWidget(b0)
         b0.setFixedHeight(42)
-        b0.setStyleSheet("QPushButton{padding:4px 22px; font-size:18px;}")
-        row0.addWidget(b0, 1)
+        b0.setStyleSheet("QPushButton{padding:4px 26px;}")
+        row0.addWidget(b0)
+        row0.addStretch(1)
         self.extra.addLayout(row0)
         self._kata_box()
         if self.products:
@@ -2671,9 +2795,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.art.set_svg(easy_art.kinds([(p["kind"], "") for p in self._how_kinds()], ok=False))
         self.b_main.setText("次へ ▶")
         self.b_main.setEnabled(not self._busy)
-        self.lbl_title.setText("今回、テーブルを何で回しますか？（1つ選んで「次へ」）")
-        self.lbl_text.setText("")
-        self.lbl_text.setVisible(False)
+        self.lbl_title.setText("今回、テーブルを何で回しますか？")
+        self.lbl_text.setText("1つ選んで「次へ」を押します。選んだものに合わせて、このあとの手順が変わります。")
+        self.lbl_text.setVisible(True)
         pm = "・".join(dict.fromkeys(str(p.get("motor") or "") for p in self.products if p.get("motor")))
         opts = (("unit", "社内の号機 ＋ 製品のモーター",
                  "つなぐ → パラメータを書く → プログラムを送る。" + (f"モーターは製品のもの（{pm}）。" if pm else "")),
@@ -2685,24 +2809,16 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                  "つなぐ・書く・送るはしません。プログラムは画面に出します。操作盤で打ってください。書き方はファナックと同じです。"))
         self._how_btns = {}
         for key, head, sub in opts:
-            b = QtWidgets.QPushButton()
-            b.setCursor(QtCore.Qt.PointingHandCursor)
-            b.setToolTip(sub)
-            b.clicked.connect(lambda _c=False, k=key: self._how_pick(k))
-            self.extra.addWidget(b)
-            lb = self._lab(sub, f"color:#5A6876; font-size:{self._fs(12)}px; margin-bottom:0px;")
-            self._how_btns[key] = (b, head)
+            box = easy_look.OptionCard(self._fs(15), self._fs(12), sub)
+            box.setToolTip(sub)
+            box.clicked.connect(lambda _c=False, k=key: self._how_pick(k))
+            self.extra.addWidget(box)
+            self._how_btns[key] = (box, head)
         self._how_style()
 
     def _how_style(self):
-        fs = self._fs(15)
-        for key, (b, head) in self._how_btns.items():
-            on = key == self._how_pre
-            b.setText(("✓ " if on else "　") + head)
-            b.setStyleSheet(
-                f"QPushButton{{text-align:left; padding:3px 12px; font-size:{fs}px; font-weight:{'800' if on else '500'};"
-                f"border-radius:8px; border:{'3px solid #1B8A4C' if on else '1px solid #B9C2CC'};"
-                f"background:{'#E3F4EA' if on else '#FFFFFF'}; color:#1A2433;}}")
+        for key, (box, head) in self._how_btns.items():
+            box.set_state(key == self._how_pre, head)
 
     def _how_pick(self, key):
         if self._busy or self._writing:
@@ -2954,7 +3070,6 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line() and not unknown_cap:            # 前提（何軸つなぐか）を一覧の上に出す。違えば「ひとつ前」で製品の頁へ
             self._lab(self.connect_line(), AMBER)              # 容量が不明なら絞っていないので出さない（写真の見直し E6・E15）
-        self._lab("軸は、号機を選ぶと下に「この線を○軸につなぐ」と出ます（違えば［変える］）。つないだあとは、機械を読んで合うかを確かめるだけで、合わなければ「決まったこと」の画面で赤く知らせます。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap and not nodata:
             self._lab("つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
@@ -2964,8 +3079,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         lst = QtWidgets.QListWidget()
         lst.setObjectName("units")
         lst.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        lst.setStyleSheet(f"QListWidget{{font-size:{self._fs(17)}px; border:1px solid #D5DBE1; border-radius:8px;}}"
-                          f"QListWidget::item{{padding:3px 10px;}} QListWidget::item:selected{{background:#DCEBFF; color:#16324F;}}")
+        lst.setStyleSheet(f"QListWidget{{font-size:{self._fs(17)}px; border:1px solid #9db0d6; border-radius:0;}}")
+        lst.setItemDelegate(easy_look.UnitDelegate(self._fs(17), lst))
+        lst.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
 
         try:                                              # 号機ごとの「同じ型式を回した実績」（見せるだけ。アプリは薦めない・並べ替えない）
             from . import param_history as _PH
@@ -2978,6 +3094,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         font.setPixelSize(int(self._fs(17)))
         fm = QtGui.QFontMetrics(font)
         room = self.right_scroll.viewport().width() - 100      # 札の左右の余白・一覧の内側の余白・縦の送りの幅を引いた、1行に使える幅
+
+        from . import seiban_flow
 
         def add_row(u, use):
             ctl = M.controller_of(self.planner.controllers(), u)
@@ -3003,6 +3121,23 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if why:
                 it.setToolTip("一覧から外した理由: " + why)
             it.setData(QtCore.Qt.UserRole, u)
+            fit_axes = set()
+            if ctl is not None:                           # 緑の札: この製品（仮モーター）の容量に合う軸。号機を絞るのと同じ読み替え
+                cv = seiban_flow.controller_voltage(ctl)
+                for n_ in need:
+                    cap, volt = n_.get("cap") or "", n_.get("voltage") or ""
+                    if cap and volt and cv and volt != cv:
+                        cap = seiban_flow.equivalent_cap(cap, volt, cv) or ""
+                    fit_axes.update(ctl.axes_with_capacity(cap))
+            notes = []
+            if u == last:
+                notes.append("（前回）")
+            rec_ = mark.replace("　（前回）", "").strip()
+            if rec_:
+                notes.append(" ".join(rec_.split()))
+            it.setData(easy_look.UNIT_ROLE, {"unit": u, "cnc": (ctl.cnc if ctl is not None else ""), "star": u in self.known_units,
+                                             "caps": [(a, ctl.caps[a], a in fit_axes) for a in ctl.axes()] if ctl is not None else [],
+                                             "notes": notes})
             lst.addItem(it)
             if u == self.unit:
                 lst.setCurrentItem(it)
@@ -3024,7 +3159,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 add_row(u, "")
         # 高さは行の実際の高さで決める（実績・外した理由で2行になる行があり、1行40pxで数えると5台目が隠れた。会社PC 150%・2026-12-20）
         _h = sum(max(lst.sizeHintForRow(i), 0) or int(self._fs(40)) for i in range(lst.count()))
-        lst.setFixedHeight(min(max(_h, int(self._fs(40))), int(self._fs(40)) * 10) + 12)
+        lst.setFixedHeight(min(max(_h, int(self._fs(40))), int(self._fs(36)) * 5 + 8) + 4)
         lst.currentItemChanged.connect(lambda cur, _prev: self._pick_unit(cur.data(QtCore.Qt.UserRole))
                                        if cur and cur.data(QtCore.Qt.UserRole) else None)
         if not self.unit and last in units and not self.known_units:
@@ -3035,8 +3170,43 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     lst.setCurrentRow(i)
                     lst.blockSignals(False)
             self._lab(f"前回選んだ {last}号機を選んであります。目の前の機械と違えば、選び直してください。", f"color:#5A6876; font-size:{self._fs(13)}px;")
-        self.extra.addWidget(lst)
+        head_row = QtWidgets.QWidget()                     # 表の見出し（号機｜制御装置｜軸と容量）
+        head_row.setFixedHeight(24)
+        head_row.setObjectName("unithead")
+        head_row.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        head_row.setStyleSheet("QWidget#unithead{background:#eef3fc;} QLabel{color:#475569; font-size:13px; font-weight:700; background:transparent;}")
+        hl = QtWidgets.QHBoxLayout(head_row)
+        hl.setContentsMargins(easy_look.COL_UNIT, 0, 6, 0)
+        hl.setSpacing(0)
+        for text_, w_ in (("号機", easy_look.COL_CNC - easy_look.COL_UNIT), ("制御装置", 96), ("軸とアンプ容量（緑 = この製品に合う軸）", 0)):
+            lb_ = QtWidgets.QLabel(text_)
+            if w_:
+                lb_.setFixedWidth(w_)
+            hl.addWidget(lb_, 0 if w_ else 1)
+        more = QtWidgets.QLabel("")                        # 「下に続きます（あと N 台）」
+        more.setAlignment(QtCore.Qt.AlignCenter)
+        more.setStyleSheet("background:#eef3fc; color:#1F3F96; font-size:13px; font-weight:700; padding:1px;")
+        tbl = QtWidgets.QVBoxLayout()
+        tbl.setContentsMargins(0, 0, 0, 0)
+        tbl.setSpacing(0)
+        tbl.addWidget(head_row)
+        tbl.addWidget(lst)
+        tbl.addWidget(more)
+        self.extra.addLayout(tbl)
         self.lst_unit = lst
+
+        def count_more(*_a, lst=lst, more=more):
+            try:
+                bottom_ = lst.viewport().height()
+                left_ = sum(1 for i in range(lst.count()) if lst.item(i).data(easy_look.UNIT_ROLE)
+                            and lst.visualItemRect(lst.item(i)).bottom() > bottom_ + 2)
+                more.setText(f"▼ 下に続きます（あと {left_} 台）" if left_ else "")
+                more.setVisible(bool(left_))
+            except RuntimeError:
+                pass
+        lst.verticalScrollBar().valueChanged.connect(count_more)
+        for ms in (0, 80, 300):
+            QtCore.QTimer.singleShot(ms, count_more)
         if lst.currentItem() is not None:               # 選んである号機（前回など）の行が見えるように（2026-12-12 利用者: 29号機が隠れていた）
             for ms in (0, 60, 250):
                 QtCore.QTimer.singleShot(ms, lambda l_=lst: self._show_current_unit(l_))
@@ -3047,6 +3217,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if self.unit:
             self._pre_axes_box()
             self._prep_choice()
+        self._lab("軸は、号機を選ぶと下に「この線を○軸につなぐ」と出ます（違えば［変える］）。つないだあとは、機械を読んで合うかを確かめるだけで、合わなければ「決まったこと」の画面で赤く知らせます。", f"color:#5A6876; font-size:{self._fs(13)}px;")
 
     # ---- つなぐ前の軸（2026-12-24 ゆうさん「繋いだ後だと、動力線をつなぐ時に制御装置の電源を落とす時間がかかる」）
     def pre_rows(self):
@@ -3988,25 +4159,36 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(zl, GREY)
         from . import focas_ops
         emode = focas_ops.easy_estop_mode()                       # 非常停止を押して書く（estop_only）／もどして書く（released_only）／どちらでも
-        if emode == "released_only":
-            self.art.set_svg(easy_art.estop(False))
-            self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止をもどしてください（この機械は、もどした状態で書く設定です）。", AMBER)
-        elif emode == "estop_only":
-            self.art.set_svg(easy_art.estop_press(False))
-            self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止を押してください（書くあいだは押したまま）。", AMBER)
-            self._lab("この機械は、非常停止を押した状態で書く設定です。押していないと、書く前の確かめで止まります。", GREY)
-        else:
-            self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], easy_art.MODE_INDEX["メモリ運転"], False))
-            self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせてください。", AMBER)
         want = {"estop_only": 1, "released_only": 0}.get(emode)
         now = getattr(self, "_estop_now", None)
         ready = want is None or now is None or now == want          # 読めないときは止めない（確かめるで分かる）
-        if not self.trial_ok and want is not None and now is not None:
-            if ready:
-                self._lab("非常停止: " + ("押されています。" if want == 1 else "もどしてあります。") + "書けます。", GREENB)
+        aut = getattr(self, "_aut_now", None)
+        if emode == "released_only":
+            self.art.set_svg(easy_art.estop(False))
+        elif emode == "estop_only":
+            self.art.set_svg(easy_art.estop_press(False))
+        else:
+            self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], easy_art.MODE_INDEX["メモリ運転"], False))
+        self._lab(f"書く前に、{self.unit}号機でやること（機械を読んで、分かる所は印が付きます）",
+                  f"color:#1F3F96; font-size:14px; font-weight:800;")
+        if want is not None:
+            title = "非常停止を押す（書くあいだは押したまま）" if want == 1 else "非常停止をもどす（この機械は、もどした状態で書く設定です）"
+            if now is None:
+                self._state_row(title, "目で確かめてください", None)
+            elif now == want:
+                self._state_row(title, "押されています" if want == 1 else "もどしてあります", True)
             else:
-                self._lab("非常停止が" + ("まだ押されていません。押すと、ここが緑になります。" if want == 1
-                                        else "押されたままです。もどすと、ここが緑になります。"), RED)
+                self._state_row(title, "まだ押されていません" if want == 1 else "押されたままです", False)
+        from .easy_mode import AUT_TO_DIAL
+        dial_now = AUT_TO_DIAL.get(aut)
+        if aut is None or dial_now is None:
+            self._state_row("操作モードのつまみを MDI に合わせる", "目で確かめてください", None)
+        elif dial_now == easy_art.MODE_INDEX["MDI"]:
+            self._state_row("操作モードのつまみを MDI に合わせる", "MDI です", True)
+        else:
+            self._state_row("操作モードのつまみを MDI に合わせる", f"いまは「{easy_art.MODES[dial_now]}」です", False)
+        if emode == "estop_only":
+            self._lab("この機械は、非常停止を押した状態で書く設定です。押していないと、書く前の確かめで止まります。", GREY)
         # 「書けるか確かめる」のボタンは無い（2026-12-25 ゆうさん「意味ないよね」）。「書く」を押すと、同じ値を1件書いて確かめてから、続けて本番を書く
         # （確かめが通らなければ、そこで止めて理由を出す。型を確かめ済みの機械でも、書く許可の確認として1件は書く）
         self.b_main.setText(f"書く（{len(job['items'])} 件）")
@@ -4899,21 +5081,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if plan.get("carto") and not self.prog_sent:
             self._lab("前もって用意した CARTO の測定プログラムを送ります。", GREENB)
             self._btn("今までの測定プログラムを送る", self._sw_use_normal_prog, "back")
-        if not self.prog_sent and not plan.get("carto"):     # 送る前に中身をその場で変える（2026-12-12 利用者）
-            self._btn("カスタマイズ…（範囲・刻み・振り・待ち時間・途中の一時停止 M00 を変える）", self._prog_customize, "back")
         for line in self._prog_custom_lines():
             self._lab(line, AMBER)
-        if not self.prog_sent and not plan.get("carto") and plan.get("clamp_cfg") is not None:
-            from .clamp_ui import ClampBox            # 窓は出さず、頁の中で選ぶ。登録の条件にクランプがあれば初めから入っている
-            self.box_clamp = ClampBox(plan["clamp_cfg"])
-            self.box_clamp.edited.connect(self._prog_clamp_edited)
-            self.extra.addWidget(self.box_clamp)
-        if plan.get("axis"):
-            picked = bool(getattr(self, "_prog_axis", "")) and not any(r.get("axis") for r in (self.rows or []))
-            self._lab(f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else ("（機械に入っている軸と同じ）" if self.params_skipped else "（パラメータを書いた軸と同じ）")),
-                      "color:#17212B; font-size:15px; font-weight:bold;")
-            if picked and not self.prog_sent:
-                self._btn("動かす軸を選び直す", lambda: self._prog_pick_axis(""), "back")
         if plan["ambiguous"] and self.two_axis() and self.measure_tilt is not None:   # 2軸: 製品の頁で選んだ（聞き直さない）
             self._lab("今回測るのは " + ("傾斜" if self.measure_tilt else "回転") + "（製品の画面で選んだもの）。違うときは、伝票番号の画面にもどって選び直します。",
                       "color:#17212B; font-size:15px; font-weight:bold;")
@@ -4932,6 +5101,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.prog_kind_btns[val] = b
             self.extra.addLayout(row)
             self._lab(plan["kind_note"], GREY)
+        axis_text = ""
+        if plan.get("axis"):
+            picked = bool(getattr(self, "_prog_axis", "")) and not any(r.get("axis") for r in (self.rows or []))
+            axis_text = f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else ("（機械に入っている軸と同じ）" if self.params_skipped else "（パラメータを書いた軸と同じ）"))
+        self._prog_table(plan, rd, axis_text)                 # 送る物の表（番号｜中身）
+        if plan.get("axis") and picked and not self.prog_sent:
+            self._btn("動かす軸を選び直す", lambda: self._prog_pick_axis(""), "back")
+        row_how = QtWidgets.QHBoxLayout()                     # まとめ方とカスタマイズは1行
+        row_how.setSpacing(10)
         if len(plan["allowed"]) > 1:
             cc = QtWidgets.QComboBox()
             cc.setMinimumHeight(34)                            # 低い窓でもつぶれない高さ
@@ -4941,10 +5119,34 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     cc.addItem(label, key)
             cc.setCurrentIndex(max(0, cc.findData(plan["choice"])))
             cc.activated.connect(lambda _i, c=cc: self._prog_choice_changed(c.currentData()))
-            self.extra.addWidget(cc)
+            how = QtWidgets.QLabel("まとめ方")
+            how.setStyleSheet("font-size:15px; font-weight:700; color:#0f172a;")
+            cc.setMinimumWidth(280)
+            row_how.addWidget(how)
+            row_how.addWidget(cc)
+        if not self.prog_sent and not plan.get("carto"):     # 送る前に中身をその場で変える（2026-12-12 利用者）
+            cz = QtWidgets.QPushButton("カスタマイズ…")
+            cz.setObjectName("back")
+            cz.setMinimumHeight(34)
+            cz.setCursor(QtCore.Qt.PointingHandCursor)
+            cz.setToolTip("範囲・刻み・振り・待ち時間・途中の一時停止 M00 を変える")
+            cz.clicked.connect(lambda _c=False: self._prog_customize())
+            hint = QtWidgets.QLabel("範囲・刻み・振り・待ち時間・M00")
+            hint.setStyleSheet("font-size:13px; color:#475569;")
+            row_how.addWidget(cz)
+            row_how.addWidget(hint)
+        row_how.addStretch(1)
+        if row_how.count() > 1:
+            self.extra.addLayout(row_how)
+        else:
+            row_how.deleteLater()
         if plan.get("div_source"):                       # どの登録で作ったか（設計 B5b: 黙って別の登録を使わない）
             self._lab("測り方: " + ("今回だけ手で入れた値（登録していません）" if self._cond_once() else str(plan["div_source"])), GREY)
-        self._prog_rows(plan, rd)
+        if not self.prog_sent and not plan.get("carto") and plan.get("clamp_cfg") is not None:
+            from .clamp_ui import ClampBox            # 窓は出さず、頁の中で選ぶ。登録の条件にクランプがあれば初めから入っている
+            self.box_clamp = ClampBox(plan["clamp_cfg"], compact=True)
+            self.box_clamp.edited.connect(self._prog_clamp_edited)
+            self.extra.addWidget(self.box_clamp)
         if self._prog_error:
             self._lab(self._prog_error, RED)
             self._btn("もう一度確かめる", self._prog_reread, "back")
@@ -4996,7 +5198,25 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if not self._prog_is_all_in():
             self._btn("プログラムは機械で用意する（送らない）", self._prog_skip, "fallback")
 
-    def _prog_rows(self, plan, rd):
+    def _prog_table(self, plan, rd, axis_text):
+        box = QtWidgets.QFrame()
+        box.setObjectName("progtbl")
+        box.setStyleSheet("QFrame#progtbl{border:1px solid #9db0d6; border-radius:8px;} QLabel{background:transparent; border:0;}")
+        v = QtWidgets.QVBoxLayout(box)
+        v.setContentsMargins(1, 1, 1, 4)
+        v.setSpacing(2)
+        head = QtWidgets.QLabel("番号と中身" + (f"（{axis_text}）" if axis_text else ""))
+        head.setWordWrap(True)
+        head.setStyleSheet("background:#eef3fc; color:#475569; font-size:13px; font-weight:700; padding:3px 10px;")
+        v.addWidget(head)
+        inner = QtWidgets.QVBoxLayout()
+        inner.setContentsMargins(10, 0, 10, 0)
+        inner.setSpacing(3)
+        v.addLayout(inner)
+        self._prog_rows(plan, rd, inner)
+        self.extra.addWidget(box)
+
+    def _prog_rows(self, plan, rd, lay):
         """番号ごとに1行: 名前・いまの機械・結果。同じ番号で中身が違うものには［入れ替える］（選ばなければ書かない）。"""
         labels = M.prog_labels(plan)
         states = (rd or {}).get("states") or {}
@@ -5011,19 +5231,19 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 color = {"ok": "#16864C", "bad": "#B02A20", "skip": "#92400E"}.get(kind, "#5A6876")
                 if it.get("skip_reason") == "same":
                     mark, color = "✓", "#16864C"
-                self._lab(f"{mark} {name}　{text}", f"font-size:{self._fs(16)}px; font-weight:bold; color:{color};")
+                self._lab(f"{mark} {name}　{text}", f"font-size:{self._fs(15)}px; font-weight:bold; color:{color};", lay)
                 continue
             st = states.get(n)
             if rd is None or st is None:
-                self._lab(f"・{name}", f"font-size:{self._fs(16)}px;")
+                self._lab(f"・{name}", f"font-size:{self._fs(15)}px;", lay)
                 continue
             self._lab(f"・{name}　{WP.state_text(st)}",
-                      f"font-size:{self._fs(16)}px; color:" + ("#16864C" if st == "same" else "#92400E" if st != "new" else "#17212B") + ";")
+                      f"font-size:{self._fs(15)}px; color:" + ("#16864C" if st == "same" else "#92400E" if st != "new" else "#17212B") + ";", lay)
             if st in ("unknown", "app_old") and not self.prog_sent:
                 ck = QtWidgets.QCheckBox(f"O{n:04d} を入れ替える（機械の O{n:04d} は消えます。消す前の中身は控えに入っています）")
                 ck.setStyleSheet("font-size:13px;")
                 ck.setChecked(st == "app_old")      # 前にアプリが作った古いものは初めから入れ替える（2026-12-05 利用者）
-                self.extra.addWidget(ck)
+                lay.addWidget(ck)
                 self._prog_checks[n] = ck
 
 

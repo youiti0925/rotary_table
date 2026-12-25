@@ -66,16 +66,16 @@ class ClampPage(D.Day27):
         self.assertTrue(p.box_clamp.chk.isChecked())
         self.assertIn("M12\nG04X1.\nM80\nM13\nG04X0.5\n", self.sent_text(p))
 
-    def test_x_axis_without_number_shows_one_line_and_cannot_send(self):
-        self.register(**{"クランプ": "○"})                                          # 登録にM番号なし・27号機のX軸は表に無い
+    def test_x_axis_numbers_come_from_the_table_and_typed_value_is_learned(self):
+        self.register(**{"クランプ": "○"})                                          # 登録にM番号なし → 軸とセミクロから表の番号（どの号機も同じ）
         p = self.to_prog_page()
         self.assertTrue(p.box_clamp.chk.isChecked())
-        self.assertIn("未登録", p.box_clamp.lbl_note.text())
-        self.assertEqual((p.box_clamp.e_c.text(), p.box_clamp.e_u.text()), ("", ""))
-        self.assertTrue(p.prog_plan["clamp_block"])
-        p._prog_do_send()
-        self.assertFalse(p.prog_sent)
-        # 番号を入れると送れて、送れた値が覚えられる
+        self.assertEqual((p.box_clamp.e_c.text(), p.box_clamp.e_u.text()), ("M20", "M21"))
+        self.assertIn("セミクロ: 締めるだけ", p.box_clamp.lbl_note.text())
+        self.assertNotIn("未確認", p.box_clamp.lbl_note.text())
+        self.assertFalse(p.prog_plan["clamp_block"])
+        self.assertIn("M20\nG04X1.\nM80\nM21\n", self.sent_text(p))
+        # 人が番号を直すと、その値で送れて、送れた値が（セミクロとして）覚えられる
         p._prog_clamp_edited(dict(p.box_clamp.values(), fanuc_clamp_mcode="M21", fanuc_unclamp_mcode="M40"))
         self.assertFalse(p.prog_plan["clamp_block"])
         self.assertIn("M21\nG04X1.\nM80\nM40\n", self.sent_text(p))

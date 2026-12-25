@@ -13,10 +13,7 @@ M10・M11 は「4軸目の例」の値で、ほかの軸には黙って入れな
 # 軸 -> (クランプだけ, アンクランプ, クランプしてサーボOFF)。
 TABLE_23 = {"X": ("M20", "M21", "M40"), "Y": ("M22", "M23", "M41"), "Z": ("M24", "M25", "M42"),
             "A": ("M26", "M27", "M43"), "B": ("M16", "M17", "M44"), "C": ("M18", "M19", "M45")}
-# 23号機以外: 控えのプログラムで「動く前の番号」が23号機の表のアンクランプと合った軸だけ、同じ番号を入れる（根拠なしは空）
-OTHER_UNITS = {"Y": ("21", "29"), "A": ("21", "27")}
-TABLE_NOTE = "社内のMコード表から"
-BACKUP_NOTE = "23号機の表から。未確認"
+TABLE_NOTE = "社内のMコード表から"        # どの号機も同じ表。「未確認」は出さない
 MODE_NOTE = {"full": "フルクロ: 締めてサーボオフ", "semi": "セミクロ: 締めるだけ"}
 FROM_BACKUP = TABLE_23                               # 古い名前（試験・他のコードが見ている）
 
@@ -39,19 +36,14 @@ def _norm_unit(unit):
 
 
 def from_table(unit, axis, mode=""):
-    """(クランプ, アンクランプ, 出どころの1行)。フルクロはサーボOFFの番号、セミクロはクランプだけの番号。23号機は社内のMコード表、
-    ほかの号機は控えのプログラムと合う軸だけ同じ番号を「23号機の表から。未確認」で入れる。35号機・根拠の無い所・種類が分からない時は ("", "", "")。"""
+    """(クランプ, アンクランプ, 出どころの1行)。フルクロはサーボOFFの番号、セミクロはクランプだけの番号。号機は問わない
+    （どの号機も同じ表）。軸か種類が決まらない・表に無い軸は ("", "", "")。"""
     ax = str(axis or "").strip().upper()[:1]
     row = TABLE_23.get(ax)
-    u = _norm_unit(unit)
-    if not row or not u or mode not in MODE_NOTE:
+    if not row or mode not in MODE_NOTE:
         return "", "", ""
     clamp = row[2] if mode == "full" else row[0]
-    if u == "23":
-        return clamp, row[1], TABLE_NOTE
-    if u in OTHER_UNITS.get(ax, ()):
-        return clamp, row[1], BACKUP_NOTE
-    return "", "", ""
+    return clamp, row[1], TABLE_NOTE          # どの号機も同じ表（ゆうさん 12-25 10:34「同じ」）
 
 
 def from_backup(unit, axis, mode="semi"):

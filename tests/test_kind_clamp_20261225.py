@@ -136,12 +136,15 @@ class AxisMcodes(unittest.TestCase):
             txt = "\n".join(p["text"] for p in pl["programs"])
             self.assertIn("M41\nG04X1.\nM80\nM23\n", txt)
             self.assertNotIn("M22", txt)
-            # 23号機以外: 控えのプログラムと合う軸（21・29号機のY、21・27号機のA）だけ。「未確認」を付ける
-            for axis, unit, kind, want in (("Y", "21", KIND, ("M22", "M23")), ("Y", "29", full_k, ("M41", "M23")),
-                                           ("A", "27", KIND, ("M26", "M27")), ("A", "21", full_k, ("M43", "M27"))):
-                c = self.plan(t, axis, unit, kind=kind)["clamp_cfg"]
+            # どの号機も同じ表（ゆうさん 12-25 10:34「同じ」）: 35号機・号機を選んでいない時も、軸と種類だけで入り、「未確認」は出ない
+            for axis, unit, kind, want in (("Y", "21", KIND, ("M22", "M23")), ("Y", "35", full_k, ("M41", "M23")),
+                                           ("A", "27", KIND, ("M26", "M27")), ("X", None, full_k, ("M40", "M21")),
+                                           ("Z", "", KIND, ("M24", "M25"))):
+                pl = self.plan(t, axis, unit, kind=kind)
+                c = pl["clamp_cfg"]
                 self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want, (axis, unit))
-                self.assertIn("23号機の表から。未確認", c["_source"])
+                self.assertNotIn("未確認", c["_source"])
+                self.assertFalse(pl["clamp_block"])
 
     def test_unknown_kind_blocks_with_one_line_reason(self):
         from nd287_app import easy_machine_in as M
@@ -164,13 +167,13 @@ class AxisMcodes(unittest.TestCase):
             t = self.reg(tmp, **{"クランプ": "○"})
             st = {"clamp_mcodes_learned": {"35|Y|full": ["M61", "M62"]}}
             self.assertEqual(self.plan(t, "Y", "35", settings=st, kind="フル・スケール付き")["clamp_cfg"]["fanuc_clamp_mcode"], "M61")
-            self.assertTrue(self.plan(t, "Y", "35", settings=st)["clamp_block"])   # セミ側には出ない
+            self.assertEqual(self.plan(t, "Y", "35", settings=st)["clamp_cfg"]["fanuc_clamp_mcode"], "M22")   # セミ側には出ない（表の番号）
 
     def test_unknown_axis_or_unit_is_blank_and_blocks_sending(self):
         from nd287_app import easy_machine_in as M
         with tempfile.TemporaryDirectory() as tmp:
             t = self.reg(tmp, **{"クランプ": "○"})
-            for axis, unit in (("X", "27"), ("Y", "35"), ("Y", None), ("Z", "21"), ("B", "21"), ("C", "27"), ("A", "35")):
+            for axis, unit in (("W", "23"), ("", "23"), (None, "23")):                       # 表に無い軸・軸が決まらない
                 pl = self.plan(t, axis, unit)
                 self.assertTrue(pl["clamp_block"], (axis, unit))
                 self.assertIn("未登録", pl["clamp_block"])
@@ -178,9 +181,9 @@ class AxisMcodes(unittest.TestCase):
                 txt = "\n".join(p["text"] for p in pl["programs"])
                 self.assertNotIn("M10", txt)
                 self.assertEqual(M.prog_nc(pl), b"")                     # 送れない
-            # 設定に残っていた M10/M11 も使わない
+            # 設定に残っていた M10/M11 は使わない（表の番号が入る）
             pl = self.plan(t, "X", "27", settings={"fanuc_clamp_mcode": "M10", "fanuc_unclamp_mcode": "M11"})
-            self.assertTrue(pl["clamp_block"])
+            self.assertEqual(pl["clamp_cfg"]["fanuc_clamp_mcode"], "M20")
 
     def test_priority_override_registry_learned_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,10 +254,16 @@ class Dialog(unittest.TestCase):
     def test_normal_screen_window_fills_by_unit_and_axis(self):
         d = self.dlg()
         self.assertTrue(d.c_clamp.isChecked())
-        self.assertEqual(d.e_clamp_m.text(), "")                                   # 設定の M10 は使わない
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M24", "M25"))   # 設定に残った軸（Z）の表の番号。設定の M10 は使わない
+        self.assertFalse(d._clamp_block)
+        self.assertNotIn("M10", d.preview.toPlainText())
+        d._clamp_mode_given = ""                                                  # 測る種類が決まっていない: 空・送らない・一行の理由
+        d.refresh()
+        self.assertEqual(d.e_clamp_m.text(), "")
         self.assertTrue(d._clamp_block)
-        self.assertIn("未登録", d.lbl_clamp_note.text())
-        self.assertNotIn("M80", d.preview.toPlainText())                         # プログラムは作らない（M10 を入れて作らない）
+        self.assertIn("測る種類", d.lbl_clamp_note.text())
+        self.assertNotIn("M80", d.preview.toPlainText())
+        d._clamp_mode_given = "semi"
         self.pick(d, "Y", "23")
         self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M22", "M23"))
         self.assertIn("社内のMコード表", d.lbl_clamp_note.text())
@@ -263,8 +272,9 @@ class Dialog(unittest.TestCase):
         self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M26", "M27"))
         self.pick(d, "B")
         self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M16", "M17"))
-        self.pick(d, "Y", "35")                                                   # 35号機は不明
-        self.assertTrue(d._clamp_block)
+        self.pick(d, "Y", "35")                                                   # 35号機も同じ表
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M22", "M23"))
+        self.assertFalse(d._clamp_block)
 
     def test_shots_normal_window(self):
         import os
@@ -316,7 +326,8 @@ class Dialog(unittest.TestCase):
         from unittest import mock
         from PySide6 import QtWidgets
         d = self.dlg()
-        self.pick(d, "X", "35")                                                    # 35号機は根拠が無い
+        d._clamp_mode_given = ""                                                   # 測る種類が決まっていない
+        self.pick(d, "X", "35")
         self.assertTrue(d._clamp_block)
         with mock.patch.object(QtWidgets.QMessageBox, "warning") as w, mock.patch.object(d, "_send_by_focas") as sf:
             d.do_send()
@@ -328,6 +339,7 @@ class Dialog(unittest.TestCase):
         d.e_unclamp_m.textEdited.emit("M40")
         self.assertFalse(d._clamp_block)
         self.assertIn("M21\nG04X1.\nM80\nM40\n", d.preview.toPlainText().replace("\r", ""))
+        d._clamp_mode_given = "semi"
         self.pick(d, None, "23")                                                   # 号機を選び直したら、入れた値より表を優先して付け直す
         self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M20", "M21"))
 

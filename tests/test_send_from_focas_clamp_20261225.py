@@ -43,9 +43,9 @@ class TestSendFromFocasClamp(T.TestSendFromFocasDialog):
         self.assertIn("社内のMコード表", d.lbl_send_note.text())
         self._pick(d, None, "B")                                   # 軸を選び直すと番号も付いてくる
         self.assertIn("M16\nG04X1.\nM80\nM17\n", self._text(d))
-        self._pick(d, "35", "Y")                                   # 根拠の無い号機: 空・送らない
-        self.assertEqual(d._send_panel._nc, b"")
-        self.assertIn("未登録", d.lbl_send_note.text())
+        self._pick(d, "35", "Y")                                   # 35号機も同じ表（ゆうさん 12-25「同じ」）
+        self.assertIn("M22\nG04X1.\nM80\nM23\n", self._text(d))
+        self.assertNotIn("未確認", d.lbl_send_note.text())
 
     def test_full_and_semi_give_different_numbers_and_read_back(self):
         """23号機のY軸: フルクロは M41/M23、セミクロは M22/M23（ゆうさん 12-25）。つないだ機械へ送って読み戻しまで合う。"""

@@ -4273,7 +4273,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         _rbox.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         _rbox.setStyleSheet("QWidget#tlOpts{background:#eef3fc;border-radius:8px;}")
         _rbox.setLayout(_right)
-        _right.setContentsMargins(10, 6, 10, 6)
+        _right.setContentsMargins(10, 3, 10, 3)
+        self._lay_left, self._lay_right = _left, _right
         _top.addLayout(_left, 1)
         _top.addWidget(_rbox, 1, QtCore.Qt.AlignTop)
         cl.addLayout(_top)
@@ -4339,6 +4340,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
                                       "border:1px solid #f59e0b; border-radius:4px;")
         self.lbl_stage1.setVisible(False)
         _left.addWidget(self.lbl_stage1)
+        _left.addStretch(1)                                  # 文は上に寄せる（余った高さを文の間に配らない）
         self.tbl = QtWidgets.QTableWidget(0, len(self.COLS))
         self.tbl.setHorizontalHeaderLabels(self.COLS)
         self.tbl.verticalHeader().setVisible(False)
@@ -4988,6 +4990,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
             if getattr(self, "_tl_scroll", None) is not None:
                 self._tl_scroll.setMinimumHeight(240)         # 重ならないだけの高さは取る（足りない時は枠の中を縦に動かす）
             self._embedded_look = True
+            self._lay_left.removeWidget(self.lbl_missing)          # 右の枠の下の空きへ（左は文が多く、表を押し下げていた）
+            self._lay_right.addWidget(self.lbl_missing)
+            self.lbl_missing.setStyleSheet("color:#b91c1c;font-size:13px;")
+            self.lbl_summary.setStyleSheet("font-size:14px;")
+            _cl = self._cl_layout
+            _cl.setContentsMargins(4, 0, 4, 0)
+            _cl.setSpacing(3)
+            for _i in range(self.stack.count()):
+                _pg = self.stack.widget(_i)
+                if isinstance(_pg, tool_look.Card):
+                    _pg.body.setContentsMargins(4, 2, 4, 2)
+            self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 2 + 14)
+            self.lbl_target.setStyleSheet(self.lbl_target.styleSheet().replace("padding:5px 8px", "padding:2px 8px"))
             return
         self._tl_restore()                       # 窓としての新しい見た目は外す（かんたん作成の中は今までの並べ方）
         self._bbx.setVisible(False)
@@ -5364,11 +5379,27 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 (self.lbl_missing.text() + "\n" if self.lbl_missing.text() else "")
                 + f"型コードに『意味が分かっていない印』が付いている行: {n_unk} 件（表の『型』の欄に出しています。"
                 "書けないという意味ではありません）")
-        if getattr(self, "_embedded_look", False):               # 押し縮められて文が重ならないよう、文の高さぶんは必ず取る
-            _w = max(300, self.lbl_missing.width() or 400)
-            _h = self.lbl_missing.fontMetrics().boundingRect(0, 0, _w, 10000, QtCore.Qt.TextWordWrap, self.lbl_missing.text()).height() + 4
-            self.lbl_missing.setMinimumHeight(_h if self.lbl_missing.text() else 0)
+        self._fit_embedded_texts()
+        if getattr(self, "_embedded_look", False):               # 1行は字の高さに合わせる（高い行で、2行目が見えなくなる）
+            _vh = self.tbl.verticalHeader()
+            _vh.setSectionResizeMode(QtWidgets.QHeaderView.Fixed)
+            _vh.setDefaultSectionSize(26)
+            _vh.setMinimumSectionSize(20)
+            for _i in range(self.tbl.rowCount()):
+                self.tbl.setRowHeight(_i, 26)
+            self.tbl.horizontalHeader().setFixedHeight(26)
         self._fill_leftover()
+
+    def _fit_embedded_texts(self):
+        """かんたん作成の中: 折り返す文は、今の幅で要る高さぴったりを取る（押し縮められて表の上に重ならない・余りの空きも作らない）。"""
+        if not getattr(self, "_embedded_look", False):
+            return
+        for lb in (self.lbl_summary, self.lbl_missing):
+            lb.setMinimumHeight(0)
+            wd = lb.width()
+            if wd < 120 or not lb.text():
+                continue
+            lb.setMinimumHeight(lb.heightForWidth(wd) + 2)
 
     def _fill_leftover(self):
         """B-10: 今回は書かない番号のうち、製品の軸で『機械の値と BASIC の値が違う』ものの注意。"""
@@ -5630,10 +5661,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
         for w in (self.chk_zero_all, self.chk_origin, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
             w.setVisible(not self._undo_only)
         if ok:
+            _who = "" if getattr(self, "_embedded_look", False) else f"{self._machine_name()} に "       # かんたん作成の中: 同じ相手が上の橙の帯に出ている
             self.lbl_why.setText(
-                f"書けます。ボタンを1回押すと、{self._machine_name()} に {n} 件を書き込みます"
+                f"書けます。ボタンを1回押すと、{_who}{n} 件を書き込みます"
                 "（確認はこのボタンだけです）。")
-            self.lbl_why.setStyleSheet("background:#dcfce7; color:#166534; padding:6px; font-weight:bold;"
+            self.lbl_why.setStyleSheet("background:#dcfce7; color:#166534; padding:3px 6px; font-weight:bold;"
                                        "border:1px solid #86efac; border-radius:4px;")
         else:
             self.lbl_why.setText("書けません: " + " ／ ".join(reasons))
@@ -11559,6 +11591,16 @@ class ParamWizardDialog(QtWidgets.QDialog):
             _wr = d._wr_widget
             d._bbx.layout().removeWidget(_wr)
             self._btn_row.insertWidget(self._btn_row.indexOf(self.b_next), _wr)       # 書く・中止・G10 は、この窓の下の帯へ
+            _hd = getattr(self, "_tl_head", None)                                       # 「モード MDI…」の1行は、上の帯の空いている所へ（表の高さを取り戻す）
+            if _hd is not None:
+                _st = d.lbl_status
+                d.layout().removeWidget(_st)
+                _st.setParent(_hd)
+                _st.setWordWrap(False)
+                _st.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+                _hd.lay.insertWidget(2, _st, 0, QtCore.Qt.AlignVCenter)
+                _hd.lbl_hint.hide()
+                _st.show() if _st.text() else None
         self.panel.layout().addWidget(d)
         self.panel.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)
         self._params_ok = False
@@ -11672,6 +11714,21 @@ class ParamWizardDialog(QtWidgets.QDialog):
             h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 10     # 余白 2px×2 と枠
             if h > 14 and h != self.lbl_now.minimumHeight():
                 self.lbl_now.setMinimumHeight(h)
+        _fit = getattr(self._writer, "_fit_embedded_texts", None)
+        if _fit is not None:
+            _fit()
+        _top = getattr(self, "_tl_top", None)
+        if self.objectName() == "tl" and self._step >= 3 and _top is not None and self.lbl_decided.width() > 50:   # 上の枠は中の3行の高さぴったり（余りの空きを作らない）
+            _hs = self.lbl_steps.minimumSizeHint().height() + 2
+            _fd = self.lbl_decided.fontMetrics().boundingRect(0, 0, self.lbl_decided.width(), 10000, QtCore.Qt.TextWordWrap, self.lbl_decided.text()).height() + 2
+            _hn = self.lbl_now.minimumHeight() or self.lbl_now.sizeHint().height()
+            self.lbl_steps.setFixedHeight(_hs)
+            self.lbl_now.setFixedHeight(_hn)
+            _top.setFixedHeight(_hs + _fd + _hn + 2 * 2 + 8)
+        elif _top is not None and _top.maximumHeight() != 16777215:
+            _top.setMaximumHeight(16777215); _top.setMinimumHeight(0)
+            self.lbl_steps.setMaximumHeight(16777215); self.lbl_steps.setMinimumHeight(0)
+            self.lbl_now.setMaximumHeight(16777215)
         if self.objectName() == "tl" and self._step >= 3:      # 新しい外装・段③④: 「決めたこと」は文字の高さぴったり（上下の空きを作らない）
             wd2 = self.lbl_decided.width()
             if wd2 > 50:
@@ -11698,6 +11755,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
             try:
                 self._btn_row.removeWidget(d._wr_widget)
                 d._wr_widget.setParent(None)
+                if d.lbl_status.parent() is getattr(self, "_tl_head", None):
+                    self._tl_head.lay.removeWidget(d.lbl_status)
+                    d.lbl_status.setParent(None)
+                    d.lbl_status.deleteLater()
+                    self._tl_head.lbl_hint.setVisible(bool(self._tl_head.lbl_hint.text()))
             except Exception:
                 pass
         d.setParent(None)
@@ -11820,7 +11882,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_p_intro.setWordWrap(True)
         lay.addWidget(self.lbl_p_intro)
         krow = QtWidgets.QHBoxLayout()
-        self.lbl_p_kind = QtWidgets.QLabel("")
+        from . import window_parts as _wparts
+        self.lbl_p_kind = _wparts.AutoHideLabel("")
         self.lbl_p_kind.setWordWrap(True)
         self.cmb_p_kind = QtWidgets.QComboBox()
         if self._normal:                    # 通常の画面: 2軸の製品は、測る方を人が選ぶまで作らない（初めはどちらも選ばない）

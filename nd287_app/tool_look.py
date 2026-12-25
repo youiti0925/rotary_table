@@ -724,8 +724,8 @@ def skin_wizard(dlg):
     inner.setObjectName("tlGround")
     inner.setAttribute(QtCore.Qt.WA_StyledBackground, True)
     inner.setStyleSheet(f"QWidget#tlGround{{background:{GROUND};}}")
-    iv.setContentsMargins(10, 6, 10, 6)
-    iv.setSpacing(3)
+    iv.setContentsMargins(10, 4, 10, 2)
+    iv.setSpacing(2)
     top = Card()
     top.body.setContentsMargins(12, 4, 12, 4)
     top.body.setSpacing(2)
@@ -738,6 +738,7 @@ def skin_wizard(dlg):
             if w is not None and iv.indexOf(w) >= 0:
                 top.body.addWidget(w)
     top.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+    dlg._tl_top = top
     iv.setAlignment(top, QtCore.Qt.AlignTop)
     for _n in ("lbl_decided", "lbl_now", "lbl_steps"):
         _w = getattr(dlg, _n, None)
@@ -766,6 +767,11 @@ def skin_wizard(dlg):
         if type(w) is QtWidgets.QWidget and not w.styleSheet() and not w.objectName():
             w.setObjectName("tlPlain")
             w.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    _p4 = getattr(dlg, "panel4", None)
+    if _p4 is not None:                                          # 段④の入れ物（説明と分け方の間の隙間が灰色に抜けていた）
+        _p4.setObjectName("tlPlain4")
+        _p4.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        _p4.setStyleSheet("QWidget#tlPlain4{background:transparent;}")
     return True
 
 

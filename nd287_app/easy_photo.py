@@ -50,6 +50,11 @@ def find(name, base):
     return None
 
 
+def builtin(name):
+    """アプリに入れて配る写真（help_images）のファイル。無ければ None。"""
+    return _builtin(name)
+
+
 def _builtin(name):
     d = builtin_dir()
     for ext in EXTS:

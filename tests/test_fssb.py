@@ -88,6 +88,13 @@ class Panel(PanelFlow):
         self.assertEqual(p.page, "fssb", p._outcome)
         return p
 
+    def test_page_shows_0iMD_key_photo(self):
+        """FSSB の頁は、0i-MD の実物の写真（押すキーを丸と番号で示したもの）を出す（2026-12-25 ゆうさんの写真）。"""
+        from nd287_app import easy_photo
+        self.assertIsNotNone(easy_photo.builtin("fssb_keys_0iMD"))
+        p = self.to_fssb()
+        self.assertIsNotNone(getattr(p.art, "_pix", None))
+
     def test_cannot_go_on_without_choosing_and_app_does_not_write_it(self):
         p = self.to_fssb()
         self.assertFalse(p.b_main.isEnabled())

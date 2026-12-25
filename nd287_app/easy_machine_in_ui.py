@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import controllers, easy_art, easy_machine_in as M, easy_machine_pages as MP, first_unit, focas_client, focas_find, focas_ops
+from . import controllers, easy_art, easy_photo, easy_machine_in as M, easy_machine_pages as MP, first_unit, focas_client, focas_find, focas_ops
 from . import fssb as F
 from . import temp_motor as TM
 from . import wizard_programs as WP
@@ -3750,7 +3750,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_title.setText("スケールを、どこに差していますか？")
         self.lbl_text.setText("フルクロは、テーブルに付けた別置のスケールで位置を読みます。差した口の番号を、機械の FSSB 画面で軸に教えます"
                               "（ふだんの機械は、何も割り当てていません）。")
-        self.art.set_svg(easy_art.fssb_screen([(a["axis"], self._fssb_pick.get(a["n"], 0)) for a in asked]))
+        # FANUC 0i-MD の実物の写真（押すキーを丸と番号で示す。2026-12-25 ゆうさんの写真）。写真が無ければ今までの絵
+        shot = easy_photo.builtin("fssb_keys_0iMD")
+        if not (shot and self.art.set_photo(shot)):
+            self.art.set_svg(easy_art.fssb_screen([(a["axis"], self._fssb_pick.get(a["n"], 0)) for a in asked]))
         self.fssb_combos = {}
         for a in asked:
             row = QtWidgets.QHBoxLayout()
@@ -3772,12 +3775,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         elif F.done_already(asked, self._fssb_pick):
             self._lab("機械は、もうこの番号になっています。FSSB 画面の操作は要りません。", GREENB)
         else:
-            steps = ["操作モードのつまみを MDI に合わせます", "［SYSTEM］キー → 下の続きキー（▶）を何回か → ［FSSB］",
-                     "［軸設定］（AXIS）を押します"]
-            steps += [f"{a['axis']}軸の行の M1 に {self._fssb_pick[a['n']]} を入れます" for a in asked]
-            steps += ["［SETTING］（設定）を押します", "次の頁で、電源を入れ直します"]
+            steps = ["操作モードのつまみを MDI に合わせます（FANUC 0i-MD の画面。31i など他の機種は、キーの名前や場所が違うことがあります）",
+                     "［SYSTEM］キー → 続きキー［▶］（写真1）→［FSSB］（写真2）",
+                     "［軸］（写真3）。0i-MD ではこの名前です"]
+            steps += [f"{a['axis']}軸の行の M1（写真5）に {self._fssb_pick[a['n']]} を入れます。入れ方は［(操作)］（写真4）から。"
+                      "入れ終わりに［SETTING］（設定）を押します（この部分は写真がまだありません）" for a in asked]
+            steps += ["次の頁で、電源を入れ直します"]
             self._lab("\n".join(f"{i}. {t}" for i, t in enumerate(steps, 1)), f"font-size:{self._fs(16)}px;")
-            self._lab("この番号は、パラメータの画面や G10 では入れません（FSSB 画面だけで入れます）。", AMBER)
+            self._lab("口の番号は、写真6の JF101=1・JF102=2・JF103=3・JF104=4 です。"
+                      "この番号は、パラメータの画面や G10 では入れません（FSSB 画面だけで入れます）。", AMBER)
         self._lab("測り終わって機械を元に戻すときは、同じ画面で M1 を 0 に戻します。", GREY)
         self.b_main.setText("画面で入れました。次へ ▶")
         self.b_main.setEnabled(not why)

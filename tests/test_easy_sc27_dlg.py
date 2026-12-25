@@ -418,6 +418,59 @@ class DayDlg(D.Day27):
             for x in self.log:
                 print("LOGD", str(x)[:600])
 
+    # ---- 原点OFF: フルで 1815 を書いて出た X 軸の DS0300 が残っても、続けてセミの「書く」へ進める。止めるのは狭く4つ ----
+    def _full_then_semi(self, *, origin="off", forget=False, other_axis=False, alarm_before=False):
+        from unittest import mock
+        from nd287_app import focas_ops
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        mock.patch.object(MachineInPanel, "origin_pick", origin, create=True).start()
+        self.addCleanup(mock.patch.stopall)
+        focas_ops.OWN_APC.clear()
+        self.addCleanup(focas_ops.OWN_APC.clear)
+        for no, v in {1005: "11000011", 1815: "00110010", 1821: "2000", 2000: "00000010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "12500", 2084: "1", 2085: "500", 2209: "00000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        orig_trial = MachineInPanel._do_trial
+
+        def trial_then_alarm(w):                      # 本物は、同じ値を書く試しでは出ず、値が変わる本番の書込で出る
+            orig_trial(w)
+            self.lib.sc["write_alarms"] = {1815: [[300, 10, 1, "APC ALARM: NEED REF RETURN"]]}
+        mock.patch.object(MachineInPanel, "_do_trial", trial_then_alarm).start()
+        axis = 2 if other_axis else 1
+        apc = (300, 10, axis, "APC ALARM: NEED REF RETURN")
+        if alarm_before:
+            self.lib.m.alarms.append(apc)
+        self.on_power = lambda p: (self.lib.m.alarms.append(apc) if apc not in self.lib.m.alarms else None)
+        try:
+            self.run_stage("フル・スケール付き", "フル")
+            if forget:
+                focas_ops.OWN_APC.clear()
+            self.estop(True)
+            self.on_power = None
+            self.run_stage("セミ・モーター", "セミ")
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:300])
+        return self.lib.m.params.get((1815, "A1"))
+
+    def test_origin_off_semi_write_goes_on_with_own_ds0300_left(self):
+        self.assertEqual(self._full_then_semi(), "00100000")                  # セミの値まで書けた（送る・保存まで通る）
+        sent = [x for x in self.log if x[0] == "セミ 送った"]
+        self.assertTrue(sent, self.log)
+
+    def test_origin_on_stops_at_semi_write_with_ds0300(self):
+        self.assertNotEqual(self._full_then_semi(origin="on"), "00100000")
+
+    def test_other_axis_ds0300_still_stops(self):
+        self.assertNotEqual(self._full_then_semi(other_axis=True), "00100000")
+
+    def test_forgotten_own_ds0300_still_stops(self):
+        self.assertNotEqual(self._full_then_semi(forget=True), "00100000")
+
+    def test_ds0300_before_this_apps_write_still_stops(self):
+        self.assertNotEqual(self._full_then_semi(alarm_before=True), "00100000")
+
 
 if __name__ == "__main__":
     unittest.main()

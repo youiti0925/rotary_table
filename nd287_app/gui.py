@@ -1331,6 +1331,33 @@ class PartialRemeasureDialog(QtWidgets.QDialog):
         ProgramDialog(self, self.host.settings, self.host.partial_program_params(self.selected())).exec()
 
 
+def program_bytes_from_settings(settings, params):
+    """主画面の測定条件（params）と、保存してある FANUC 設定から、機械へ送る測定プログラムの中身を作る（窓を開かずに）。
+    ProgramDialog の「動き」の欄の既定値と同じ設定キーを使う。戻り値 (bytes, eob)。"""
+    from .settings import DEFAULTS
+    g = lambda k: settings.get(k, DEFAULTS.get(k))
+    cfg = FanucConfig(
+        axis=str(g("fanuc_axis") or "Z"), preswing=float(g("fanuc_preswing")),
+        swing_dwell_sec=float(g("fanuc_swing_dwell_sec")), dwell_sec=float(g("fanuc_dwell_sec")),
+        mcode=str(g("fanuc_mcode") or "M80"), use_subprogram=bool(g("fanuc_use_subprogram")),
+        main_number=int(g("fanuc_main_number")), rep_sub_number=int(g("fanuc_rep_sub_number")),
+        return_to_start=bool(g("fanuc_return_to_start")), counter_reset=bool(g("fanuc_counter_reset")),
+        reset_swing=float(g("fanuc_reset_swing")),
+        clamp_enabled=bool(g("fanuc_clamp_enabled")), clamp_mcode=str(g("fanuc_clamp_mcode") or "M10"),
+        unclamp_mcode=str(g("fanuc_unclamp_mcode") or "M11"),
+        clamp_dwell_sec=float(g("fanuc_clamp_dwell_sec")), unclamp_dwell_sec=float(g("fanuc_unclamp_dwell_sec")))
+    p = params
+    text = generate_fanuc(
+        cfg, rotary=p["rotary"], title=p.get("title", "MEASURE"),
+        wheel_pitch=p["wheel_pitch"], wheel_start=p["wheel_start"], wheel_end=p["wheel_end"],
+        worm_pitch=p["worm_pitch"], worm_range=p["worm_range"], worm_start=p["worm_start"],
+        blocks=p["blocks"], repeats=p["repeats"],
+        include_division=p.get("include_division", True), include_repeat=p.get("include_repeat", False),
+        order=p.get("order"))
+    eob = settings.get("nc_eob") or fanuc.DEFAULT_EOB
+    return fanuc.nc_bytes(text, eob), eob
+
+
 class ProgramDialog(QtWidgets.QDialog):
     """FANUC測定プログラム生成ダイアログ（設定→プレビュー→保存）"""
 
@@ -1586,17 +1613,9 @@ class ProgramDialog(QtWidgets.QDialog):
         unwrap_scrollable(self.focas_panel)
         self.focas_panel.b_write.setVisible(False)        # 窓下の「送る」が同じ働き（二度押させない）
         self.focas_panel.b_cleanup.setVisible(False)
-        self.c_replace = QtWidgets.QCheckBox("")
-        self.c_replace.setVisible(False)
-        self.c_replace.setToolTip("入れ替える前の機械の中身は、控えに残っています")
-        self._differs = []
-        self.focas_panel.set_job(b"", fanuc.DEFAULT_EOB,
-                                 overwrite_fn=lambda: self._differs if self.c_replace.isChecked() else (),
-                                 inspect=False)
-        self.focas_panel.inspected.connect(self._on_inspected)
         self.focas_panel.box_write.setTitle("控えと結果")
+        self.c_replace = self.focas_panel.c_replace
         _fb.addWidget(self.focas_panel)
-        _fb.addWidget(self.c_replace)
 
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         self.split.addWidget(self.left_scroll)
@@ -1725,23 +1744,12 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def _push_job(self):
         """プレビューの中身を送信部品へ渡しておく（機械には触らない）。"""
-        self._differs = []
-        self.c_replace.setChecked(False)
-        self.c_replace.setVisible(False)
+        self.focas_panel.reset_replace()
         self.focas_panel.set_job(fanuc.nc_bytes(self.preview.toPlainText(), self._eob()), self._eob(),
                                  overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
 
     def _on_inspected(self, states):
-        """機械の中を読んだ結果。同じ番号が違う中身で入っていれば、入れ替える印を出す（既定は入れ替えない）。"""
-        self._differs = sorted(int(n) for n, st in (states or {}).items() if st in ("differs", "unknown"))
-        if self._differs:
-            names = "・".join(f"O{n}" for n in self._differs)
-            self.c_replace.setText(f"機械の {names} は中身が違うので、このままでは送りません。"
-                                   "入れ替えて送るなら印を付けて「送る」（今の中身は控えに残ります）")
-            self.c_replace.setChecked(False)
-            self.c_replace.setVisible(True)
-        else:
-            self.c_replace.setVisible(False)
+        self.focas_panel._on_inspected(states)
 
     def done(self, r):
         panel = getattr(self, "focas_panel", None)
@@ -2905,6 +2913,9 @@ class FocasDialog(QtWidgets.QDialog):
         self._alarms = []
         self._last_error = None
         self._session_backup = None      # この回に取った控え (フォルダ, 情報)
+        self._session_backup_complete = False
+        self._send_panel = None          # 「制御装置へ送る」ページ（この窓の接続を借りて送る）
+        self._syncing_send = False
         self._last_backup = None         # 前回までの控え (フォルダ, 情報)
         self._controllers = []
         self._report = ""
@@ -2951,6 +2962,9 @@ class FocasDialog(QtWidgets.QDialog):
         mid.addWidget(self.steps, 0)
         mid.addWidget(stack, 1)
         v.addLayout(mid, 1)
+
+        # 制御装置へ送る（この窓でつないだまま送る。つなぎ直さない・控えも取り直さない）
+        self._build_send_page(stack)
 
         # 機械の今
         now = QtWidgets.QGroupBox("機械のいまの状態")
@@ -3105,11 +3119,69 @@ class FocasDialog(QtWidgets.QDialog):
         self._timer.timeout.connect(self._poll)
         self._load_controllers()
         self._refresh_last_backup()
+        self._send_ready = True
         self._refresh_enabled()
         if self._auto and self.settings.get("focas_auto_connect", True) and self._ready_to_connect():
             QtCore.QTimer.singleShot(0, self.connect_machine)
 
     # --- 下請け ----------------------------------------------------------------
+
+    def _build_send_page(self, stack):
+        """主画面の今の測定条件のプログラムを、この窓の接続を使って送るページ。主画面から開いたときだけ出す。"""
+        host = self.parent()
+        if not hasattr(host, "current_program_params"):
+            return
+        self._send_host = host
+        box = QtWidgets.QGroupBox("制御装置へ送る")
+        bv = QtWidgets.QVBoxLayout(box)
+        self.lbl_send_cond = QtWidgets.QLabel("")
+        self.lbl_send_cond.setWordWrap(True)
+        bv.addWidget(self.lbl_send_cond)
+        p = FocasProgramSendDialog(self, self.settings, b"", fanuc.DEFAULT_EOB, auto=True, wizard=True, connect_first=True)
+        p.setWindowFlags(QtCore.Qt.Widget)
+        unwrap_scrollable(p)
+        p.box_connect.setVisible(False)            # つなぐ帯はこの窓の上にある（二重にしない）
+        p.lan_offer.setVisible(False)
+        p.b_cleanup.setVisible(False)
+        p.lbl_lead.setVisible(False)
+        p.lbl_programs.setVisible(True)
+        p.b_write.setText("制御装置へ送る")
+        p.box_write.setTitle("控えと結果")
+        p.on_state = self._sync_send
+        bv.addWidget(p)
+        self._send_panel = p
+        stack.addWidget(box)
+        self.steps.addItem("制御装置へ送る")
+        self._refresh_send_job()
+
+    def _refresh_send_job(self):
+        """主画面の今の条件で送るプログラムを作り直して、送る部品に渡す（機械には触らない）。"""
+        p = self._send_panel
+        if p is None:
+            return
+        try:
+            params = self._send_host.current_program_params()
+            nc, eob = program_bytes_from_settings(self.settings, params)
+            p.reset_replace()
+            p.set_job(nc, eob, overwrite_fn=p._default_overwrite, inspect=False)
+            p._split_err = p._split_err or ""
+            cond = (f"ホイール刻み {params['wheel_pitch']:g}°・ウォーム刻み {params['worm_pitch']:g}°・範囲 {params['worm_range']:g}°"
+                    + (f"・再現 {len(params['blocks'])}箇所×{params['repeats']}回" if params.get("include_repeat") else ""))
+            self.lbl_send_cond.setText("主画面の測定条件のプログラムを送ります（条件は主画面で変えます）: " + cond)
+        except Exception as e:
+            p.set_job(b"", fanuc.DEFAULT_EOB, inspect=False)
+            self.lbl_send_cond.setText(f"送るプログラムを作れませんでした: {e}")
+
+    def _sync_send(self):
+        """この窓の接続・状態・控えを、送る部品へ渡す。"""
+        p = self._send_panel
+        if p is None or self._syncing_send or self._closed or not getattr(self, "_send_ready", False):
+            return
+        self._syncing_send = True
+        try:
+            p.sync_from(self)
+        finally:
+            self._syncing_send = False
 
     def _ready_to_connect(self):
         """32bit Python とヘルパーが見つかるか（見つからなければ自動ではつながない。はじめての設定へ）。"""
@@ -3265,7 +3337,7 @@ class FocasDialog(QtWidgets.QDialog):
                             "color:#b91c1c; font-weight:bold;", err=True, poll=poll)
 
     def _refresh_enabled(self):
-        idle = not self._busy
+        idle = not self._busy and not (self._send_panel is not None and self._send_panel._busy)
         c = self._connected
         self.b_connect.setEnabled(idle and not c)
         self.b_disconnect.setEnabled(idle and c)
@@ -3279,6 +3351,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_view.setEnabled(idle and self._best_backup() is not None)
         self.b_open.setEnabled(self._best_backup() is not None)
         self.b_alarm_help.setEnabled(c)
+        self._sync_send()
 
     def _set_connected(self, ok):
         self._connected = ok
@@ -3391,6 +3464,7 @@ class FocasDialog(QtWidgets.QDialog):
         self.tbl_alarm.resizeColumnsToContents()
         self.tbl_alarm.horizontalHeader().setStretchLastSection(True)
         self._show_writable()
+        self._sync_send()
 
     def _show_writable(self):
         """「書ける？」の帯。書込の機能はまだ無い。判定だけ出す。"""
@@ -3421,6 +3495,8 @@ class FocasDialog(QtWidgets.QDialog):
         """状態を2秒ごとに読み直す（重い処理の間は読まない）。"""
         client = self.client
         if self._busy or not self._connected or client is None:
+            return
+        if self._send_panel is not None and self._send_panel._busy:      # 送っている間は、同じ接続で別の命令を挟まない
             return
 
         def work(progress):
@@ -3473,6 +3549,7 @@ class FocasDialog(QtWidgets.QDialog):
 
     def _backup_ok(self, res):
         self._session_backup = (res.folder, res.info)
+        self._session_backup_complete = bool(res.complete)
         self.bar.setRange(0, 1)
         self.bar.setValue(1)
         self.bar.setFormat("終わりました")
@@ -3492,6 +3569,7 @@ class FocasDialog(QtWidgets.QDialog):
             self.lbl_check.setStyleSheet("color:#b91c1c;")
         self._refresh_last_backup()
         self._show_writable()
+        self._sync_send()
 
     def _backup_failed(self, err):
         self.bar.setFormat("止まりました")
@@ -3591,6 +3669,8 @@ class FocasDialog(QtWidgets.QDialog):
         self._closed = True
         self._timer.stop()
         self._cancel = True
+        if self._send_panel is not None:
+            self._send_panel._shutdown()          # 送る部品は借りている接続を切らない。ここで切る
         client = self.client
         if self._job is not None and client is not None:
             client.abort()
@@ -5684,7 +5764,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     inspected = QtCore.Signal(object)     # 機械の中を読んで確かめた {番号: new/same/differs/unknown}
 
     def __init__(self, parent, settings, nc, eob, *, machine="", client_factory=None, auto=False,
-                 wizard=False, auto_connect=False, connect_first=False):
+                 wizard=False, auto_connect=False, connect_first=False, own_replace=True):
         """wizard=True はかんたん作成の段④の中に入れる形。人が押すのは「送る」1回だけ（確認の窓は出さない）。
         同じ番号が機械にあれば書かずに飛ばし（「もうあります」）、上書きは set_job の overwrite_fn が
         返した番号だけ。auto_connect=True は、画面が出たとき自動でつなぐ（つないだら控えも自動）。"""
@@ -5712,6 +5792,12 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._controllers = []
         self._on_ok = None
         self._on_err = None
+        self._owns_client = True           # False=「機械と直接つなぐ」窓の接続を借りている（閉じても切らない）
+        self._host = None
+        self._host_busy = False
+        self._detached_for = None
+        self.on_state = None
+        self._differs = []
         self._check_after_backup = False   # 「機械へ送信」を押した時につながっていなければ、つながって控えが済んだら続けて確認へ
         self._result = None
         self._detached = None              # 操作盤で取り外し中の軸（None=読めていない）
@@ -5779,6 +5865,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         from .lan_offer import LanOfferBox
         self.lan_offer = LanOfferBox(self, self.settings, getattr(parent, "_lan_run", None))   # つながらない時だけ出る
         self.lan_offer.fixed.connect(self.connect_machine)                                      # 住所が入ったら、つなぎ直す
+        self.box_connect = box
         v.addWidget(box)
         v.addWidget(self.lan_offer)
         v.addWidget(self.lbl_estop)
@@ -5810,7 +5897,14 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.txt_result.setPlaceholderText("書いた結果・読み戻しの照合がここに出ます")
         self.txt_result.setMinimumHeight(30)
         f2.addWidget(self.txt_result, 1)
+        self.c_replace = QtWidgets.QCheckBox("")      # 機械に同じ番号が違う中身である時だけ出る（既定は入れ替えない）
+        self.c_replace.setVisible(False)
+        self.c_replace.setToolTip("入れ替える前の機械の中身は、控えに残っています")
+        f2.addWidget(self.c_replace)
         v.addWidget(box2, 1)
+        if own_replace and wizard:
+            self._overwrite_fn = self._default_overwrite
+            self.inspected.connect(self._on_inspected)
 
         bbx = QtWidgets.QWidget()
         _bh = QtWidgets.QHBoxLayout(bbx)
@@ -5963,7 +6057,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
                 + (f"　号機{unit}" if unit else "　号機は決めていません"))
 
     def _refresh_enabled(self):
-        idle = not self._busy
+        idle = not self._busy and not self._host_busy
         self.b_connect.setEnabled(idle and not self._connected)
         self.b_disconnect.setEnabled(idle and self._connected)
         self.b_write.setEnabled(idle and self._connected and bool(self._programs)
@@ -5971,11 +6065,16 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
                                 and not self.lbl_estop.isVisible())
         if hasattr(self, "b_cleanup"):
             self.b_cleanup.setEnabled(idle and self._connected and self._backup is not None)
+        if self.on_state is not None:
+            self.on_state()
 
     # --- 別スレッドで命令する --------------------------------------------------
 
     def _run(self, fn, on_ok, on_err=None, quiet=False):
         if self._closed or self._busy:
+            return False
+        if self._host_busy and not quiet:             # 借りている接続を、持ち主の窓が使っている間は命令しない
+            QtCore.QTimer.singleShot(150, lambda: None if self._closed else self._run(fn, on_ok, on_err, quiet))
             return False
         if self._job is not None:
             # 裏の読み取りの最中。結果の受け取り口を上書きすると、前の仕事の結果が今の仕事に渡る
@@ -6292,6 +6391,71 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         box.exec()
         return box.clickedButton() is b_ok
 
+    def _default_overwrite(self):
+        return self._differs if self.c_replace.isChecked() else ()
+
+    def reset_replace(self):
+        self._differs = []
+        self.c_replace.setChecked(False)
+        self.c_replace.setVisible(False)
+
+    def _on_inspected(self, states):
+        """機械の中を読んだ結果。同じ番号が違う中身で入っていれば、入れ替える印を出す（既定は入れ替えない）。"""
+        self._differs = sorted(int(n) for n, st in (states or {}).items() if st in ("differs", "unknown"))
+        if self._differs:
+            names = "・".join(f"O{n}" for n in self._differs)
+            self.c_replace.setText(f"機械の {names} は中身が違うので、このままでは送りません。"
+                                   "入れ替えて送るなら印を付けて「送る」（今の中身は控えに残ります）")
+            self.c_replace.setChecked(False)
+            self.c_replace.setVisible(True)
+        else:
+            self.c_replace.setVisible(False)
+
+    def sync_from(self, host):
+        """「機械と直接つなぐ」窓（FocasDialog）の接続・状態・控えを、そのまま借りる（つなぎ直さない・控えも取り直さない）。"""
+        self._host = host
+        self._owns_client = False
+        self._host_busy = bool(host._busy)
+        self.client = host.client
+        self._connected = bool(host._connected and host.client is not None)
+        self._ident = host._ident if self._connected else None
+        if self.e_host.text() != host.e_host.text():
+            self.e_host.setText(host.e_host.text())
+        if self.sp_port.value() != host.sp_port.value():
+            self.sp_port.setValue(host.sp_port.value())
+        unit = host.cmb_unit.currentData() or ""
+        self.cmb_unit.blockSignals(True)
+        self.cmb_unit.clear()
+        self.cmb_unit.addItem("（号機を決めない）", "")
+        for i in range(host.cmb_unit.count()):
+            if host.cmb_unit.itemData(i):
+                self.cmb_unit.addItem(host.cmb_unit.itemText(i), host.cmb_unit.itemData(i))
+        _select_unit(self.cmb_unit, unit) if unit else None
+        self.cmb_unit.blockSignals(False)
+        b = getattr(host, "_session_backup", None)
+        if self._connected and b:
+            self._backup = (b[0], dict(b[1], complete=bool(getattr(host, "_session_backup_complete", False))))
+        else:
+            self._backup = None
+        if not self._connected:
+            self._status, self._alarms = None, []
+            self.lbl_estop.setVisible(False)
+        else:
+            self._status, self._alarms = host._status, host._alarms
+            v = (self._status or {}).get("values") or {}
+            self._show_estop(v) if self._status else None
+            key = id(self.client)
+            if self._detached_for != key and not self._busy:    # 軸の取り外しの状態（2軸の安全）を、この接続で1回読む
+                self._detached_for = key
+                client, ident = self.client, self._ident
+                self._run(lambda pr: _focas_read_detached(client, ident),
+                          lambda d: setattr(self, "_detached", d), quiet=True)
+        self._refresh_enabled()
+        if self._check_after_backup and self._backup is not None and self._backup[1].get("complete") \
+                and not self.lbl_estop.isVisible():
+            self._check_after_backup = False
+            QtCore.QTimer.singleShot(0, lambda: self.send_now(retry=True))
+
     def send_now(self, _checked=False, retry=False):
         """測定プログラム作成の窓の「機械へ送信」から呼ぶ。つながっていなければつなぎ、控えが済んだら
         続けて確認（読むだけの点検→確認の窓）へ進む。書くのは確認の窓で人が承認したときだけ（弱めていない）。"""
@@ -6309,7 +6473,10 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             return                                   # 赤い帯が理由を出している（非常停止・運転中・許していないアラーム）
         if self._backup is None:
             self._check_after_backup = True
-            self.take_backup()
+            if self._owns_client:
+                self.take_backup()
+            elif self._host is not None:                 # 借りている接続では、控えは「機械と直接つなぐ」窓が取る
+                self._host.take_backup()
             return
         if not self._programs:
             self.txt_result.setPlainText("送れません: " + (self._split_err or "送るプログラムが読み取れません（上のプレビューを確かめてください）"))
@@ -6489,7 +6656,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             if self._job is not None and self._job.isRunning():
                 client.abort()
                 self._job.wait(8000)
-        if client is not None:
+        if client is not None and self._owns_client:       # 借りている接続は、持ち主（機械と直接つなぐ窓）が切る
             client.close()
         self.client = None
         self._connected = False

@@ -4720,6 +4720,9 @@ class FocasWriteDialog(QtWidgets.QDialog):
         mm = self._unit_mismatch()
         if mm:
             reasons.append(mm)
+        cm = self._cap_mismatch()
+        if cm:
+            reasons.append(cm)
         if not self._wplan["items"]:
             reasons.append("書くものがありません（機械はすでに同じ値です）")
         for req in (self._rule_ctx or {}).get("servo_req", []):
@@ -4830,6 +4833,17 @@ class FocasWriteDialog(QtWidgets.QDialog):
             return (f"号機が違います: かんたん作成では {self._expect_unit}号機を選びましたが、"
                     f"つないだ機械は {have}号機です。つなぎ先か、選んだ号機を確かめてください")
         return ""
+
+    def _cap_mismatch(self):
+        """かんたん作成で選んだ号機の軸の容量と、つないだ機械の軸の容量（控えの 2165）が違うときの文。違わなければ ''。"""
+        if not self._expect_unit or self._raw is None or not self._product_axes:
+            return ""
+        try:
+            ctl = next((c for c in self._controllers or [] if str(c.unit) == self._expect_unit), None)
+            axes = [self._axis_by_motor] if self._axis_by_motor is not None else list(self._product_axes)
+            return focas_ops.axis_cap_mismatch(self._raw, ctl, axes, nc_param.axis_name)
+        except Exception:
+            return ""
 
     def _gate_only(self):
         """型の確認以外の条件（同じ値を書く確認の条件）。"""

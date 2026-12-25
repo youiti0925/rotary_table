@@ -200,6 +200,34 @@ class ToolWindows(unittest.TestCase):
             self.assertEqual(d.ptbl.parentWidget().width(), 460)
             d.close()
 
+    def test_wizard_and_program_dialog(self):
+        """かんたん作成（単独の窓）は新しい外装、隠している枠の題の帯だけは残さない。測定プログラム作成は動かし棒なしで1250×632。"""
+        w = main_win(12)
+        w.e_model.setText("RW-250R")
+        d = G.ProgramDialog(w, w.settings, dict(rotary=True, include_division=True, include_repeat=False, wheel_pitch=10.0, wheel_start=0.0,
+                                                wheel_end=360.0, worm_pitch=0.5, worm_range=5.0, worm_start=0.0, blocks=[], repeats=1,
+                                                title="ND287 RW-250R", machine="260976K"))
+        d.show(); pump()
+        self.assertEqual((d.width(), d.height()), (1250, 632))
+        self.assertFalse(d.left_scroll.horizontalScrollBar().isVisible())
+        self.assertFalse(d.left_scroll.verticalScrollBar().isVisible())
+        d.send_fold.set_open(True); pump()
+        self.assertTrue(d._send_pop.isVisible())
+        d.send_fold.set_open(False); pump()
+        self.assertFalse(d._send_pop.isVisible())
+        d.close(); w.close()
+        getattr(WP, "install_rules", lambda a: None)(app)
+        wz = G.ParamWizardDialog(None, st(12), model="RT-283,F", probe_machine=False)
+        wz.show(); pump()
+        self.assertEqual(wz.objectName(), "tl")
+        for c in wz.findChildren(TL.Card):
+            gbs = c.findChildren(QtWidgets.QGroupBox, options=QtCore.Qt.FindDirectChildrenOnly)
+            for gb in c.findChildren(QtWidgets.QGroupBox):
+                if getattr(gb, "_tl_carded", False) and gb.parentWidget() is c.body.parentWidget() and gb.isHidden():
+                    self.assertTrue(c.isHidden())
+        wz.close()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -647,11 +647,88 @@ def _find_foot_item(lay):
     return it if btns else None
 
 
+def skin_wizard(dlg):
+    """かんたん作成（ParamWizardDialog）が単独の窓のときだけ、上の帯・青い地・枠の題の帯・下の帯を当てる。
+    部品は動かさない（同じ物を入れ物ごと並べ直すだけ）。はじめてモードの中に入っているとき（窓でないとき）は何もしない。"""
+    if getattr(dlg, "_tl_done", False) or not dlg.isWindow() or getattr(dlg, "embedded", False):
+        return False
+    lay = dlg.layout()
+    if lay is None or lay.count() < 2:
+        return False
+    scroll, btns = lay.itemAt(0).widget(), lay.itemAt(lay.count() - 1).widget()
+    if not isinstance(scroll, QtWidgets.QScrollArea) or not isinstance(btns, QtWidgets.QScrollArea) or scroll.widget() is None:
+        return False
+    inner = scroll.widget()
+    iv = inner.layout()
+    if not isinstance(iv, QtWidgets.QVBoxLayout):
+        return False
+    dlg._tl_done = True
+    dlg._tl_orig_style = dlg.styleSheet()
+    dlg.setObjectName("tl")
+    dlg.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    dlg.setStyleSheet(dlg._tl_orig_style + SKIN)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    # 上の帯: 窓の名前・一言・右に「全部表示」
+    head = Head("受注番号から かんたん作成", "伝票番号から作って、機械へ送ります")
+    dlg._tl_head = head
+    hrow = iv.itemAt(0).layout() if iv.count() else None
+    title_w = hrow.itemAt(0).widget() if hrow is not None and hrow.count() else None
+    if title_w is not None:
+        title_w.hide()
+    if getattr(dlg, "b_mode", None) is not None:
+        dlg.b_mode.setObjectName("tlplain")
+        head.add_right(dlg.b_mode)
+    lay.insertWidget(0, head)
+    # 中: 青い地。段の名前・つながり・決めたこと・次にやることは、1枚の白い枠にまとめる
+    scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+    scroll.setObjectName("tlWizScroll")
+    scroll.setStyleSheet(f"QScrollArea#tlWizScroll{{background:{GROUND};border:none;}}")
+    inner.setObjectName("tlGround")
+    inner.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    inner.setStyleSheet(f"QWidget#tlGround{{background:{GROUND};}}")
+    iv.setContentsMargins(10, 10, 10, 10)
+    iv.setSpacing(8)
+    top = Card()
+    top.body.setContentsMargins(12, 8, 12, 8)
+    top.body.setSpacing(4)
+    names = ("lbl_steps", "lbl_conn", "lbl_auto", "lbl_decided", "lbl_flow", "lbl_guide", "lbl_now")
+    ws = [getattr(dlg, n, None) for n in names]
+    first = min((iv.indexOf(w) for w in ws if w is not None and iv.indexOf(w) >= 0), default=-1)
+    if first >= 0:
+        iv.insertWidget(first, top)
+        for w in ws:
+            if w is not None and iv.indexOf(w) >= 0:
+                top.body.addWidget(w)
+    cardify_groups(inner)
+    # 下の帯
+    lay.removeWidget(btns)
+    foot = Foot()
+    btns.setObjectName("tlWizBtns")
+    btns.setStyleSheet("QScrollArea#tlWizBtns{background:transparent;border:none;} QScrollArea#tlWizBtns > QWidget > QWidget{background:transparent;}")
+    btns.viewport().setAutoFillBackground(False)
+    foot.lay.addWidget(btns, 1)
+    for b in btns.findChildren(QtWidgets.QPushButton):
+        if b.text() in ("閉じる", "キャンセル", "Cancel", "Close"):
+            b.setObjectName("close")
+        elif b.objectName() == "primary":
+            b.setObjectName("now")
+    lay.addWidget(foot)
+    dlg._tl_foot = foot
+    for w in inner.findChildren(QtWidgets.QWidget):
+        if type(w) is QtWidgets.QWidget and not w.styleSheet() and not w.objectName():
+            w.setObjectName("tlPlain")
+            w.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    return True
+
+
 def reskin(dlg):
     """窓として開く、表だけ・欄だけの窓に、上の帯（窓の名前）・白い枠・下の帯（ボタンの行。閉じると主ボタンは右）を当てる。
     中の部品・つなぎ・ボタンの数は同じ（並べ直すだけ）。当てられない形の窓（一番下がボタンの行でない・layout が縦並びでない）は何もしない。"""
     if getattr(dlg, "_tl_done", False) or dlg.objectName() == "tl" or not dlg.isWindow():
         return False
+    if type(dlg).__name__ == "ParamWizardDialog":
+        return skin_wizard(dlg)
     if type(dlg).__name__ in _SKIN_SKIP:
         return False
     lay = dlg.layout()
@@ -886,6 +963,19 @@ def fit_columns(table, wrap=True):
         table.setColumnWidth(n - 1, nat[n - 1] + total - used)
 
 
+class _FollowFilter(QtCore.QObject):
+    """中の枠を出し入れ（setVisible）したら、外の Card も一緒に出し入れする。"""
+
+    def __init__(self, gb, card):
+        super().__init__(gb)
+        self.card = card
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QtCore.QEvent.ShowToParent, QtCore.QEvent.HideToParent):
+            self.card.setVisible(ev.type() == QtCore.QEvent.ShowToParent)
+        return False
+
+
 def cardify_groups(root):
     """root の中の題つき QGroupBox（角の小さい札の題）を、幅いっぱいの題の帯の白い枠（Card）に入れ替える。
     中の部品・つなぎは同じ（QGroupBox を Card の中身にそのまま入れる）。"""
@@ -897,6 +987,7 @@ def cardify_groups(root):
         if lay is None:
             continue
         card = Card(gb.title())
+        was_hidden = gb.isHidden()                  # 中の枠が隠されていた（かんたん表示で出さない枠）なら、題の帯だけ残さない
         gb._tl_title = gb.title()
         gb.setTitle("")
         gb._tl_old_style = gb.styleSheet()
@@ -911,6 +1002,10 @@ def cardify_groups(root):
         card.body.addWidget(gb)
         gb.show()
         gb._tl_carded = True
+        if was_hidden:
+            card.hide()
+        gb._tl_follow = _FollowFilter(gb, card)
+        gb.installEventFilter(gb._tl_follow)
 
 
 def _ancestors(w, stop):

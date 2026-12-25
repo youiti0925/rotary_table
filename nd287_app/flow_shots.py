@@ -260,6 +260,9 @@ def run(settings, out, say, pump, inside, Poller):
             wd = wd or self.d
             n = len(self.cards) + 1
             f = self.dir / f"{n:02d}_{self.sid}{tag}.png"
+            if os.environ.get("FLOWS_NOSNAP"):               # 道を全部通す時: 写真は撮らず、通った頁の名前だけ覚える（2026-12-25）
+                self.cards.append(dict(n=n, file=f, page=name or (self.page_name() if wd is self.d else tag), did=did, sid=self.sid))
+                return self.cards[-1]
             wd.grab().save(str(f))
             card = dict(n=n, file=f, page=name or (self.page_name() if wd is self.d else tag), did=did, sid=self.sid)
             self.cards.append(card)
@@ -413,6 +416,23 @@ def run(settings, out, say, pump, inside, Poller):
         if F.d.i == i0:
             raise Stuck(f"頁が進みません: {F.page_name()}")
 
+    def cond_check_chain(F):
+        """測り方を確かめる頁で、「フルクロのあと、続けてセミクロも測る」の「モーターで測る」を押し、登録が無ければ「今回だけ手で入れる」を押して進む。"""
+        try:
+            F.did("「" + click(F, "モーターで測る") + "」を押した（フルのあと続けてセミ）")
+        except Stuck:
+            pass
+        pump(10)
+        try:
+            F.did("「" + click(F, "今回だけ手で入れる") + "」を押した")
+        except Stuck:
+            pass
+        pump(10)
+        txt, i0 = F.press_next()
+        F.did(f"「{txt}」を押した")
+        if F.d.i == i0:
+            raise Stuck(f"頁が進みません: {F.page_name()}")
+
     def pick_unit(p, unit=UNIT):
         for r in range(p.lst_unit.count()):
             if p.lst_unit.item(r).data(0x0100) == unit:
@@ -425,7 +445,7 @@ def run(settings, out, say, pump, inside, Poller):
                 return u
         raise Stuck("号機の一覧が空です: " + p.lbl_title.text() + " / " + p.lbl_text.text() + " / " + str(getattr(p, "page", "")) + " / 制御装置 " + str(len(p.planner.controllers())) + " 件 " + str(p.settings.get("controller_master_csv")) + " " + str(os.path.exists(str(p.settings.get("controller_master_csv")))) + " " + str(getattr(p, "_mpath", "")))
 
-    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division", temp=None, how="unit"):
+    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division", temp=None, how="unit", chain=False):
         """機械に入れる画面（中の頁）を、最後（プログラムを送り終えて、測る準備へ）まで、順に押して進める。"""
         d = F.d
         last = ""
@@ -467,6 +487,13 @@ def run(settings, out, say, pump, inside, Poller):
                 except Exception:
                     pass
                 F.snap()
+                if chain:                                     # 「フルクロのあと、続けてセミクロも測る…」を押す（測り方の画面へ）
+                    chain = False
+                    F.did("「" + click(F, "続けてセミクロも測る") + "」を押した")
+                    pump(20)
+                    drive(F, {"cond_div": cond_div_fill, "cond_check": cond_check_chain}, ("machine_in",))
+                    last = ""
+                    continue
                 if any(b.isVisible() and "測り方を決める" in b.text() for b in p.findChildren(QtWidgets.QPushButton)):
                     F.did("「" + click(F, "測り方を決める") + "」を押した")
                     pump(20)
@@ -479,7 +506,8 @@ def run(settings, out, say, pump, inside, Poller):
                     last = ""
                     continue
                 if not p.b_main.isEnabled():
-                    raise Stuck("測定の種類の頁の「次へ」が押せません: " + p.lbl_title.text())
+                    raise Stuck("測定の種類の頁の「次へ」が押せません: " + p.lbl_title.text() + " ／画面の文: "
+                                + " | ".join(x.text().replace("\n", " ")[:70] for x in p.right_w.findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().strip() and "›" not in x.text() and not x.text().startswith("No."))[:700] + " ／押せるボタン: " + " | ".join(b.text()[:24] for b in p.findChildren(QtWidgets.QPushButton) if b.isVisible() and b.isEnabled())[:300])
                 t = p.b_main.text()
                 p.b_main.click()
                 pump(15)
@@ -642,9 +670,52 @@ def run(settings, out, say, pump, inside, Poller):
                 idle(p, 90)
                 F.modal_handler = None
                 last = "" if p.page != "prog" or p.prog_sent else last
-            elif pg in ("dprog", "mprog"):                     # 駆動装置・つながない道の最後の頁（見せる頁。ここで写して終わる）
+            elif pg in ("dprog", "mprog") and not os.environ.get("FLOWS_NOSNAP"):                     # 駆動装置・つながない道の最後の頁（見せる頁。ここで写して終わる）
                 F.snap(name={"dprog": "駆動装置のプログラムを選ぶ頁", "mprog": "つながない道: プログラムを画面で見て手で打つ頁"}[pg])
                 return
+            elif pg == "mparams":                       # 機械につながない: 画面のパラメータを手で打つ。「打った」に印を付けて進む
+                for cb in p.findChildren(QtWidgets.QCheckBox):
+                    if cb.isVisible() and cb.isEnabled() and not cb.isChecked():
+                        cb.click()
+                pump(6)
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("手で打つパラメータの頁で「全部打ちました」が押せません")
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "mprog":                         # 機械につながない: 動かす軸を選び、プログラムを手で打つ
+                if getattr(p, "_mp_axis_btns", None) and not getattr(p, "_prog_axis", ""):
+                    next(iter(p._mp_axis_btns.values())).click()
+                    pump(10)
+                for cb in p.findChildren(QtWidgets.QCheckBox):
+                    if cb.isVisible() and cb.isEnabled() and not cb.isChecked():
+                        cb.click()
+                pump(6)
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("手で打つプログラムの頁で「全部打ちました」が押せません: " + p.lbl_text.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "dprog":                         # 駆動装置: エリア → 入っているプログラムを選ぶ
+                bs = [b for b in p.findChildren(QtWidgets.QPushButton) if b.isVisible() and b.isCheckable() and b.isEnabled()]
+                if bs and not getattr(p, "_dp_area", ""):
+                    bs[0].click()
+                    pump(10)
+                rbs = [r for r in p.findChildren(QtWidgets.QRadioButton) if r.isVisible() and r.isEnabled()]
+                if rbs and not getattr(p, "_dp_program", 0):
+                    rbs[0].click()
+                    pump(10)
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("駆動装置のプログラムの頁で「測る準備へ」が押せません: " + " | ".join(x.text()[:60] for x in p.right_w.findChildren(QtWidgets.QLabel) if x.isVisible())[:300])
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
             else:
                 raise Stuck(f"知らない頁: {pg}")
         raise Stuck("機械に入れる画面が終わりません")
@@ -919,6 +990,104 @@ def run(settings, out, say, pump, inside, Poller):
 
     made = []
 
+    # ------------------------------------------------------------------ 道の表（2026-12-25）: 製品×回す物×種類×測る物を、最初の頁から保存まで通して記録する
+    def road(tag, seiban, how, kind, prog_choice, tilt, chain=False):
+        """1本の道。結果は (ok か, 通った頁の数, 止まった理由, 二度出た頁)。写真は撮らない。"""
+        F = Flow(tag, tag)
+        reason, ok = "", False
+        F.open()
+        try:
+            walk_front(F)
+            p = panel(F)
+            seiban_in(F, p, seiban)
+            p = panel(F)
+            F.snap()
+            if p.two_axis():
+                if getattr(p, "measure_btns", None):
+                    p._measure_pick(bool(tilt))
+                    pump(10)
+            F.snap()
+            temp_ = {"傾斜": "293", "回転": "293"} if how == "temp" else None
+            stages = 0
+            while True:
+                stages += 1
+                wizard_drive(F, both=False, how=how, kind=kind, prog_choice=prog_choice, temp=temp_, chain=chain and stages == 1)
+                F.poller.set(aut=0, run=0, emergency=0, detached=[])
+                drive(F, post_handlers(), ("finish", "rz_return"))
+                F.snap()
+                rz = getattr(F.d, "rz", None)
+                if F.sid == "finish" and rz is not None and not rz.is_last and stages < 4:
+                    F.did("「" + F.press_next()[0] + "」を押した（つぎの工程へ）")
+                    pump(20)
+                    continue
+                if F.sid == "rz_return" and stages < 5:
+                    F.did("「" + click(F, "もどさない") + "」を押した（フルへもどさない）") if False else None
+                    try:
+                        F.d._rz_return_no()
+                    except Exception:
+                        F.d._rz_return_yes()
+                    pump(20)
+                    drive(F, post_handlers(), ("finish",))
+                break
+            ok = F.sid == "finish"
+            if not ok:
+                reason = "終わりの頁まで届かない: " + F.page_name()
+        except Stuck as e:
+            reason = "止まった: " + str(e)[:900]
+        except Exception as e:                       # noqa: BLE001
+            reason = f"落ちた: {type(e).__name__}: {str(e)[:120]}"
+        pages = []
+        for c in F.cards:                            # 同じ頁を続けて撮ったものは1つに数える（二度聞きは、別の頁を挟んでもう一度出たもの）
+            nm = c["page"].replace("製品の設定と測定プログラムを機械に入れる（中の頁: ", "中:").rstrip("）")
+            if "（窓" in nm or nm.startswith("確かめの窓"):          # 確かめの小さい窓は頁ではない
+                continue
+            if not pages or pages[-1] != nm:
+                pages.append(nm)
+        dup = sorted({n for n in pages if pages.count(n) > 1})
+        n_pages = len(pages)
+        F.seq = " > ".join(pages)
+        try:
+            F.close()
+        except Exception:
+            pass
+        road.last_seq = F.seq
+        return ok, n_pages, reason, dup
+
+    def matrix():
+        rows = []
+        prods = (("回転1軸 50099999", "50099999", False), ("傾斜1軸 50015114", "50015114", True),
+                 ("2軸・傾斜を測る 50013149", "50013149", True), ("2軸・回転を測る 50013149", "50013149", False))
+        n = 0
+        for pn, no, tilt in prods:
+            for how in ("unit", "temp", "drive", "other"):
+                for kind in ("セミ・モーター", "フル・スケール付き"):
+                    for pc in ("division", "one", "two"):
+                        n += 1
+                        rows.append((n, pn, no, how, kind, pc, tilt, False))
+        for pn, no, tilt in prods:                          # 続けて測る道（フル→セミ）
+            for how in ("unit", "temp", "other"):
+                for pc in ("division", "one"):
+                    n += 1
+                    rows.append((n, pn + "【フル→セミ続け】", no, how, "フル・スケール付き", pc, tilt, True))
+        return rows
+
+    def run_matrix():
+        sel = os.environ.get("FLOWS_ROADS", "")
+        a, b = (sel.split(":") + ["", ""])[:2] if sel else ("", "")
+        rows = matrix()
+        rows = rows[int(a or 0):int(b or len(rows))]
+        res = out / f"道の表_{(a or '0')}-{(b or 'end')}.tsv"
+        with open(str(res), "w", encoding="utf-8") as fh:
+            for n, pn, no, how, kind, pc, tilt, *ch in rows:
+                try:
+                    ok, np_, reason, dup = road(f"道{n:03d}", no, how, kind, pc, tilt, bool(ch and ch[0]))
+                except Exception as e:                # noqa: BLE001
+                    ok, np_, reason, dup = False, 0, f"道具が落ちた: {type(e).__name__}: {str(e)[:120]}", []
+                line = "\t".join([str(n), pn, how, kind, pc, "通った" if ok else "止まった", str(np_), reason, "／".join(dup), getattr(road, "last_seq", "")])
+                fh.write(line + "\n")
+                fh.flush()
+                say(line)
+
     def compose(F):
         """番号つきの一覧にまとめる: 1枚ずつ（番号・頁の名前・何を押したか・写真）を縦に並べて、3枚ずつ1ページに。
         <出力>/<流れ名>_一覧_01.png …（順番に見る用）と <流れ名>.pdf（同じものを1つにまとめたもの）。"""
@@ -1115,6 +1284,9 @@ def run(settings, out, say, pump, inside, Poller):
     try:
         only = __import__("os").environ.get("FLOWS_ONLY", "")
         flows_done = []
+        if only == "M":
+            run_matrix()
+            return code[0]
         for fn, key in ((flow1, "1"), (flow2, "2"), (flow3, "3"), (flow4, "4"), (flow5, "5"), (flow6, "6"), (flow7, "7"), (flow8, "8"), (flow9, "9")):
             if only and key not in only.split(","):
                 continue

@@ -263,11 +263,42 @@ class TestHooks(Base):
         x.host = type("H", (), {"settings": self.settings})()
         x._extra_widgets = {}
         x._act_button = lambda text, slot: made.append(text) or QtWidgets.QPushButton(text)
+        x._finish_sent_offer = lambda settings: None
         Easy._finish_sent_cleanup(x)
         self.assertEqual(made, [])
         self.send(7900)
         Easy._finish_sent_cleanup(x)
         self.assertIn("送ったプログラムを消しますか", made[0])
+
+    def _offer_x(self, *, rz_last):
+        x = QtWidgets.QWidget()
+        x.rz = None if rz_last is None else type("RZ", (), {"is_last": rz_last})()
+        x.ctx = {"saved_path": "A.BS"}
+        return x
+
+    def test_finish_page_asks_once_after_the_last_stage(self):
+        """セミクロの後（最後の工程）・ふつうの測定の最後の頁では、送ったプログラムを消すか1回だけ聞く。途中の工程（このあとセミ）では聞かない。"""
+        from nd287_app.easy_mode import EasyModeDialog as Easy
+        self.send(7900)
+        x = self._offer_x(rz_last=False)
+        Easy._finish_sent_offer(x, self.settings)                          # フルの後・続けてセミ: 聞かない
+        self.assertIsNone(getattr(x, "_sent_box", None))
+        for rz_last in (True, None):                                       # セミ(最後)・ふつうの1回測定
+            x = self._offer_x(rz_last=rz_last)
+            Easy._finish_sent_offer(x, self.settings)
+            self.assertIn("O7900", x._sent_box.text())
+            x._sent_box.close()
+            x._sent_box = None
+            Easy._finish_sent_offer(x, self.settings)                      # 描き直しでは二度出さない
+            self.assertIsNone(x._sent_box)
+
+    def test_menu_entry_opens_cleanup_later(self):
+        """保存のあとに出なかったときも、「その他 ▾」の入口から消せる（記録が残っている限り）。"""
+        import inspect
+        from nd287_app import gui
+        src = inspect.getsource(gui.MainWindow)
+        self.assertIn("送ったプログラムを消す…", src)
+        self.assertIn("def _open_sent_cleanup_menu", src)
 
 
 if __name__ == "__main__":

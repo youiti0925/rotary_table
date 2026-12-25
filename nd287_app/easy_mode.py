@@ -1663,6 +1663,22 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                              lambda: self._open_sent_cleanup(settings))
         b.setEnabled(not getattr(self, "_sent_busy", False))
         self._extra_widgets["sent_cleanup"] = b
+        self._finish_sent_offer(settings)
+
+    def _finish_sent_offer(self, settings):
+        """最後の工程（セミクロの後・ふつうの1回測定）が済んだ頁では、通常画面の保存後と同じ「送ったプログラムを消しますか」を1回だけ出す。
+        前は小さいボタンだけで、気づかないと消す機会が無かった（2026-12-25 ゆうさん「セミクロ終わった後はプログラム消すって出なかったかも」）。
+        途中の工程（このあと続けてセミ）では出さない（次の工程で使う）。同じ保存では二度出さない。"""
+        try:
+            if self.rz is not None and not self.rz.is_last and not self.ctx.get("rz_return_mode"):
+                return
+            key = str(self.ctx.get("saved_path") or "") + "|" + "・".join(str(r["number"]) for r in sent_programs.pending(settings))
+            if getattr(self, "_sent_offer_key", None) == key:
+                return
+            self._sent_offer_key = key
+            self._sent_box = sent_cleanup_ui.offer(self, settings)
+        except Exception:
+            pass
 
     def _open_sent_cleanup(self, settings):
         if getattr(self, "_sent_busy", False):              # 控えを取っている間の二度押し（画面は固まらないので押せてしまう）

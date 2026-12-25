@@ -43,7 +43,7 @@ def run(settings, out, say, pump, inside, Poller):
     from nd287_app import focas_find, focas_ops as O
 
     I = easy_flow.INDEX
-    UNIT = "31"                                  # 偽の機械は、31号機（35i-MB）のつもり
+    UNIT = os.environ.get("FLOWS_UNIT") or "31"   # 偽の機械は、31号機（35i-MB）のつもり。FLOWS_UNIT=27 なら27号機（400V）のつもり
     code = [0]
     work = Path(tempfile.mkdtemp())
 
@@ -59,7 +59,7 @@ def run(settings, out, say, pump, inside, Poller):
             if os.environ.get("FLOWS_REG_CHAIN"):                  # 登録済みの型式（フルもセミも・測る予定つき）にする。道の表の「続けてセミ」用
                 from . import kind_conditions as _K
                 try:
-                    _K.save_model(str(work / src.name), "RNA-250",
+                    _K.save_model(str(work / src.name), os.environ.get("FLOWS_REG_MODEL") or "RNA-250",
                                   rotary_by_kind={"セミ・モーター": {"歯数": 72, "ホイール刻み": 10},
                                                   "フル・スケール付き": {"スケール名": "A", "ホイール刻み": 5, "ブロック数": 4, "回数": 7, "再現開始": 0, "再現終了": 270}},
                                   plan={"フルで測る": "両方", "セミで測る": "分割だけ", "セミの種類": "セミ・モーター"})
@@ -67,11 +67,11 @@ def run(settings, out, say, pump, inside, Poller):
                     say("★ 登録済みの型式を作れませんでした: " + repr(_e))
         bdir = work / "BASIC"
         bdir.mkdir(exist_ok=True)
-        for u_ in {UNIT, "11", "29", "81"}:
+        for u_ in {UNIT, "11", "27", "29", "81"}:
             shutil.copy2(str(tdir / "fixtures" / "focas_param_31i.DAT"), str(bdir / f"F{u_}BASIC.dat"))
         st.update(param_basic_dir=str(bdir), focas_auto_find=False, save_root=str(work / "保存"), bs_save_root=str(work / "bs"),
                   webapp_sync_enabled=False, focas_backup_dir=str(work / "控え"), focas_write_log_csv=str(work / "log.csv"),
-                  focas_families={u_: "31i" for u_ in ("11", "29", "31", "81")}, basic_from_machine_dir=str(work / "取ったBASIC"),
+                  focas_families={u_: "31i" for u_ in ("11", "27", "29", "31", "81")}, basic_from_machine_dir=str(work / "取ったBASIC"),
                   focas_registry_csv=str(work / "ledger.csv"), model_standard_csv=str(work / "型式の標準.csv"),
                   param_change_csv=str(work / "db.csv"), param_custom_index_csv=str(work / "idx.csv"),
                   product_list_index=str(work / "一覧索引.json"))
@@ -156,6 +156,14 @@ def run(settings, out, say, pump, inside, Poller):
             self.vanish_after = 0
             self.online = True
 
+        def state(self):
+            if self.vanish_after and self.alarm_list:
+                self._reads = getattr(self, "_reads", 0) + 1
+                if self._reads >= self.vanish_after:
+                    self.alarm_list = ()
+                    self.set(alarm_list=())
+            return super().state()
+
         def set(self, **k):
             k.pop("detached", None)
             k.pop("backlash", None)
@@ -166,7 +174,8 @@ def run(settings, out, say, pump, inside, Poller):
                     m.status[a] = k[a]
             if "alarm_list" in k:
                 self.alarm_list = k["alarm_list"]
-            m.alarms = [(int(a["code"][2:]), 0, 1, a["text"]) for a in self.alarm_list] if self.alarm_list else []
+            _ty = {"SW": 0, "PW": 1, "DS": 10}                  # FOCAS の警報の種類（0=SW・1=PW・10=DS。27号機の控えと同じ）
+            m.alarms = [(int(a["code"][2:]), _ty.get(a["code"][:2], 0), (1 if a["code"][:2] == "DS" else 0), a["text"]) for a in self.alarm_list] if self.alarm_list else []
             if self.alarm_list:
                 m.status["alarm"] = 1
 
@@ -1056,7 +1065,7 @@ def run(settings, out, say, pump, inside, Poller):
         reason, ok = "", False
         F.open()
         _al = {"ds0300": ("DS0300", "APC ALARM: NEED ZRN"), "ds0306": ("DS0306", "APC ALARM: BATTERY ZERO"), "sw0100": ("SW0100", "PARAMETER ENABLE SWITCH ON"),
-               "vanish": ("DS0300", "APC ALARM: NEED ZRN")}.get(mstate)
+               "vanish": ("DS0300", "APC ALARM: NEED ZRN"), "pw0000": ("PW0000", "POWER MUST BE OFF"), "battery": ("DS0306", "APC ALARM: BATTERY VOLTAGE 0")}.get(mstate)
         if _al:
             F.poller.alarm_list = ({"code": _al[0], "text": _al[1], "type": 0, "no": int(_al[0][2:]), "axis": 1},)
             F.poller.vanish_after = 8 if mstate == "vanish" else 0
@@ -1148,6 +1157,9 @@ def run(settings, out, say, pump, inside, Poller):
                 for ms in ("ds0300", "ds0306", "sw0100", "vanish", "estop"):
                     n += 1
                     rows.append((n, pn + f"【機械:{ms}】", no, how, "セミ・モーター", "division", tilt, False, ms))
+        if os.environ.get("FLOWS_CUSTOM"):                 # 1道だけ: 製品番号:how:種類:測る物:傾斜(0/1):続け(0/1):機械の状態
+            a = (os.environ["FLOWS_CUSTOM"].split(":") + [""] * 7)[:7]
+            rows = [(901, "試験用 " + a[0], a[0], a[1], a[2], a[3], a[4] == "1", a[5] == "1", a[6])]
         return rows
 
     def run_matrix():

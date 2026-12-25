@@ -29,6 +29,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import thread_relay
 from . import tool_look
 import pyqtgraph as pg
+from . import pg_axis_fix  # noqa: F401  軸に倍率(x0.001)を付けない
 
 # グラフは白背景・濃い軸にする。黒背景だと印刷で黒インクを大量に消費するため。
 pg.setConfigOption("background", "w")

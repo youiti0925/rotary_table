@@ -92,6 +92,7 @@ class LiveGraph(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         import pyqtgraph as pg
+        from . import pg_axis_fix  # noqa: F401
         self.pg = pg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

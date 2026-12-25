@@ -1115,6 +1115,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 mem = None
             self.ctx["vertical_remembered"] = mem is not None
             self.ctx["vertical"] = bool(mem)
+        self._suffix_wide = False                        # 末尾の表は、頁に入るたびに閉じた形から
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
         if self.poller is not None and hasattr(self.poller, "want_backlash"):
@@ -3313,7 +3314,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             e = QtWidgets.QLineEdit(src.text())
             e.setObjectName("fld")
             e.setMaximumWidth(340)
-            e.setMaximumHeight(38)
+            self._fld_height(e)
             e.textChanged.connect(lambda t, src=src: src.setText(t))
             if src is h.e_model:
                 e.editingFinished.connect(lambda: self._model_entered())
@@ -3328,6 +3329,21 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._pair_pend = pend
         self._build_fields_more()
 
+    @staticmethod
+    def _fld_height(e):
+        """入れる欄の高さを、字の高さから決める（決め打ちの 34・38px だと、字体によって字の下が切れた。2026-12-25）。"""
+        try:
+            if e.objectName() != "fld":
+                e.setMaximumHeight(max(34, e.sizeHint().height()))
+                return
+            e.setStyleSheet("padding:2px 12px;")
+            f = QtGui.QFont(e.font())                      # 欄はまだ窓に入っていない: 窓の決まり（#fld 21px・太字）の字で測る
+            f.setPixelSize(21)
+            f.setBold(True)
+            e.setFixedHeight(int(QtGui.QFontMetrics(f).height() + 2 * 2 + 2 * 2 + 4))
+        except Exception:
+            pass
+
     def _add_pair_grid(self, items):
         """[(見出し, 入れる欄)…] を横2列で出す。"""
         if not items:
@@ -3340,7 +3356,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             if isinstance(e, QtWidgets.QDateEdit):
                 e.setMaximumHeight(34)
             if isinstance(e, QtWidgets.QLineEdit):
-                e.setMaximumHeight(34)
+                self._fld_height(e)
             e.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
             g.addWidget(lb, 0, i, QtCore.Qt.AlignBottom)
             g.addWidget(e, 1, i, QtCore.Qt.AlignTop)
@@ -3372,6 +3388,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             panel.setChecked(True)
             panel.blockSignals(False)
             panel.picker.setVisible(True)
+            panel.picker.enable_fit()                       # 全部の列を見える幅に並べ、字は列に入る大きさにする
             # 表は初めはたたむ（開いたままだと、右の札を縦に 500px 以上押し出していた。会社PC 12-12）。自動で選んだ末尾は上の「保存する名前」に出ている
             tg = QtWidgets.QPushButton("末尾の表を開いて直す")
             tg.setObjectName("fallback")
@@ -3379,6 +3396,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             tg.setCheckable(True)
 
             def _toggle(on, panel=panel, tg=tg):
+                # 表を開いている間は、左の「これから測る中身」を外して、表を横いっぱいに出す
+                # （半分の幅だと1列 28px で、見出し・マスの字が切れ、右の2列が見えなかった。2026-12-25 ゆうさん「見えない」）
+                self._suffix_wide = bool(on)
+                self.art_wrap.setVisible(not on)
                 panel.setVisible(bool(on))
                 tg.setText("末尾の表を閉じる" if on else "末尾の表を開いて直す")
                 if on:
@@ -3960,7 +3981,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._update_status(c, st)
         self.status.setVisible(self.flow != "center")
         self.right_scroll.setVisible(not inside and not wide)
-        self.art_wrap.setVisible(not inside and not wide and sid != "result")      # 保存の段は、機番の末尾の表を広く見せるため、左の絵を外す
+        self.art_wrap.setVisible(not inside and not wide and sid != "result"
+                                 and not (sid == "fields" and getattr(self, "_suffix_wide", False)))      # 保存の段は、機番の末尾の表を広く見せるため、左の絵を外す
         self.embed.setVisible(inside)
         self.wide.setVisible(wide)
         # 専用の画面（MachineInPanel）の中は、「何で回しますか」の「そのほか」が飛ばす入口（案5）。下の小さい入口は、専用の画面が無いときだけ

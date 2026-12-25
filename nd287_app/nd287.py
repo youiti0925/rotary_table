@@ -115,7 +115,8 @@ class ND287Device:
     """
 
     def __init__(self, port: str = None, baudrate: int = None, parity: str = None,
-                 timeout: float = None, bytesize: int = None):
+                 timeout: float = None, bytesize: int = None, stopbits: int = 1):
+        self.stopbits = 2 if stopbits == 2 else 1
         self.port = port
         self._auto = port in (None, "", "auto")
         self.baudrate = baudrate or SERIAL_DEFAULTS["baudrate"]
@@ -157,7 +158,7 @@ class ND287Device:
             baudrate=self.baudrate,
             bytesize=serial.SEVENBITS if self.bytesize == 7 else serial.EIGHTBITS,
             parity=parity_map[self.parity.upper()],
-            stopbits=serial.STOPBITS_ONE,
+            stopbits=serial.STOPBITS_TWO if self.stopbits == 2 else serial.STOPBITS_ONE,
             timeout=self.timeout,
             # 書き込みタイムアウト必須: フロー制御で詰まったポート
             # （Bluetooth仮想COM等）でwrite()が無期限に固まるのを防ぐ
@@ -247,9 +248,9 @@ class _PortUnusable(Exception):
     pass
 
 
-def _try_setting(device_name, baud, par, bits, send=True, wait=0.5):
+def _try_setting(device_name, baud, par, bits, send=True, wait=0.5, stop=1):
     """1つの設定で開いて（必要なら）CTRL Bを送り、受信バイト列を返す。"""
-    dev = ND287Device(device_name, baud, par, timeout=wait, bytesize=bits)
+    dev = ND287Device(device_name, baud, par, timeout=wait, bytesize=bits, stopbits=stop)
     try:
         dev.open()
         try:
@@ -316,6 +317,23 @@ def _scan_one_port(device_name, bauds, parities):
             got_bytes = True
             if _describe(raw, f"{baud} 8{par}1", lines):
                 return lines
+
+    # 8ビット1ストップで応答が無い → 7ビット・停止2ビットも試す（HEIDENHAINは7ビット偶数・停止1か2が標準の機種がある）
+    if not got_bytes:
+        for baud in bauds:
+            for bits, par, stop in ((7, "E", 1), (7, "E", 2), (8, "E", 2), (8, "N", 2), (7, "O", 1), (7, "N", 1)):
+                try:
+                    raw = _try_setting(device_name, baud, par, bits, stop=stop)
+                except _PortUnusable:
+                    continue
+                label = f"{baud} {bits}{par}{stop}"
+                if not raw:
+                    continue
+                got_bytes = True
+                if _describe(raw, label, lines):
+                    return lines
+        if not got_bytes:
+            lines.append("  7ビット・停止2ビットも含めて応答なし")
 
     # 何か受信しているのに解釈できない → 全設定の総当たり（7ビット・低ボーレート・奇数パリティ込み）
     if got_bytes:

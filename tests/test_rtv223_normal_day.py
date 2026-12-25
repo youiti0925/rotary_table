@@ -820,6 +820,71 @@ class TestSC27(TestSC):
         self.assertIn("フル・スケール付き", after)
 
 
+    def test_dialog_pages(self):
+        """はじめてモード（本物の主画面）で、50015080: 測り方→フルクロ→続けてセミ（モーター）を選んで「次へ」を押していった時の頁の順。
+        「今回、テーブルを何で回しますか？」の頁が2回出ないかを見る。"""
+        import test_easy_mode as TM
+        import kinds_fixture as KF
+        from nd287_app import easy_mode, easy_flow as F
+        main = self.day.main
+        x2 = self.work / "kinds_dlg.xlsx"
+        KF.make(x2, extra=KF.SC_ROWS)
+        main.settings["kind_conditions_xlsx"] = str(x2)
+        main.reload_kind_table()
+        main.e_model.setText("RTV-223,SC")
+        main.on_model_entered()
+        poller = TM.FakePoller(TM.S(aut=0, emergency=1))
+        dlg = easy_mode.EasyModeDialog(main, poller)
+        dlg._lan_run = lambda script, timeout=20: "[]"
+        dlg.show()
+        QtWidgets.QApplication.processEvents()
+        dlg._start_flow("measure")
+        dlg.ctx["params"], dlg.ctx["prog"] = "auto", "auto"
+        out = []
+
+        def where(label):
+            sid = F.STEPS[dlg.i]["id"]
+            w = getattr(dlg, "_wiz", None)
+            out.append((label, sid, getattr(w, "page", None) if w is not None else None, dlg.b_next.isEnabled(), dlg.b_next.text()))
+        try:
+            for _ in range(4):
+                if F.STEPS[dlg.i]["id"] == "cond_check":
+                    break
+                dlg._next()
+                QtWidgets.QApplication.processEvents()
+            where("測り方の頁")
+            dlg._choose_kind("フル・スケール付き")
+            dlg._rz_once_pick("セミ・モーター")
+            QtWidgets.QApplication.processEvents()
+            where("フル＋続けてセミを選んだ")
+            for n in range(6):
+                dlg._next()
+                QtWidgets.QApplication.processEvents()
+                where(f"次へ{n + 1}回目")
+                if F.STEPS[dlg.i]["id"] == "machine_in":
+                    break
+            w = dlg._wiz
+            if w is not None:
+                out.append(("machine_in の最初の頁", w.page, "how_first_on", getattr(w, "_how_first_on", None), "how_pre", getattr(w, "_how_pre", None),
+                            "env", {k: (w.env.get(k) if not callable(w.env.get(k)) else "fn") for k in ("how_first", "semi_pref", "choice_pref")}))
+                pages = [w.page]
+                w._main()
+                pages.append(w.page)
+                w.e_seiban.setText("50015080")
+                w._search()
+                QtWidgets.QApplication.processEvents()
+                pages.append(w.page)
+                for _ in range(4):
+                    if w.page in ("unit", "connect"):
+                        break
+                    w._main()
+                    QtWidgets.QApplication.processEvents()
+                    pages.append(w.page)
+                out.append(("伝票を入れてからの頁の順", pages))
+        finally:
+            for x in out:
+                print("LOGP", str(x)[:500])
+
     def test_program_step27(self):
         """④: 27号機のX軸・SC・セミで、測定プログラムを送る（分け方・番号・点・送った結果）。"""
         main = self.day.main
@@ -1102,7 +1167,7 @@ def _only(cls, keep):
 
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
-_only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
+_only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_dialog_pages", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
 _only(TestSCFullPrm27, {"test_real_full_prm_to_semi"})
 _only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_sc_full_prm_to_semi", "test_program_full", "test_semi_then_full", "test_full_then_semi"})
 

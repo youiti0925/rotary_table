@@ -381,11 +381,22 @@ def run(settings, out, say, pump, inside, Poller):
         def press_next(self):
             d = self.d
             b = d.b_next
+            if os.environ.get("FLOWS_RZ") and self.sid == "cond_reg" and (b.isHidden() or not b.isEnabled()):
+                from PySide6 import QtWidgets as _QW      # 登録の頁: 人が「この型式で登録する」を押す（道具の作業場のマスタへ）
+                bt = next((x for x in d.findChildren(_QW.QPushButton) if x.isVisible() and x.isEnabled() and "この型式で登録する" in x.text()), None)
+                if bt is not None:
+                    _i_pre = d.i
+                    bt.click()
+                    pump(20)
+                    return bt.text(), (_i_pre if d.i != _i_pre else d.i)
             if (b.isHidden() or not b.isEnabled()) and os.environ.get("FLOWS_RZ") and self.sid == "rz_plan":
                 from PySide6 import QtWidgets as _QW      # 登録の無い型式の続けて測る頁: 人が押す3つのボタンのうち、指定した物を押す
                 want = {"once": "rz_once_cancel"}.get(os.environ["FLOWS_RZ"], "rz_register_" + os.environ["FLOWS_RZ"])
                 bt = next((x for x in d.findChildren(_QW.QPushButton) if x.objectName() == want and not x.isHidden()), None)
+                if bt is None and os.environ["FLOWS_RZ"] != "once":      # 片方は登録した。まだ「次へ」が灰色なら、残りの片方も登録する
+                    bt = next((x for x in d.findChildren(_QW.QPushButton) if x.objectName().startswith("rz_register_") and not x.isHidden()), None)
                 if bt is not None:
+                    _i_pre = d.i
                     bt.click()
                     pump(20)
                     if os.environ["FLOWS_RZ"] == "once" and d.b_next.isEnabled() and not d.b_next.isHidden():
@@ -393,7 +404,7 @@ def run(settings, out, say, pump, inside, Poller):
                         d.b_next.click()                  # 1つ前の頁へ戻ったので、もう一度「次へ」で先へ（続けずに1回だけ測る道）
                         pump(20)
                         return bt.text(), i_before - 1
-                    return bt.text(), d.i
+                    return bt.text(), (_i_pre if d.i != _i_pre else d.i)
             if b.isHidden() or not b.isEnabled():
                 raise Stuck(f"「次へ」が押せません（{self.page_name()}／ボタン「{b.text()}」 {'非表示' if b.isHidden() else '押せない状態'}）。画面の知らせ: "
                             f"{(d.lbl_note.text() if hasattr(d, 'lbl_note') else '')}")
@@ -425,6 +436,17 @@ def run(settings, out, say, pump, inside, Poller):
         pump(10)
         while F.sid != "machine_in":
             F.snap()
+            if os.environ.get("FLOWS_RZ") and F.sid in ("cond_kind", "cond_tilt") and (F.d.b_next.isHidden() or not F.d.b_next.isEnabled()):
+                # 「フルを登録」「セミを登録」で測り方を決める頁へ戻ってきた: 人は「何を測りますか」を選ぶ（分割だけ・傾斜かは道に合わせる）
+                F.d._choose("cond_kind", "division") if F.sid == "cond_kind" else F.d._choose("cond_tilt", bool(getattr(F, "tilt_road", False)))
+                pump(10)
+                F.did("「何を測りますか／回転ですか傾斜ですか」を選んだ（登録のため）")
+            if F.sid == "cond_div":
+                cond_div_fill(F)
+                continue
+            if os.environ.get("FLOWS_RZ") and F.sid == "cond_reg" and (F.d.b_next.isHidden() or not F.d.b_next.isEnabled()):
+                F.did("「" + click(F, "この型式で登録する") + "」を押した（登録は道具の作業場のマスタへ）")
+                pump(20)
             txt, i0 = F.press_next()
             F.did(f"「{txt}」を押した")
             if F.d.i == i0:
@@ -689,6 +711,10 @@ def run(settings, out, say, pump, inside, Poller):
                 F.did(f"「{t}」を押した")
             elif pg == "write":
                 F.snap()                                       # 「書けるか確かめる」のボタンは無い（7e9ad2e）。「書く」を押すと、アプリが確かめてから続けて書く
+                if os.environ.get("FLOWS_ESTOP") == "estop_only":          # アプリの既定: 人が非常停止を押して書く
+                    F.poller.set(emergency=1)
+                    F.tick(2)
+                    F.did("（人が非常停止を押した）")
                 t = p.b_main.text()
                 p.b_main.click()
                 idle(p)
@@ -705,6 +731,10 @@ def run(settings, out, say, pump, inside, Poller):
                 idle(p)
                 F.did(f"「{t}」を押した")
             elif pg == "power":
+                if os.environ.get("FLOWS_ESTOP") == "estop_only" and getattr(F, "mstate", "") != "estop":
+                    F.poller.set(emergency=0)                      # 書き終えたら、人が非常停止を戻す
+                    F.tick(2)
+                    F.did("（人が非常停止を戻した）")
                 if os.environ.get("FLOWS_M1815_AFTER"):             # 電源を入れ直す前に、人が機械で 1815 を手で変えて、DS0300 も消した形
                     for _k in range(1, 7):
                         F.lib.m.set_param(1815, f"A{_k}", os.environ["FLOWS_M1815_AFTER"])
@@ -1087,6 +1117,8 @@ def run(settings, out, say, pump, inside, Poller):
     def road(tag, seiban, how, kind, prog_choice, tilt, chain=False, mstate=""):
         """1本の道。結果は (ok か, 通った頁の数, 止まった理由, 二度出た頁)。写真は撮らない。"""
         F = Flow(tag, tag)
+        F.tilt_road = tilt
+        F.mstate = mstate
         reason, ok = "", False
         F.open()
         _al = {"ds0300": ("DS0300", "APC ALARM: NEED ZRN"), "ds0306": ("DS0306", "APC ALARM: BATTERY ZERO"), "sw0100": ("SW0100", "PARAMETER ENABLE SWITCH ON"),

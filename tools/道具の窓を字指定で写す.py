@@ -246,6 +246,7 @@ def wizard_stages():
         d = w._writer
         d._timer.setInterval(600000); d._warn = lambda *a: None; d._info = lambda *a: None
         d.b_connect.click(); _wait(d); d.b_backup.click(); _wait(d); pump()
+        w._tick_now(); pump(10); w._tick_now(); pump(10)          # 0.5秒ごとの帯の高さ合わせを2回回してから写す
         shot("23_かんたん作成_段3_機械につないで送る")
         w._step = 4; w._apply_mode(); pump()
         shot("23_かんたん作成_段4_測定プログラムを送る")
@@ -294,7 +295,8 @@ def stage3():
         wb.save(xl); s["kind_conditions_xlsx"] = str(xl)
     except Exception as e:
         say(f"登録の用意: {type(e).__name__}: {e}")
-    (td / "log.csv").write_text("a,b\n", encoding="utf-8")
+    from nd287_app import nc_param as _ncp
+    (td / "log.csv").write_text(",".join(_ncp.LOG_HEADER) + "\n", encoding="utf-8")
     def _hist_root():
         r = td / "hist"
         if not r.exists():                            # 測定を保存した履歴を2件つくる（偽の機械から全パラメータを読む）

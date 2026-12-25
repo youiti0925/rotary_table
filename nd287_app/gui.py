@@ -5331,8 +5331,17 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._fit_write_columns()
         self._fit_write_columns_later()
         n_missing = len(wp["missing"])
+        _where = f"控え: {info.get('taken_at')}　{folder}"
+        if getattr(self, "_embedded_look", False):               # かんたん作成の中: 控えの場所は1行に収め（全文は触ると出る）、表が見える高さを残す
+            self.lbl_summary.setToolTip(_where)
+            _fm = self.lbl_summary.fontMetrics()
+            _where = _fm.elidedText(_where, QtCore.Qt.ElideMiddle, 520)
+        _mach = f"<b>{self._machine_name()}</b><br>"
+        if getattr(self, "_embedded_look", False):               # 同じ相手は上の橙の帯に出ているので、ここでは繰り返さない
+            self.lbl_summary.setToolTip(self.lbl_summary.toolTip() + "\n" + self._machine_name())
+            _mach = ""
         self.lbl_summary.setText(
-            f"<b>{self._machine_name()}</b><br>控え: {info.get('taken_at')}　{folder}<br>"
+            f"{_mach}{_where}<br>"
             f"機械と違う項目: <b>{len(items)} 件</b>を書きます。"
             f"機械にその番号が無いので一覧から外した件数: {n_missing} 件。"
             "（元にするのは、いま取った機械の控えです）" + prev_note)
@@ -5355,6 +5364,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 (self.lbl_missing.text() + "\n" if self.lbl_missing.text() else "")
                 + f"型コードに『意味が分かっていない印』が付いている行: {n_unk} 件（表の『型』の欄に出しています。"
                 "書けないという意味ではありません）")
+        if getattr(self, "_embedded_look", False):               # 押し縮められて文が重ならないよう、文の高さぶんは必ず取る
+            _w = max(300, self.lbl_missing.width() or 400)
+            _h = self.lbl_missing.fontMetrics().boundingRect(0, 0, _w, 10000, QtCore.Qt.TextWordWrap, self.lbl_missing.text()).height() + 4
+            self.lbl_missing.setMinimumHeight(_h if self.lbl_missing.text() else 0)
         self._fill_leftover()
 
     def _fill_leftover(self):
@@ -7847,7 +7860,8 @@ class ParamViewerDialog(QtWidgets.QDialog):
         self.e_a.editingFinished.connect(self.refresh)
         self.e_b.editingFinished.connect(self.refresh)
 
-        self.tbl = QtWidgets.QTableWidget(0, 5)
+        self.tbl = QtWidgets.QTableWidget(0, 4)
+        self.tbl.setHorizontalHeaderLabels(["番号", "軸", "値", "説明"])      # ファイルを指定する前も、見出しは出す
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl.horizontalHeader().setStretchLastSection(True)
@@ -11643,8 +11657,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return
         if text != self.lbl_now.text():
             self.lbl_now.setText(text)
-            self.lbl_now.setStyleSheet("padding:3px 8px; border-radius:4px; font-weight:bold;"
-                                       + self.NOW_STYLE[kind])
+            _ns = self.NOW_STYLE[kind]
+            if self.objectName() == "tl":                      # 新しい外装: 枠は細く、上下の空きを詰める（表を動かさずに見せるため）
+                _ns = _ns.replace("border:2px", "border:1px")
+            self.lbl_now.setStyleSheet("padding:2px 8px; border-radius:4px; font-weight:bold;" + _ns)
         wd = self.lbl_now.width()
         if wd > 50:                               # 折り返した文が切れない高さにする（幅が変わっても追いかける）
             # 文字そのものの高さから決める。heightForWidth は今の最低の高さを含んで返すので、使うと 0.5 秒ごとに +20 ずつ伸び続けた
@@ -11653,9 +11669,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
             f = self.lbl_now.font()
             f.setBold(True)
             fm = QtGui.QFontMetrics(f)
-            h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 14     # 余白 3px×2 と枠
+            h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 10     # 余白 2px×2 と枠
             if h > 14 and h != self.lbl_now.minimumHeight():
                 self.lbl_now.setMinimumHeight(h)
+        if self.objectName() == "tl" and self._step >= 3:      # 新しい外装・段③④: 「決めたこと」は文字の高さぴったり（上下の空きを作らない）
+            wd2 = self.lbl_decided.width()
+            if wd2 > 50:
+                h2 = self.lbl_decided.fontMetrics().boundingRect(0, 0, wd2, 10000, QtCore.Qt.TextWordWrap, self.lbl_decided.text()).height() + 2
+                if self.lbl_decided.height() != h2 or self.lbl_decided.maximumHeight() != h2:
+                    self.lbl_decided.setFixedHeight(h2)
+        elif self.lbl_decided.maximumHeight() != 16777215:
+            self.lbl_decided.setMaximumHeight(16777215)
+            self.lbl_decided.setMinimumHeight(0)
 
     def _close_writer(self, force=False):
         """入れた窓を片づける。書いている最中は、今の窓と同じ確認をする。片づけたら True。"""
@@ -11831,6 +11856,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.tbl_p.setHorizontalHeaderLabels(["機械に入れるもの", "番号", "入れ替える", "いまの機械／結果"])
         self.tbl_p.verticalHeader().setVisible(False)
         self.tbl_p.horizontalHeader().setStretchLastSection(True)
+        for _c in range(3):
+            self.tbl_p.horizontalHeader().setSectionResizeMode(_c, QtWidgets.QHeaderView.ResizeToContents)      # 見出しが切れない幅
         self.tbl_p.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl_p.setMinimumHeight(60)
         self.tbl_p.setMaximumHeight(150)
@@ -16465,9 +16492,9 @@ class BatchProgramDialog(QtWidgets.QDialog):
         b_run.clicked.connect(self.run)
         b_close = QtWidgets.QPushButton("閉じる")
         b_close.clicked.connect(self.accept)
-        row.addWidget(b_run)
         row.addStretch(1)
         row.addWidget(b_close)
+        row.addWidget(b_run)                       # 主ボタンは一番右（閉じるの右）
         v.addLayout(row)
 
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()

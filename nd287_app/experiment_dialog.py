@@ -28,6 +28,7 @@ class ExperimentDialog(QtWidgets.QDialog):
         self._last = "9" if self._eff else "8"        # 項目のいちばん後ろの番号（案内の文に使う）
         self.rows = []
         self.setWindowTitle("電源・モード・起動の実験")
+        self._tl_bare = True                      # 中の枠はそのまま青い地に（外の白い枠は付けない）
         self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
         outer = QtWidgets.QVBoxLayout(self)
         scroll = QtWidgets.QScrollArea()

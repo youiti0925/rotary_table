@@ -101,6 +101,7 @@ QLabel#tlTitle {{ font-weight: 800; color: #ffffff; }}
 QLabel#tlHint {{ color: #d6e4ff; }}
 QFrame#tlCard {{ background: #ffffff; border: 1px solid {LINE}; border-radius: 10px; }}
 QFrame#tlCard QWidget#tlPlain, QFrame#tlCard QStackedWidget {{ background: transparent; }}
+QDialog#tl QWidget#tlPlain {{ background: transparent; }}
 QFrame#tlCard QLabel {{ background: transparent; color: {S["text"]}; }}
 QFrame#tlCard QCheckBox, QFrame#tlCard QRadioButton {{ background: transparent; color: {S["text"]}; }}
 QLabel#tlCardTitle {{ background: {BAND}; color: #ffffff; font-weight: 700; padding: 5px 12px;
@@ -631,20 +632,42 @@ _SKIN_SKIP = {"EasyModeDialog", "CartoRunDialog", "ParamWizardDialog", "FocasPro
               "DetailDialog", "KindConditionDialog", "PitchCorrectionDialog", "EasyEditorDialog"}
 
 
-def _find_foot_item(lay):
-    """窓の layout の一番下の項目が、ボタンの行（閉じる・OK など）なら、その項目を返す。"""
+def _direct_buttons(w):
+    if isinstance(w, QtWidgets.QPushButton):
+        return [w]
+    if isinstance(w, QtWidgets.QScrollArea) and w.widget() is not None:       # ボタン列を横の動かし棒つきの入れ物に入れた形（hscroll_buttons）
+        w = w.widget()
+    return w.findChildren(QtWidgets.QPushButton, options=QtCore.Qt.FindDirectChildrenOnly)
+
+
+def _find_foot_index(lay):
+    """窓の layout の中で、ボタンの行（閉じる・OK など）の位置を返す。一番下にあるのが基本。
+    一番下がボタンの行でなくても、その後ろが説明の文と空きだけなら、その行を下の帯にする。見つからなければ -1。"""
     if lay is None or lay.count() < 2:
-        return None
-    it = lay.itemAt(lay.count() - 1)
-    w, sub = it.widget(), it.layout()
-    btns = []
-    if w is not None:
-        btns = w.findChildren(QtWidgets.QPushButton, options=QtCore.Qt.FindDirectChildrenOnly) if not isinstance(w, QtWidgets.QPushButton) else [w]
-        if isinstance(w, QtWidgets.QDialogButtonBox):
-            return it
-    elif sub is not None:
-        btns = [sub.itemAt(i).widget() for i in range(sub.count()) if isinstance(sub.itemAt(i).widget(), QtWidgets.QPushButton)]
-    return it if btns else None
+        return -1
+    for idx in range(lay.count() - 1, -1, -1):
+        it = lay.itemAt(idx)
+        w, sub = it.widget(), it.layout()
+        btns = []
+        if w is not None:
+            btns = _direct_buttons(w)
+            if isinstance(w, QtWidgets.QDialogButtonBox):
+                btns = [w]
+        elif sub is not None:
+            btns = [sub.itemAt(i).widget() for i in range(sub.count()) if isinstance(sub.itemAt(i).widget(), QtWidgets.QPushButton)]
+        if btns:
+            if idx == lay.count() - 1 or any(getattr(b, "text", lambda: "")() in ("閉じる", "キャンセル", "Cancel", "Close") for b in btns):
+                return idx
+            return -1                                                   # 後ろに文があっても、閉じるが無いボタンの群は、中身の一部（下の帯にしない）
+        after = it
+        if not (w is not None and isinstance(w, QtWidgets.QLabel)) and after.spacerItem() is None:
+            return -1                                                    # 後ろに表や入力欄がある: ボタンの行は下の帯ではない
+    return -1
+
+
+def _find_foot_item(lay):
+    i = _find_foot_index(lay)
+    return None if i < 0 else lay.itemAt(i)
 
 
 def skin_wizard(dlg):
@@ -676,6 +699,8 @@ def skin_wizard(dlg):
     title_w = hrow.itemAt(0).widget() if hrow is not None and hrow.count() else None
     if title_w is not None:
         title_w.hide()
+    if hrow is not None:
+        iv.removeItem(hrow)                                   # 空になった題の行の分の空きを無くす
     if getattr(dlg, "b_mode", None) is not None:
         dlg.b_mode.setObjectName("tlplain")
         head.add_right(dlg.b_mode)
@@ -699,11 +724,11 @@ def skin_wizard(dlg):
     inner.setObjectName("tlGround")
     inner.setAttribute(QtCore.Qt.WA_StyledBackground, True)
     inner.setStyleSheet(f"QWidget#tlGround{{background:{GROUND};}}")
-    iv.setContentsMargins(10, 8, 10, 8)
-    iv.setSpacing(6)
+    iv.setContentsMargins(10, 6, 10, 6)
+    iv.setSpacing(3)
     top = Card()
-    top.body.setContentsMargins(12, 6, 12, 6)
-    top.body.setSpacing(3)
+    top.body.setContentsMargins(12, 4, 12, 4)
+    top.body.setSpacing(2)
     names = ("lbl_steps", "lbl_auto", "lbl_decided", "lbl_flow", "lbl_guide", "lbl_now")
     ws = [getattr(dlg, n, None) for n in names]
     first = min((iv.indexOf(w) for w in ws if w is not None and iv.indexOf(w) >= 0), default=-1)
@@ -712,6 +737,12 @@ def skin_wizard(dlg):
         for w in ws:
             if w is not None and iv.indexOf(w) >= 0:
                 top.body.addWidget(w)
+    top.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+    iv.setAlignment(top, QtCore.Qt.AlignTop)
+    for _n in ("lbl_decided", "lbl_now", "lbl_steps"):
+        _w = getattr(dlg, _n, None)
+        if _w is not None:
+            _w.setSizePolicy(_w.sizePolicy().horizontalPolicy(), QtWidgets.QSizePolicy.Maximum)
     cardify_groups(inner)
     if getattr(dlg, "lbl_p_intro", None) is not None:                # 段④の説明は、青い地の上に直接ではなく白い面に
         dlg.lbl_p_intro.setStyleSheet("background:#ffffff;border-radius:8px;padding:8px 12px;color:#1e293b;")
@@ -738,6 +769,21 @@ def skin_wizard(dlg):
     return True
 
 
+def _lead_hint(body_items):
+    """窓の一番上にある説明の文が1行に入る長さなら、上の帯の一言へ移す（新しい文は作らない）。移したら元の文は隠す。"""
+    for it in body_items[:1]:
+        w = it.widget()
+        if isinstance(w, QtWidgets.QLabel) and w.text().strip() and w.pixmap() is None:
+            doc = QtGui.QTextDocument()
+            doc.setHtml(w.text()) if w.textFormat() != QtCore.Qt.PlainText and "<" in w.text() else doc.setPlainText(w.text())
+            txt = " ".join(doc.toPlainText().split())
+            if txt and QtGui.QFontMetrics(w.font()).horizontalAdvance(txt) <= 760:
+                w._tl_moved_hint = True
+                w.hide()
+                return txt
+    return ""
+
+
 def reskin(dlg):
     """窓として開く、表だけ・欄だけの窓に、上の帯（窓の名前）・白い枠・下の帯（ボタンの行。閉じると主ボタンは右）を当てる。
     中の部品・つなぎ・ボタンの数は同じ（並べ直すだけ）。当てられない形の窓（一番下がボタンの行でない・layout が縦並びでない）は何もしない。"""
@@ -750,13 +796,20 @@ def reskin(dlg):
     lay = dlg.layout()
     if not isinstance(lay, QtWidgets.QVBoxLayout):
         return False
-    foot_item = _find_foot_item(lay)
-    if foot_item is None:
-        return False
+    foot_idx = _find_foot_index(lay)
+    nofoot = False
+    if foot_idx < 0:
+        if getattr(dlg, "_tl_nofoot", False) or (lay.count() == 1 and isinstance(lay.itemAt(0).widget(), QtWidgets.QScrollArea)):      # 中が1つの入れ物だけの窓: 上の帯と青い地だけ当てる
+            nofoot = True
+        else:
+            return False
     dlg._tl_done = True
     items = [lay.takeAt(0) for _ in range(lay.count())]
-    foot_item = items[-1]
-    body_items = items[:-1]
+    if nofoot:
+        foot_item, body_items = None, items
+    else:
+        foot_item = items[foot_idx]
+        body_items = items[:foot_idx] + items[foot_idx + 1:]
     dlg._tl_orig_style = dlg.styleSheet()
     dlg.setObjectName("tl")
     dlg.setAttribute(QtCore.Qt.WA_StyledBackground, True)
@@ -764,7 +817,7 @@ def reskin(dlg):
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(0)
     title = dlg.windowTitle() or type(dlg).__name__
-    head = Head(title, "")
+    head = Head(title, _lead_hint(body_items))
     lay.addWidget(head)
     dlg._tl_head = head
     ground = QtWidgets.QWidget()
@@ -790,7 +843,22 @@ def reskin(dlg):
     lay.addWidget(ground, 1)
     foot = Foot()
     fl = foot.lay
-    if foot_item.widget() is not None and isinstance(foot_item.widget(), QtWidgets.QWidget) and foot_item.widget().layout() is not None \
+    if foot_item is None:
+        moved = []
+    elif isinstance(foot_item.widget(), QtWidgets.QScrollArea) and foot_item.widget().widget() is not None \
+            and foot_item.widget().widget().layout() is not None:
+        _sa = foot_item.widget()                              # 横の動かし棒つきのボタン列は、入れ物ごと下の帯に置く（狭い画面でも押せる）
+        _sa.setObjectName("tlFootScroll")
+        _sa.setStyleSheet("QScrollArea#tlFootScroll{background:transparent;border:none;} QScrollArea#tlFootScroll > QWidget > QWidget{background:transparent;}")
+        _sa.viewport().setAutoFillBackground(False)
+        for _b in _sa.findChildren(QtWidgets.QPushButton):
+            if _b.text() in ("閉じる", "キャンセル", "Cancel", "Close"):
+                _b.setObjectName("close")
+            elif _b.objectName() == "primary":
+                _b.setObjectName("now")
+        fl.addWidget(_sa, 1)
+        moved = []
+    elif foot_item.widget() is not None and isinstance(foot_item.widget(), QtWidgets.QWidget) and foot_item.widget().layout() is not None \
             and not isinstance(foot_item.widget(), QtWidgets.QDialogButtonBox):
         inner = foot_item.widget()
         sub = inner.layout()
@@ -815,7 +883,8 @@ def reskin(dlg):
             fl.addLayout(it.layout())
         elif it.spacerItem() is not None:
             fl.addItem(it.spacerItem())
-    lay.addWidget(foot)
+    if not nofoot:
+        lay.addWidget(foot)
     dlg._tl_foot = foot
     if getattr(dlg, "_tl_bare", False):
         cardify_groups(card)

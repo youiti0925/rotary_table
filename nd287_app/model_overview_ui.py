@@ -12,6 +12,7 @@ class ModelOverviewDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.settings = settings if settings is not None else {}
         self.open_register = open_register               # open_register(型式) → 登録の窓
+        self._tl_nofoot = True                           # 下の帯に置くボタンは無い（登録の札は中身）。上の帯と枠だけ当てる
         self.setWindowTitle("型式ごとの登録（1枚で見る）")
         self.setMinimumSize(640, 380)
         self.resize(780, 360)

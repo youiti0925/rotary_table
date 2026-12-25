@@ -16456,9 +16456,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if tip:
                     act.setToolTip(tip)
                 act.triggered.connect(slot)
-        self.act_sent_cleanup = tools_menu.addAction("送ったプログラムを消す…")
-        self.act_sent_cleanup.setToolTip("このアプリが機械へ送った測定プログラムの一覧から、要らないものを消します（別のプログラムを選んでから消します。測定のあとに出なかったときも、ここから消せます）")
-        self.act_sent_cleanup.triggered.connect(self._open_sent_cleanup_menu)
+        # 「送ったプログラムを消す…」の行は出さない（頼まれていない。決まるまで外す。中身 _open_sent_cleanup_menu は残す。2026-12-25）
         self.act_flow = tools_menu.addAction("作業の案内を出す（上の帯）")
         self.more_menu = tools_menu.addMenu("そのほか")           # 古い物・試し用
         for text, slot, tip in (

@@ -4733,7 +4733,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if env:                                            # 専用の画面（伝票番号→号機→つなぐ→決まったこと→書く。すでにつながっていれば先につなぐ）
             from .easy_machine_in_ui import MachineInPanel
             if self.rz is not None:                        # 連続測定: 今の工程に合わせて、初めの選びを決めておく（人が直せる）
-                env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"))
+                env = dict(env, semi_pref=bool(self.ctx.get("rz_semi")), choice_pref=self.ctx.get("rz_choice"), rz_on=not self.rz.is_last)
             if self.ctx.get("other_preset"):               # 2軸のもう片方: 同じ製品・測る方を入れて始める
                 env = dict(env, preset=self.ctx.pop("other_preset"), from_cond=bool(self.ctx.pop("from_cond", False)))
                 if self.ctx.get("last_axes"):

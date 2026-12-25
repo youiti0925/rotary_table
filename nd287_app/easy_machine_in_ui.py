@@ -831,16 +831,24 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             try:
                 self.e_seiban.setText(str(pre["query"]))
                 self._search()
-                if pre.get("how") in ("unit", "temp", "drive", "other"):     # 前に「何で回しますか」で選んだ物（_search で言い直しになるので入れ直す）
-                    self._how_pre, self._how_touched = pre["how"], True
-                if pre.get("measure_tilt") is not None and self.two_axis():
-                    self._measure_pick(bool(pre["measure_tilt"]))
-                    if pre.get("connect_both"):             # 「両方つなぐ（2軸）」を選んでいた: もどっても残す（2026-12-13 写真 No.018）
-                        self._connect_pick(True)
-                # 「測り方を決める」からもどった: 選びは残っているので、同じ頁を2回通らせない（種類の頁へもどる）
-                if (self.env.get("from_cond") and self._how_touched and self.page == "order" and self.products
-                        and not (self.two_axis() and self.measure_tilt is None) and not self._semi_busy):
-                    self._how_choose(getattr(self, "_how_pre", "unit"))
+
+                def after_search():
+                    if pre.get("how") in ("unit", "temp", "drive", "other"):     # 前に「何で回しますか」で選んだ物（_search で言い直しになるので入れ直す）
+                        self._how_pre, self._how_touched = pre["how"], True
+                    if pre.get("measure_tilt") is not None and self.two_axis():
+                        self._measure_pick(bool(pre["measure_tilt"]))
+                        if pre.get("connect_both"):             # 「両方つなぐ（2軸）」を選んでいた: もどっても残す（2026-12-13 写真 No.018）
+                            self._connect_pick(True)
+                    # 「測り方を決める」からもどった: 選びは残っているので、同じ頁を2回通らせない（種類の頁へもどる）
+                    if (self.env.get("from_cond") and getattr(self, "_how_touched", False) and self.page == "order" and self.products
+                            and not (self.two_axis() and self.measure_tilt is None) and not self._semi_busy):
+                        self._how_choose(getattr(self, "_how_pre", "unit"))
+                if self.products or self.sync:
+                    after_search()
+                else:
+                    # 本物の画面は裏で探す（数秒）。見つかる前にここを通ると、伝票番号の頁で止まり、
+                    # 「次へ」で「何で回しますか」をもう一度聞いていた（2026-12-25）。見つかってから続きをする
+                    self._preset_after = (str(pre["query"]).strip(), after_search)
             except Exception:
                 pass
 
@@ -1688,7 +1696,10 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         no_semi = any(o.get("full") and o.get("kind") == axis_ja and o.get("stop") for o in (self.semi_opts or []))   # セミクロにできない製品
         if (chosen == "フル・スケール付き" or cs.get("detector") == "full") and self.env.get("cond_flow") and not no_semi:
             # フルクロを測り終えたら続けてセミクロも測る（2026-12-12 利用者）: 測り方の頁で選ぶ（型式から入ったときと同じ所）
-            self._btn("フルクロのあと、続けてセミクロも測る…（測り方の画面で選びます）", self._cond_flow_go, "back")
+            if self.env.get("rz_on"):                    # もう決めてある: 同じ事を聞くボタンを出さない（押すと測り方の頁へ戻り、聞き直しになっていた。2026-12-25）
+                self._lab("フルクロのあと、続けてセミクロも測ります（測り方の頁で選んであります）。", GREY)
+            else:
+                self._btn("フルクロのあと、続けてセミクロも測る…（測り方の画面で選びます）", self._cond_flow_go, "back")
         div = cs["div"] or {}
         if div.get("params"):
             if self._cond_once():
@@ -1725,6 +1736,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             q = self.e_seiban.text().strip()
         except Exception:
             q = ""
+        # 種類の頁から押した時は、伝票番号の欄がもう無い（消えている）。番号が空になると、もどった時に最初の頁
+        # （何で回しますか → 伝票番号）からやり直しになっていた（2026-12-25 ゆうさん「ループする」）
+        q = q or str(self.seiban or "")
         if getattr(self, "_no_data", False) and self.products:      # 製品データなしで進んでいた: もどったら同じ所（型式・測る軸）から
             q = {"no_data": self.products[0].get("kind") == "傾斜", "model": self._model()}
         try:
@@ -2361,6 +2375,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             except Exception:
                 pass
             self._set_products(self.planner.search(sb))
+            pa, self._preset_after = getattr(self, "_preset_after", None), None
+            if pa and pa[0] == sb:                         # もどって来た時の続き（選びを入れ直し、種類の頁へ）
+                try:
+                    pa[1]()
+                except Exception:
+                    pass
         self._spawn(work, done)
 
     def _set_products(self, products):

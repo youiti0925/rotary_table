@@ -189,7 +189,10 @@ def run(settings, out, say, pump, inside, Poller):
             self.dir.mkdir(parents=True, exist_ok=True)
             self.w = self.d = None
             self.poller = Scripted()
-            self.lib = FakeFwlib(scenario={"status": {"emergency": 0}})
+            _sc = {"status": {"emergency": 0}}
+            if os.environ.get("FLOWS_WRITE_ALARMS"):               # 道の表: 1815 を書くと DS0300（原点）が出て、直さないまま残る機械
+                _sc["write_alarms"] = {1815: [[300, 10, int(os.environ["FLOWS_WRITE_ALARMS"]) if os.environ["FLOWS_WRITE_ALARMS"].isdigit() else 1, "APC ALARM: NEED REF RETURN"]]}
+            self.lib = FakeFwlib(scenario=_sc)
 
         # ---- 窓
         def open(self, model="", mode="回転分割"):
@@ -223,7 +226,7 @@ def run(settings, out, say, pump, inside, Poller):
             reg = focas_find.registry_path(st)
             if not os.environ.get("FLOWS_NO_LEDGER"):               # 道の表: 号機が「分からない」状態（台帳に無い機械）
                 focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
-            O.set_estop_mode("released_only")
+            O.set_estop_mode(os.environ.get("FLOWS_ESTOP") or "released_only")
             if os.environ.get("FLOWS_REAL_POLLER"):
                 self.poller = RealPoller(st, self.lib)
                 self.poller.start()
@@ -668,10 +671,7 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(15)
                 F.did(f"「{t}」を押した")
             elif pg == "write":
-                p._do_trial()
-                idle(p)
-                F.did("「書き試し」を押した")
-                F.snap()
+                F.snap()                                       # 「書けるか確かめる」のボタンは無い（7e9ad2e）。「書く」を押すと、アプリが確かめてから続けて書く
                 t = p.b_main.text()
                 p.b_main.click()
                 idle(p)

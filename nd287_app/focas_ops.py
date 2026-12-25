@@ -1061,7 +1061,7 @@ def _finish_alarms(client, res):
 def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None, newtext=None,
               types=None, cancel=None, progress=None, on_item=None, log_path=None, job_path=None,
               full_check=True, expected=None, unwritable=None,
-              allow_own_power_alarms=False, pwe_by_alarm=True, ignore_unit=None, dd_once=False, rule=None):
+              allow_own_power_alarms=False, pwe_by_alarm=True, ignore_unit=None, dd_once=False, rule=None, trial_own_codes=()):
     """書込の一覧 items（plan_writes の items）を1件ずつ書く。戻り値は WriteResult。
 
     書く前に、確認済みでない型・書けない値・書ける状態でないことがあれば、機械に1度も書かずに
@@ -1085,6 +1085,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
     ver = verified_list(settings, family)
     # 電源の入れ直し待ち（PW0000）は、書く前から出ていても続けて書ける（param_allowed_codes）
     allowed = param_allowed_codes(settings, ignore_unit)
+    allowed = tuple(allowed) + tuple(c for c in trial_own_codes if c not in allowed)      # 自分の書き試しが出した PW0000・DS0300 は、書く前から出ていても止めない
     if not items:
         raise WriteRefused(["書くものがありません"])
     bad = []
@@ -1123,7 +1124,7 @@ def run_write(client, items, *, cnc_id, backup_info, settings, family, ctx=None,
         else:
             result, note, new = _safe_write_one(
                 client, it, it["new"], verified=ver, expect_before=it["old"], allowed=allowed,
-                cnc_id=cnc_id, backup_info=backup_info, base_alarms=res.alarms_before,
+                cnc_id=cnc_id, backup_info=backup_info, base_alarms=[a for a in res.alarms_before if a.get("code") not in trial_own_codes],   # 自分の書き試しが出した物は「前からあった」に数えない
                 own_alarms=allow_own_power_alarms, pwe_by_alarm=pwe_by_alarm, rule=rule)
         _add_new(res.new_alarms, new)
         it["status"] = "ok" if result == "alarm" else result
@@ -1279,14 +1280,14 @@ def run_undo(client, result, *, cnc_id, backup_info, settings, family, ctx=None,
 
 
 def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, log_path=None,
-                pwe_by_alarm=True, ignore_unit=None, rule=None, started=False):
+                pwe_by_alarm=True, ignore_unit=None, rule=None, started=False, extra_ok=()):
     """同じ値を書く確認。it の番号の今の値を、そのまま書いて、読み戻して、アラームが増えないことを見る。
 
     値は変わらない。ただし書込なので、呼ぶ側は利用者の確認ボタンを通すこと。通ったら
     add_verified_kind で表に足す（ここでは足さない）。戻り値 {"ok","key","note",...}。
     """
     ctx = dict(ctx or {})
-    allowed = param_allowed_codes(settings, ignore_unit)   # PW0000 が出ていても確かめられる
+    allowed = tuple(param_allowed_codes(settings, ignore_unit)) + tuple(extra_ok)   # PW0000 が出ていても確かめられる。extra_ok=同じ書き試しの前の1件が出した物
     key = it.get("key")
     if not key or it.get("problems"):
         raise WriteRefused(["この番号は確かめられません（型が分からない・書けない行です）"])
@@ -1310,6 +1311,7 @@ def verify_kind(client, it, *, cnc_id, backup_info, settings, family, ctx=None, 
     result, note, new = _safe_write_one(
         client, probe, cur, verified=verified_list(settings, family) + [key], expect_before=cur,
         allowed=allowed, cnc_id=cnc_id, backup_info=backup_info, base_alarms=al0,
+        own_alarms=True,                       # 1815 を同じ値で書いて自分で出した DS0300 でも、書き試しを失敗にしない（前からあった物は断る。2026-12-25）
         pwe_by_alarm=pwe_by_alarm, rule=rule)
     ok = result == "ok"
     probe["status"] = "ok" if ok else result
@@ -2078,11 +2080,11 @@ def describe_program_send(res):
     return out
 
 
-def write_trial(client, it, *, cnc_id, backup_info, settings, family, ctx=None, log_path=None, ignore_unit=None, rule=None):
+def write_trial(client, it, *, cnc_id, backup_info, settings, family, ctx=None, log_path=None, ignore_unit=None, rule=None, extra_ok=()):
     """書き試し: 1件の今の値をそのまま書いて読み戻す（値は変わらない）。SW0100 では判断せず、機械が断るか（戻り値 7）で決める。
 
     it は plan_writes の1行（型が分かって問題の無いもの）。呼ぶ側は人の確認ボタンを通すこと。
     戻り値は verify_kind と同じ dict（protected=True なら機械が書込を断った）。
     """
     return verify_kind(client, it, cnc_id=cnc_id, backup_info=backup_info, settings=settings, family=family,
-                       ctx=ctx, log_path=log_path, pwe_by_alarm=False, ignore_unit=ignore_unit, rule=rule)
+                       ctx=ctx, log_path=log_path, pwe_by_alarm=False, ignore_unit=ignore_unit, rule=rule, extra_ok=extra_ok)

@@ -31,6 +31,7 @@ def run(out_dir, settings, kata=None, kind=False, tilt_art=False, normal=False, 
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     G.install_japanese_standard_buttons(app)
+    G.main_big.FORCE_BIG = True                                     # 本番と同じ（主画面の形は文字の大きさで分けない）
     G.apply_font(app, settings.get("ui_font_pt", G.DEFAULT_FONT_PT))
     G.apply_theme(app, settings.get("ui_theme", G.DEFAULT_THEME))
     if _os.environ.get("FLOWS_FAMILY"):                             # 撮影だけ: 字体を変えて写す（会社PCの字体は幅が違うので、広い字体でも切れないか見る）

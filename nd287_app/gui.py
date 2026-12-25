@@ -1604,6 +1604,7 @@ class ProgramDialog(QtWidgets.QDialog):
         clamp_d_row.addStretch(1)
         form.addRow("クランプ後ドゥエル", clamp_d_row)
         clamp_p_row = QtWidgets.QHBoxLayout()
+        clamp_p_row.setSpacing(18)                       # 3つのチェックの間（絵は18）
         for _cb in self.c_cl_parts.values():
             clamp_p_row.addWidget(_cb)
         clamp_p_row.addStretch(1)
@@ -1663,6 +1664,8 @@ class ProgramDialog(QtWidgets.QDialog):
         self.send_fold.toggled.connect(lambda on: self.b_send_fold.setChecked(bool(on)))
 
         right = QtWidgets.QWidget()
+        right.setObjectName("tlPlain")                    # 枠の角の外に白い角が出ないよう、入れ物は透明
+        right.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         rv = QtWidgets.QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
         self.lbl_warn = QtWidgets.QLabel()
@@ -4972,8 +4975,20 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self.b_undo.setObjectName("primary")
         self.lbl_lead.setVisible(True)
 
-    def arrange_embedded(self):
-        """かんたん作成の画面の中に入れたとき: 閉じるを隠し、③確認→書くを対象の行のすぐ下（つなぐ・控えより上）へ出す。"""
+    def arrange_embedded(self, keep_look=False):
+        """かんたん作成の画面の中に入れたとき: 閉じるを隠し、③確認→書くを対象の行のすぐ下（つなぐ・控えより上）へ出す。
+        keep_look=True（新しい外装のかんたん作成の窓の中）: 書く窓と同じ並び（段の一覧は左の枠・中は題の帯の枠）のまま入れる。
+        上の帯と下の帯は外の窓が持つので、ここでは隠し、書く・中止・G10 は外の窓の下の帯へ移す側が持っていく。"""
+        if keep_look and getattr(self, "_tl_foot_on", False):
+            self._tl_head.setVisible(False)
+            self._b_close.setVisible(False)
+            self._bbx.setVisible(False)
+            self.lbl_lead.setVisible(False)
+            self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+            if getattr(self, "_tl_scroll", None) is not None:
+                self._tl_scroll.setMinimumHeight(240)         # 重ならないだけの高さは取る（足りない時は枠の中を縦に動かす）
+            self._embedded_look = True
+            return
         self._tl_restore()                       # 窓としての新しい見た目は外す（かんたん作成の中は今までの並べ方）
         self._bbx.setVisible(False)
         self._cl_layout.removeWidget(self._wr_widget)
@@ -8533,7 +8548,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_go_driver.setToolTip("駆動装置（モーターと制御装置のセット）で測るので、社内の号機を選ばず、"
                                     "パラメータも測定プログラムも書きません。型式と測り方を測定の画面に入れて閉じます")
         self.b_go_driver.clicked.connect(self._driver_go)
+        self._btn_row = row
         row.insertWidget(row.indexOf(self.b_next), self.b_go_driver)
+        self.lbl_wait = QtWidgets.QLabel("")            # 「次へ」が押せない間、その左に何を待っているかを点線の枠で言う（今ある『次にやること』と同じ中身）
+        self.lbl_wait.setVisible(False)
+        row.insertWidget(row.indexOf(self.b_next), self.lbl_wait)
         self.handoff = None                        # 測定の画面へ渡すもの（WP.handoff。機械に入れ終えたときだけ）
         self.ref_needed = False                    # 書いた結果として原点のアラーム（DS0300）が出た
         self.power_cycled = False                  # 書いたあと、電源の入れ直しが要った（はじめてモードが原点復帰を案内する）
@@ -10145,7 +10164,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()
         avail = screen.availableGeometry().height() if screen else 672
         if self._step not in (1, 2):                    # ③④は中に別の窓が入るので、いつもの高さ
-            h = max(300, min(612, avail - 40))
+            h = max(300, min(632, avail - 40))
             if self.height() < h:
                 self.resize(self.width(), h)
             return
@@ -10154,7 +10173,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         sa = max(sas, key=lambda a: a.viewport().height()) if sas else None
         if sa is not None:                              # 中身は外側の動かし棒の中にある: 中身の高さ + 窓の枠・下の帯
             want = sa.widget().sizeHint().height() + (self.height() - sa.viewport().height()) + 14
-        h = max(300, min(want, 612, avail - 40))
+        h = max(300, min(want, 632, avail - 40))
         if abs(self.height() - h) > 6:
             self.resize(self.width(), h)
 
@@ -11396,6 +11415,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         basic_missing = not self.e_basic.text().strip()
         self.box3.setVisible(step == 2 and basic_missing and self.cmb_ctrl.currentData() not in (None, -1))
         self.panel.setVisible(step == 3)
+        _w = self._writer
+        if _w is not None and getattr(_w, "_embedded_look", False):
+            _w._wr_widget.setVisible(step == 3 and _w.steps.currentRow() == 1)
         self.b_file.setVisible(step == 2)
         self.b_back.setVisible(step > 1)
         self.b_next.setVisible(step < 3 and not (step == 1 and self.is_driver()))
@@ -11404,6 +11426,29 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.box_motor.setVisible(False)          # 駆動装置: 社内のモーター・号機は使わない
         self.b_next.setEnabled(st["can_next"])
         self.b_next.setText("次へ: 制御装置を選ぶ ▶" if step == 1 else "次へ: 機械につなぐ ▶")
+        # 黄色は「今押す所」1つだけ: 探し終わったら「探す」は白に戻す／選んでいないモーターの欄を黄色の枠に／押せない「次へ」の左に待っている事
+        _on = "now" if self.objectName() == "tl" else "primary"
+        _want = _on if (step == 1 and not self._files) else ""
+        if self.b_seiban_search.objectName() != _want:
+            self.b_seiban_search.setObjectName(_want)
+            self.b_seiban_search.style().unpolish(self.b_seiban_search); self.b_seiban_search.style().polish(self.b_seiban_search)
+        _need_motor = bool(step == 1 and self._files and self._selected_files() and not self.cmb_motor.currentData())
+        self.cmb_motor.setStyleSheet("QComboBox{background:#fff7d6;border:2px solid #fbbf24;}" if _need_motor else "")
+        _wait = ""
+        if self.b_next.isVisible() or (step < 3 and not (step == 1 and self.is_driver())):
+            if not st["can_next"] and st["missing"]:
+                _m = st["missing"][0]
+                _wait = ("モーターを選ぶと押せます" if "モーター" in _m else
+                         "制御装置（号機）を選ぶと押せます" if ("号機" in _m or "制御装置" in _m) else
+                         "受注番号を探すと押せます" if "探" in _m else
+                         "作るものにチェックすると押せます" if "チェック" in _m else
+                         "「次にやること」を済ませると押せます")
+        self.lbl_wait.setText(_wait)
+        self.lbl_wait.setToolTip(st["missing"][0] if (_wait and st["missing"]) else "")
+        _light = self.objectName() == "tl"
+        self.lbl_wait.setStyleSheet("QLabel{border:1px dashed %s;border-radius:8px;padding:5px 12px;color:%s;font-weight:600;background:transparent;}"
+                                    % (("#8fa5d6", "#d6e4ff") if _light else ("#94a3b8", "#475569")))
+        self.lbl_wait.setVisible(bool(_wait))
         names = []
         for n in W.STEPS:
             t = W.STEP_TITLES[n]
@@ -11494,7 +11539,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._close_writer(force=True)
         d = FocasWriteDialog(self, settings, plan_fn, **kw)
         d.setWindowFlags(QtCore.Qt.Widget)
-        d.arrange_embedded()
+        _keep = self.objectName() == "tl"                  # 新しい外装の窓の中: 書く窓と同じ並びで入れる
+        d.arrange_embedded(keep_look=_keep)
+        if _keep and getattr(d, "_embedded_look", False):
+            _wr = d._wr_widget
+            d._bbx.layout().removeWidget(_wr)
+            self._btn_row.insertWidget(self._btn_row.indexOf(self.b_next), _wr)       # 書く・中止・G10 は、この窓の下の帯へ
         self.panel.layout().addWidget(d)
         self.panel.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)
         self._params_ok = False
@@ -11619,6 +11669,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
             d._shutdown()
         except Exception:
             pass
+        if getattr(d, "_embedded_look", False):
+            try:
+                self._btn_row.removeWidget(d._wr_widget)
+                d._wr_widget.setParent(None)
+            except Exception:
+                pass
         d.setParent(None)
         d.deleteLater()
         self._writer = None
@@ -11980,6 +12036,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         d = FocasProgramSendDialog(self, self.settings, b"", fanuc.DEFAULT_EOB, wizard=True, auto=self._prog_auto,
                                    client_factory=self._prog_client_factory)
         d.setWindowFlags(QtCore.Qt.Widget)
+        if self.objectName() == "tl":
+            d.setStyleSheet("QDialog{background:transparent;}")          # 新しい外装の窓の中: 青い地をそのまま見せる
         unwrap_scrollable(d)                 # 外の画面がスクロールする。中にもあると二重になり「送る」の枠が1行しか見えなかった
         d.sent.connect(self._p_on_sent)
         d.inspected.connect(self._p_on_inspected)
@@ -15138,7 +15196,8 @@ class PastDataDialog(QtWidgets.QDialog):
         for c in range(n):
             hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
         t.resizeColumnsToContents()
-        hb = QtGui.QFont(hh.font()); hb.setBold(True)
+        hh.setStyleSheet("QHeaderView::section{font-size:13px;font-weight:700;padding:3px 2px;}")      # 見出しは 13px（下限）。精度の10列を細くして、長い列へ幅を回す
+        hb = QtGui.QFont(hh.font()); hb.setBold(True); hb.setPixelSize(13)
         hm = QtGui.QFontMetrics(hb)
         cm = t.fontMetrics()
         for c in range(n):                                          # 数字の列は、見出しの一番長い行と数字がちょうど入る幅
@@ -15153,7 +15212,11 @@ class PastDataDialog(QtWidgets.QDialog):
         nat = [0 if t.isColumnHidden(c) else t.columnWidth(c) for c in range(n)]
         total = max(200, t.viewport().width() - 2)
         fixed = sum(nat[c] for c in range(n) if c not in flex)
+        _cb = QtGui.QFont(t.font()); _cb.setBold(True)
+        _cbm = QtGui.QFontMetrics(_cb)
         hmin = {c: max(hm.horizontalAdvance(x) for x in t.horizontalHeaderItem(c).text().split("\n")) + 12 for c in flex}
+        _fc = self.COLUMNS.index("ファイル")
+        hmin[_fc] = max(hmin[_fc], max([_cbm.horizontalAdvance(t.item(r, _fc).text()) for r in range(t.rowCount()) if t.item(r, _fc)] + [0]) + 14)
         extra = max(0, total - fixed - sum(hmin.values()))                # 見出しが入る幅のあと、残りを長い字の列へ（ファイル名は後回し）
         grow = {c: max(0, nat[c] - hmin[c]) for c in flex[:1]}
         gs = sum(grow.values()) or 1

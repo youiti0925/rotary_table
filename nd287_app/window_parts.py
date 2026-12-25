@@ -278,17 +278,31 @@ class CircleSteps(QtWidgets.QWidget):
             mark = QtWidgets.QLabel("✓" if state == "done" else str(n))
             mark.setFixedSize(20, 20)
             mark.setAlignment(QtCore.Qt.AlignCenter)
-            mark.setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
-                               f"border:1px solid {color};border-radius:10px;font-weight:bold;")
+            if state == "now":                                 # 今の段だけ濃い青の面に白い字（丸は白）
+                mark.setStyleSheet(f"background:#ffffff;color:{NAVY};border:1px solid #ffffff;border-radius:10px;font-weight:bold;")
+            else:
+                mark.setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else '#334155'};"
+                                   f"border:1px solid {color if filled else '#64748b'};border-radius:10px;font-weight:bold;")
             if note and state in ("wait", "skip"):            # まだ先の段の補足は名前の下に出さず、触ると出す（字が大きい時に右が切れる）
                 lab = QtWidgets.QLabel(name)
                 lab.setToolTip(f"{name}（{note}）")
             else:
                 lab = QtWidgets.QLabel(name + (f"（{note}）" if note else ""))
-            lab.setStyleSheet(f"background:transparent;color:{'#1f2933' if state in ('done', 'now') else GRAY};"
-                              f"font-weight:{'bold' if state == 'now' else 'normal'};")
-            self._h.addWidget(mark)
-            self._h.addWidget(lab)
+            if state == "now":
+                lab.setStyleSheet("background:transparent;color:#ffffff;font-weight:bold;")
+                pill = QtWidgets.QFrame()
+                pill.setObjectName("wpNowPill")
+                pill.setStyleSheet(f"QFrame#wpNowPill{{background:{NAVY};border-radius:8px;}}")
+                _pl = QtWidgets.QHBoxLayout(pill)
+                _pl.setContentsMargins(6, 3, 12, 3)
+                _pl.setSpacing(6)
+                _pl.addWidget(mark)
+                _pl.addWidget(lab)
+                self._h.addWidget(pill)
+            else:
+                lab.setStyleSheet(f"background:transparent;color:{'#1f2933' if state == 'done' else '#334155'};font-weight:normal;")
+                self._h.addWidget(mark)
+                self._h.addWidget(lab)
             if i < len(items) - 1:
                 line = QtWidgets.QLabel("─")
                 line.setStyleSheet(f"background:transparent;color:{GRAY};")

@@ -679,6 +679,18 @@ def skin_wizard(dlg):
     if getattr(dlg, "b_mode", None) is not None:
         dlg.b_mode.setObjectName("tlplain")
         head.add_right(dlg.b_mode)
+    if getattr(dlg, "lbl_conn", None) is not None:                 # 「機械は、まだつながっていません」は上の帯の右の札へ
+        pill = QtWidgets.QFrame()
+        pill.setObjectName("tlConnPill")
+        pill.setStyleSheet("QFrame#tlConnPill{background:#ffffff;border-radius:12px;} QFrame#tlConnPill QLabel{background:transparent;padding:2px 8px;}")
+        _pl = QtWidgets.QHBoxLayout(pill)
+        _pl.setContentsMargins(4, 0, 4, 0)
+        _pl.addWidget(dlg.lbl_conn)
+        pill.setVisible(not dlg.lbl_conn.isHidden())
+        pill._tl_follow = _FollowFilter(dlg.lbl_conn, pill)
+        dlg.lbl_conn.installEventFilter(pill._tl_follow)
+        head.lay.insertWidget(head.lay.count() - (1 if getattr(dlg, "b_mode", None) is not None else 0), pill)
+        head.lay.setStretch(1, 1)
     lay.insertWidget(0, head)
     # 中: 青い地。段の名前・つながり・決めたこと・次にやることは、1枚の白い枠にまとめる
     scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -687,12 +699,12 @@ def skin_wizard(dlg):
     inner.setObjectName("tlGround")
     inner.setAttribute(QtCore.Qt.WA_StyledBackground, True)
     inner.setStyleSheet(f"QWidget#tlGround{{background:{GROUND};}}")
-    iv.setContentsMargins(10, 10, 10, 10)
-    iv.setSpacing(8)
+    iv.setContentsMargins(10, 8, 10, 8)
+    iv.setSpacing(6)
     top = Card()
-    top.body.setContentsMargins(12, 8, 12, 8)
-    top.body.setSpacing(4)
-    names = ("lbl_steps", "lbl_conn", "lbl_auto", "lbl_decided", "lbl_flow", "lbl_guide", "lbl_now")
+    top.body.setContentsMargins(12, 6, 12, 6)
+    top.body.setSpacing(3)
+    names = ("lbl_steps", "lbl_auto", "lbl_decided", "lbl_flow", "lbl_guide", "lbl_now")
     ws = [getattr(dlg, n, None) for n in names]
     first = min((iv.indexOf(w) for w in ws if w is not None and iv.indexOf(w) >= 0), default=-1)
     if first >= 0:
@@ -701,6 +713,8 @@ def skin_wizard(dlg):
             if w is not None and iv.indexOf(w) >= 0:
                 top.body.addWidget(w)
     cardify_groups(inner)
+    if getattr(dlg, "lbl_p_intro", None) is not None:                # 段④の説明は、青い地の上に直接ではなく白い面に
+        dlg.lbl_p_intro.setStyleSheet("background:#ffffff;border-radius:8px;padding:8px 12px;color:#1e293b;")
     # 下の帯
     lay.removeWidget(btns)
     foot = Foot()
@@ -715,6 +729,8 @@ def skin_wizard(dlg):
             b.setObjectName("now")
     lay.addWidget(foot)
     dlg._tl_foot = foot
+    if hasattr(dlg, "_fit_height"):
+        QtCore.QTimer.singleShot(0, dlg._fit_height)          # 外装で中身の高さが変わったので、窓の高さを合わせ直す
     for w in inner.findChildren(QtWidgets.QWidget):
         if type(w) is QtWidgets.QWidget and not w.styleSheet() and not w.objectName():
             w.setObjectName("tlPlain")

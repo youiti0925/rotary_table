@@ -53,6 +53,25 @@ class TestStartupBudget(unittest.TestCase):
         rep = SS.sync(self.st, self.app, data=False, budget=0.1)
         self.assertTrue((self.app / SS.MASTER_DIR / "m.csv").exists())     # マスタは枠に関係なく先に全部合わせる
 
+    def test_data_and_backup_folders_also_respect_the_budget(self):
+        data = self.app / "測定データ"   # 既定の相対の場所（絶対の場所は共有しない）
+        data.mkdir()
+        for i in range(60):
+            (data / f"d{i}.bs").write_text("x" * 50)
+        import os
+        old = time.time() - 600
+        for f in data.iterdir():
+            os.utime(f, (old, old))                                # 保存している途中ではない
+        st = dict(self.st, save_root="測定データ")
+        t0 = time.monotonic()
+        rep = SS.sync(st, self.app, data=True, budget=0.5)
+        self.assertLess(time.monotonic() - t0, 2.5)
+        self.assertTrue(rep.cut_short)
+        sent = len(list((self.root / SS.DATA_DIR).glob("*.bs")))
+        self.assertLess(sent, 60)
+        SS.sync(st, self.app, data=True)
+        self.assertEqual(len(list((self.root / SS.DATA_DIR).glob("*.bs"))), 60)
+
 
 if __name__ == "__main__":
     unittest.main()

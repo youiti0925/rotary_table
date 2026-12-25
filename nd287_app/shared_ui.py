@@ -9,6 +9,7 @@
   共有から新しいマスタが来たら読み直す（取込中は、終わってから）。
 """
 import threading
+import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -18,6 +19,7 @@ from . import shared_sync as SS
 from .settings import app_dir
 
 TICK_MS = 60_000
+TICK_BUDGET = 45.0                # 動いているあいだの1回の合わせの枠（秒）。多い時は何回かに分けて写す＝送り待ちが1分ごとに送られる
 STARTUP_BUDGET = 8.0               # 起動時に共有と合わせてよい秒数（マスタは先に全部合わせ、写真・BASIC・履歴はこの枠まで。残りは窓が出てから）
 DATA_EVERY = 5
 
@@ -70,6 +72,8 @@ class SharedPanel(QtCore.QObject):
         self.win, self.settings = win, settings
         self.rep = rep or SS.Report()
         self._busy = False
+        self._busy_since = 0.0
+        self._stuck_logged = False
         self._n = 0
         self._reload_later = False
         self._shown_notes = set()
@@ -135,16 +139,26 @@ class SharedPanel(QtCore.QObject):
 
     def tick(self, data=None):
         from .settings import background_search_on
-        if self._busy or not background_search_on(self.settings):
+        if self._busy:
+            if self._busy_since and time.monotonic() - self._busy_since > 180 and not self._stuck_logged:
+                self._stuck_logged = True               # 前の合わせが3分たっても終わらない（共有が途中で止まった等）。黙らず記録に残す（2026-12-25 会社PCで1分ごとの合わせが記録に1行も無かった）
+                SS.log(app_dir(), f"動いているあいだの合わせが {int(time.monotonic() - self._busy_since)} 秒たっても終わっていません（共有サーバーの途中で止まっている恐れ）。次の合わせは待っています")
+            return
+        if not background_search_on(self.settings):
             return
         self._n += 1
         if data is None:
             data = self._n % DATA_EVERY == 0
         self._busy = True
+        self._busy_since = time.monotonic()
+        self._stuck_logged = False
 
         def work():
+            t_work = time.monotonic()
             try:
-                rep = SS.sync(self.settings, app_dir(), data=data)
+                rep = SS.sync(self.settings, app_dir(), data=data, budget=TICK_BUDGET)
+                if time.monotonic() - t_work > 15:
+                    SS.log(app_dir(), f"動いているあいだの合わせ: {time.monotonic() - t_work:.0f}秒{'（枠で切り上げ。残りは次の合わせで）' if rep.cut_short else ''}")
                 upd = SS.update_available(self.settings) if rep.connected else ""
             except Exception as e:                       # 共有の失敗でアプリを落とさない
                 rep, upd = SS.Report(), ""
@@ -167,6 +181,7 @@ class SharedPanel(QtCore.QObject):
 
     def _on_done(self, payload):
         self._busy = False
+        self._busy_since = 0.0
         rep, upd, self._unsent, self._outbox, sent = payload
         if sent:
             self.win.statusBar().showMessage(f"このPCに預けてあった {sent} 件を送りました", 30000)

@@ -736,7 +736,7 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT, budget=None):
         if data:
             local_data = data_folder(settings, app_dir)
             if local_data is not None:
-                sync_data(local_data, root / DATA_DIR, state, rep)
+                sync_data(local_data, root / DATA_DIR, state, rep, deadline=deadline)
         sync_data(app_dir / PHOTO_DIR, root / PHOTO_DIR, state, rep, key="photos", kind=PHOTO_DIR, count="photo", deadline=deadline)   # はじめての写真
         for d in (BASIC_DIR, MACHINE_BASIC_DIR):
             if deadline is not None and time.monotonic() > deadline:
@@ -747,7 +747,7 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT, budget=None):
         if data:
             local_bk = backup_folder(settings, app_dir)       # 機械の控え（足すだけ。どのPCで取ったものも見られる）
             if local_bk is not None:
-                sync_data(local_bk, root / MACHINE_BACKUP_DIR, state, rep, key="backup", kind=MACHINE_BACKUP_DIR, count="backup")
+                sync_data(local_bk, root / MACHINE_BACKUP_DIR, state, rep, key="backup", kind=MACHINE_BACKUP_DIR, count="backup", deadline=deadline)
     except OSError as e:                                     # 途中で切れた
         rep.connected = False
         rep.error = f"途中で切れました（{e.__class__.__name__}）"

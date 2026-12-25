@@ -4,10 +4,14 @@
 開くと機械を読むだけ。［機械を読んで一覧を作る］で控えを取って、書く一覧を作る（まだ書かない）。
 ［書く］を押したときだけ書く。書いたあと、読み戻してアラームを見る。
 """
+import time
+
 from PySide6 import QtCore, QtWidgets
 
 from . import easy_backlash as B, easy_machine_in as M, focas_client
 
+
+LIMIT_SCALE = 1.0          # 裏の作業の時間切れの倍率（試験だけが小さくする）
 
 class _Worker(QtCore.QThread):
     done = QtCore.Signal(object)
@@ -36,6 +40,7 @@ class BacklashDialog(QtWidgets.QDialog):
         self.unit = str(env.get("unit") or "")
         self.zero = env.get("mode") == "zero"          # 測る前: 今の値を控えて記録し、0 にする
         self.job, self.trial_ok, self._busy, self._workers = None, False, False, []
+        self._abandoned, self._clients, self._busy_what, self._busy_since = [], [], "", 0.0
         self._table_diff = []
         self.cand = B.candidates(self.axes, self.names, seen=env.get("seen"), folders=env.get("folders") or ())
         self.now = {}
@@ -146,14 +151,55 @@ class BacklashDialog(QtWidgets.QDialog):
         return out
 
     # ------------------------------------------------------------ 仕事（別スレッド）
-    def _spawn(self, fn, done):
+    def _spawn(self, fn, done, limit=0, what=""):
+        """limit（秒）を過ぎても機械から返事が無ければ、通信を止めて失敗として done に渡す（押したまま戻らなくならない。2026-12-25）。"""
         w = _Worker(fn)
         self._workers.append(w)
-        w.done.connect(lambda res, ww=w: (self._workers.remove(ww) if ww in self._workers else None, done(res)))
+        if what:
+            self._busy_what, self._busy_since = what, time.time()
+        tm = None
+        if limit:
+            tm = QtCore.QTimer(self)
+            tm.setSingleShot(True)
+
+            def fire(ww=w):
+                if ww not in self._workers:
+                    return
+                self._workers.remove(ww)
+                self._abandoned.append(ww)
+                for c in list(self._clients):
+                    try:
+                        getattr(c, "abort", lambda: None)()
+                    except Exception:                          # noqa: BLE001
+                        pass
+                done({"__error__": f"機械から {int(limit)} 秒たっても返事がありません（制御装置の電源・LAN を確かめてください）。"
+                                   "電源を切らなくても、もう一度押せます"})
+            tm.timeout.connect(fire)
+            tm.start(max(1, int(limit * 1000 * LIMIT_SCALE)))
+
+        def fin(res, ww=w, t=tm):
+            if t is not None:
+                t.stop()
+            if ww in self._abandoned:
+                self._abandoned.remove(ww)
+                return
+            if ww in self._workers:
+                self._workers.remove(ww)
+            done(res)
+        w.done.connect(fin)
         w.start()
+
+    def _busy_say(self):
+        if not self._workers:                                  # 糸が居ないのに印だけ残っている: 下ろす
+            self._busy = False
+            self._msg("前の操作は終わっていました。もう一度押してください。")
+            return
+        secs = int(time.time() - self._busy_since) if self._busy_since else 0
+        self._msg(f"いま{self._busy_what or '機械とやり取りしている'}最中です（{secs} 秒）。終わるまで待ってください。")
 
     def _client(self):
         client = self.env["factory"](self.settings)
+        self._clients.append(client)
         client.call("connect", {"host": self.env["host"], "port": self.env["port"],
                                 "timeout": focas_client.connect_timeout(self.settings),
                                 "families": dict(self.settings.get("focas_families") or {})})
@@ -190,7 +236,7 @@ class BacklashDialog(QtWidgets.QDialog):
 
     def _do_plan(self):
         if self._busy:
-            return
+            return self._busy_say()
         wanted = self._wanted()
         if not wanted:
             self._msg("入れる値が選ばれていません。「入れる値の出どころ」を選ぶか、パラメータ表の値を入れてください。")
@@ -223,6 +269,7 @@ class BacklashDialog(QtWidgets.QDialog):
 
         def work():
             client = self.env["factory"](self.settings)
+            self._clients.append(client)
             try:
                 bk = M.backup_step(client, self.settings, unit=self.unit, host=self.env["host"], port=self.env["port"])
                 return B.plan_job(bk, self.settings, wanted, self.names, unit=self.unit, seiban=self.env.get("seiban") or "",
@@ -246,10 +293,12 @@ class BacklashDialog(QtWidgets.QDialog):
             self.b_main.setEnabled(True)
             self._msg("一覧ができました。まだ書いていません。" + ("控えは、書く前の機械の値の記録になります。" if self.zero else "") + ("先に書き試しをします。" if need_trial else "非常停止を押してから［書く］を押します。"),
                       "font-size:13px; color:#16864C;")
-        self._spawn(work, done)
+        self._spawn(work, done, limit=180, what="機械から控えを取っている")
 
     def _do_main(self):
-        if self._busy or not self.job:
+        if self._busy:
+            return self._busy_say()
+        if not self.job:
             return
         trial = bool(self.job["verify_keys"]) and not self.trial_ok
         self._busy = True
@@ -305,7 +354,7 @@ class BacklashDialog(QtWidgets.QDialog):
                     pass
             if self.zero and ok and self.env.get("on_zero"):
                 self.env["on_zero"](self.now, self.job["backup_folder"])           # 書く前の値を、測り終えたあとの入れ直しの元の値として残す
-        self._spawn(work, done)
+        self._spawn(work, done, limit=60 if trial else 150, what="機械に書き試しをしている" if trial else "機械に書いている")
 
     def done(self, r):
         for w in list(self._workers):

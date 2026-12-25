@@ -9,6 +9,7 @@
 """
 import atexit
 import threading
+import time
 import weakref
 from pathlib import Path
 
@@ -407,6 +408,7 @@ class Planner:
 
 
 _LIVE_WORKERS = weakref.WeakSet()
+LIMIT_SCALE = 1.0          # 裏の作業の時間切れの倍率（試験だけが小さくする）
 
 
 def _wait_workers_at_exit():
@@ -552,6 +554,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._writing = False
         self._busy = False
         self._workers = []
+        self._abandoned = []          # 時間切れで見切った裏の糸（終わるまで持っておく。結果は捨てる）
+        self._clients = []            # 裏の糸が開いた機械との通信（時間切れのとき止める）
+        self._busy_what, self._busy_since = "", 0.0
         self._phase = 0
         self.power_needed, self.ref_axes, self.cycled = False, [], False
         self._outcome = {}
@@ -738,7 +743,29 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         return lb
 
     # ---------------------------------------------------------------- 裏で動かす
-    def _spawn(self, fn, cb):
+    def _new_client(self, tag=""):
+        """裏の糸が機械と話すための通信を作る。時間切れで止められるように覚えておく。"""
+        c = self.factory(self.settings)
+        self._clients = [x for x in self._clients if getattr(x[1], "alive", True)][-20:]
+        self._clients.append((tag, c))
+        return c
+
+    def _abort_clients(self, only=None):
+        """機械の返事を待ったままの通信を止める（呼び出し中の命令は失敗で戻る。これ以降その通信は何も送らない）。"""
+        keep = []
+        for tag, c in self._clients:
+            if only is not None and tag != only:
+                keep.append((tag, c))
+                continue
+            try:
+                getattr(c, "abort", lambda: None)()
+            except Exception:                                # noqa: BLE001
+                pass
+        self._clients = keep
+
+    def _spawn(self, fn, cb, limit=0, what=""):
+        """裏で動かす。limit（秒）を決めた物は、それを過ぎても返事が無ければ、機械との通信を止めて、失敗として cb に渡す
+        （押した画面が「書いています」のまま戻らなくならないように。2026-12-25 27号機）。what は、押されて断るとき・描き直しのとき画面に出す文。"""
         if self.sync:                                  # 試験用: 同じ場所で動かす（失敗は、裏で動かすときと同じ形で渡す）
             try:
                 res = fn()
@@ -748,17 +775,65 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             return
         wk = _Worker(fn)
         self._workers.append(wk)
-        wk.done.connect(lambda res, w=wk: self._worker_done(w, cb, res))
+        if what:
+            self._busy_what, self._busy_since = what, time.time()
+        tm = None
+        if limit:
+            tm = QtCore.QTimer(self)
+            tm.setSingleShot(True)
+
+            def fire(w=wk, t=tm):
+                if w not in self._workers:
+                    return
+                self._workers.remove(w)
+                self._abandoned.append(w)
+                self._busy_what = ""
+                self._abort_clients()
+                self._worker_cb(cb, {"__error__": f"機械から {int(limit)} 秒たっても返事がありません（制御装置の電源・LAN・画面の状態を確かめてください）。"
+                                                  "制御装置の電源を切らなくても、もう一度押せます", "__timeout__": True})
+            tm.timeout.connect(fire)
+            tm.start(max(1, int(limit * 1000 * LIMIT_SCALE)))
+        wk.done.connect(lambda res, w=wk, t=tm: self._worker_done(w, cb, res, t))
         wk.start()
 
-    def _worker_done(self, wk, cb, res):
-        if wk in self._workers:
-            self._workers.remove(wk)
+    def _worker_cb(self, cb, res):
         try:
             cb(res)
         except RuntimeError as e:                          # 読み終わる前に画面を閉じた（落ちた記録 17:43〜17:45）: 片づけ済みの部品には触らない
             if "already deleted" not in str(e):
                 raise
+        except Exception as e:                             # noqa: BLE001（終わりの処理が失敗しても、押せない・黙ったままにしない）
+            self._busy = self._writing = False
+            self._busy_what = ""
+            try:
+                self._render()
+                self._msg("画面の処理で失敗しました（もう一度押せます）: " + str(e), RED)
+            except RuntimeError:
+                pass
+
+    def _worker_done(self, wk, cb, res, tm=None):
+        if tm is not None:
+            tm.stop()
+        if wk in self._abandoned:                          # 時間切れで見切った糸が、あとで終わった: 結果は使わない
+            self._abandoned.remove(wk)
+            return
+        if wk in self._workers:
+            self._workers.remove(wk)
+        self._busy_what = ""
+        self._worker_cb(cb, res)
+
+    def _busy_say(self):
+        """押したのに、まだ前の操作が終わっていない。黙らずに、何をしているかと経過を出す（動かす物は無い）。
+        裏の糸がもう居ないのに印だけ残っているときは、印を下ろして、もう一度押せるようにする。"""
+        if not self.sync and not self._workers:
+            self._busy = self._writing = False
+            self._busy_what = ""
+            self._render()
+            self._msg("前の操作は終わっていました。もう一度押してください。", AMBER)
+            return
+        what = self._busy_what or "機械とやり取りしている"
+        secs = int(time.time() - self._busy_since) if self._busy_since else 0
+        self._msg(f"いま{what}最中です（{secs} 秒）。終わるまで待ってください。", AMBER)
 
     def _on_progress(self, text):
         if text.startswith("seiban:"):                     # 伝票番号でさがす途中（search_wait の文に流す）
@@ -930,7 +1005,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _prev(self):
         if self._busy or self._writing:
-            return
+            return self._busy_say()
         if self.page == "power":
             return
         if self.switch and self.page in ("switch", "write"):    # 切替の道: 書く頁のひとつ前は、切替の頁
@@ -966,7 +1041,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _main(self):
         if self._busy or self._writing:
-            return
+            return self._busy_say()
         if self.page == "order":
             if self._semi_busy or (self.two_axis() and self.measure_tilt is None):   # 2軸は、測る方を選んでから
                 return
@@ -1112,7 +1187,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._estop_reading = True
 
         def work():
-            client = self.factory(self.settings)
+            client = self._new_client("poll")
             try:
                 client.call("connect", {"host": job["host"], "port": job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
@@ -1129,7 +1204,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 except Exception:
                     pass
 
-        self._spawn(work, self._estop_read)
+        self._spawn(work, self._estop_read, limit=40)
 
     def _estop_read(self, res):
         self._estop_reading = False
@@ -1229,6 +1304,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_text.setVisible(True)
         getattr(self, "_page_" + self.page)()
         self._apply_page_text()
+        if self._busy and self._busy_what and not self.sync:   # 裏で機械とやり取り中に描き直されても、古い文と押せる「書く」に戻さない（2026-12-25）
+            self.b_main.setEnabled(False)
+            self._msg(f"{self._busy_what}…", AMBER)
 
     def _apply_page_text(self):
         """現場で直した題・文・ひとこと・なぜ・写真を重ねる（2026-12-15。No.301〜）。読めない・無いときは何もしない（止まらない）。"""
@@ -1313,7 +1391,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         from . import lan_setup
         fix = (getattr(self, "_lan_state", None) or {}).get("fix")
         if not fix or self._busy:
-            return
+            return self._busy_say()
         self._busy = True
         self._render()
         run = self.env.get("lan_run")
@@ -1335,7 +1413,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._busy = True
         self.page = "connect"
         self._render()
-        self._spawn(lambda: M.read_machine(self.settings, self.factory, port_open=self.port_open), self._on_read)
+        self._spawn(lambda: M.read_machine(self.settings, self.factory, port_open=self.port_open), self._on_read,
+                    limit=180, what="機械につないで読んでいる")
 
     def _on_read(self, res):
         self._busy = False
@@ -3500,7 +3579,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             except Exception as e:
                 self._job_error = str(e)
             self._render()
-        self._spawn(work, done)
+        self._spawn(work, done, limit=900, what="機械から控えを取っている")
 
     def _side_info(self, rows, prods, ktable=None):
         """書く一覧の横に出す手がかり（読むだけ）。失敗しても空で返す（書く中身は変えない）。"""
@@ -3887,14 +3966,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         return self.settings.get("focas_write_log_csv") or None
 
     def _do_trial(self):
-        if self._busy:
-            return
+        if self._busy or self._writing:
+            return self._busy_say()
+        self._abort_clients(only="poll")                 # 非常停止を読んでいる通信があれば止める（機械に同時につながない）
         self._busy = True
         self._msg("書けるか確かめています…", AMBER)
         st = self._msettings()
 
         def work():
-            client = self.factory(self.settings)
+            client = self._new_client("op")
             try:
                 client.call("connect", {"host": self.job["host"], "port": self.job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
@@ -3914,10 +3994,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._outcome = res
             self.trial_ok = res["state"] == "ok"
             self._render()
-        self._spawn(work, done)
+        self._spawn(work, done, limit=120, what="機械に書けるか確かめている")
 
     def _do_write(self):
-        if not self.trial_ok or self._busy:
+        if self._busy or self._writing:
+            return self._busy_say()
+        if not self.trial_ok:
+            self._msg("先に「書けるか確かめる」を押してください。", AMBER)
             return
         _sc = self._stop_cautions()
         if _sc and getattr(self, "_caution_ack", None) != tuple(c["key"] for c in _sc):
@@ -3928,6 +4011,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if r != QtWidgets.QMessageBox.Yes:
                 return
             self._caution_ack = tuple(c["key"] for c in _sc)            # 同じ製品では1回だけ聞く
+        self._abort_clients(only="poll")
         self._busy = self._writing = True
         self.b_main.setEnabled(False)
         self._msg("書いています…（終わるまで機械にさわらないでください）", AMBER)
@@ -3935,7 +4019,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         st = self._msettings()
 
         def work():
-            client = self.factory(self.settings)
+            client = self._new_client("op")
             try:
                 client.call("connect", {"host": self.job["host"], "port": self.job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
@@ -3964,13 +4048,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self._go(self._after_write())
                 return
             self._render()
-        self._spawn(work, done)
+        self._spawn(work, done, limit=90 + 15 * len((self.job or {}).get("items") or []), what="機械に書いている")
 
     # ---------------------------------------------------------------- 電源を入れ直す → 確かめる
     def _stage2_begin(self):
         """1回目（モーター番号だけ）を書いて電源を入れ直した。機械を読み直して、控えを取り直し、残りの差を書く一覧にする（2回目）。"""
         if self._busy:
-            return
+            return self._busy_say()
         self._stage2_wait, self._stage2 = True, True
         self.job = self.job_full = None
         self._job_error = ""
@@ -4060,7 +4144,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _do_check(self):
         if self._busy:
-            return
+            return self._busy_say()
         self._busy = True
         self.b_main.setEnabled(False)
         self._msg("機械につないで、読み戻しています…", AMBER)
@@ -4079,7 +4163,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 elif not (self.job or {}).get("fssb_skip"):
                     self._prepare_switch()
             self._render()
-        self._spawn(lambda: M.check_step(self.settings, self.factory, self.job), done)
+        self._spawn(lambda: M.check_step(self.settings, lambda st: self._new_client("op"), self.job), done,
+                    limit=120 + 5 * len((self.job or {}).get("items") or []), what="機械から読み戻している")
 
     # ---------------------------------------------------------------- 測定プログラムを送る
     # かんたん作成の段④と同じ中身（easy_machine_in.prog_*）。読むだけで状況を出し、［送る］を押したときだけ書く。
@@ -4130,7 +4215,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _skip_params(self):
         """［パラメータは書かない］: 書き込みも電源の入れ直しもしないで、測定プログラムだけ送る。"""
         if self._busy:
-            return
+            return self._busy_say()
         self.params_skipped = True
         if self._full_picked():
             # 値は書かなくても、フルクロなら FSSB の口は人が画面で入れる（2026-12-18）。軸と控えは「決まったこと」の頁で取る
@@ -4390,7 +4475,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _prog_client_work(self, fn):
         def work():
-            client = self.factory(self.settings)
+            client = self._new_client("op")
             try:
                 return fn(client)
             finally:
@@ -4422,12 +4507,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._spawn(self._prog_client_work(lambda c: M.prog_read(
             c, self.settings, plan, host=host, port=port, unit=self.unit, controllers_list=self.planner.controllers(), allowed=allowed,
             progress=lambda d, t, n: self.progress_sig.emit(f"元の値の控え {d}/{t}: {n}"), root=self.env.get("backup_root"),
-            full_folder=str(((self.job_full or self.job or {}).get("backup_folder")) or ""))), done)
+            full_folder=str(((self.job_full or self.job or {}).get("backup_folder")) or ""))), done,
+            limit=600, what="機械の中を読んでいる")
 
     def _prog_reread(self):
         """もう一度確かめる（非常停止をもどしたあとなど）。控えは、取ったものをそのまま使う。"""
         if self._busy:
-            return
+            return self._busy_say()
         if self.prog_rd is None or self.prog_sent:
             self._prog_reset()
             self._render()
@@ -4447,7 +4533,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._alert_full(((res or {}).get("chk") or {}).get("reasons") if isinstance(res, dict) else None)
         allowed = M.prog_allowed(self._msettings(), self.unit)
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
-                                                                    allowed=allowed)), done)
+                                                                    allowed=allowed)), done,
+                    limit=300, what="機械の中を読み直している")
 
     def _prog_open_cleanup(self, items):
         """古い測定プログラムの片付け（消すのは人が選んで確かめたものだけ）。"""
@@ -4467,7 +4554,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def _prog_skip(self):
         if self._busy:
-            return
+            return self._busy_say()
         self._finish()
 
     def _confirm_overwrite(self, numbers):
@@ -4547,7 +4634,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _prog_do_send(self):
         """［送る］。1回だけ。機械に書くのは、ここだけ。"""
         plan, rd = self.prog_plan, self.prog_rd
-        if self._busy or self.prog_sent:
+        if self._busy:
+            return self._busy_say()
+        if self.prog_sent:
             return
         if rd is None or rd["chk"]["reasons"] or not plan or plan["problems"]:       # 黙って何も起きないのをやめる（理由を出す）
             why = (list(rd["chk"]["reasons"]) if rd is not None else ["機械の中身を、まだ読めていません"]) + (list(plan["problems"]) if plan else [])
@@ -4609,7 +4698,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         allowed = M.prog_allowed(self._msettings(), self.unit)
         self._spawn(self._prog_client_work(lambda c: M.prog_send(
             c, self.settings, plan, rd, host=host, port=port, unit=self.unit, overwrite_numbers=ow, allowed=allowed,
-            progress=lambda i, t, n: self.progress_sig.emit(f"{i}/{t} {n}"))), done)
+            progress=lambda i, t, n: self.progress_sig.emit(f"{i}/{t} {n}"))), done,
+            limit=240 + 150 * max(1, len((plan or {}).get("items") or (plan or {}).get("programs") or [])), what="機械にプログラムを送っている")
 
     def _prog_log(self, res):
         plan = self.prog_plan or {}

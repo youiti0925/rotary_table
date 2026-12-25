@@ -273,7 +273,6 @@ class TestProgramDialogEntry(Base):
         d._on_inspected({7900: "same"})
         self.assertFalse(d.c_replace.isVisible())
 
-    @unittest.skip("調査中: 偽の機械で送るが最後まで進まない（2026-12-25）")
     def test_one_press_creates_connects_backs_up_and_sends(self):
         """「制御装置へ送る」1回で 作る→つなぐ→控え→送る→読み戻し（確認の窓なし）。偽の機械で最初から最後まで。"""
         import nd287_app.gui as G
@@ -291,6 +290,9 @@ class TestProgramDialogEntry(Base):
         p.warnings = []
         p._warn = lambda t, x: p.warnings.append((t, x))
         p._confirm = lambda chk: self.fail("確認の窓を出してはいけない")
+        asked = []                           # 安全の止め（範囲 1320/1321・測らない軸）は残してある。窓は出さず、聞かれたことだけ数える
+        p._range_ok = lambda: asked.append("range") or True
+        p._axis_safety_ok = lambda ask_unread=True: asked.append("axis") or True
         d.show()
         d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
         d.regenerate()
@@ -303,6 +305,35 @@ class TestProgramDialogEntry(Base):
         self.assertIsNotNone(p._result, p.txt_result.toPlainText() + str(p.warnings))
         self.assertTrue(p._result["ok"], p.txt_result.toPlainText())
         self.assertIn("送り終わりました", p.txt_result.toPlainText())
+        self.assertIn("axis", asked)         # 安全の止めは通っている
+
+    def test_axis_safety_stop_blocks_the_one_press(self):
+        """測らない軸が取り外されていない時の安全の窓で「やめる」なら、機械には何も書かない。"""
+        import nd287_app.gui as G
+        from fake_client import DirectClient
+        self.client = DirectClient({})
+        params = dict(rotary=True, include_division=True, include_repeat=False, wheel_pitch=90.0,
+                      wheel_start=0.0, wheel_end=360.0, worm_pitch=1.0, worm_range=2.0, worm_start=0.0,
+                      blocks=[], repeats=1, machine="T1")
+        d = G.ProgramDialog(None, self.settings, params)
+        self.dialogs.append(d)
+        p = d.focas_panel
+        p._client_factory = lambda s: self.client
+        p._auto = False
+        p._timer.setInterval(600000)
+        p._axis_safety_ok = lambda ask_unread=True: False       # 窓で「やめる」
+        p._range_ok = lambda: True
+        d.show()
+        d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
+        d.regenerate()
+        d.b_send.click()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 40 and "やめました" not in p.txt_result.toPlainText():
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertIn("やめました", p.txt_result.toPlainText())
+        self.assertIsNone(p._result)
+        self.assertFalse([c for c in self.client.calls if c in ("prog_write", "prog_delete")])
 
     def test_send_now_never_writes_by_itself(self):
         """つながっていて控えも済んでいても、send_now は確認の窓の手前（読むだけの点検）までしか進めない。"""

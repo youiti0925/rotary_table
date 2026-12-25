@@ -77,9 +77,9 @@ class Day27(ND.Day):
         for f in list(bd.glob("F23BASIC*")):
             shutil.copy(f, bd / f.name.replace("23", "27"))
         main = self.day.main                                      # 表に SC の2行（SA と同じ条件）を足した写し
-        x = Path("/tmp/company_kinds.xlsx")
+        import kinds_fixture as KF
         x2 = self.work / "kinds.xlsx"
-        shutil.copy(x, x2)
+        KF.make(x2)
         import openpyxl
         wb = openpyxl.load_workbook(x2)
         ws = wb["回転"]

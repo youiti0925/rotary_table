@@ -17,6 +17,9 @@ import test_swap_whole as SW                                               # noq
 Whole = SW.Whole
 
 
+from kinds_fixture import make as KF_make  # noqa: E402
+
+
 class TestNormalProductMotor(Whole):
     locals().update({k: None for k in dir(Whole) if k.startswith("test_")})
     PRODUCT_2020 = "285"          # 製品の2020（αiS8/4000）
@@ -51,8 +54,9 @@ class TestNormalProductMotor(Whole):
         super().setUp()
         if self.MACHINE_2020:
             self.lib.m.set_param(2020, self.AX, self.MACHINE_2020)
-        x = Path("/tmp/company_kinds.xlsx")
-        if x.exists():                                                     # 会社PCの登録（測定条件_種類別.xlsx）を使う
+        import kinds_fixture as KF
+        x = KF.make(self.work / "kinds_base.xlsx")                          # 試験の中で作る表（会社の写しに頼らない）
+        if x.exists():
             self.day.main.settings["kind_conditions_xlsx"] = str(x)
             self.day.main.reload_kind_table()                                # 会社PCと同じ表を読み直す（試験の道具が最初の読みのままだった）
             self.day.main.e_model.setText("RTV-223,SA")
@@ -719,7 +723,7 @@ class TestSC27(TestSC):
         from nd287_app import gui as G
         main = self.day.main
         x2 = self.work / "kinds_ext.xlsx"
-        _sh.copy("/tmp/company_kinds.xlsx", x2)
+        KF_make(x2)
         main.settings["kind_conditions_xlsx"] = str(x2)
         main.reload_kind_table()
         n0 = len([r for r in main.kind_table["rotary"] if "SC" in str(getattr(r, "model", r))])
@@ -800,7 +804,7 @@ class TestSC27(TestSC):
         import shutil as _sh
         main = self.day.main
         x2 = self.work / "kinds_ext2.xlsx"
-        _sh.copy("/tmp/company_kinds.xlsx", x2)
+        KF_make(x2)
         main.settings["kind_conditions_xlsx"] = str(x2)
         main.reload_kind_table()
         before = [k["kind"] for k in main.easy_kind_state(False)["kinds"]]
@@ -828,8 +832,6 @@ class TestSC27(TestSC):
         def hook(dlg):
             self.estop(False)
             self.power_cycle()
-            main.set_measure_kind("セミ・モーター" if semi else "フル・スケール付き")
-            out.append(("④の前の主画面", main.e_model.text(), main.chosen_kind(), main.kind_screen_values()))
             out.append(("偽の機械の空き本数", self.lib.m.remaining))
             self.lib.m.remaining = 33
             self.until(lambda: not dlg._writer._busy if dlg._writer else True, "書く窓が静まる")
@@ -845,7 +847,7 @@ class TestSC27(TestSC):
                 out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "行数", t.count("\n")))
                 out.append(("先頭", t[:160].replace("\n", " | ")))
             self.send_programs(dlg, out)
-            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi" if semi else "full")))
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi")))
         self.step4_hook = hook
         self.log, self.estops, self.power_cycles = [], 0, 0
         self.estop(True)

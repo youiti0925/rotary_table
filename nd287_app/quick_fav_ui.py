@@ -103,7 +103,7 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             self.c_clamp.addItem(t, v)
         form.addRow("プログラム: クランプ", self.c_clamp)
         self.e_cm = QtWidgets.QLineEdit()
-        self.e_cm.setPlaceholderText("例: M41（空＝号機・軸の表のまま）")
+        self.e_cm.setPlaceholderText("例: M22（空＝号機・軸の表のまま）")
         form.addRow("クランプのM番号", self.e_cm)
         self.e_um = QtWidgets.QLineEdit()
         self.e_um.setPlaceholderText("例: M23")
@@ -219,7 +219,7 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             t = w.text().strip().upper()
             if t:
                 if not re.fullmatch(r"M\d{1,3}", t):
-                    self.lbl.setText(f"「{t}」は M と数字の形（例 M41）で入れてください")
+                    self.lbl.setText(f"「{t}」は M と数字の形（例 M22）で入れてください")
                     return None
                 prog[key] = t
         if prog:

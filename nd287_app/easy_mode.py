@@ -10,6 +10,7 @@
   機械の様子   … easy_machine.MachinePoller（読むだけ。非常停止・操作モード・運転中・アラーム）
 手順の決め方は easy_flow（Qt なし）。絵は easy_art（SVG。Qt なし）。
 """
+import copy
 import re
 import threading
 from pathlib import Path
@@ -1496,7 +1497,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.rz, self.rz_last_machine = None, None
             self.ctx["plan_done"] = []                      # 測るものの表（保存後）は、新しい測定で空から
             self.ctx.update(RZ_CTX_RESET)
-            self.ctx.update(handoff=False, skip_machine=False, offline_carto=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False, params_in=False,
+            self.ctx.update(pitch_before=None, handoff=False, skip_machine=False, offline_carto=False, no_machine=False, offline_go=False, params="auto", prog="auto", axes=[], ref_axes=[], ref_needed=False, params_written=False, params_in=False,
                             ws_done=False, ws_skip=False, pre_backups=[], bl_seen={}, how_choice="")
             self.ctx["model_seen"] = False                  # 型式・製品を、この測定で決めるまで（確かめる頁に来るまで）帯は「まだ決まっていません」   # 初めから「自動・自動」が選ばれている（人に決めさせない。違うときだけ押し直す）
         if flow == "cond":
@@ -1735,6 +1736,65 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _remeasure(self):
         self.history.append(self.i)
         self._enter(INDEX["prog_select"])
+
+    # ------------------------------------------------------------ ピッチエラー補正を機械に入れて測り直す（つなぐ道。2026-12-25 ゆうさん）
+    def _pitch_can(self):
+        """分割（回転・傾斜）の結果があり、機械が見えているとき。書けるかどうかは窓が機械を読んで決める（書けない理由を出す）。"""
+        try:
+            h = self.host
+            d = getattr(h, "data", None) or {}
+            return bool(h.view_kind in ("indexing", "combined") and (d.get("wheel_cw") or ([],))[0]
+                        and self.poller is not None and self.poller.host())
+        except Exception:
+            return False
+
+    def _pitch_axis(self, tilt):
+        """測った軸の番号（1 始まり）。アプリが決めた軸（種別・文字）から。"""
+        from . import controllers
+        ax = [(str(k), str(a).upper()[:1]) for k, a in (self.ctx.get("axes") or []) if a]
+        want = "傾斜" if tilt else "回転"
+        pick = next((a for k, a in ax if k == want), None) or (ax[0][1] if len(ax) == 1 else None)
+        return controllers.AXES.index(pick) + 1 if pick in controllers.AXES else None
+
+    def _pitch_open(self):
+        from . import focas_client
+        from .easy_pitch_ui import PitchDialog
+        from .settings import app_dir
+        h = self.host
+        tilt = bool(h.is_tilt())
+        axis = self._pitch_axis(tilt)
+        if axis is None:
+            QtWidgets.QMessageBox.information(self, "ピッチエラー補正", "測った軸が分かりません。機械に入れる頁で軸を決めてから、もう一度押してください。")
+            return
+        try:
+            port = int(h.settings.get("focas_port", 8193))
+        except (TypeError, ValueError):
+            port = 8193
+        interval, unit = h.pitch_interval_unit()
+        factory = getattr(h, "_rz_client_factory", None) or (
+            lambda st: focas_client.make_client(st, log_path=str(app_dir() / "focas_helper.log")))
+        env = dict(settings=h.settings, factory=factory, host=self.poller.host(), port=port, unit=str(self.ctx.get("unit") or ""),
+                   axis=axis, rotary=not tilt, data=copy.deepcopy(h.data), interval=interval, unit_deg=unit,
+                   remeasure=self._pitch_remeasure)
+        self.poller.pause()
+        try:
+            PitchDialog(self, env).exec()
+        finally:
+            self.poller.resume()
+
+    def _pitch_remeasure(self, before, plan):
+        """補正を入れたあと、同じ条件でもう一度測る（書く・送るは飛ばす）。測り直す前の結果を覚えておく（前と後を並べるため）。"""
+        self.ctx["pitch_before"] = before
+        self._remeasure()
+
+    def _pitch_compare(self):
+        from .easy_pitch_ui import CompareDialog
+        h = self.host
+        item = "傾斜角精度" if h.is_tilt() else "割出精度"
+        r = (h.accuracy_spec() or {}).get(item) or {}
+        limit = None if (not r or r.get("pm") or not r.get("limit")) else float(r["limit"])
+        CompareDialog(self, dict(settings=h.settings, before=self.ctx["pitch_before"], after=copy.deepcopy(h.data), limit=limit,
+                                 tilt=bool(h.is_tilt()))).exec()
 
     # ------------------------------------------------------------ 一旦やめる・保存忘れ
     def _yesno(self, text, yes="はい", no="いいえ"):
@@ -2174,6 +2234,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 pb = self._act_button("客先に渡すピッチ補正表を印刷…", lambda: self.host.show_pitch_correction())
                 pb.setObjectName("fallback")
                 pb.setToolTip("ピッチエラー補正の窓が開きます。「補正パラメータ生成」で FANUC／三菱を選び「客先に渡す表を印刷」を押します")
+            if not c.get("skip_machine") and not c.get("drive_unit") and self._pitch_can():        # つなぐ道: 補正を機械に入れて測り直す（2026-12-25 ゆうさん）
+                pb = self._act_button("ピッチエラー補正を機械に入れて測り直す…", self._pitch_open)
+                pb.setObjectName("fallback")
+                pb.setToolTip("測った結果から補正を作り、機械へ入れて（控えを取り、読み戻します）、同じ条件で測り直します")
+            if self.ctx.get("pitch_before") and self._pitch_can():
+                cb = self._act_button("補正の前と後を並べて見る…", self._pitch_compare)
+                cb.setObjectName("fallback")
             if self._rz_center_pending():
                 self._act_button("つづけてセンタハイトを測る（セミクロのまま）", self._rz_go_center)
             elif self.rz is not None and self.rz.is_last and not self.ctx.get("rz_return_mode"):

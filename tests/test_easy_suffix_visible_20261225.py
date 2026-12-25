@@ -11,6 +11,8 @@ import test_measure_kind_choice as M
 
 
 class TestSuffixTableVisible(M.TestEasyMode):
+    locals().update({k: None for k in dir(M.TestEasyMode) if k.startswith("test_")})     # 親の試験は、親のファイルで回す
+
     def _open(self, w, h):
         from nd287_app import easy_mode
         self.w._on_loop_read("セミ")

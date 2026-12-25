@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_focas_write_dialog as B                                    # noqa: E402
 from test_focas_write_dialog import setUpModule, tearDownModule         # noqa: E402,F401
 
-DS = [[300, 9, 1, "APC ALARM: NEED REF RETURN"], [306, 9, 1, "APC ALARM: BATTERY VOLTAGE 0"]]
+DS = [[300, 10, 1, "APC ALARM: NEED REF RETURN"], [306, 10, 1, "APC ALARM: BATTERY VOLTAGE 0"]]
 
 
 class SameValuesWithAlarms(B.WriteDialogBase):

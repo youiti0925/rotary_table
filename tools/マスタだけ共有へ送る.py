@@ -4,6 +4,8 @@
 使い方（会社PCで）:
   python tools\\マスタだけ共有へ送る.py            … 下見（読むだけ。共有にもこのPCにも何も書かない）。送られる行を1行ずつ出す
   python tools\\マスタだけ共有へ送る.py --send     … 下見と同じ中身を、アプリと同じ決まりで実際に送る
+  python tools\\マスタだけ共有へ送る.py --only RTV-223,SC [--send]
+        … 指定した型式,種類（先頭2列）の「共有に無い行」だけを共有へ足す。ほかの変更は送らない（このPCの控えの印も動かさない）
 オプション: --app <アプリの場所>（既定 %LOCALAPPDATA%\\ND287分割測定） --root <共有の場所>
 送る時の決まりはアプリと同じ（札 → 共有の前の中身を 共有の マスタ\\控え に残す → このPCで変えた行・欄だけを共有の今のファイルへ）。
 """
@@ -82,11 +84,58 @@ def preview(app, root):
     return lines
 
 
+def only_rows(name, S, L, prefixes):
+    """共有の今(S)に、このPC(L)の行のうち 先頭2列が prefixes（"型式,種類"）に当たり、共有に無い行だけを足した中身。xlsx のみ。"""
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(S))
+    Lr = SS._xlsx_rows(L)
+    for title, rows in Lr.items():
+        if title not in wb.sheetnames:
+            continue
+        ws = wb[title]
+        have = {tuple("" if v is None else str(v) for v in r[:3]) for r in ws.iter_rows(values_only=True)}
+        for r in rows[1:]:
+            if ",".join(r[:2]) in prefixes and tuple(r[:3]) not in have:
+                ws.append([SS._cellval(v) for v in r])
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def send_only(app, root, name, prefixes, send):
+    local, server = app / SS.MASTER_DIR / name, root / SS.MASTER_DIR / name
+    L, S = SS._read(local), SS._read(server)
+    if L is None or S is None or not name.lower().endswith(".xlsx"):
+        print(f"{name}: このPCか共有に無い、またはxlsxではないので扱えません")
+        return 1
+    result = only_rows(name, S, L, set(prefixes))
+    d = row_diff(name, S, result)
+    print("\n送られる物（共有の今 → 送った後）:" if d else "\n送る物はありません（もう共有にあります）")
+    for t in d:
+        print("  " + t)
+    if not send or not d:
+        print("\n（下見だけ。何も書いていません。送るには --send）" if not send else "")
+        return 0
+    lock = SS.Lock(root / SS.MASTER_DIR)
+    if not lock.acquire():
+        print(f"ほかのPC（{lock.holder()}）が書き込み中です。あとでもう一度")
+        return 1
+    try:
+        SS._backup_server(server, S)                          # 共有の前の中身を 共有の マスタ\控え に残す
+        SS._write_atomic(server, result)
+    finally:
+        lock.release()
+    SS.log(app, f"共有へ送った: {name}（{'・'.join(prefixes)} の行だけ。マスタだけを送る道具）")
+    print(f"送りました: {len(d)} 行（ほかの変更は送っていません）")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--app", default=str(Path(os.environ.get("LOCALAPPDATA", "")) / "ND287分割測定"))
     ap.add_argument("--root", default="")
     ap.add_argument("--send", action="store_true")
+    ap.add_argument("--only", action="append", default=[], help='"型式,種類"（例 RTV-223,SC）。測定条件_種類別.xlsx のその行だけを足す')
     a = ap.parse_args(argv[1:])
     app = Path(a.app)
     try:
@@ -100,6 +149,8 @@ def main(argv):
         return 1
     state = SS.load_state(app)
     print("共有サーバーの状態.json の最後に合わせた時刻:", state.get("last_ok", "（無い）"))
+    if a.only:
+        return send_only(app, root, "測定条件_種類別.xlsx", a.only, a.send)
     lines = preview(app, root)
     print("\n送られる物（共有の今 → 送った後）:" if lines else "\n送る物はありません")
     for t in lines:

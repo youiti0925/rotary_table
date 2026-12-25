@@ -81,6 +81,31 @@ class TestTool(unittest.TestCase):
         rc, out = self.run_tool()
         self.assertIn("送る物はありません", out)
 
+    def test_only_sends_just_the_named_rows_and_leaves_the_rest(self):
+        # このPCでは SC のほかに、別の型式の行も直してある（これは送らない）
+        lp = self.app / SS.MASTER_DIR / self.name
+        rows = SS._xlsx_rows(lp.read_bytes())["回転"] + [["別の型式", "", "99"]]
+        lp.write_bytes(xlsx(rows))
+        import os, time
+        old = time.time() - 600
+        os.utime(lp, (old, old))
+        rc, out = self.run_tool("--only", "RTV-223,SC")
+        self.assertEqual(out.count("足す"), 1)
+        self.assertIn("RTV-223,SC,72", out)
+        before = (self.root / SS.MASTER_DIR / self.name).read_bytes()
+        rc, out = self.run_tool("--only", "RTV-223,SC")           # 下見は書かない
+        self.assertEqual((self.root / SS.MASTER_DIR / self.name).read_bytes(), before)
+        rc, out = self.run_tool("--only", "RTV-223,SC", "--send")
+        flat = [",".join(r) for r in SS._xlsx_rows((self.root / SS.MASTER_DIR / self.name).read_bytes())["回転"]]
+        self.assertIn("RTV-223,SC,72", flat)
+        self.assertIn("他PC,,10", flat)
+        self.assertNotIn("別の型式,,99", flat)
+        self.assertNotIn("RTV-223,SC2,36", flat)
+        self.assertFalse((self.root / SS.MASTER_DIR / SS.LOCK_NAME).exists())
+        self.assertTrue(list((self.root / SS.MASTER_DIR / SS.BACKUP_DIR).glob("*")))
+        rc, out = self.run_tool("--only", "RTV-223,SC")
+        self.assertIn("もう共有にあります", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -319,6 +319,8 @@ def _plots(win, on):
         if on:
             if "setTitle" in plot.__dict__:
                 continue
+            if plot is win.plot_wheel and win.is_repeat():
+                default = "位置決め精度" if win.is_iso() else "再現性"        # 字を大きくした時に、再現性の題が「ホイール」に戻った（2026-12-25）
             win._big_titles[plot] = default
 
             def set_title(t=None, *a, _plot=plot, **k):
@@ -522,6 +524,21 @@ def tidy_tables(win):
                 it_ = t.item(r, 1)
                 if it_ is not None and len(it_.text()) > 12 and it_.text()[-1] == ")" and it_.font().pointSizeF() >= t.font().pointSizeF() - 0.1:
                     f_ = it_.font(); f_.setPointSizeF(max(8.0, f_.pointSizeF() - 1.5)); it_.setFont(f_)
+            for r in range(t.rowCount()):                                          # 列をまたぐ長い値（センタハイトの「-89.996°(+13.5″)」「-100…で寄せる」）は、入る大きさまで字を小さくして「…」で切らさない
+                it_ = t.item(r, 1)
+                sp_ = t.columnSpan(r, 1)
+                if it_ is None or sp_ < 2 or not it_.text():
+                    continue
+                room = sum(t.columnWidth(c_) for c_ in range(1, min(t.columnCount(), 1 + sp_))) - 16
+                f_ = QtGui.QFont(it_.font())
+                if QtGui.QFontMetrics(f_).horizontalAdvance(it_.text()) <= room:
+                    continue
+                pt_ = f_.pointSizeF() if f_.pointSizeF() > 0 else float(f_.pointSize() or 9)
+                while pt_ > 7.0 and QtGui.QFontMetrics(f_).horizontalAdvance(it_.text()) > room:
+                    pt_ -= 0.5
+                    f_.setPointSizeF(pt_)
+                if f_.pointSizeF() != it_.font().pointSizeF():
+                    it_.setFont(f_)
             if t.columnCount() == 5 and t.rowCount():                          # 再現性の表: No・角度・CW・CCW・LM を全部見せる
                 hh = t.horizontalHeader()
                 hh.setMinimumSectionSize(20)

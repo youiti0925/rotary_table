@@ -17948,7 +17948,9 @@ class MainWindow(QtWidgets.QMainWindow):
             lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
         last = len(kinds) - 1
         for n, k in enumerate(kinds):
-            text = ("●" if k in registered else "") + KR.label(k)
+            # ● は「測り方の登録がある」印で、選んでいる印ではない。字が大きい形では選んだ物が白い札になるので、● を付けると
+            # 両方に印が付いて どれで測ったか分からなかった（2026-12-25 ゆうさん「おかしくない？」）。大きい形では付けない（登録の有無は吹き出し）
+            text = ("●" if (k in registered and not _bb) else "") + KR.label(k)
             b = QtWidgets.QPushButton(text)
             b.setCheckable(True)
             rad = ("border-top-left-radius:4px; border-bottom-left-radius:4px;" if n == 0 else "") + \
@@ -22221,6 +22223,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if any(t for t, _ in self.data.values()):
                 self.finish_indexing()
                 self.redraw()  # 主点マーカーなどグラフも追従
+        elif self.view_kind == "repeat" and self.rep_data and self.rep_points:
+            # 再現性だけの結果も作り直す（字の大きさを変えたとき、前の字の形の表のまま「全ブロック最大 …」が右で切れて値が次の行に落ちた。2026-12-25）
+            self.finish_repeat()
 
     def current_judgements(self, summary):
         """温度別合否判定文。型式マスタの温度式を優先し、無ければ規格帯設定を使う
@@ -22972,12 +22977,71 @@ class MainWindow(QtWidgets.QMainWindow):
             # 画面外へはみ出して「結果が見えない」状態になるのを防ぐ。
             cap = 290 if main_big.is_big() else (290 if self.is_tilt() else 256)      # 傾斜は「任意誤差 正（全範囲）」が入る幅まで（256 だと数字が切れる）
             sc.setFixedWidth(min(want, cap, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
+        # 幅を決めたあと、再現性の5列の表（No・角度・CW・CCW・LM）が右の列の幅に入らなければ、字を小さくして収める（右の LM が切れた。2026-12-25）
+        if sc is not None and not main_big.is_big():
+            for t in (self.table_series, self.table_series2):
+                if t.isVisible() and t.columnCount() == 5 and t.rowCount():
+                    self._fit_rep5_to_width(t, sc)
         # 幅を決めたあと、左の「系列」の列だけ残りの幅まで伸ばす（表の右に白い空き欄を作らない。数値の列は中身ぶんのまま）
         for t in (self.table_series, self.table_series2):
-            if t.isVisible() and not (main_big.is_big() and t.columnCount() == 5):      # 5列（再現性）は、列の幅を決めてある（main_big.tidy_tables）
+            if t.isVisible() and not (main_big.is_big() and t.columnCount() == 5) and not getattr(t, "_rep5_fixed", False):      # 5列（再現性）は、列の幅を決めてある（main_big.tidy_tables）
                 t.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
                 if any(t.columnSpan(r, 1) > 1 for r in range(t.rowCount())):
                     self._fit_table_height(t)        # 長い文が折り返した分の高さ
+
+    def _fit_rep5_to_width(self, t, sc):
+        """再現性の表（5列）を右の列の幅に収める。入らなければ字を1.5pt→3ptと小さくし、それでも入らなければ列を比例で縮める（横に動かす形にしない）。"""
+        sbw = sc.verticalScrollBar().sizeHint().width() or 16
+        avail = sc.width() - sbw - 2 - 2 * t.frameWidth() - 2
+        if avail < 120:
+            return
+        hh = t.horizontalHeader()
+        base_pt = t.font().pointSizeF()
+        if base_pt <= 0:
+            base_pt = float(t.font().pointSize() or 9)
+
+        def need(down):
+            fb = QtGui.QFont(t.font()); fb.setBold(True)
+            if down:
+                fb.setPointSizeF(max(6.0, base_pt - down))
+            fm = QtGui.QFontMetrics(fb)
+            out = []
+            for c in range(5):
+                texts = [t.item(r, c).text() for r in range(t.rowCount()) if t.item(r, c) is not None]
+                hi = t.horizontalHeaderItem(c)
+                if hi is not None:
+                    texts.append(hi.text())
+                out.append(max((fm.horizontalAdvance(x) for x in texts), default=20) + 16)
+            return out
+        down = 0.0
+        ws = need(0)
+        for d in (1.5, 3.0):
+            if sum(ws) <= avail:
+                break
+            down = d
+            ws = need(d)
+        if down != getattr(t, "_rep5_down", 0.0):
+            t._rep5_down = down
+            for r in range(t.rowCount()):
+                for c in range(5):
+                    it = t.item(r, c)
+                    if it is not None:
+                        f = it.font(); f.setPointSizeF(max(6.0, base_pt - down)); it.setFont(f)
+            hf = QtGui.QFont(hh.font()); hf.setPointSizeF(max(6.0, base_pt - down)); hh.setFont(hf)
+        tot = sum(ws)
+        if tot > avail:                                    # それでも入らない時は比例で縮める（字は「…」で省く）
+            ws = [max(16, int(w * avail / tot)) for w in ws]
+        else:                                              # 余りは角度・CW・CCW・LM へ均等に（右に空きを残さない）
+            extra = avail - tot
+            for c in (1, 2, 3, 4):
+                ws[c] += extra // 4
+            ws[4] += avail - sum(ws)
+        t.setTextElideMode(QtCore.Qt.ElideRight)
+        hh.setMinimumSectionSize(16)
+        for c, w in enumerate(ws):
+            hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Fixed)
+            t.setColumnWidth(c, w)
+        t._rep5_fixed = True
 
     def fill_misc_table(self, rows):
         # バックラッシ表は「項目＋値」を1行まるごと（全列結合）で表示する。

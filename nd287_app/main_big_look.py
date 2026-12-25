@@ -120,14 +120,14 @@ def apply(win, on):
         win.setStyleSheet(win._lk_prev_qss + qss())
         g = getattr(win, "plots_grid", None)
         if g is not None:
-            g.setColumnStretch(0, 17); g.setColumnStretch(1, 8)        # 右のグラフの題の帯に「ウォーム ● CW ● CCW」が入る幅
+            g.setColumnStretch(0, 17); g.setColumnStretch(1, 0 if win.plot_worm.isHidden() else 8)        # 右のグラフの題の帯に「ウォーム ● CW ● CCW」が入る幅（再現性だけでウォームを隠している時は幅を取らない。2026-12-25）
         _structure(win, True)
         _strip(win, True)
     else:
         win.setStyleSheet(getattr(win, "_lk_prev_qss", ""))
         g = getattr(win, "plots_grid", None)
         if g is not None:
-            g.setColumnStretch(0, 7); g.setColumnStretch(1, 3)
+            g.setColumnStretch(0, 7); g.setColumnStretch(1, 0 if win.plot_worm.isHidden() else 3)
         if cw is not None and cw.objectName() == "lkCentral":
             cw.setObjectName("")
         _structure(win, False)

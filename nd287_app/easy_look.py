@@ -24,7 +24,12 @@ QLabel#why {{ font-size:14px; color:#334155; background:#eef3fc; border:0; borde
 def quiet_button(extra=""):
     """下の段の静かなボタン（枠だけ）の書式。"""
     return ("QPushButton{background:transparent;color:#ffffff;font-size:14px;font-weight:700;border:1px solid #8ea6de;"
-            "border-radius:8px;padding:6px 14px;min-height:24px;" + extra + "}QPushButton:hover{background:#3b5cab;}")
+            "border-radius:8px;padding:6px 14px;min-height:24px;text-decoration:none;" + extra + "}QPushButton:hover{background:#3b5cab;}")
+
+
+# 表の行の名前の「？」: 枠の無い小さい字（押した時の動きは同じ）
+QHEAD = ("QPushButton{border:0;background:transparent;padding:0 1px;min-height:0;font-size:13px;font-weight:700;color:#1f3f96;"
+         "text-align:left;text-decoration:none;}QPushButton:hover{color:#2a4fa3;text-decoration:underline;}")
 
 
 def settle_primary(box, primary):

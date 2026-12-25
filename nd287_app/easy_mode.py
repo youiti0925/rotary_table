@@ -2634,6 +2634,16 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 chips = []                      # 前の製品・測り方を出さない（センタハイトは結果を選んでから）
         except Exception:
             chips = []
+        if self._wiz is not None:
+            prod = next((t for h_, t, tone_ in chips if h_ == "製品" and tone_ == "plain"), "")
+            try:
+                if getattr(self._wiz, "shown_product", None) != prod:
+                    self._wiz.shown_product = prod           # 左の「ここまでに決まったこと」も同じ物を出す
+                    look = getattr(self._wiz, "_apply_look", None)
+                    if look is not None:
+                        look()
+            except Exception:
+                pass
         key = repr(chips)
         if key == self._status_key:
             return
@@ -3528,7 +3538,21 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             grid.addWidget(dash, r, 2)
             first = False
             r += 1
-        if not todo:
+        nxt = ""                                   # つづけて測る予定が残っている: 下の大きいボタンと同じ物を「つぎ」と出す
+        if self.rz is not None and not self.rz.is_last and not self.ctx.get("rz_return_mode"):
+            u = self.rz.upcoming
+            nxt = f"{u['label']}（{RZ.STAGE_JA[u['stage']]}）"
+        elif self._rz_center_pending():
+            nxt = "センタハイト（セミクロのまま）"
+        if nxt:
+            for col, (txt, st) in enumerate(((nxt, "font-size:16px; font-weight:700;"),
+                                             ("つぎ", "color:#8A4B00; font-size:16px; font-weight:900;"),
+                                             ("—", "font-size:14px; color:#5A6876;"))):
+                lb = QtWidgets.QLabel(txt)
+                lb.setStyleSheet(st)
+                grid.addWidget(lb, r, col)
+            r += 1
+        if not todo and not nxt:
             done_all = QtWidgets.QLabel("予定の測定は、これで全部です。")
             done_all.setStyleSheet("color:#16864C; font-size:16px; font-weight:700;")
             grid.addWidget(done_all, r, 0, 1, 3)
@@ -4444,6 +4468,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if nd_bad:                                   # 表示器につながるまで、起動の頁へ進めない（同じ頁で、つながれば自分で押せるようになる）
             enabled = False
             self.b_manual.setVisible(False)
+        if not enabled:                              # 点線のボタンには、何を待っているかを書く
+            det = str(s.get("detect") or "")
+            if sid == "result":
+                label = "保存すると進めます"
+            elif (s["kind"] == "machine" and label == "次へ ▶" and not self.manual and not nd_bad and st.get("online")
+                  and not show_manual and (det == "running" or det in easy_flow.AUTO_NEXT_DETECTS)):
+                label = "押すと、自動で進みます" if det == "running" else "できると、自動で進みます"
         nx.setText(label)
         nx.setEnabled(enabled)
         easy_look.settle_primary(self.right_w, nx)

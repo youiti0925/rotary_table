@@ -732,6 +732,25 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         fit_text(b)                                    # 幅の広い字体でも字が切れない（2026-12-24）
         return b
 
+    def _btn_row(self, items):
+        """静かなボタンを横1行に並べる（[(文字, 動き, 書式)]）。縦を使わない。"""
+        box = QtWidgets.QWidget()
+        box.setObjectName("btnrow")
+        box.setStyleSheet("QWidget#btnrow{background:transparent;}")
+        h = QtWidgets.QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        from .easy_fit import fit_text
+        for text, slot, style in items:
+            b = QtWidgets.QPushButton(text)
+            b.setObjectName(style)
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, f=slot: f())
+            h.addWidget(b)
+            fit_text(b)
+        h.addStretch(1)
+        self.extra.addWidget(box)
+
     WAIT_STYLE = ("color:#5A3B00; background:#FFF1C9; border:2px solid #E0A800; border-radius:8px;"
                   " padding:12px; font-size:22px; font-weight:bold;")
 
@@ -1377,6 +1396,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         none = not self.products
         nod = bool(getattr(self, "_no_data", False))
         model = "" if none else self._model()
+        if not model:                                # 上の帯の「製品」と同じ物を出す（主画面に入っている型式・機番）
+            model = str(getattr(self, "shown_product", "") or "")
         rows = {"製品": (model, True) if model else ("まだです", False)}
         if none or nod:
             rows["モーター"] = ("製品データなし" if nod else "製品が決まると出ます", False)
@@ -3210,10 +3231,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if lst.currentItem() is not None:               # 選んである号機（前回など）の行が見えるように（2026-12-12 利用者: 29号機が隠れていた）
             for ms in (0, 60, 250):
                 QtCore.QTimer.singleShot(ms, lambda l_=lst: self._show_current_unit(l_))
+        row_ = []
         if others and not show_others:
-            self._btn(f"ほかの号機も出す（容量などが合わない号機。{len(others)} 台）" if temp else
-                      f"ほかの号機も出す（仮モーターで測るとき用。{len(others)} 台）", self._show_others, "fallback")
-        self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
+            row_.append((f"ほかの号機も出す（容量などが合わない号機。{len(others)} 台）" if temp else
+                         f"ほかの号機も出す（仮モーターで測るとき用。{len(others)} 台）", self._show_others, "fallback"))
+        row_.append(("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback"))
+        self._btn_row(row_)
         if self.unit:
             self._pre_axes_box()
             self._prep_choice()
@@ -5039,6 +5062,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.art.set_svg(easy_art.auto(False, "プログラムを送ります"))
         self.b_main.setText("送る")
         self.b_main.setEnabled(False)
+        self.extra.setSpacing(5)                     # この頁は1画面に収める
+        again_row = False
         if rd is not None:
             rmsg = self._prog_range_message()
             if rmsg:
@@ -5158,10 +5183,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         elif rd is not None and not self.prog_sent:
             reasons = rd["chk"]["reasons"]
             if reasons and not self._prog_later():
-                self._lab("いまは送れません:\n・" + "\n・".join(reasons), RED)
-                if any("非常停止" in r for r in reasons):
-                    self._lab("プログラムは、非常停止をもどしてから送ります。", AMBER)
-                self._btn("もう一度確かめる", self._prog_reread, "back")
+                tail = "\nプログラムは、非常停止をもどしてから送ります。" if any("非常停止" in r for r in reasons) else ""
+                self._lab("いまは送れません:\n・" + "\n・".join(reasons) + tail, RED)
+                again_row = True
             elif self._prog_later():
                 self._lab(f"機械にプログラムを入れる場所が、あと {rd['short']} 本分足りません。ここでは送らずに進みます。"
                           "測る時に CARTO の窓が、一度消して後で戻すプログラムを聞いてから、自分で送ります。", AMBER)
@@ -5195,8 +5219,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if self.prog_results and sel:        # 送ったあと機械で選んだか（選べなかったことも黙らせない。2026-12-20）
                 self._lab(("" if sel["ok"] else "※選んでいません: ") + sel["text"],
                           f"font-size:{self._fs(16)}px; font-weight:bold; color:" + ("#16864C;" if sel["ok"] else "#B02A20;"))
+        last_row = [("もう一度確かめる", self._prog_reread, "back")] if again_row else []
         if not self._prog_is_all_in():
-            self._btn("プログラムは機械で用意する（送らない）", self._prog_skip, "fallback")
+            last_row.append(("プログラムは機械で用意する（送らない）", self._prog_skip, "fallback"))
+        if last_row:
+            self._btn_row(last_row)
+        if self.b_main.text() == "送る" and not self.b_main.isEnabled():
+            self.b_main.setText("送れるようになるまで待ちます")
 
     def _prog_table(self, plan, rd, axis_text):
         box = QtWidgets.QFrame()

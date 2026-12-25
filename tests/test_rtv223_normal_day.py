@@ -22,26 +22,29 @@ class TestNormalProductMotor(Whole):
     PRODUCT_2020 = "285"          # 製品の2020（αiS8/4000）
     MACHINE_2020 = "288"          # 機械の2020（23号機の控えのA軸=288）
     AX = "A4"                     # 80A の軸（23号機のA軸）
+    MODEL, SEIBAN = "RTV-223,SA", "50015179"
+    UNIT = "23"
+    MOTOR_NO, MOTOR_MODEL = "A06B-0235-B000#0100", "αiS8/4000"
     REAL_VALUES = True            # 本物の 50015179 で分かった値（2022=-111・1420=4000）を入れる。2000・2018・2209 は未読で仮のまま
 
     def setUp(self):
         # 伝票 50015179・RTV-223,SA・αiS8/4000 の製品データ（仮。実物は未読）に差し替えて、同じ通しをする
         self._orig = (SW.MODEL, SW.SEIBAN)
-        SW.MODEL, SW.SEIBAN = "RTV-223,SA", "50015179"
+        SW.MODEL, SW.SEIBAN = self.MODEL, self.SEIBAN
         self.addCleanup(lambda: setattr(SW, "MODEL", self._orig[0]) or setattr(SW, "SEIBAN", self._orig[1]))
         import test_easy_semi as ES_
         _orig_wp = ES_.SemiBase.write_product
 
         def write_product(me, text):
-            text = (text.replace("Model=RTV-510,WA", "Model=RTV-223,SA").replace("Seiban=50014984", "Seiban=50015179")
-                    .replace("Motor Number=A06B-2215-B000", "Motor Number=A06B-0235-B000#0100")
-                    .replace("Motor Model=αiS8/4000-B", "Motor Model=αiS8/4000").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
+            text = (text.replace("Model=RTV-510,WA", f"Model={self.MODEL}").replace("Seiban=50014984", f"Seiban={self.SEIBAN}")
+                    .replace("Motor Number=A06B-2215-B000", f"Motor Number={self.MOTOR_NO}")
+                    .replace("Motor Model=αiS8/4000-B", f"Motor Model={self.MOTOR_MODEL}").replace("Separate Detector=\n", "Separate Detector=αA1000S\n")
                     .replace('"2020","A5","","","299"', f'"2020","A5","","","{self.PRODUCT_2020}"')
                     .replace('"2022","A5","","","1"', '"2022","A5","","","-111"')                  # 本物の 50015179 は 2022=-111
                     .replace('"2018","A5","","","\'*******1"', '"2018","A5","","","\'*******0"')                # 本物は 2018=*******0
                     + ('"1420","A5","","","4000",""\n"1005","A5","","","\'******10",""\n"1006","A5","","","\'**0*****",""\n'
                        '"1425","A5","","","\'183.000",""\n' if self.REAL_VALUES else ""))                # 本物の 1420・1005・1006・1425
-            (me.prod / "R50015179.prm").write_text(text, encoding="cp932")
+            (me.prod / f"R{self.SEIBAN}.prm").write_text(text, encoding="cp932")
         mp = mock.patch.object(ES_.SemiBase, "write_product", write_product)
         mp.start()
         self.addCleanup(mp.stop)
@@ -102,7 +105,7 @@ class TestNormalProductMotor(Whole):
         if semi:
             dlg.cmb_semi.setCurrentIndex(dlg.cmb_semi.findData("semi"))
         dlg._update_candidates()
-        i = next(k for k, (c, _a) in enumerate(dlg._cand) if str(c.unit) == "23")
+        i = next(k for k, (c, _a) in enumerate(dlg._cand) if str(c.unit) == self.UNIT)
         dlg.cmb_ctrl.setCurrentIndex(dlg.cmb_ctrl.findData(i))
         dlg._apply_mode()
         self.shot(dlg, "制御装置を選んだ" + ("_セミ" if semi else ""))
@@ -122,6 +125,7 @@ class TestNormalProductMotor(Whole):
         self.until(lambda: dlg._writer._connected and not dlg._writer._busy, "つなぐ")
         dlg._writer.b_backup.click()
         w = self.writer_ready(dlg)
+        self.log.append(("号機の欄", w.cmb_unit.currentData(), [w.cmb_unit.itemText(i) for i in range(w.cmb_unit.count())]))
         self.log.append(("スクロールの位置", [(type(a).__name__, a.verticalScrollBar().value(), a.verticalScrollBar().maximum(), a.height()) for a in dlg.findChildren(QtWidgets.QScrollArea)],
                          "帯の位置と高さ", w.lbl_target.geometry().getRect(), w.lbl_target.sizeHint().height(), w.lbl_target.heightForWidth(w.lbl_target.width())))
         self.shot(dlg, "書く画面_1段目" if not semi else "書く画面_セミ")
@@ -151,7 +155,7 @@ class TestNormalProductMotor(Whole):
 
     def measure_save(self, label):
         main = self.day.main
-        main.e_machine.setText("50015179")
+        main.e_machine.setText(getattr(self, "MACHINE_NO", "50015179"))
         main.e_operator.setText("試験")
         main.e_temp.setText("20")
         main._suffix_confirmed = True
@@ -543,3 +547,241 @@ class TestNormalProductMotor(Whole):
         finally:
             for x in out:
                 print("LOGW", x)
+
+
+class TestSC(TestNormalProductMotor):
+    """明日の伝票が 50015080（RTV-223,SC・αiF8/3000HV・400V・2020=279）だった時。"""
+    MODEL, SEIBAN = "RTV-223,SC", "50015080"
+    MOTOR_NO, MOTOR_MODEL = "A06B-0229-B000#0100", "αiF8/3000HV"
+    PRODUCT_2020 = "279"
+    REAL_VALUES = False
+    UNIT = "35"
+
+    def test_candidates(self):
+        out = []
+
+        def look(dlg):
+            dlg.setMaximumSize(1280, 640)
+            dlg.resize(1280, 640)
+            dlg.e_seiban.setText(self.SEIBAN)
+            dlg.search()
+            for f in dlg._files:
+                f["chk"].setChecked(True)
+            dlg.cmb_motor.setCurrentIndex(dlg.cmb_motor.findData("product"))
+            dlg._update_candidates()
+            for _ in range(100):
+                QtWidgets.QApplication.processEvents()
+            out.append(("製品", [(f["kind"], f["meta"].get("motor"), f["meta"].get("motor_no"), f["meta"].get("voltage")) for f in dlg._files]))
+            out.append(("候補の数", len(dlg._cand)))
+            out.append(("候補", [(str(c.unit), getattr(c, "voltage", ""), asg) for c, asg in dlg._cand]))
+            out.append(("一覧の文", [dlg.cmb_ctrl.itemText(i) for i in range(dlg.cmb_ctrl.count())]))
+            out.append(("案内", dlg.lbl_guide.text()))
+            for w in dlg.findChildren(QtWidgets.QLabel):
+                t = w.text()
+                if w.isVisibleTo(dlg) and any(k in t for k in ("400V", "容量", "不明", "候補", "見つかりません", "動かせ")):
+                    out.append(("文", t[:300]))
+            dlg.close()
+        self.estop(True)
+        try:
+            with self.wizard(look):
+                self.day.main.show_param_dialog()
+        finally:
+            for x in out:
+                print("LOGS", x)
+
+    def test_semi_route_with_sc(self):
+        """SC（セミクロのデータだけ・登録なし）で、通常画面の道を④まで。偽の機械は23号機のくせのまま（号機の識別は合わない）。"""
+        main = self.day.main
+        out = []
+
+        def hook(dlg):
+            out.append(("書く画面の帯", dlg.lbl_now.text() if hasattr(dlg, "lbl_now") else ""))
+        self.step4_hook = None
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.estop(True)
+        try:
+            def route(dlg):
+                dlg.setMaximumSize(1280, 640)
+                dlg.resize(1280, 640)
+                dlg.e_seiban.setText(self.SEIBAN)
+                dlg.search()
+                dlg._on_wkind("セミ・モーター")
+                for f in dlg._files:
+                    f["chk"].setChecked(True)
+                dlg.cmb_motor.setCurrentIndex(dlg.cmb_motor.findData("product"))
+                out.append(("切替の選び", [(dlg.cmb_semi.itemText(i), dlg.cmb_semi.itemData(i)) for i in range(dlg.cmb_semi.count())], dlg.cmb_semi.isVisibleTo(dlg)))
+                dlg._update_candidates()
+                for _ in range(100):
+                    QtWidgets.QApplication.processEvents()
+                out.append(("候補の号機", [str(c.unit) for c, _a in dlg._cand]))
+                for w in dlg.findChildren(QtWidgets.QLabel):
+                    t = w.text()
+                    if w.isVisibleTo(dlg) and any(k in t for k in ("フルクロ", "セミクロ", "測定条件", "登録")):
+                        out.append(("文", t[:260]))
+                dlg.close()
+            with self.wizard(route):
+                main.show_param_dialog()
+        finally:
+            for x in out:
+                print("LOGS", x)
+
+
+class TestSC27(TestSC):
+    """50015080 を27号機X軸（実機の控え 12/16: 2020=279・2165=25・1815=00000010）で、セミだけ書く。"""
+    UNIT, AX, MACHINE_2020 = "27", "A1", "279"
+    MACHINE_NO = "50015080"
+
+    def setUp(self):
+        super().setUp()
+        rows = [("2000", "'***0***0"), ("2020", "279"), ("2022", "-111"), ("2023", "8192"), ("2024", "12500"), ("2084", "1"),
+                ("2085", "500"), ("2209", "'*0******"), ("1005", "'******10"), ("1006", "'**0*****"), ("1420", "'4000.000"),
+                ("1425", "'183.000"), ("1815", "'00100000"), ("1821", "2000"), ("1820", "2"), ("1825", "3000"), ("2021", "0")]
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,SC\nSeiban=50015080\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in rows))
+        (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")
+        import shutil as _sh
+        bd = Path(self.day.main.settings["param_basic_dir"])
+        for f in list(bd.glob("F23BASIC*")):
+            _sh.copy(f, bd / f.name.replace("23", "27"))
+        # 27号機の実機の控え（12/16 16:22 書込前。X=A1、( )はA2/A3/A4）
+        X = {1005: "11000001", 1006: "00000000", 1320: "-1.0", 1321: "1.0", 1420: "4000.0", 1425: "183.0", 1620: "250", 1815: "00000010",
+             1820: "2", 1821: "45000", 1825: "3000", 1828: "3333", 1851: "0", 1852: "0", 2000: "00001010", 2018: "00000001",
+             2020: "279", 2021: "0", 2022: "111", 2023: "8192", 2024: "69", 2084: "9", 2085: "25", 2165: "25", 2209: "01000000"}
+        m_ = self.lib.m                                           # 27号機の識別（0i-MD・D4F1・21.0・4軸 X/Y/Z/A）にする
+        m_.cnc_type, m_.mt_type, m_.series, m_.version = b"0 ", b"M ", b"D4F1", b"21.0"
+        m_.axes_txt, m_.max_axis, m_.axis_names = b"4 ", 4, [b"X", b"Y", b"Z", b"A"]
+        m_.cnc_id = [0x0A270027, 0x11223344, 0x55667788, 0x99AABBCC]   # 27号機の機械ごとの番号は未読。台帳に無い機械として扱う
+        allv = {1005: "11000001 11000001 11000001 11000001", 1006: "00000000 00000000 00000000 00000000", 1425: "183.0 255.0 255.0 23.0",
+                2000: "00001010 00000010 00001010 00011010", 2018: "00000001 00000001 00000001 00000001"}
+        txt = self.lib.m.param_dat.decode("latin-1")             # 偽の機械の吸い出しに無い番号の行を足す（実機には全部ある）
+        extra = "".join(f"N{no:05d}Q1" + "".join(f"A{i + 1}P{v}" for i, v in enumerate(vs.split())) + "\n" for no, vs in allv.items()
+                        if f"N{no:05d}Q1" not in txt)
+        k = txt.rfind("%")
+        self.lib.m.param_dat = (txt[:k] + extra + txt[k:]).encode("latin-1")
+        for no in (1005, 1006, 2000, 2018):
+            self.lib.m.types.setdefault(no, 68)                   # ビットの軸別（1815と同じ型）
+        for no, vs in allv.items():
+            for i, v in enumerate(vs.split()):
+                self.lib.m.params[(no, f"A{i + 1}")] = v
+        for no, v in X.items():
+            self.lib.m.set_param(no, "A1", v)
+        for no, vs in ((2020, "289 289 319"), (2165, "45 45 85"), (1815, "00000000 00000000 00000000"), (2000, "00000010 00001010 00011010"),
+                       (1420, "18000.0 18000.0 1000.0"), (1425, "255.0 255.0 23.0"), (1821, "6000 6000 5000"), (2022, "-111 -111 111"),
+                       (2024, "12500 12500 69"), (2084, "3 3 1"), (2085, "500 500 200"), (2209, "00000000 00000000 01000000")):
+            for ax, v in zip(("A2", "A3", "A4"), vs.split()):
+                self.lib.m.set_param(no, ax, v)
+
+    def test_semi_only_write(self):
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        main = self.day.main
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.estops += 1
+        self.estop(True)
+        try:
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+                main.show_param_dialog()
+        finally:
+            pass
+        try:
+            self.log.append(("書く画面のあとの警告", getattr(self, "warns", None)))
+            self.estop(False)
+            self.power_cycles += 1
+            self.power_cycle()
+            self.log.append(("入れ直したあとの機械 A1", {n: self.lib.m.params.get((n, "A1")) for n in (1005, 1815, 1821, 2000, 2020, 2022, 2024, 2084, 2085, 2209)}))
+            main.set_measure_kind("セミ・モーター")
+            self.measure_save("セミ保存")
+            self.repeat_save(main, "セミ")
+            self.log.append(("非常停止を押した回数・電源入れ直しの回数", self.estops, self.power_cycles))
+        finally:
+            for x in self.log:
+                print("LOG", str(x)[:900])
+
+
+class TestSCFull27(TestSC27):
+    """今日 50015080（セミ・SC）を測り、フルクロは前例 50013490（RTV-223,PB・同じモーター・同じ別置検出器 αA1000S）の値で測る場合。"""
+    FULL_SEIBAN = "50013490"
+    PB_ROWS = [("1005", "'******10"), ("1006", "'**0*****"), ("1420", "'4000.000"), ("1425", "'183.000"), ("1815", "'00100010"),
+               ("1821", "45000"), ("2000", "'***1***0"), ("2018", "'*******0"), ("2020", "279"), ("2022", "-111"), ("2023", "8192"),
+               ("2024", "69"), ("2084", "9"), ("2085", "25"), ("2209", "'*1******")]
+
+    def setUp(self):
+        super().setUp()
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,PB\nSeiban=50013490\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in self.PB_ROWS))
+        (self.prod / "R50013490.prm").write_text(txt, encoding="cp932")
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        self.day.main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.day.main.e_model.setText("RTV-223,SC")                      # 人が主画面に打つ型式（今日の製品）
+        self.day.main.on_model_entered()
+
+    def phase(self, seiban, semi, label):
+        main = self.day.main
+        SW.SEIBAN = seiban
+        self.estops += 1
+        self.estop(True)
+        n0 = len(self.log)
+        with self.wizard(lambda d: self.stage_write(d, semi=semi)):
+            main.show_param_dialog()
+        self.estop(False)
+        self.power_cycles += 1
+        self.power_cycle()
+        self.log.append((label + " 書いたあとの主画面の型式・種類", main.e_model.text(), main.chosen_kind(), main.e_machine.text()))
+        main.set_measure_kind("セミ・モーター" if semi else "フル・スケール付き")
+        self.measure_save(label + "保存")
+
+    def dump(self):
+        for x in self.log:
+            print("LOGF", str(x)[:700])
+        print("LOGF 非常停止・電源", self.estops, self.power_cycles)
+
+    def test_full_first(self):
+        try:
+            self.phase(self.FULL_SEIBAN, False, "フル先")
+        finally:
+            self.dump()
+
+    def test_sc_product_as_full(self):
+        """50015080 の製品のまま「フル・スケール付き」「製品どおり」で書くと、何が書かれるか。"""
+        try:
+            self.phase("50015080", False, "SCのままフル")
+            self.log.append(("警告", self.warns))
+        finally:
+            self.dump()
+
+    def test_semi_then_full(self):
+        try:
+            self.phase("50015080", True, "セミ")
+            self.phase(self.FULL_SEIBAN, False, "フル")
+        finally:
+            self.dump()
+
+    def test_full_then_semi(self):
+        try:
+            self.phase(self.FULL_SEIBAN, False, "フル")
+            self.phase("50015080", True, "セミ")
+        finally:
+            self.dump()
+
+
+def _only(cls, keep):
+    """SC の組は、SA の通し（フル→セミ等）を引き継がない。ここで持つ試験だけ残す。"""
+    for n in dir(cls):
+        if n.startswith("test_") and n not in keep:
+            setattr(cls, n, None)
+
+
+_only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
+_only(TestSC27, {"test_semi_only_write"})
+_only(TestSCFull27, {"test_sc_product_as_full", "test_full_first", "test_semi_then_full", "test_full_then_semi"})
+
+
+if __name__ == "__main__":
+    unittest.main()

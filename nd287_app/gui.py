@@ -3055,7 +3055,9 @@ class FocasDialog(QtWidgets.QDialog):
         self._state_err = False          # lbl_state が赤いエラーの文になっている
         self._state_err_poll = False     # その赤い文は、2秒ごとの読み直しの失敗によるもの
         self.setWindowTitle("機械と直接つなぐ（FOCAS）")
-        fit_to_screen(self, 990, 500, margin=40)
+        _k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 11.0)       # 中身の大きさ（字11ptまでは 990×500。それより大きい字では少しだけ広げる）
+        fit_size_exact = lambda: self.resize(int(min(990 * _k, 1240)), int(min(500 * _k, 632)))
+        fit_size_exact()
 
         _can_send = hasattr(parent, "current_program_params")      # 主画面から開いたときは、測定プログラムを送れる
         self._lead_text = (
@@ -3098,6 +3100,7 @@ class FocasDialog(QtWidgets.QDialog):
         stack = QtWidgets.QStackedWidget()          # 左に段の一覧、右に選んだ段だけ（縦1本をやめる。2026-12-21）
         self.steps = QtWidgets.QListWidget()
         WP.step_list_style(self.steps)
+        self.steps.setStyleSheet(self.steps.styleSheet() + "QListWidget{border:none;}")        # 枠の中にもう1つ枠を作らない
         self.steps.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self._steps_card = tool_look.Card("進める順")
         self._steps_card.body.setContentsMargins(6, 6, 6, 6)
@@ -3229,7 +3232,10 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_copy.clicked.connect(self._copy_report)
         self.b_why = QtWidgets.QPushButton("いまどこで止まっている？")
         self.b_why.clicked.connect(self.show_diagnosis)
-        dl.addWidget(WP.btn_row(self.b_diag, self.chk_full, self.b_copy, self.b_why))
+        for _b in (self.b_diag, self.b_copy, self.b_why):
+            _b.setMinimumWidth(_b.fontMetrics().horizontalAdvance(_b.text()) + 30)
+        dl.addWidget(WP.btn_row(self.b_diag, self.b_copy, self.b_why))
+        dl.addWidget(self.chk_full)
         self.diag = QtWidgets.QPlainTextEdit()
         self.diag.setReadOnly(True)
         self.diag.setMinimumHeight(110)
@@ -3258,6 +3264,7 @@ class FocasDialog(QtWidgets.QDialog):
         foot.right(b_close)
         _root.addWidget(foot)
         wrap_long_labels(self)
+        tool_look.cardify_pages(stack)
         self._tl_head.lbl_hint.setWordWrap(False)
         # 段の名前を全部出す（切れない幅）
         _fm = self.steps.fontMetrics()
@@ -4780,11 +4787,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.setStyleSheet(self._tl_orig_style + tool_look.SKIN)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        hint = ("前に書いたパラメータを、書く前の値（そのとき取った控え）に戻します" if self._undo_only else
-                "上でつないで、左の ① 控え → ② 確認して書く → ③ 結果 の順に進めます。書く前に必ず控えを取り、書いたあと1件ずつ読み戻します")
+        hint = ("前に書いた値を、書く前の控えに戻します" if self._undo_only else
+                "① 控え → ② 確認して書く → ③ 結果（書く前に控え・書いた後に読み戻し）")
         self._tl_head = tool_look.Head("機械を元に戻す（FOCAS）" if self._undo_only else "機械へ直接書く（FOCAS）", hint)
-        self._tl_head.lbl_hint.setWordWrap(True)
-        self._tl_head.lbl_hint.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+        self._tl_head.lbl_hint.setToolTip(self.lbl_lead.text().replace("<b>", "").replace("</b>", ""))      # 前の文（全部）は、ここに乗せると出る
         self._tl_chip = None
         if self._subtitle:
             self._tl_chip = tool_look.chip_label(str(self._subtitle))
@@ -4800,22 +4806,24 @@ class FocasWriteDialog(QtWidgets.QDialog):
         inner.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         inner.setStyleSheet(f"QWidget#tlGround{{background:{tool_look.GROUND};}}")
         scroll.setStyleSheet(f"QScrollArea{{background:{tool_look.GROUND};border:none;}}")
-        card = tool_look.Card()
-        card.body.setContentsMargins(10, 6, 10, 6)
-        card.body.setSpacing(4)
-        items = [iv.takeAt(0) for _ in range(iv.count())]
-        for it in items:
-            if it.widget() is not None:
-                card.body.addWidget(it.widget())
-            elif it.layout() is not None:
-                stretch = 1 if it.layout() is self._mid_layout else 0
-                card.body.addLayout(it.layout(), stretch)
-            elif it.spacerItem() is not None:
-                card.body.addItem(it.spacerItem())
+        # 外の白い枠は作らない（三重の枠になる）。相手の帯・つなぐ行・段と中身 を、青い地の上に直接並べる
         iv.setContentsMargins(8, 8, 8, 8)
-        iv.addWidget(card, 1)
-        self._tl_card = card
+        iv.setSpacing(6)
         self._tl_inner = inner
+        for w in (self.servo_box, self.noestop_box, self.box_first):          # 青い地に直接載る小さな入れ物は、白い札にして字を読めるように
+            w.setObjectName("tlWhite")
+            w.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+            w.setStyleSheet("QWidget#tlWhite{background:#ffffff;border-radius:8px;}")
+        self._tl_status_style = self.lbl_status.styleSheet()
+        self.lbl_status.setStyleSheet("color:#ffffff;background:transparent;font-weight:bold;")
+        self._tl_steps_style = self.steps.styleSheet()
+        self.steps.setStyleSheet(self.steps.styleSheet() + "QListWidget{border:none;}")
+        self._tl_steps_card = tool_look.Card("進める順")
+        self._tl_steps_card.body.setContentsMargins(6, 6, 6, 6)
+        self._mid_layout.removeWidget(self.steps)
+        self._tl_steps_card.body.addWidget(self.steps, 1)
+        self._mid_layout.insertWidget(0, self._tl_steps_card)
+        self._tl_pages = tool_look.cardify_pages(self.stack)
         # 下の帯: 右はしに 閉じる と 書く・中止・G10（主ボタンが一番右）。書く物は ② の段を見ている間だけ出す（今までも ② の中にあった）
         bbx = self._bbx
         bbx.setObjectName("tlFoot")
@@ -4856,19 +4864,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._bbx.layout().removeWidget(self._wr_widget)
         self._b_close.setObjectName("")
         self._tl_head.setVisible(False)
-        card = self._tl_card
-        iv = self._tl_inner.layout()
-        iv.removeWidget(card)
-        items = [card.body.takeAt(0) for _ in range(card.body.count())]
-        card.setParent(None)
-        for it in items:
-            if it.widget() is not None:
-                iv.addWidget(it.widget())
-            elif it.layout() is not None:
-                iv.addLayout(it.layout(), 1 if it.layout() is self._mid_layout else 0)
-            elif it.spacerItem() is not None:
-                iv.addItem(it.spacerItem())
-        iv.setContentsMargins(0, 0, 0, 0)
+        tool_look.uncardify_pages(self.stack, self._tl_pages)
+        self._mid_layout.removeWidget(self._tl_steps_card)
+        self._tl_steps_card.body.removeWidget(self.steps)
+        self._mid_layout.insertWidget(0, self.steps)
+        self._tl_steps_card.setParent(None)
+        self._tl_steps_card.deleteLater()
+        self.steps.setStyleSheet(self._tl_steps_style)
+        self.lbl_status.setStyleSheet(self._tl_status_style)
+        for w in (self.servo_box, self.noestop_box, self.box_first):
+            w.setObjectName("")
+            w.setStyleSheet("")
+        self._tl_inner.layout().setContentsMargins(0, 0, 0, 0)
+        self._tl_inner.layout().setSpacing(6)
         self._tl_inner.setObjectName("")
         self._tl_inner.setStyleSheet("")
         self._tl_scroll.setStyleSheet("")
@@ -15610,12 +15618,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.sp_interval.valueChanged.connect(self.recompute)
         self.sp_unit.valueChanged.connect(self.recompute)
 
-        self.plot = pg.PlotWidget(title=None)
-        legend = self.plot.addLegend(offset=(10, 10))
-        try:
-            legend.setColumnCount(2)        # 凡例を2列にして、波形に重なる面積を減らす
-        except Exception:
-            pass
+        self.plot = pg.PlotWidget(title=None)             # 凡例はグラフの中に出さない（波形に重なる）。題の帯の右に出す
         self.plot.setLabel("bottom", "指令角度", units="°")
         self.plot.setLabel("left", "偏差", units='"')
         self.plot.showGrid(x=True, y=True, alpha=0.3)
@@ -15632,12 +15635,16 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         mid = QtWidgets.QHBoxLayout()
         mid.setSpacing(10)
-        self.card_plot = tool_look.Card("ホイール偏差", "補正前＝破線／補正後＝実線")
+        self.card_plot = tool_look.Card("ホイール偏差")
+        self.card_plot.add_right(tool_look.LineLegend([("#7fb2ff", True, "CW 補正前"), ("#7fb2ff", False, "CW 補正後"),
+                                                       ("#ff8a8a", True, "CCW 補正前"), ("#ff8a8a", False, "CCW 補正後")]))
         self.card_plot.body.setContentsMargins(4, 4, 4, 4)
         self.card_plot.body.addWidget(self.plot, 1)
         self.card_table = tool_look.Card("補正表", "色の付いた所が、補正を入れる点")
         self.card_table.body.setContentsMargins(6, 6, 6, 6)
-        self.card_table.body.addWidget(self.table, 1)
+        self.card_table.body.addWidget(self.table, 0, QtCore.Qt.AlignTop)
+        self.card_table.body.addStretch(1)
+        self.card_table.installEventFilter(self)                          # 表の高さは行の高さの整数倍（一番下の行が半分で切れない）
         mid.addWidget(self.card_plot, 13)                                  # 左のグラフを主役に（約 690）・右の表（約 530）
         mid.addWidget(self.card_table, 10)
         lay.addLayout(mid, 1)
@@ -15669,6 +15676,22 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self._page = self.win.pcorr_page(interval, unit)        # 印刷する中身（窓の表・CSV も同じ値を使う）
         self._fill_table()
         self._draw()
+
+    def eventFilter(self, obj, ev):
+        if obj is getattr(self, "card_table", None) and ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            QtCore.QTimer.singleShot(0, self._snap_table)
+        return super().eventFilter(obj, ev)
+
+    def _snap_table(self):
+        try:
+            t = self.table
+            rh = t.verticalHeader().defaultSectionSize()
+            hd = t.horizontalHeader().height()
+            avail = self.card_table.height() - self.card_table.layout().itemAt(0).widget().height() - 12 - 2 * t.frameWidth()
+            n = max(3, (avail - hd) // rh)
+            t.setFixedHeight(int(hd + n * rh + 2 * t.frameWidth()))
+        except RuntimeError:
+            pass
 
     def _show_headers(self):
         """窓の表の見出し（2〜3行に折って、列を狭くしても切れない）。CSV・印刷の見出し（_headers）は変えない。"""

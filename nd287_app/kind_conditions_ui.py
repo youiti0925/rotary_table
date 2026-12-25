@@ -50,7 +50,7 @@ class _Grid(QtWidgets.QTableWidget):
     def __init__(self, fields):
         super().__init__(len(fields), len(K.KINDS))
         self.fields = fields
-        self.setHorizontalHeaderLabels([k.replace("・", "\n") for k in K.KINDS])       # 見出しは2行（セミ／モーター）。種類の名前そのものは K.KINDS のまま
+        self.setHorizontalHeaderLabels([k.replace("・", "\n").replace("スケール付き", "スケール\n付き") for k in K.KINDS])       # 見出しは2行（セミ／モーター）。種類の名前そのものは K.KINDS のまま
         f = self.font()
         if f.pointSizeF() >= 10:                         # 字が大きい時は、表の中だけ1つ小さくして、23行を高さに収める（見出しの太字は変えない）
             f.setPointSizeF(f.pointSizeF() - 1)
@@ -62,7 +62,7 @@ class _Grid(QtWidgets.QTableWidget):
         self.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Fixed)
         for r, x in enumerate(fields):
             self.setRowHeight(r, fh * (2 if "\n" in _wrap_name(x) else 1) + 4)
-        self.horizontalHeader().setFixedHeight(fh * 2 + 8)
+        self.horizontalHeader().setFixedHeight(fh * 3 + 8)
         self.setMinimumHeight(60)
         self.setMinimumWidth(240)
         self.setWordWrap(False)
@@ -193,9 +193,8 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.settings = settings if settings is not None else {}
         self.setWindowTitle("測定条件を種類別に登録する")
         _note = "1つの型式の、種類ごとの条件と測る予定を、まとめて保存します。空欄の種類は保存しません。Excel に直接書いても使えます。"
-        self._tl_head, _root = tool_look.skin(self, "測定条件を種類別に登録する", _note)
-        self._tl_head.lbl_hint.setWordWrap(True)
-        self._tl_head.lbl_hint.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+        self._tl_head, _root = tool_look.skin(self, "測定条件を種類別に登録する", "型式ごとの条件と測る予定を、まとめて保存します")
+        self._tl_head.lbl_hint.setToolTip(_note)
         lay = tool_look.body_box(_root, scroll=True)
         lay.setSpacing(8)
         _top = tool_look.Card()
@@ -291,8 +290,11 @@ class KindConditionDialog(QtWidgets.QDialog):
         self._card_kind.body.addWidget(self.tabs, 1)
         mid = QtWidgets.QHBoxLayout()
         mid.setSpacing(8)
-        mid.addLayout(left, 4)
-        mid.addWidget(self._card_kind, 6)
+        _lw = QtWidgets.QWidget()
+        _lw.setLayout(left)
+        _lw.setFixedWidth(440)                                                # 左の列は 440（絵の幅）
+        mid.addWidget(_lw)
+        mid.addWidget(self._card_kind, 1)
         lay.addLayout(mid, 1)
         from . import window_parts as _WP
         self.lbl_msg = _WP.AutoHideLabel("")                      # 青い地の上に出す知らせ（空の間は場所を取らない）
@@ -401,7 +403,7 @@ class KindConditionDialog(QtWidgets.QDialog):
             for c in range(len(LIST_HEADS) - 1):
                 texts = [LIST_HEADS[c]] + [(g["model"], g["variant"] or STANDARD, "回転/傾斜",
                                            "／".join(KIND_SHORT[k] for k in g["kinds"]))[c] for g in self._reg]
-                lst.setColumnWidth(c, max(hbm.horizontalAdvance(LIST_HEADS[c]), max(fm.horizontalAdvance(t) for t in texts)) + LIST_PAD)
+                lst.setColumnWidth(c, min((150, 96, 78, 160)[c], max(hbm.horizontalAdvance(LIST_HEADS[c]), max(fm.horizontalAdvance(t) for t in texts)) + LIST_PAD))      # 左の列は狭いので、長い名前は「…」で省く（行を押すと全部読み込む）
             self._last_need = max(hbm.horizontalAdvance(LIST_HEADS[-1]), max(fm.horizontalAdvance(g["steps"]) for g in self._reg)) + LIST_PAD
             self._col_fit = True
         self._fit_last()
@@ -427,7 +429,7 @@ class KindConditionDialog(QtWidgets.QDialog):
             for c in range(1, len(LIST_HEADS)):
                 lst.setItem(0, c, QtWidgets.QTableWidgetItem(""))
             lst.setSpan(0, 0, 1, len(LIST_HEADS))
-        head = f"型式（{len(rows)} 行）" if not q else f"型式（{len(rows)}／{total} 行）"
+        head = "型式"                                                 # 件数は枠の題に出す（列を広げない）
         lst.horizontalHeaderItem(0).setText(head)
         self._card_list.lbl_title.setText(f"登録済み（{len(rows)}／{total} 行）" if q else f"登録済み（{total} 行）")
         hf = QtGui.QFont(lst.horizontalHeader().font())

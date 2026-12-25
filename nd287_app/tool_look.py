@@ -171,7 +171,8 @@ class Head(QtWidgets.QFrame):
         self.lbl_hint.setVisible(bool(hint))
 
     def add_right(self, widget):
-        self.lay.addWidget(widget)
+        widget.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Fixed)      # 札は高さ26ほど（帯の高さまで伸ばさない）
+        self.lay.addWidget(widget, 0, QtCore.Qt.AlignVCenter)
         return widget
 
 
@@ -228,11 +229,19 @@ class Card(QtWidgets.QFrame):
                 self.lbl_note.setObjectName("tlCardNote")
                 self.lbl_note.setStyleSheet("QLabel#tlCardNote{background:transparent;color:#d6e4ff;padding:5px 12px;}")
                 h.addWidget(self.lbl_note)
+            self._bar_lay = h
             outer.addWidget(bar)
         self.body = QtWidgets.QVBoxLayout()
         self.body.setContentsMargins(10, 8, 10, 8)
         self.body.setSpacing(6)
         outer.addLayout(self.body, 1)
+
+    def add_right(self, widget):
+        """題の帯の右に部品を足す（凡例・件数など）。"""
+        widget.setStyleSheet(widget.styleSheet())
+        self._bar_lay.addWidget(widget)
+        self._bar_lay.addSpacing(8)
+        return widget
 
 
 def skin(dlg, title, hint="", chip=None):
@@ -447,8 +456,8 @@ class ToolsPanel(QtWidgets.QFrame):
         self.e_find = QtWidgets.QLineEdit()
         self.e_find.setPlaceholderText("道具をさがす（例: ピッチ、履歴、控え）")
         self.e_find.setClearButtonEnabled(True)
-        self.e_find.setMinimumWidth(300)
-        self.e_find.setMaximumWidth(380)
+        self.e_find.setMinimumWidth(400)
+        self.e_find.setMaximumWidth(440)
         self.e_find.setStyleSheet(f"QLineEdit{{background:{FIELD_BG};border:1px solid {FIELD_LINE};border-radius:8px;padding:5px 10px;color:{S['text']};}}")
         self.e_find.textChanged.connect(self._filter)
         top.addWidget(self.e_find)
@@ -602,3 +611,173 @@ class ToolsButton(QtWidgets.QToolButton):
         p.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
         self._panel = p
         p.show_under(self)
+
+
+# ----------------------------------------------------------------------------- 表だけ・欄だけの窓に、同じ共通の部品を当てる
+_SKIN_SKIP = {"EasyModeDialog", "CartoRunDialog", "ParamWizardDialog", "FocasProgramSendDialog", "FocasWriteDialog", "FocasDialog",
+              "DetailDialog", "KindConditionDialog", "PitchCorrectionDialog", "EasyEditorDialog"}
+
+
+def _find_foot_item(lay):
+    """窓の layout の一番下の項目が、ボタンの行（閉じる・OK など）なら、その項目を返す。"""
+    if lay is None or lay.count() < 2:
+        return None
+    it = lay.itemAt(lay.count() - 1)
+    w, sub = it.widget(), it.layout()
+    btns = []
+    if w is not None:
+        btns = w.findChildren(QtWidgets.QPushButton, options=QtCore.Qt.FindDirectChildrenOnly) if not isinstance(w, QtWidgets.QPushButton) else [w]
+        if isinstance(w, QtWidgets.QDialogButtonBox):
+            return it
+    elif sub is not None:
+        btns = [sub.itemAt(i).widget() for i in range(sub.count()) if isinstance(sub.itemAt(i).widget(), QtWidgets.QPushButton)]
+    return it if btns else None
+
+
+def reskin(dlg):
+    """窓として開く、表だけ・欄だけの窓に、上の帯（窓の名前）・白い枠・下の帯（ボタンの行。閉じると主ボタンは右）を当てる。
+    中の部品・つなぎ・ボタンの数は同じ（並べ直すだけ）。当てられない形の窓（一番下がボタンの行でない・layout が縦並びでない）は何もしない。"""
+    if getattr(dlg, "_tl_done", False) or dlg.objectName() == "tl" or not dlg.isWindow():
+        return False
+    if type(dlg).__name__ in _SKIN_SKIP:
+        return False
+    lay = dlg.layout()
+    if not isinstance(lay, QtWidgets.QVBoxLayout):
+        return False
+    foot_item = _find_foot_item(lay)
+    if foot_item is None:
+        return False
+    dlg._tl_done = True
+    items = [lay.takeAt(0) for _ in range(lay.count())]
+    foot_item = items[-1]
+    body_items = items[:-1]
+    dlg._tl_orig_style = dlg.styleSheet()
+    dlg.setObjectName("tl")
+    dlg.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    dlg.setStyleSheet(dlg._tl_orig_style + SKIN)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    title = dlg.windowTitle() or type(dlg).__name__
+    head = Head(title, "")
+    lay.addWidget(head)
+    dlg._tl_head = head
+    ground = QtWidgets.QWidget()
+    ground.setObjectName("tlGround")
+    ground.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    ground.setStyleSheet(f"QWidget#tlGround{{background:{GROUND};}}")
+    gl = QtWidgets.QVBoxLayout(ground)
+    gl.setContentsMargins(10, 10, 10, 10)
+    card = Card()
+    card.body.setContentsMargins(10, 8, 10, 8)
+    for it in body_items:
+        if it.widget() is not None:
+            card.body.addWidget(it.widget())
+        elif it.layout() is not None:
+            card.body.addLayout(it.layout())
+        elif it.spacerItem() is not None:
+            card.body.addItem(it.spacerItem())
+    gl.addWidget(card, 1)
+    lay.addWidget(ground, 1)
+    foot = Foot()
+    fl = foot.lay
+    if foot_item.widget() is not None and isinstance(foot_item.widget(), QtWidgets.QWidget) and foot_item.widget().layout() is not None \
+            and not isinstance(foot_item.widget(), QtWidgets.QDialogButtonBox):
+        inner = foot_item.widget()
+        sub = inner.layout()
+        moved = [sub.takeAt(0) for _ in range(sub.count())]
+        inner.setParent(None)
+        inner.deleteLater()
+    elif foot_item.layout() is not None:
+        sub = foot_item.layout()
+        moved = [sub.takeAt(0) for _ in range(sub.count())]
+    else:
+        moved = [foot_item]
+    for it in moved:
+        if it.widget() is not None:
+            b = it.widget()
+            if isinstance(b, QtWidgets.QPushButton):
+                if b.objectName() == "primary":
+                    b.setObjectName("now")
+                elif b.text() in ("閉じる", "キャンセル", "Cancel", "Close"):
+                    b.setObjectName("close")
+            fl.addWidget(b)
+        elif it.layout() is not None:
+            fl.addLayout(it.layout())
+        elif it.spacerItem() is not None:
+            fl.addItem(it.spacerItem())
+    lay.addWidget(foot)
+    dlg._tl_foot = foot
+    # 入れ物の plain な QWidget は、白い枠の中で薄い灰色の四角にならないよう透明にする
+    for w in card.findChildren(QtWidgets.QWidget):
+        if type(w) is QtWidgets.QWidget and not w.styleSheet() and not w.objectName():
+            w.setObjectName("tlPlain")
+            w.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    return True
+
+
+class LineLegend(QtWidgets.QWidget):
+    """グラフの題の右に出す凡例（線の見本＋名前）。グラフの中には出さない。entries: [(色, 破線?, 名前)]"""
+
+    def __init__(self, entries, parent=None):
+        super().__init__(parent)
+        self.entries = entries
+        fm = self.fontMetrics()
+        self._w = sum(34 + fm.horizontalAdvance(t) + 14 for _c, _d, t in entries)
+        self.setFixedSize(self._w, fm.height() + 8)
+
+    def paintEvent(self, ev):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        fm = self.fontMetrics()
+        x = 0
+        y = self.height() // 2
+        for color, dashed, text in self.entries:
+            pen = QtGui.QPen(QtGui.QColor(color), 2.4)
+            if dashed:
+                pen.setStyle(QtCore.Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(x, y, x + 26, y)
+            p.setPen(QtGui.QColor("#ffffff"))
+            f = self.font()
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(x + 32, y + fm.ascent() // 2 - 1, text)
+            x += 34 + fm.horizontalAdvance(text) + 14
+        p.end()
+
+
+def cardify_pages(stack):
+    """段ごとの QGroupBox（題が小さい札のまま角が出る）を、ほかと同じ「幅いっぱいの題の帯の白い枠」に入れ替える。
+    返す: 元に戻すための [(index, groupbox, title, style)]"""
+    done = []
+    for i in range(stack.count()):
+        gb = stack.widget(i)
+        if not isinstance(gb, QtWidgets.QGroupBox):
+            continue
+        title = gb.title()
+        style = gb.styleSheet()
+        stack.removeWidget(gb)
+        card = Card(title)
+        gb.setTitle("")
+        gb.setStyleSheet("QGroupBox{border:none;background:transparent;margin:0px;padding:0px;}")
+        card.body.setContentsMargins(6, 6, 6, 6)
+        card.body.addWidget(gb)
+        gb.show()                                           # 段の入れ物から外すと隠れる
+        stack.insertWidget(i, card)
+        done.append((i, gb, title, style))
+    return done
+
+
+def uncardify_pages(stack, done):
+    for i, gb, title, style in done:
+        card = stack.widget(i)
+        if not isinstance(card, Card):
+            continue
+        stack.removeWidget(card)
+        card.body.removeWidget(gb)
+        gb.setParent(None)
+        gb.setTitle(title)
+        gb.setStyleSheet(style)
+        stack.insertWidget(i, gb)
+        gb.show()
+        card.deleteLater()

@@ -717,6 +717,12 @@ class _TidyFilter(QtCore.QObject):
             except Exception:
                 pass
         if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QDialog):
+            if type(obj).__module__.startswith("nd287_app"):
+                try:                                           # 表だけ・欄だけの窓は、同じ共通の見た目（上の帯・白い枠・下の帯）にする
+                    from . import tool_look
+                    tool_look.reskin(obj)
+                except Exception:
+                    pass
             if type(obj).__name__ not in _TIDY_SKIP and type(obj).__module__.startswith("nd287_app"):
                 try:
                     tidy_dialog(obj)

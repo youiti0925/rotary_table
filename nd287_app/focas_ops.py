@@ -448,6 +448,39 @@ def add_verified_kind(settings, family, key):
     return cur
 
 
+AMP_BY_2165 = {"10": "10A", "25": "20A", "45": "40A", "85": "80A", "165": "160A", "365": "360A"}   # 機械の 2165（アンプの最大電流）→ 容量
+
+
+def axis_cap_mismatch(raw, controller, axes, letter_of):
+    """選んだ号機（マスタの行）の軸の容量と、つないだ機械の同じ軸の容量（控えの 2165）が違うときの文。同じ・比べられない時は ""。
+
+    選んだ号機と違う機械につないだまま、違う軸へ書くのを止める（2026-12-25 27号機: 35号機のZ軸を選んだまま、
+    27号機のZ軸（40A）へ書ける所だった。号機が台帳にもマスタの候補にも無い機械では、号機の食い違いの止めが働かない）。
+    raw: 機械の控えのパラメータの文。controller: 選んだ号機（.unit・.caps）。axes: 書く軸の番号。letter_of: 番号→軸の文字。"""
+    from . import fanuc_param
+    if not raw or controller is None:
+        return ""
+    bad = []
+    for n in axes or ():
+        letter = str(letter_of(n))
+        want = str((getattr(controller, "caps", None) or {}).get(letter) or "").strip().upper()
+        v = fanuc_param.get_value(raw, "2165", f"A{int(n)}")
+        if v is None:
+            bad.append(f"{letter}軸（{want or '容量なし'}）が、つないだ機械にありません")
+            continue
+        have = AMP_BY_2165.get(str(v).strip().split(".")[0], "")
+        if not have:
+            continue                                   # 読んだ値から容量が分からない: 比べられないので止めない
+        if not want:
+            bad.append(f"{letter}軸は、選んだ号機のマスタに容量がありません（機械は {have}）")
+        elif want != have:
+            bad.append(f"{letter}軸は、選んだ号機では {want}、つないだ機械では {have}")
+    if not bad:
+        return ""
+    return (f"選んだ {controller.unit}号機と、つないだ機械の軸の容量が違います（" + "・".join(bad)
+            + "）。別の号機につながっているか、選んだ号機・軸が違います。この窓を閉じて、号機を選び直してください")
+
+
 def ignored_codes(settings, unit):
     """無視するアラーム（settings の alarm_ignore: {"21": ["DS0307"], "*": [...]}）。号機 unit と "*" の分。"""
     d = (settings or {}).get("alarm_ignore") or {}

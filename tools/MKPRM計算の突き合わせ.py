@@ -19,9 +19,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from nd287_app import fanuc_param, mkprm_calc, prm_format  # noqa: E402
 
 
-def prm_values(path):
+def prm_values(path, header=None):
     text = open(path, "rb").read().decode("cp932", errors="replace")
     doc = prm_format.parse_prm(text)
+    if header is not None:
+        header["gear"] = prm_format.header_get(doc, "Gear Rate", "").strip()
     vals = {}
     for num, v, _jp, _en in prm_format.iter_params(doc):
         try:
@@ -44,6 +46,8 @@ def main(argv=None):
     badseiban = defaultdict(list)
     unk_why = Counter()
     n_pair = 0
+    feat = defaultdict(Counter)                             # (組, 番号) → 不一致の組の特徴（客先名なし）
+    derive_why = Counter()
     for name in sorted(os.listdir(a.csv_dir)):
         if not name.lower().endswith(".csv"):
             continue
@@ -57,7 +61,8 @@ def main(argv=None):
             break
         try:
             spec = mkprm_calc.spec_from_rows(mkprm_calc.read_rows(os.path.join(a.csv_dir, name)), "回転")
-            pv, pmode = prm_values(p)
+            hdr = {}
+            pv, pmode = prm_values(p, hdr)
         except Exception as e:                                # 読めない組は数だけ
             groups["読めない"]["-"][e.__class__.__name__] += 1
             continue
@@ -69,11 +74,19 @@ def main(argv=None):
         g = f"{cmode}/prm{pmode}"
         dv = mkprm_calc.derive(spec, pv)                       # もう片方を出してよいか（本物と同じ側が全部合う時だけ）
         groups[g]["もう片方を出す"]["出せる" if dv["ok"] else "出さない"] += 1
+        if not dv["ok"]:
+            derive_why[(g, dv["reason"].split(":")[0][:40] + (":" + dv["reason"].split(":", 1)[1].replace("(不一致)", "").replace("(計算できない)", "*") if ":" in dv["reason"] else ""))] += 1
+        gear_c = mkprm_calc.semi_convert.parse_gear(spec.get("総減速比", ""))
+        gear_p = mkprm_calc.semi_convert.parse_gear(hdr.get("gear", ""))
+        gear_state = "減速比 csv=.prm" if gear_c is not None and gear_c == gear_p else ("減速比 csvと.prmで違う" if gear_c is not None and gear_p is not None else "減速比 読めない")
+        fe = (name[:5] if re.match(r"^\d\dH\d\d", name) else "名前の形が違う", gear_state, str(spec.get(mkprm_calc.ENC_KEY, ""))[:2],
+              spec.get("最小設定単位", "") or "単位なし", spec.get("最小検出単位", "") or "単位なし")
         vals, unk = mkprm_calc.compute(spec, pmode)
         for n, (res, mine, act) in mkprm_calc.compare(vals, unk, pv).items():
             groups[g][n][res] += 1
             if res == "不一致":
                 bad[(g, n)][(mine, act)] += 1
+                feat[(g, n)][fe] += 1
                 badseiban[(g, n)].append(seiban)
             if res == "分からない":
                 unk_why[(g, unk.get(n, "式なし"))] += 1
@@ -82,11 +95,20 @@ def main(argv=None):
         lines.append(f"\n■ {g}")
         for n in sorted(groups[g], key=str):
             c = groups[g][n]
+            if n == "もう片方を出す":
+                lines.append(f"  {n}: 出せる {c['出せる']} / 出さない {c['出さない']}")
+                continue
             lines.append(f"  {n}: 一致 {c['一致']} / 不一致 {c['不一致']} / 分からない {c['分からない']}" + ("" if n != "-" else f" {dict(c)}"))
+            if feat.get((g, n)):
+                for fe, k in feat[(g, n)].most_common(4):
+                    lines.append(f"      不一致の組の特徴 {k}件: csv名の頭={fe[0]} / {fe[1]} / エンコーダ頭={fe[2]} / 設定単位={fe[3]} / 検出単位={fe[4]}")
             for (mine, act), k in bad.get((g, n), Counter()).most_common(5):
                 lines.append(f"      不一致 {k}件: 計算 {mine!r} ／ 本物 {act!r}")
             if a.show_seiban and badseiban.get((g, n)):
                 lines.append("      伝票: " + " ".join(badseiban[(g, n)][:20]))
+    lines.append("\n■ もう片方を出さなかった理由（件数）")
+    for (g, w), k in derive_why.most_common(15):
+        lines.append(f"  {g}: {w} … {k}")
     lines.append("\n■ 分からない理由（件数）")
     for (g, w), k in unk_why.most_common(15):
         lines.append(f"  {g}: {w} … {k}")

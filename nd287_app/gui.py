@@ -1645,7 +1645,6 @@ class ProgramDialog(QtWidgets.QDialog):
         self.focas_panel.sent.connect(self._on_clamp_sent)
         self.focas_panel.box_write.setTitle("控えと結果")
         self.c_replace = self.focas_panel.c_replace
-        self.focas_panel.sent.connect(self._on_clamp_sent)
         _fb.addWidget(self.focas_panel)
 
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)

@@ -593,7 +593,7 @@ def remember_own_apc(cnc_id, items, ref_return):
             m = re.fullmatch(r"A(\d+)", str(it.get("label") or ""))
             if int(it.get("no") or 0) == 1815 and m:
                 out.append(f"{APC_ALARM}@{int(m.group(1))}")
-    OWN_APC[str(cnc_id)] = tuple(dict.fromkeys(out))
+    OWN_APC[str(cnc_id)] = tuple(dict.fromkeys(tuple(OWN_APC.get(str(cnc_id), ())) + tuple(out)))      # 前の書込で覚えた軸も残す（1815 を書いていない書込で消さない）
 
 
 def own_apc_for(cnc_id):

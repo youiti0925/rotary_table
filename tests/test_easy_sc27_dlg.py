@@ -18,6 +18,15 @@ class DayDlg(D.Day27):
 
     def setUp(self):
         super().setUp()
+        from unittest import mock as _mk
+        from nd287_app.easy_machine_in_ui import MachineInPanel as _MP
+        _p = _mk.patch.object(_MP, "origin_pick", None, create=True)      # この画面の試験は、原点確立の既定（OFF: 1005 の ZRN=1・1815 の #5=0 で書く）で見る
+        _p.start()
+        self.addCleanup(_p.stop)
+        import nd287_app.gui as _G
+        _r = _mk.patch.object(_G, "origin_mode_of", lambda owner: "on" if getattr(owner, "origin_mode", "off") == "on" else "off")   # 土台(test_swap_whole)の「ON に固定」を外す
+        _r.start()
+        self.addCleanup(_r.stop)
         rows = D.PB_ROWS + [("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]
         d = Path(self.settings["param_product_dir"])
         (d / "R50015080.prm").write_text(D.prm("RTV-223,SC", "50015080", rows), encoding="cp932")
@@ -132,7 +141,7 @@ class DayDlg(D.Day27):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000010", 1815: "00000010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
             self.lib.m.set_param(no, "A1", v)
         try:
@@ -141,7 +150,7 @@ class DayDlg(D.Day27):
             self.assertEqual(sorted(n for n, _a in lst), [1005, 1815, 1821, 2000, 2024, 2084, 2085, 2209])   # 1005: 原点確立OFF（ZRN=1）
             m = [x[2] for x in self.log if x[0] == "セミ 書いたあと"][0]
             self.assertEqual((m[1005], m[1815], m[1821], m[2000], m[2018], m[2022], m[2024], m[2084], m[2085], m[2209]),
-                             ("11000011", "00100000", "2000", "00000010", "00000000", "-111", "12500", "1", "500", "00000000"))
+                             ("11000011", "00000000", "2000", "00000010", "00000000", "-111", "12500", "1", "500", "00000000"))
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:500])
@@ -160,7 +169,7 @@ class DayDlg(D.Day27):
         for a in ("A1", "A2", "A3", "A4", "A5", "A6"):
             m.params.setdefault((1905, a), "00000000")
             m.params.setdefault((1936, a), "0")
-        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000010", 1815: "00000010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000", 1905: "01000000", 1936: "0"}.items():
             m.set_param(no, "A1", v)
 
@@ -204,7 +213,7 @@ class DayDlg(D.Day27):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1005: "11000010", 1815: "00110010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000010", 1815: "00010010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
             self.lib.m.set_param(no, "A1", v)
         orig_trial = MachineInPanel._do_trial
@@ -242,7 +251,7 @@ class DayDlg(D.Day27):
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         mock.patch.object(MachineInPanel, "origin_pick", "on", create=True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1005: "11000010", 1815: "00110010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000010", 1815: "00010010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
             self.lib.m.set_param(no, "A1", v)
         try:
@@ -262,7 +271,7 @@ class DayDlg(D.Day27):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1815: "00100010", 1821: "45000", 2000: "00010010", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+        for no, v in {1815: "00000010", 1821: "45000", 2000: "00010010", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
             self.lib.m.set_param(no, "A1", v)
         dlg, w = self.run_stage("セミ・モーター", "セミ")
         self.assertFalse(any("M1 を 0 にして" in x.text() for x in w.findChildren(QW.QLabel)))
@@ -326,7 +335,7 @@ class DayDlg(D.Day27):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000010", 1815: "00000010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
             self.lib.m.set_param(no, "A1", v)
         self.lib.m.alarms = [(100, 0, 0, "PARAMETER WRITE ENABLE"), (300, 10, 1, "APC ALARM: NEED REF RETURN"),
@@ -364,7 +373,7 @@ class DayDlg(D.Day27):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1005: "11000011", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000011", 1815: "00000010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
             self.lib.m.set_param(no, "A1", v)       # 1005 は ZRN=1（原点確立しない＝OFF の値）。製品の ZRN=0 のままだと、OFF では 1005 を書く
         al = [(100, 0, 0, "PARAMETER WRITE ENABLE"), (300, 10, 1, "APC ALARM: NEED REF RETURN"), (306, 10, 1, "APC ALARM: BATTERY VOLTAGE 0")]
@@ -410,8 +419,8 @@ class DayDlg(D.Day27):
             self.run_stage("セミ・モーター", "セミ")
             after = {x[0]: x[2] for x in self.log if len(x) > 2 and x[0].endswith("書いたあと")}
             f, m = after["フル 書いたあと"], after["セミ 書いたあと"]
-            self.assertEqual((f[1815], f[1821], f[2024], f[2084]), ("00100010", "45000", "69", "9"), "フルの回にセミの値が入った")
-            self.assertEqual((m[1815], m[1821], m[2024], m[2084]), ("00100000", "2000", "12500", "1"), "セミの回にフルの値のまま")
+            self.assertEqual((f[1815], f[1821], f[2024], f[2084]), ("00000010", "45000", "69", "9"), "フルの回にセミの値が入った")
+            self.assertEqual((m[1815], m[1821], m[2024], m[2084]), ("00000000", "2000", "12500", "1"), "セミの回にフルの値のまま")
             progs = {x[0]: x[4] for x in self.log if len(x) > 4 and x[0].endswith("プログラムの頁")}
             self.assertEqual(progs, {"フル プログラムの頁": [[7900, 7910]], "セミ プログラムの頁": [[7900, 7910]]})
         finally:
@@ -428,7 +437,7 @@ class DayDlg(D.Day27):
         self.addCleanup(mock.patch.stopall)
         focas_ops.OWN_APC.clear()
         self.addCleanup(focas_ops.OWN_APC.clear)
-        for no, v in {1005: "11000011", 1815: "00110010", 1821: "2000", 2000: "00000010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000011", 1815: "00010010", 1821: "2000", 2000: "00000010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "12500", 2084: "1", 2085: "500", 2209: "00000000"}.items():
             self.lib.m.set_param(no, "A1", v)
         orig_trial = MachineInPanel._do_trial
@@ -455,21 +464,21 @@ class DayDlg(D.Day27):
         return self.lib.m.params.get((1815, "A1"))
 
     def test_origin_off_semi_write_goes_on_with_own_ds0300_left(self):
-        self.assertEqual(self._full_then_semi(), "00100000")                  # セミの値まで書けた（送る・保存まで通る）
+        self.assertEqual(self._full_then_semi(), "00000000")                  # セミの値まで書けた（送る・保存まで通る）
         sent = [x for x in self.log if x[0] == "セミ 送った"]
         self.assertTrue(sent, self.log)
 
     def test_origin_on_stops_at_semi_write_with_ds0300(self):
-        self.assertNotEqual(self._full_then_semi(origin="on"), "00100000")
+        self.assertNotEqual(self._full_then_semi(origin="on"), "00100000")       # ON: セミの値(#5=1)は書かれない
 
     def test_other_axis_ds0300_still_stops(self):
-        self.assertNotEqual(self._full_then_semi(other_axis=True), "00100000")
+        self.assertNotEqual(self._full_then_semi(other_axis=True), "00000000")
 
     def test_forgotten_own_ds0300_still_stops(self):
-        self.assertNotEqual(self._full_then_semi(forget=True), "00100000")
+        self.assertNotEqual(self._full_then_semi(forget=True), "00000000")
 
     def test_ds0300_before_this_apps_write_still_stops(self):
-        self.assertNotEqual(self._full_then_semi(alarm_before=True), "00100000")
+        self.assertNotEqual(self._full_then_semi(alarm_before=True), "00000000")
 
 
 if __name__ == "__main__":

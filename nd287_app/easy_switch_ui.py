@@ -481,7 +481,7 @@ class SwitchMixin:
 
     def _sw_items(self, ctx, semi):
         """製品データから作った値（今の機械の姿との違い）。戻り値 (items, 変換の結果)。"""
-        plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[semi], soft="skip")
+        plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[semi], soft="skip", origin=self._origin_now()[0])
         report = list(self.planner.last_semi)
         kw = {"keep_motor": True} if any(r["motor"] == "temp" for r in ctx["rows"]) else {}
         plan = plan_fn(ctx["raw"], zero_scope="product", axis=None, **kw)
@@ -500,7 +500,7 @@ class SwitchMixin:
         n, cnc = ctx["n"], ctx["job"]["cnc_id"]
         vals, missing = {}, []
         try:
-            plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[False], soft="skip")
+            plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[False], soft="skip", origin=self._origin_now()[0])
             kw = {"keep_motor": True} if any(r["motor"] == "temp" for r in ctx["rows"]) else {}
             text = plan_fn(ctx["raw"], zero_scope="product", axis=None, **kw)["newtext"]
             for no in nums:

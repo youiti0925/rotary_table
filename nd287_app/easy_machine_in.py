@@ -891,7 +891,7 @@ def _run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=Non
 
 
 # ------------------------------------------------------------------ 書いたあとの確かめ
-def apz_tolerant_same(it, now):
+def apz_tolerant_same(it, now, off=False):
     """N1815 の APZ（bit4）は、原点復帰のあと機械が 1 に戻す。書いた値と APZ だけ違い、機械の APZ が 1 のときは「合っている」。"""
     if it["no"] != ORIGIN_NO:
         return False
@@ -899,7 +899,12 @@ def apz_tolerant_same(it, now):
     if len(a) != 8 or len(b) != 8:
         return False
     i = 7 - APZ_BIT
-    return a[:i] + a[i + 1:] == b[:i] + b[i + 1:] and b[i] == "1"
+    if a[:i] + a[i + 1:] == b[:i] + b[i + 1:] and b[i] == "1":
+        return True
+    if off:        # 原点確立OFF: 人が機械で #5（APC）を 0 にした（書いた値は #5 が 1 でも）。#5 と APZ 以外が合っていて、機械の #5 が 0 なら「合っている」
+        skip = {7 - 5, i}
+        return b[7 - 5] == "0" and all(a[k] == b[k] for k in range(8) if k not in skip)
+    return False
 
 
 def check_readback(client, job):
@@ -910,7 +915,7 @@ def check_readback(client, job):
         now = r.get("value")
         ok = focas_ops.same_value(it.get("kind"), now, it["new"])
         note = ""
-        if not ok and apz_tolerant_same(it, now):
+        if not ok and apz_tolerant_same(it, now, off=job.get("origin") == "off"):
             ok = True
             note = "原点を決め直したので、機械が原点のビットを 1 に戻しています（これで正しいです）"
         out.append({"no": it["no"], "label": it.get("label") or "", "want": it["new"], "now": now, "ok": ok, "note": note})

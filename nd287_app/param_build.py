@@ -803,10 +803,12 @@ def origin_off_values(raw, vals, axis):
     cur = vals.get(key) if key is not None else None
     if cur is None:
         cur = fanuc_param.value_on_axis(raw, str(ORIGIN_ZRN), axis) if axis else None
-    if cur is None:
-        return vals
     out = dict(vals)
-    out[key if key is not None else str(ORIGIN_ZRN)] = fanuc_param.set_bit_value(str(cur), 0, True)
+    if cur is not None:
+        out[key if key is not None else str(ORIGIN_ZRN)] = fanuc_param.set_bit_value(str(cur), 0, True)
+    k15 = next((k for k in vals if str(k).lstrip("0") == "1815"), None)       # 1815 の #5（APC）も 0: 絶対位置の電池アラーム DS0300 を出さない
+    if k15 is not None:
+        out[k15] = fanuc_param.set_bit_value(str(vals[k15]), 5, False)
     return out
 
 

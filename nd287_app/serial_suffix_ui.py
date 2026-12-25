@@ -53,6 +53,79 @@ class SuffixPicker(QtWidgets.QWidget):
         self._fill()
         self._refresh()
 
+    # ----- 字を列の幅に合わせる（はじめてモードの機番の頁。2026-12-25 ゆうさん「見えない」:
+    #       列が 28px しか無く、見出し・マスの字が切れ、右の2列は横に動かさないと見えなかった）-----
+    def enable_fit(self, max_pt=10.0, min_pt=5.0):
+        """全部の列をいつも見える幅に並べ（横の棒は出さない）、字は列に入る一番大きい大きさにする。"""
+        self._fit_range = (float(max_pt), float(min_pt))
+        hh = self.tbl.horizontalHeader()
+        hh.setMinimumSectionSize(8)
+        hh.setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.tbl.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.tbl.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.tbl.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.tbl.setWordWrap(False)
+        self.tbl.setTextElideMode(QtCore.Qt.ElideNone)
+        hh.setTextElideMode(QtCore.Qt.ElideNone)
+        self.tbl.verticalHeader().setTextElideMode(QtCore.Qt.ElideNone)
+        self.tbl.installEventFilter(self)
+        self.fit_text()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.tbl and ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            QtCore.QTimer.singleShot(0, self.fit_text)
+        return super().eventFilter(obj, ev)
+
+    def _fit_texts(self):
+        heads = [ln for c in range(self.tbl.columnCount()) for ln in self.tbl.horizontalHeaderItem(c).text().split("\n")]
+        cells = [self.tbl.item(r, c).text() for r in range(self.tbl.rowCount()) for c in range(self.tbl.columnCount())]
+        rows = [ln for r in range(self.tbl.rowCount()) for ln in self.tbl.verticalHeaderItem(r).text().split("\n")]
+        return heads, cells, rows
+
+    def fit_text(self):
+        rng = getattr(self, "_fit_range", None)
+        if rng is None:
+            return
+        try:
+            tbl = self.tbl
+            heads, cells, rows = self._fit_texts()
+            n = tbl.columnCount()
+            total = tbl.width() - 2 * tbl.frameWidth()
+            pt = rng[0]
+            while True:
+                f = QtGui.QFont(tbl.font())
+                f.setPointSizeF(pt)
+                f.setBold(True)                                  # 見出し・選んだマスは太字。太字で入る大きさにする
+                fm = QtGui.QFontMetricsF(f)
+                vw = max(fm.horizontalAdvance(t) for t in rows) + 12
+                need = max(fm.horizontalAdvance(t) for t in heads + cells) + 8
+                if need * n + vw <= total or pt <= rng[1]:
+                    break
+                pt -= 0.5
+            key = (pt, total)
+            if key == getattr(self, "_fit_key", None):
+                return
+            self._fit_key = key
+            f.setBold(False)
+            tbl.setFont(f)
+            tbl.horizontalHeader().setFont(f)
+            tbl.verticalHeader().setFont(f)
+            tbl.horizontalHeader().setStyleSheet("QHeaderView::section{padding:0px;}")
+            tbl.verticalHeader().setStyleSheet("QHeaderView::section{padding:0px 2px;}")
+            tbl.verticalHeader().setFixedWidth(int(vw))
+            lh = fm.lineSpacing()
+            nh = max(t.count("\n") + 1 for t in [tbl.horizontalHeaderItem(c).text() for c in range(n)])
+            tbl.horizontalHeader().setFixedHeight(int(nh * lh + 8))
+            tbl.setMinimumHeight(int(nh * lh + 8 + tbl.rowCount() * (2 * lh + 6) + 2 * tbl.frameWidth() + 2))
+            lf = QtGui.QFont(self.lbl.font())
+            lf.setPointSizeF(max(pt, lf.pointSizeF()))
+            lf.setBold(True)
+            self.lbl.setFont(lf)
+            self.fit_pt = pt
+            self.fit_cut = bool(need * n + vw > total)           # True: 一番小さい字でも入らない（撮影・試験で見る）
+        except RuntimeError:
+            pass
+
     def _fill(self):
         for r, (motor, clamp, _l) in enumerate(ROWS):
             for c, (kind, axis, _h) in enumerate(COLUMNS):

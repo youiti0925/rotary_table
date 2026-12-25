@@ -25,6 +25,7 @@ class Stuck(Exception):
 
 
 def run(settings, out, say, pump, inside, Poller):
+    import time
     from PySide6 import QtCore, QtGui, QtWidgets
     import shiboken6
     from . import easy_flow, easy_mode, nd287
@@ -42,7 +43,7 @@ def run(settings, out, say, pump, inside, Poller):
     from nd287_app import focas_find, focas_ops as O
 
     I = easy_flow.INDEX
-    UNIT = "31"                                  # 偽の機械は、31号機（35i-MB）のつもり
+    UNIT = os.environ.get("FLOWS_UNIT") or "31"   # 偽の機械は、31号機（35i-MB）のつもり。FLOWS_UNIT=27 なら27号機（400V）のつもり
     code = [0]
     work = Path(tempfile.mkdtemp())
 
@@ -55,13 +56,22 @@ def run(settings, out, say, pump, inside, Poller):
         if src.exists():
             shutil.copy2(str(src), str(work / src.name))
             st["kind_conditions_xlsx"] = str(work / src.name)
+            if os.environ.get("FLOWS_REG_CHAIN"):                  # 登録済みの型式（フルもセミも・測る予定つき）にする。道の表の「続けてセミ」用
+                from . import kind_conditions as _K
+                try:
+                    _K.save_model(str(work / src.name), os.environ.get("FLOWS_REG_MODEL") or "RNA-250",
+                                  rotary_by_kind={"セミ・モーター": {"歯数": 72, "ホイール刻み": 10},
+                                                  "フル・スケール付き": {"スケール名": "A", "ホイール刻み": 5, "ブロック数": 4, "回数": 7, "再現開始": 0, "再現終了": 270}},
+                                  plan={"フルで測る": "両方", "セミで測る": "分割だけ", "セミの種類": "セミ・モーター"})
+                except Exception as _e:                             # noqa: BLE001
+                    say("★ 登録済みの型式を作れませんでした: " + repr(_e))
         bdir = work / "BASIC"
         bdir.mkdir(exist_ok=True)
-        for u_ in {UNIT, "11", "29", "81"}:
+        for u_ in {UNIT, "11", "27", "29", "81"}:
             shutil.copy2(str(tdir / "fixtures" / "focas_param_31i.DAT"), str(bdir / f"F{u_}BASIC.dat"))
         st.update(param_basic_dir=str(bdir), focas_auto_find=False, save_root=str(work / "保存"), bs_save_root=str(work / "bs"),
                   webapp_sync_enabled=False, focas_backup_dir=str(work / "控え"), focas_write_log_csv=str(work / "log.csv"),
-                  focas_families={u_: "31i" for u_ in ("11", "29", "31", "81")}, basic_from_machine_dir=str(work / "取ったBASIC"),
+                  focas_families={u_: "31i" for u_ in ("11", "27", "29", "31", "81")}, basic_from_machine_dir=str(work / "取ったBASIC"),
                   focas_registry_csv=str(work / "ledger.csv"), model_standard_csv=str(work / "型式の標準.csv"),
                   param_change_csv=str(work / "db.csv"), param_custom_index_csv=str(work / "idx.csv"),
                   product_list_index=str(work / "一覧索引.json"))
@@ -104,8 +114,13 @@ def run(settings, out, say, pump, inside, Poller):
             self.backlash = None
             self.st = self._make()
 
+        alarm_list = ()                  # 道の表: 機械にアラームが出ている状態（[{"code":…}]）
+        vanish_after = 0                 # 道の表: この回数 state() を読まれたらアラームが消える（0=消えない）
+        _reads = 0
+
         def _make(self):
-            return easy_flow.machine_state({"values": dict(self.vals)}, [], online=self.online, detached=self.detached, backlash=self.backlash)
+            al = [dict(a) for a in self.alarm_list]
+            return easy_flow.machine_state({"values": dict(self.vals, alarm=1 if al else self.vals.get("alarm", 0))}, al, online=self.online, detached=self.detached, backlash=self.backlash)
 
         def set(self, **k):
             for a in ("online", "detached", "backlash"):
@@ -115,6 +130,11 @@ def run(settings, out, say, pump, inside, Poller):
             self.st = self._make()
 
         def state(self):
+            if self.vanish_after and self.alarm_list:
+                self._reads += 1
+                if self._reads >= self.vanish_after:
+                    self.alarm_list = ()
+                    self.st = self._make()
             if self._paused.is_set():                  # 機械に入れる画面が自分でつなぐ間は、本物と同じく帯の見張りは止まって「見えない」扱い
                 return dict(easy_flow.machine_state({"values": dict(self.vals)}, [], online=False, detached=self.detached, backlash=self.backlash))
             return dict(self.st)
@@ -122,6 +142,42 @@ def run(settings, out, say, pump, inside, Poller):
         def pause(self): self._paused.set()
         def resume(self): self._paused.clear()
         def stop(self): pass
+
+    from .easy_machine import MachinePoller as _MP
+
+    class RealPoller(_MP):
+        """道の表（FLOWS_REAL_POLLER=1）: 偽でなく、本物の見張りの糸を動かす。相手は偽の機械（FakeFwlib）。
+        set(...) は偽の機械の操作盤・アラームを変える（見張りの糸が読む）。"""
+
+        def __init__(self, st, lib):
+            super().__init__(st, lambda s_: DirectClient(lib=lib), port_open=lambda ip, port=8193, timeout=0.3: True, interval=0.2)
+            self.lib = lib
+            self.alarm_list = ()
+            self.vanish_after = 0
+            self.online = True
+
+        def state(self):
+            if self.vanish_after and self.alarm_list:
+                self._reads = getattr(self, "_reads", 0) + 1
+                if self._reads >= self.vanish_after:
+                    self.alarm_list = ()
+                    self.set(alarm_list=())
+            return super().state()
+
+        def set(self, **k):
+            k.pop("detached", None)
+            k.pop("backlash", None)
+            k.pop("online", None)
+            m = self.lib.m
+            for a in ("aut", "run", "emergency", "alarm"):
+                if a in k:
+                    m.status[a] = k[a]
+            if "alarm_list" in k:
+                self.alarm_list = k["alarm_list"]
+            _ty = {"SW": 0, "PW": 1, "DS": 10}                  # FOCAS の警報の種類（0=SW・1=PW・10=DS。27号機の控えと同じ）
+            m.alarms = [(int(a["code"][2:]), _ty.get(a["code"][:2], 0), (1 if a["code"][:2] == "DS" else 0), a["text"]) for a in self.alarm_list] if self.alarm_list else []
+            if self.alarm_list:
+                m.status["alarm"] = 1
 
     class Flow:
         """1つの流れ。頁ごとに、写真・番号・何の頁か・何を押したかを覚える。"""
@@ -133,7 +189,14 @@ def run(settings, out, say, pump, inside, Poller):
             self.dir.mkdir(parents=True, exist_ok=True)
             self.w = self.d = None
             self.poller = Scripted()
-            self.lib = FakeFwlib(scenario={"status": {"emergency": 0}})
+            _sc = {"status": {"emergency": 0}}
+            if os.environ.get("FLOWS_WRITE_ALARMS"):               # 道の表: 1815 を書くと DS0300（原点）が出て、直さないまま残る機械
+                _sc["write_alarms_if_changed"] = bool(os.environ.get("FLOWS_ALARM_IF_CHANGED"))
+                _sc["write_alarms"] = {1815: [[300, 10, int(os.environ["FLOWS_WRITE_ALARMS"]) if os.environ["FLOWS_WRITE_ALARMS"].isdigit() else 1, "APC ALARM: NEED REF RETURN"]]}
+            self.lib = FakeFwlib(scenario=_sc)
+            if os.environ.get("FLOWS_M1815"):                       # 道の表: 機械の 1815 を、人が #5 を 0 にした形などにしておく
+                for _k in range(1, 7):
+                    self.lib.m.set_param(1815, f"A{_k}", os.environ["FLOWS_M1815"])
 
         # ---- 窓
         def open(self, model="", mode="回転分割"):
@@ -165,8 +228,12 @@ def run(settings, out, say, pump, inside, Poller):
             w._probe_client_factory = lambda s: DirectClient(lib=self.lib)
             w._probe_port_open = lambda ip, port=8193, timeout=0.3: True
             reg = focas_find.registry_path(st)
-            focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
-            O.set_estop_mode("released_only")
+            if not os.environ.get("FLOWS_NO_LEDGER"):               # 道の表: 号機が「分からない」状態（台帳に無い機械）
+                focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
+            O.set_estop_mode(os.environ.get("FLOWS_ESTOP") or "released_only")
+            if os.environ.get("FLOWS_REAL_POLLER"):
+                self.poller = RealPoller(st, self.lib)
+                self.poller.start()
             self.d = easy_mode.EasyModeDialog(w, self.poller)
             d = self.d
             d._timer.stop()                              # 時計は自分で進める（勝手に頁が進まないように）
@@ -188,6 +255,12 @@ def run(settings, out, say, pump, inside, Poller):
                 texts = [x.text() for x in m.findChildren(QtWidgets.QLabel) if x.text()]
                 yes = next((b for b in m.findChildren(QtWidgets.QPushButton) if b.text().startswith("はい")), None)
                 self.snap(wd=m, tag="_窓", name="確かめの窓: " + (texts[0].splitlines()[0] if texts else m.windowTitle()))
+                ow = next((b for b in m.findChildren(QtWidgets.QPushButton) if b.text().startswith("上書きする")), None)
+                if ow is not None and yes is None:        # 同じ名前が既にある: 人は「上書きする」を押す（記録する）
+                    self.did(f"窓の「上書きする」を押した（{texts[0].splitlines()[0] if texts else ''}）")
+                    say(f"　（上書きの窓: {' | '.join(texts)[:300]}）")
+                    ow.click()
+                    return
                 if yes is not None:
                     self.did(f"窓の「はい」を押した（{texts[0].splitlines()[0] if texts else ''}）")
                     say(f"　（窓の全文: {' | '.join(texts)[:400]}）")
@@ -260,6 +333,9 @@ def run(settings, out, say, pump, inside, Poller):
             wd = wd or self.d
             n = len(self.cards) + 1
             f = self.dir / f"{n:02d}_{self.sid}{tag}.png"
+            if os.environ.get("FLOWS_NOSNAP"):               # 道を全部通す時: 写真は撮らず、通った頁の名前だけ覚える（2026-12-25）
+                self.cards.append(dict(n=n, file=f, page=name or (self.page_name() if wd is self.d else tag), did=did, sid=self.sid))
+                return self.cards[-1]
             wd.grab().save(str(f))
             card = dict(n=n, file=f, page=name or (self.page_name() if wd is self.d else tag), did=did, sid=self.sid)
             self.cards.append(card)
@@ -296,6 +372,8 @@ def run(settings, out, say, pump, inside, Poller):
             return card
 
         def tick(self, n=4):
+            if os.environ.get("FLOWS_REAL_POLLER"):
+                time.sleep(0.45)                       # 本物の見張りの糸が1回りして、画面に届くまで
             for _ in range(n):
                 self.d._tick()
                 pump(4)
@@ -413,6 +491,23 @@ def run(settings, out, say, pump, inside, Poller):
         if F.d.i == i0:
             raise Stuck(f"頁が進みません: {F.page_name()}")
 
+    def cond_check_chain(F):
+        """測り方を確かめる頁で、「フルクロのあと、続けてセミクロも測る」の「モーターで測る」を押し、登録が無ければ「今回だけ手で入れる」を押して進む。"""
+        try:
+            F.did("「" + click(F, "モーターで測る") + "」を押した（フルのあと続けてセミ）")
+        except Stuck:
+            pass
+        pump(10)
+        try:
+            F.did("「" + click(F, "今回だけ手で入れる") + "」を押した")
+        except Stuck:
+            pass
+        pump(10)
+        txt, i0 = F.press_next()
+        F.did(f"「{txt}」を押した")
+        if F.d.i == i0:
+            raise Stuck(f"頁が進みません: {F.page_name()}")
+
     def pick_unit(p, unit=UNIT):
         for r in range(p.lst_unit.count()):
             if p.lst_unit.item(r).data(0x0100) == unit:
@@ -425,7 +520,7 @@ def run(settings, out, say, pump, inside, Poller):
                 return u
         raise Stuck("号機の一覧が空です: " + p.lbl_title.text() + " / " + p.lbl_text.text() + " / " + str(getattr(p, "page", "")) + " / 制御装置 " + str(len(p.planner.controllers())) + " 件 " + str(p.settings.get("controller_master_csv")) + " " + str(os.path.exists(str(p.settings.get("controller_master_csv")))) + " " + str(getattr(p, "_mpath", "")))
 
-    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division", temp=None, how="unit"):
+    def wizard_drive(F, both=True, kind="セミ・モーター", limit=40, prog_choice="division", temp=None, how="unit", chain=False):
         """機械に入れる画面（中の頁）を、最後（プログラムを送り終えて、測る準備へ）まで、順に押して進める。"""
         d = F.d
         last = ""
@@ -467,6 +562,13 @@ def run(settings, out, say, pump, inside, Poller):
                 except Exception:
                     pass
                 F.snap()
+                if chain:                                     # 「フルクロのあと、続けてセミクロも測る…」を押す（測り方の画面へ）
+                    chain = False
+                    F.did("「" + click(F, "続けてセミクロも測る") + "」を押した")
+                    pump(20)
+                    drive(F, {"cond_div": cond_div_fill, "cond_check": cond_check_chain}, ("machine_in",))
+                    last = ""
+                    continue
                 if any(b.isVisible() and "測り方を決める" in b.text() for b in p.findChildren(QtWidgets.QPushButton)):
                     F.did("「" + click(F, "測り方を決める") + "」を押した")
                     pump(20)
@@ -479,7 +581,8 @@ def run(settings, out, say, pump, inside, Poller):
                     last = ""
                     continue
                 if not p.b_main.isEnabled():
-                    raise Stuck("測定の種類の頁の「次へ」が押せません: " + p.lbl_title.text())
+                    raise Stuck("測定の種類の頁の「次へ」が押せません: " + p.lbl_title.text() + " ／画面の文: "
+                                + " | ".join(x.text().replace("\n", " ")[:70] for x in p.right_w.findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().strip() and "›" not in x.text() and not x.text().startswith("No."))[:700] + " ／押せるボタン: " + " | ".join(b.text()[:24] for b in p.findChildren(QtWidgets.QPushButton) if b.isVisible() and b.isEnabled())[:300])
                 t = p.b_main.text()
                 p.b_main.click()
                 pump(15)
@@ -572,10 +675,7 @@ def run(settings, out, say, pump, inside, Poller):
                 pump(15)
                 F.did(f"「{t}」を押した")
             elif pg == "write":
-                p._do_trial()
-                idle(p)
-                F.did("「書き試し」を押した")
-                F.snap()
+                F.snap()                                       # 「書けるか確かめる」のボタンは無い（7e9ad2e）。「書く」を押すと、アプリが確かめてから続けて書く
                 t = p.b_main.text()
                 p.b_main.click()
                 idle(p)
@@ -592,12 +692,20 @@ def run(settings, out, say, pump, inside, Poller):
                 idle(p)
                 F.did(f"「{t}」を押した")
             elif pg == "power":
+                if os.environ.get("FLOWS_M1815_AFTER"):             # 電源を入れ直す前に、人が機械で 1815 を手で変えて、DS0300 も消した形
+                    for _k in range(1, 7):
+                        F.lib.m.set_param(1815, f"A{_k}", os.environ["FLOWS_M1815_AFTER"])
+                    F.lib.m.alarms = [a for a in F.lib.m.alarms if a[0] != 300]
+                    F.did("機械で 1815 を " + os.environ["FLOWS_M1815_AFTER"] + " に手で変え、DS0300 を消した")
                 if not p.b_main.isEnabled():
                     raise Stuck("書いたあとの頁で「次へ」が押せません: " + p.lbl_title.text() + " / " + p.lbl_text.text())
                 t = p.b_main.text()
                 p.b_main.click()
                 idle(p)
                 F.did(f"「{t}」を押した")
+                if os.environ.get("FLOWS_DS_AFTER_POWER"):          # 電源を入れ直したら、測る軸に DS0300 が出ている形（原点が決まっていない）
+                    F.lib.m.alarms = [a for a in F.lib.m.alarms if a[0] != 300] + [(300, 10, int(os.environ["FLOWS_DS_AFTER_POWER"]), "APC ALARM: NEED REF RETURN")]
+                    F.did("電源を入れ直したあと、機械に DS0300 が出た")
                 last = ""
             elif pg == "prog":
                 if p.prog_sent:
@@ -642,9 +750,52 @@ def run(settings, out, say, pump, inside, Poller):
                 idle(p, 90)
                 F.modal_handler = None
                 last = "" if p.page != "prog" or p.prog_sent else last
-            elif pg in ("dprog", "mprog"):                     # 駆動装置・つながない道の最後の頁（見せる頁。ここで写して終わる）
+            elif pg in ("dprog", "mprog") and not os.environ.get("FLOWS_NOSNAP"):                     # 駆動装置・つながない道の最後の頁（見せる頁。ここで写して終わる）
                 F.snap(name={"dprog": "駆動装置のプログラムを選ぶ頁", "mprog": "つながない道: プログラムを画面で見て手で打つ頁"}[pg])
                 return
+            elif pg == "mparams":                       # 機械につながない: 画面のパラメータを手で打つ。「打った」に印を付けて進む
+                for cb in p.findChildren(QtWidgets.QCheckBox):
+                    if cb.isVisible() and cb.isEnabled() and not cb.isChecked():
+                        cb.click()
+                pump(6)
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("手で打つパラメータの頁で「全部打ちました」が押せません")
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "mprog":                         # 機械につながない: 動かす軸を選び、プログラムを手で打つ
+                if getattr(p, "_mp_axis_btns", None) and not getattr(p, "_prog_axis", ""):
+                    next(iter(p._mp_axis_btns.values())).click()
+                    pump(10)
+                for cb in p.findChildren(QtWidgets.QCheckBox):
+                    if cb.isVisible() and cb.isEnabled() and not cb.isChecked():
+                        cb.click()
+                pump(6)
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("手で打つプログラムの頁で「全部打ちました」が押せません: " + p.lbl_text.text())
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
+            elif pg == "dprog":                         # 駆動装置: エリア → 入っているプログラムを選ぶ
+                bs = [b for b in p.findChildren(QtWidgets.QPushButton) if b.isVisible() and b.isCheckable() and b.isEnabled()]
+                if bs and not getattr(p, "_dp_area", ""):
+                    bs[0].click()
+                    pump(10)
+                rbs = [r for r in p.findChildren(QtWidgets.QRadioButton) if r.isVisible() and r.isEnabled()]
+                if rbs and not getattr(p, "_dp_program", 0):
+                    rbs[0].click()
+                    pump(10)
+                F.snap()
+                if not p.b_main.isEnabled():
+                    raise Stuck("駆動装置のプログラムの頁で「測る準備へ」が押せません: " + " | ".join(x.text()[:60] for x in p.right_w.findChildren(QtWidgets.QLabel) if x.isVisible())[:300])
+                t = p.b_main.text()
+                p.b_main.click()
+                pump(15)
+                F.did(f"「{t}」を押した")
             else:
                 raise Stuck(f"知らない頁: {pg}")
         raise Stuck("機械に入れる画面が終わりません")
@@ -919,6 +1070,127 @@ def run(settings, out, say, pump, inside, Poller):
 
     made = []
 
+    # ------------------------------------------------------------------ 道の表（2026-12-25）: 製品×回す物×種類×測る物を、最初の頁から保存まで通して記録する
+    def road(tag, seiban, how, kind, prog_choice, tilt, chain=False, mstate=""):
+        """1本の道。結果は (ok か, 通った頁の数, 止まった理由, 二度出た頁)。写真は撮らない。"""
+        F = Flow(tag, tag)
+        reason, ok = "", False
+        F.open()
+        _al = {"ds0300": ("DS0300", "APC ALARM: NEED ZRN"), "ds0306": ("DS0306", "APC ALARM: BATTERY ZERO"), "sw0100": ("SW0100", "PARAMETER ENABLE SWITCH ON"),
+               "vanish": ("DS0300", "APC ALARM: NEED ZRN"), "pw0000": ("PW0000", "POWER MUST BE OFF"), "battery": ("DS0306", "APC ALARM: BATTERY VOLTAGE 0")}.get(mstate)
+        if _al:
+            F.poller.alarm_list = ({"code": _al[0], "text": _al[1], "type": 0, "no": int(_al[0][2:]), "axis": 1},)
+            F.poller.vanish_after = 8 if mstate == "vanish" else 0
+            F.poller.set(alarm_list=F.poller.alarm_list)
+        if mstate == "estop":
+            F.poller.set(emergency=1)
+        if mstate:
+            F.tick(4)
+            try:
+                _txt = [F.d.b_alarm.text(), (F.d.st or {}).get("online"), (F.d.st or {}).get("emergency"), [a.get("code") for a in ((F.d.st or {}).get("alarms") or [])]]
+            except Exception as _e:                             # noqa: BLE001
+                _txt = ["読めない", repr(_e)]
+            say(f"　（機械の状態 {mstate}: 画面のアラーム札/つながり/非常停止/アラーム = {_txt}）")
+        try:
+            walk_front(F)
+            p = panel(F)
+            seiban_in(F, p, seiban)
+            p = panel(F)
+            F.snap()
+            if p.two_axis():
+                if getattr(p, "measure_btns", None):
+                    p._measure_pick(bool(tilt))
+                    pump(10)
+            F.snap()
+            temp_ = {"傾斜": "293", "回転": "293"} if how == "temp" else None
+            stages = 0
+            while True:
+                stages += 1
+                wizard_drive(F, both=False, how=how, kind=kind, prog_choice=prog_choice, temp=temp_, chain=chain and stages == 1)
+                F.poller.set(aut=0, run=0, emergency=(1 if mstate == "estop" else 0), detached=[])
+                drive(F, post_handlers(), ("finish", "rz_return"))
+                F.snap()
+                rz = getattr(F.d, "rz", None)
+                if F.sid == "finish" and rz is not None and not rz.is_last and stages < 4:
+                    F.did("「" + F.press_next()[0] + "」を押した（つぎの工程へ）")
+                    pump(20)
+                    continue
+                if F.sid == "rz_return" and stages < 5:
+                    F.did("「" + click(F, "もどさない") + "」を押した（フルへもどさない）") if False else None
+                    try:
+                        F.d._rz_return_no()
+                    except Exception:
+                        F.d._rz_return_yes()
+                    pump(20)
+                    drive(F, post_handlers(), ("finish",))
+                break
+            ok = F.sid == "finish"
+            if not ok:
+                reason = "終わりの頁まで届かない: " + F.page_name()
+        except Stuck as e:
+            reason = "止まった: " + str(e)[:900]
+        except Exception as e:                       # noqa: BLE001
+            reason = f"落ちた: {type(e).__name__}: {str(e)[:120]}"
+        pages = []
+        for c in F.cards:                            # 同じ頁を続けて撮ったものは1つに数える（二度聞きは、別の頁を挟んでもう一度出たもの）
+            nm = c["page"].replace("製品の設定と測定プログラムを機械に入れる（中の頁: ", "中:").rstrip("）")
+            if "（窓" in nm or nm.startswith("確かめの窓"):          # 確かめの小さい窓は頁ではない
+                continue
+            if not pages or pages[-1] != nm:
+                pages.append(nm)
+        dup = sorted({n for n in pages if pages.count(n) > 1})
+        n_pages = len(pages)
+        F.seq = " > ".join(pages)
+        try:
+            F.close()
+        except Exception:
+            pass
+        road.last_seq = F.seq
+        return ok, n_pages, reason, dup
+
+    def matrix():
+        rows = []
+        prods = (("回転1軸 50099999", "50099999", False), ("傾斜1軸 50015114", "50015114", True),
+                 ("2軸・傾斜を測る 50013149", "50013149", True), ("2軸・回転を測る 50013149", "50013149", False))
+        n = 0
+        for pn, no, tilt in prods:
+            for how in ("unit", "temp", "drive", "other"):
+                for kind in ("セミ・モーター", "フル・スケール付き"):
+                    for pc in ("division", "one", "two"):
+                        n += 1
+                        rows.append((n, pn, no, how, kind, pc, tilt, False))
+        for pn, no, tilt in prods:                          # 続けて測る道（フル→セミ）
+            for how in ("unit", "temp", "other"):
+                for pc in ("division", "one"):
+                    n += 1
+                    rows.append((n, pn + "【フル→セミ続け】", no, how, "フル・スケール付き", pc, tilt, True))
+        for pn, no, tilt in prods[:2]:                      # 機械の状態（アラームが出たまま・途中で消える・非常停止のまま・号機が分からない）
+            for how in ("unit", "temp"):
+                for ms in ("ds0300", "ds0306", "sw0100", "vanish", "estop"):
+                    n += 1
+                    rows.append((n, pn + f"【機械:{ms}】", no, how, "セミ・モーター", "division", tilt, False, ms))
+        if os.environ.get("FLOWS_CUSTOM"):                 # 1道だけ: 製品番号:how:種類:測る物:傾斜(0/1):続け(0/1):機械の状態
+            a = (os.environ["FLOWS_CUSTOM"].split(":") + [""] * 7)[:7]
+            rows = [(901, "試験用 " + a[0], a[0], a[1], a[2], a[3], a[4] == "1", a[5] == "1", a[6])]
+        return rows
+
+    def run_matrix():
+        sel = os.environ.get("FLOWS_ROADS", "")
+        a, b = (sel.split(":") + ["", ""])[:2] if sel else ("", "")
+        rows = matrix()
+        rows = rows[int(a or 0):int(b or len(rows))]
+        res = out / f"道の表_{(a or '0')}-{(b or 'end')}.tsv"
+        with open(str(res), "w", encoding="utf-8") as fh:
+            for n, pn, no, how, kind, pc, tilt, *ch in rows:
+                try:
+                    ok, np_, reason, dup = road(f"道{n:03d}", no, how, kind, pc, tilt, bool(ch and ch[0]), (ch[1] if len(ch) > 1 else ""))
+                except Exception as e:                # noqa: BLE001
+                    ok, np_, reason, dup = False, 0, f"道具が落ちた: {type(e).__name__}: {str(e)[:120]}", []
+                line = "\t".join([str(n), pn, how, kind, pc, "通った" if ok else "止まった", str(np_), reason, "／".join(dup), getattr(road, "last_seq", "")])
+                fh.write(line + "\n")
+                fh.flush()
+                say(line)
+
     def compose(F):
         """番号つきの一覧にまとめる: 1枚ずつ（番号・頁の名前・何を押したか・写真）を縦に並べて、3枚ずつ1ページに。
         <出力>/<流れ名>_一覧_01.png …（順番に見る用）と <流れ名>.pdf（同じものを1つにまとめたもの）。"""
@@ -1115,6 +1387,9 @@ def run(settings, out, say, pump, inside, Poller):
     try:
         only = __import__("os").environ.get("FLOWS_ONLY", "")
         flows_done = []
+        if only == "M":
+            run_matrix()
+            return code[0]
         for fn, key in ((flow1, "1"), (flow2, "2"), (flow3, "3"), (flow4, "4"), (flow5, "5"), (flow6, "6"), (flow7, "7"), (flow8, "8"), (flow9, "9")):
             if only and key not in only.split(","):
                 continue

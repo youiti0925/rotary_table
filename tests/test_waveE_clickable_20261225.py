@@ -139,6 +139,37 @@ class TestClickable(Base):
         self.look(make, "機械と直接つなぐ")
 
 
+    def test_kind_condition_dialog_save_and_close_are_on_screen_and_clickable(self):
+        """測定条件の登録（種類別）の窓: 字7・字12・1280×672 で、窓が画面に収まり、保存と閉じるが押せる（2026-12-25 字12で高さ713になり、下が画面の外に出た）。"""
+        import nd287_app.gui as G
+        from nd287_app import kind_conditions as K, kind_conditions_ui as U
+        k = Path(self._tmp) / "k.xlsx"
+        K.build_template(k)
+        avail = QtCore.QRect(0, 0, 1280, 672)                         # 会社PCの使える所（標準の試験の画面は小さいので、1280×672 を決めて使う）
+
+        class _Scr:
+            def availableGeometry(self):
+                return avail
+        from unittest import mock
+        _p = mock.patch.object(QtWidgets.QApplication, "primaryScreen", staticmethod(lambda: _Scr()))
+        _p.start()
+        self.addCleanup(_p.stop)
+        for pt in (7, 12):
+            G.apply_font(self.app, pt)
+            d = U.KindConditionDialog(None, dict(self.settings(), kind_conditions_xlsx=str(k)), "RTV-231")
+            d.show()
+            for _ in range(30):
+                self.app.processEvents()
+            self.assertLessEqual(d.height(), avail.height(), f"字{pt}: 窓の高さ {d.height()} が画面 {avail.height()} より高い")
+            self.assertLessEqual(d.width(), avail.width(), f"字{pt}: 窓の幅")
+            for b in (d.b_save, d.findChildren(QtWidgets.QPushButton)[-1]):
+                gp = b.mapTo(d, b.rect().bottomRight())
+                self.assertTrue(d.rect().contains(gp), f"字{pt}: 「{b.text()}」が窓の外")
+            self.assertEqual([x for x in covered(d) if x[2] in ("この型式をまとめて保存", "閉じる")], [], f"字{pt}")
+            d.close()
+            d.deleteLater()
+            self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
     def test_param_wizard_dialog_easy_and_full(self):
         import nd287_app.gui as G
         from nd287_app.nd287 import DummyDevice

@@ -226,7 +226,8 @@ class KindConditionDialog(QtWidgets.QDialog):
 
         scr = QtWidgets.QApplication.primaryScreen()               # 開いたときの大きさ（3つの種類の列が全部見える広さ）
         g = scr.availableGeometry() if scr is not None else QtCore.QRect(0, 0, 1024, 768)
-        self.resize(max(self.sizeHint().width(), min(900, g.width() - 60)), max(self.sizeHint().height(), min(640, g.height() - 80)))
+        self.resize(min(max(self.sizeHint().width(), min(900, g.width() - 60)), g.width() - 20),
+                    min(max(self.sizeHint().height(), min(640, g.height() - 80)), g.height() - 40))      # 画面より高くしない（字12・1280×672 で下の保存・閉じるが画面の外に出た 2026-12-25）
 
     def path(self):
         return resolve_path(self.settings)

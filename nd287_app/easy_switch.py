@@ -86,6 +86,28 @@ def same_but_apz(a, b):
     return bool(a and b) and a[:i] + a[i + 1:] == b[:i] + b[i + 1:]
 
 
+def apc_only_diff(a, b):
+    """8桁のビット列で、#1（フル／セミ）は同じで、違うのが #5（APC・絶対位置検出器）と #4（APZ）だけ。"""
+    a, b = _bits(a), _bits(b)
+    if not (a and b):
+        return False
+    skip = {7 - 5, 7 - M.APZ_BIT}
+    return all(a[i] == b[i] for i in range(8) if i not in skip)
+
+
+def targets_now(bk, rec, to_stage):
+    """targets に、機械の今の 1815 を合わせる: 切替前と違うのが #5（APC）だけなら、機械の今の値を「元の値」にする
+    （#1 のフル／セミは切替前のまま。別の番号・別のビットが違う時は、今までどおり check_from が止める）。"""
+    t = targets(rec, to_stage)
+    if LOOP_NO in t:
+        now = fanuc_param.value_on_axis(bk["raw"], LOOP_NO, int(rec["axis_no"]))
+        v = t[LOOP_NO]
+        if now is not None and not same(LOOP_NO, now, v["from"]) and not same(LOOP_NO, now, v["to"]) \
+                and apc_only_diff(now, v["from"]):
+            t[LOOP_NO] = {"from": str(now), "to": v["to"]}
+    return t
+
+
 def apz_zero(v):
     """APZ（bit4）を 0 にする。このアプリは APZ=1 を書かない。"""
     s = _bits(v)
@@ -231,7 +253,7 @@ def check_from(bk, rec, to_stage):
         now = fanuc_param.value_on_axis(bk["raw"], no, int(rec["axis_no"]))
         if same(no, now, v["to"]):
             n_to += 1
-        elif same(no, now, v["from"]):
+        elif same(no, now, v["from"]) or (no == LOOP_NO and apc_only_diff(now, v["from"])):
             n_from += 1
         else:
             bad.append(f"N{no:05d} が、用意したときと違います（機械 {now}・用意 {v['from']}）")

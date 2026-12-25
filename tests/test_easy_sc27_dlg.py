@@ -38,7 +38,8 @@ class DayDlg(D.Day27):
         main._rz_client_factory = lambda st: self.day.machine
         main._rz_port_open = lambda ip, port, timeout=0.3: True
         main.e_model.setText("RTV-223,SC")
-        main.mode_combo.setCurrentText("回転分割+再現")
+        if not os.environ.get("DLG_PLAIN_MODE"):
+            main.mode_combo.setCurrentText("回転分割+再現")
         main.on_model_entered()
         dlg = easy_mode.EasyModeDialog(main, TM.FakePoller(TM.S(aut=0, emergency=1)))
         dlg._lan_run = lambda script, timeout=20: "[]"
@@ -217,6 +218,58 @@ class DayDlg(D.Day27):
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:700])
+
+    def _poll_until(self, w, cond, secs=15):
+        w.sync = False                                    # 本物の画面と同じ: 裏で読む
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < secs and not cond():
+            w._phase = (w._phase // 12 + 1) * 12 + 1 if w.page == "write" else (w._phase // 12 + 1) * 12 - 1      # _tick が先に +1 する
+            w._tick()
+            for _ in range(10):
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.03)
+        return cond()
+
+    def test_alarm_cleared_is_noticed_without_going_back(self):
+        """アラーム（DS0300・DS0306）が消えたら、「ひとつ前」「次へ」を押さなくても、同じ頁のまま送る・書くが進められる。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        al = [(100, 0, 0, "PARAMETER WRITE ENABLE"), (300, 10, 1, "APC ALARM: NEED REF RETURN"), (306, 10, 1, "APC ALARM: BATTERY VOLTAGE 0")]
+        # フルだけ: 書くものが無く、プログラムの頁で止まる
+        self.lib.m.alarms = list(al)
+        _d, w = self.run_stage("フル・スケール付き", "フル")
+        self.assertEqual(w.page, "prog")
+        self.assertFalse(w.b_main.isEnabled())
+        self.lib.m.alarms = [al[0]]
+        ok = self._poll_until(w, lambda: w.b_main.isEnabled())
+        self.assertTrue(ok, "アラームが消えても「送る」が押せるようにならない")
+        w.sync = True
+        w.env["axis_gate_ask"] = lambda g: True
+        w._prog_do_send()
+        self.assertTrue(ND.M_all_in(w))
+
+    def test_registered_repeat_is_chosen_first(self):
+        """測り方の登録に再現（4か所×7回）があるのに、画面が分割のままだと「分割だけ」で始まっていた。最初から「分割＋再現」。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        os.environ["DLG_PLAIN_MODE"] = "1"
+        self.addCleanup(os.environ.pop, "DLG_PLAIN_MODE", None)
+        try:
+            for kind, label in (("フル・スケール付き", "フル"), ("セミ・モーター", "セミ")):
+                self.estop(True)
+                self.run_stage(kind, label)
+                self.assertEqual([x[2] for x in self.log if x[0] == label + " プログラムの頁"][0], "one", label)
+                self.assertEqual([x[4] for x in self.log if x[0] == label + " プログラムの頁"][0], [[7900, 7910]], label)
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:300])
 
     def test_full_then_semi_dialog(self):
         from unittest import mock

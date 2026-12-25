@@ -321,7 +321,7 @@ def _adjacent_spec_of(win):
     """隣接誤差の規格[秒]（型式の精度規格があればその値。無ければ統一規格）。窓が無い・読めない時は None＝統一規格。
     2026-12-21 家PCの試し: 型式の隣接規格8秒でも、隣接最大の印が統一規格(10秒)で色を決めていた。"""
     try:
-        return win.adjacent_limit()
+        return win.adjacent_limit_for_judge()
     except Exception:
         return None
 
@@ -17463,12 +17463,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage("連続測定のセミクロの測り終わりです。検査アプリには、フルクロの測り終わりを送ります")
             return
         rows = self.collect_result_rows()
-        judgement = overall_judgement(rows, self.adjacent_limit())
+        judgement = overall_judgement(rows, self.adjacent_limit_for_judge())
         rnd = int(getattr(self, "_link_round", 0) or 0)   # 何回目の測り終わりか（0=1回目・測り直しは1,2…。自動でも手でも数える）
         # 値（画面の結果の表と同じ行）も送る。製品検査はその工程の検査記録に入れる（2026-12-20 「結果を検査アプリへ」）
         values = [[str(a), str(b)] for a, b in (rows or [])]
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows, self.adjacent_limit()))
+                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows, self.adjacent_limit_for_judge()))
         wid_done = self.active_work_id
         # グラフの画像は、描き直しが済んでから送る（製品検査の「工程詳細」に出す）
         QtCore.QTimer.singleShot(300, lambda w=wid_done, r=rnd: self._push_link_graph(w, r))
@@ -19863,7 +19863,7 @@ class MainWindow(QtWidgets.QMainWindow):
         summary, _ = summarize(self.data, self.applied_blcorr)
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             s = summary.get(key)
-            if s and s["adjacent"] > self.adjacent_limit():
+            if s and s["adjacent"] > self.adjacent_limit_for_judge():
                 return False
         return True
 
@@ -22364,18 +22364,52 @@ class MainWindow(QtWidgets.QMainWindow):
             tilt = bool(self.is_tilt())
         except Exception:
             tilt = False
-        return accuracy_spec.lookup(cache[1], self.e_model.text(), tilt)
+        return accuracy_spec.lookup(cache[1], self.e_model.text(), tilt, self._spec_scale())
+
+    def _spec_scale(self):
+        """精度規格の条件に使う種類: フル・スケール付き→"フル"、セミ・モーター／セミ・駆動装置→"セミ"、決まっていない→""。"""
+        try:
+            kind = self.chosen_kind() or ""
+        except Exception:
+            return ""
+        if kind == "フル・スケール付き":
+            return "フル"
+        return "セミ" if kind.startswith("セミ") else ""
+
+    def spec_none_for_kind(self):
+        """RTV-223 のフルクロ（規格書の規格は「スケール無し」だけ）の時 True。ほかの型式は今までどおり統一規格（ゆうさんが言った型式だけ）。
+        この時は実測値（規格なし）として、合否・赤・NG件数を出さない。統一規格の隣接10秒も当てない。"""
+        scale = self._spec_scale()
+        if scale != "フル" or not accuracy_spec.full_no_judge(self.e_model.text()):
+            return False
+        self.accuracy_spec()                       # 読み込み済みの表（_acc_spec_cache）を新しくする
+        cache = getattr(self, "_acc_spec_cache", None)
+        if not cache:
+            return False
+        try:
+            tilt = bool(self.is_tilt())
+        except Exception:
+            tilt = False
+        return accuracy_spec.scale_excluded(cache[1], self.e_model.text(), tilt, scale)
 
     def adjacent_limit(self):
-        """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。"""
+        """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。
+        規格書に今の種類の規格が無い時は None（規格なし）。"""
+        if self.spec_none_for_kind():
+            return None
         return accuracy_spec.adjacent_limit(self.accuracy_spec(), ADJACENT_SPEC)
+
+    def adjacent_limit_for_judge(self):
+        """合否の比べ用。規格なしの時は上限なし（inf）にして、NG・赤が出ないようにする。"""
+        v = self.adjacent_limit()
+        return float("inf") if v is None else v
 
     def _spec_limit(self, grp, kind):
         """規格の上限[秒]。単一は統一規格（参考）、隣接は型式の精度規格か統一規格、傾きは合否判定.csv。
         精度PPはホイールだけ、型式の精度規格（割出精度／傾斜角精度）があればその値。無ければ None。
         """
         if kind == "single":
-            return SINGLE_SPEC
+            return None if self.spec_none_for_kind() else SINGLE_SPEC
         if kind == "adjacent":
             return self.adjacent_limit()
         if kind == "pp":
@@ -22485,7 +22519,7 @@ class MainWindow(QtWidgets.QMainWindow):
             groups.append((glabel, slope_limit, specs, series, self._spec_limit(grp, "pp")))
 
         # 指標の並び: 0=精度PP, 1=単一, 2=隣接, 3=傾き。規格の上限（傾きはグループ毎）
-        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
+        fixed_limit = {0: None, 1: (None if self.spec_none_for_kind() else ("ref", SINGLE_SPEC)), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
 
         def build(idx_a, idx_b, extra=None):
             rows = []
@@ -23448,7 +23482,7 @@ class MainWindow(QtWidgets.QMainWindow):
             comment=self.e_comment.text().strip(),
             plot_png=plot_png,
             saved_files=saved_files,
-            adjacent_limit=self.adjacent_limit(),
+            adjacent_limit=self.adjacent_limit_for_judge(),
         )
         document.update(self._link_extras())     # 受注伝票番号・号機・回転/傾斜・測定の種類・どの台か（あるものだけ）
         doc_id = (f"{sanitize_filename(machine_no)}_"

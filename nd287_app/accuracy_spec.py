@@ -27,6 +27,7 @@ import re
 from pathlib import Path
 
 from .product_search import norm_model
+from .spec_scale_table import TABLE as SCALE_OF_DOC
 
 FILE_NAME = "精度規格.csv"
 ITEMS = ("割出精度", "傾斜角精度", "再現精度", "隣接誤差")
@@ -90,6 +91,10 @@ def load(path=None):
                 why = str(r.get("要確認") or "").strip()
                 if not model or item not in ITEMS or limit is None:
                     continue
+                if not scale and axis:       # 測り方が空でも、規格書の条件が「スケール無し」「スケール付き」の物は、その種類だけに当てる
+                    parts = str(r.get("出典") or "").split()
+                    scale = SCALE_OF_DOC.get((parts[0] if parts else "", axis,
+                                              "再現精度" if item == "再現精度" else "割出精度"), "")
                 out.setdefault(model + (",*" if wild else ""), []).append(dict(
                     mode=axis, scale=scale, item=item, limit=limit, pm=pm,
                     source=_short_source(r.get("出典")), check=bool(why),
@@ -117,8 +122,11 @@ def _resolve(rows):
     return r
 
 
-def lookup(table, model, tilt):
-    """その型式・測り方の規格 {項目: 行}。無ければ {}。"""
+def lookup(table, model, tilt, scale=""):
+    """その型式・測り方の規格 {項目: 行}。無ければ {}。
+    scale: "フル"／"セミ"／""（種類が決まっていない）。規格書の条件が別の方（例: 「スケールフィードバック無し」＝セミ・駆動装置）
+    だけの行は当てない。条件の無い行（測り方が空）はどちらにも当てる。2026-12-25 RTV-223 のフルクロ（スケール付き）に
+    「スケール無し」の規格 30秒が赤で出た。"""
     table = table or {}
     key = norm_model(model)
     base = key.split(",")[0]
@@ -129,6 +137,8 @@ def lookup(table, model, tilt):
         for r in rows:
             if r["mode"] and r["mode"] != want:
                 continue
+            if scale and r["scale"] and r["scale"] != scale:
+                continue
             by_item.setdefault(r["item"], []).append(r)
         for item, rs in by_item.items():
             if item in out:
@@ -136,6 +146,25 @@ def lookup(table, model, tilt):
             axis_rows = [r for r in rs if r["mode"]]     # 軸つきの行を優先
             out[item] = _resolve(axis_rows or rs)
     return out
+
+
+# フルクロ（スケール付き）は測定交差が実測値＝規格なしで、統一規格の隣接10秒も当てない型式（ゆうさんが言った物だけ）。
+# 2026-12-25 ゆうさん「223のフルクロって測定交差って実測値やから規格ないようなもん」。ほかの型式のフルで統一規格をやめるかは未決（広げる時はここへ足す）。
+FULL_NO_JUDGE_MODELS = frozenset({"RTV223"})
+
+
+def full_no_judge(model):
+    """型式（枝番は無視）が FULL_NO_JUDGE_MODELS に入っているか。"""
+    return norm_model(model).split(",")[0] in FULL_NO_JUDGE_MODELS
+
+
+def scale_excluded(table, model, tilt, scale):
+    """型式の規格は登録されているが、規格書の条件が今の種類（scale）と違う物だけで、当てる規格が1つも無い時 True。
+    この時は数値だけ出し、合否・赤・NG件数は出さない（統一規格の隣接10秒も当てない）。
+    型式の登録が無い・種類が決まっていない時は False（今までどおり統一規格）。"""
+    if not scale:
+        return False
+    return bool(lookup(table, model, tilt)) and not lookup(table, model, tilt, scale)
 
 
 def adjacent_limit(spec, default):

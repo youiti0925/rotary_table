@@ -137,5 +137,39 @@ class TestRealTableFormat(unittest.TestCase):
         self.assertEqual(A.lookup(self.t, "MDP-0001", tilt=False), {})                 # 値の無い行は読まない
 
 
+class TestScaleCondition(unittest.TestCase):
+    """規格書の条件が「スケールフィードバック無し」だけの規格は、フル・スケール付きに当てない（2026-12-25 RTV-223 の赤）。"""
+    CSV = ("型式,測り方,項目,許容値,出典,要確認\n"
+           "RTV-223,,割出精度（回転）,30,845-KQ-136-01 p1 x.pdf,\n"            # 出典の条件は「スケール無し」→ 表でセミに
+           "RTV-223,,再現精度（回転）,4,845-KQ-136-01 p1 x.pdf,\n"
+           "\"RTV-223,※※\",,割出精度（回転）,30,835-KQ-691-01 p1 y.pdf,\n"
+           "RTT-100,,割出精度（回転）,20,999-KQ-001-01 p1 z.pdf,\n")           # 条件の記録なし → どちらにも
+
+    def setUp(self):
+        fd, self.path = tempfile.mkstemp(suffix=".csv")
+        with os.fdopen(fd, "w", encoding="utf-8-sig") as f:
+            f.write(self.CSV)
+        self.t = A.load(self.path)
+
+    def tearDown(self):
+        os.remove(self.path)
+
+    def test_no_scale_spec_not_for_full(self):
+        self.assertEqual(A.lookup(self.t, "RTV-223", False, "セミ")["割出精度"]["limit"], 30)
+        self.assertEqual(A.lookup(self.t, "RTV-223", False, "フル"), {})
+        self.assertEqual(A.lookup(self.t, "RTV-223", False, "")["割出精度"]["limit"], 30)   # 種類が決まっていない時は今までどおり
+        self.assertEqual(A.lookup(self.t, "RTV-223,SC", False, "フル"), {})                   # 枝番どれでも(※※)の規格もフルには当てない
+        self.assertEqual(A.lookup(self.t, "RTV-223,SC", False, "セミ")["割出精度"]["limit"], 30)
+
+    def test_scale_excluded(self):
+        self.assertTrue(A.scale_excluded(self.t, "RTV-223", False, "フル"))
+        self.assertTrue(A.scale_excluded(self.t, "RTV-223,SC", False, "フル"))
+        self.assertFalse(A.scale_excluded(self.t, "RTV-223", False, "セミ"))
+        self.assertFalse(A.scale_excluded(self.t, "RTV-223", False, ""))
+        self.assertFalse(A.scale_excluded(self.t, "RTT-100", False, "フル"))   # 条件の記録なし＝フルにも当てる
+        self.assertFalse(A.scale_excluded(self.t, "XXX-1", False, "フル"))     # 登録の無い型式は統一規格のまま
+        self.assertFalse(A.scale_excluded(self.t, "RTV-223", True, "フル"))    # 傾斜の規格は無い＝登録なし扱い
+
+
 if __name__ == "__main__":
     unittest.main()

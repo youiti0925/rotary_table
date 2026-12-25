@@ -965,16 +965,16 @@ def check_step(settings, client_factory, job):
 #   1本ずつ書いて読み戻して比べる（run_program_send）。機械に書くのは、prog_send を呼んだときだけ。
 
 def prog_plan(settings, model, kinds, *, tilt=None, choice=None, numbers=None, masters_dict=None,
-              kind="", scale="", kind_table=None, axes=None):
+              kind="", scale="", kind_table=None, axes=None, overrides=None, unit=None):
     """送るプログラムを決める（機械には触らない）。製品の種別 kinds が無ければ、回転か傾斜かを人が選べる（plan["ambiguous"]）。"""
     m = masters_dict if masters_dict is not None else masters.load_masters(settings)
     return WP.make_plan(settings, m, model, list(kinds or []), tilt=tilt, choice=choice, numbers=numbers,
-                        kind=kind, scale=scale, kind_table=kind_table, axes=axes)
+                        kind=kind, scale=scale, kind_table=kind_table, axes=axes, overrides=overrides, unit=unit)
 
 
 def prog_nc(plan):
     """送る中身（nc）。作れないとき・問題があるときは空。"""
-    if not plan or not plan["programs"] or plan["problems"]:
+    if not plan or not plan["programs"] or plan["problems"] or plan.get("clamp_block"):
         return b""
     progs = []
     for p in plan["programs"]:
@@ -1048,7 +1048,8 @@ def prog_read(client, settings, plan, *, host, port, unit="", controllers_list=N
     パラメータ」だけにする（1分→数秒。2026-12-12 利用者「いいよ」）。古いプログラムの片付けは、全部の控えから探す。"""
     nc = prog_nc(plan)
     if not nc:
-        raise EasyError("送るプログラムを作れません: " + "／".join((plan or {}).get("problems") or ["中身がありません"]))
+        why = (plan or {}).get("problems") or ([plan["clamp_block"]] if (plan or {}).get("clamp_block") else ["中身がありません"])
+        raise EasyError("送るプログラムを作れません: " + "／".join(why))
     client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
                             "families": dict(settings.get("focas_families") or {})})
     ident = client.call("identify")

@@ -102,6 +102,12 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         for t, v in (("登録のまま", None), ("クランプする", True), ("クランプしない", False)):
             self.c_clamp.addItem(t, v)
         form.addRow("プログラム: クランプ", self.c_clamp)
+        self.e_cm = QtWidgets.QLineEdit()
+        self.e_cm.setPlaceholderText("例: M41（空＝号機・軸の表のまま）")
+        form.addRow("クランプのM番号", self.e_cm)
+        self.e_um = QtWidgets.QLineEdit()
+        self.e_um.setPlaceholderText("例: M23")
+        form.addRow("アンクランプのM番号", self.e_um)
         self.cp, self.cp_on = {}, {}
         for key, label, d, dec, (lo, hi) in COND_LABELS:
             row = QtWidgets.QHBoxLayout()
@@ -162,7 +168,7 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             self._enable(False)
 
     def _enable(self, on):
-        for w in (self.e_name, self.r_unit, self.r_params, self.e_skip, self.e_over, self.c_choice, self.c_clamp,
+        for w in (self.e_name, self.r_unit, self.r_params, self.e_skip, self.e_over, self.c_choice, self.c_clamp, self.e_cm, self.e_um,
                   self.b_save, self.b_dup, self.b_del):
             w.setEnabled(on)
 
@@ -185,6 +191,8 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             self.sp_on[key].setChecked(key in prog)
             self.sp[key].setValue(float(prog.get(key, d)))
         self.c_clamp.setCurrentIndex(max(0, self.c_clamp.findData(prog.get("fanuc_clamp_enabled"))))
+        self.e_cm.setText(str(prog.get("fanuc_clamp_mcode") or ""))
+        self.e_um.setText(str(prog.get("fanuc_unclamp_mcode") or ""))
         cond = o.get("cond") or {}
         for key, _l, d, _dec, _r in COND_LABELS:
             self.cp_on[key].setChecked(key in cond)
@@ -207,6 +215,13 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         prog = {k: self.sp[k].value() for k in self.sp if self.sp_on[k].isChecked()}
         if self.c_clamp.currentData() is not None:
             prog["fanuc_clamp_enabled"] = bool(self.c_clamp.currentData())
+        for key, w in (("fanuc_clamp_mcode", self.e_cm), ("fanuc_unclamp_mcode", self.e_um)):
+            t = w.text().strip().upper()
+            if t:
+                if not re.fullmatch(r"M\d{1,3}", t):
+                    self.lbl.setText(f"「{t}」は M と数字の形（例 M41）で入れてください")
+                    return None
+                prog[key] = t
         if prog:
             opts["prog"] = prog
         cond = {k: (int(self.cp[k].value()) if k in ("rep_n", "repeats") else self.cp[k].value())

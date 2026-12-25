@@ -101,6 +101,73 @@ class MakePlan(unittest.TestCase):
         self.assertEqual(WP.clamp_overlay({"fanuc_clamp_enabled": True}, None, "ZZZ-1", False)[0], {"fanuc_clamp_enabled": True})
 
 
+class AxisMcodes(unittest.TestCase):
+    """クランプのM番号は号機・軸ごと（ゆうさん 12-25「軸によって違うだろ」）。M10・M11 を黙って入れない。"""
+
+    def plan(self, t, axis, unit, settings=None, **kw):
+        return WP.make_plan(dict({"fanuc_clamp_enabled": True}, **(settings or {})), {}, "RTH-522,ZA", ["rotary"], tilt=False,
+                            kind=KIND, scale="", kind_table=t, axes=[("", axis)], unit=unit, **kw)
+
+    def reg(self, tmp, **clamp):
+        t, p = table(tmp, std=False, clamped=False)
+        K.save_model(p, "RTH-522,ZA", rotary_by_kind={KIND: dict(STD, **clamp)}, keep_missing=True)
+        return K.load(p)
+
+    def test_known_axis_fills_from_backup_with_unconfirmed_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = self.reg(tmp, **{"クランプ": "○"})
+            pl = self.plan(t, "Y", "23")
+            self.assertEqual(pl["problems"], [])
+            self.assertFalse(pl["clamp_block"])
+            self.assertEqual((pl["clamp_cfg"]["fanuc_clamp_mcode"], pl["clamp_cfg"]["fanuc_unclamp_mcode"]), ("M41", "M23"))
+            self.assertIn("未確認", pl["clamp_cfg"]["_source"])
+            txt = "\n".join(p["text"] for p in pl["programs"])
+            self.assertIn("M41\n", txt)
+            self.assertIn("M23\n", txt)
+            self.assertNotIn("M10", txt)
+            for axis, unit, want in (("A", "27", ("M43", "M27")), ("B", "23", ("M44", "M17")), ("C", "23", ("M45", "M19"))):
+                c = self.plan(t, axis, unit)["clamp_cfg"]
+                self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want)
+
+    def test_unknown_axis_or_unit_is_blank_and_blocks_sending(self):
+        from nd287_app import easy_machine_in as M
+        with tempfile.TemporaryDirectory() as tmp:
+            t = self.reg(tmp, **{"クランプ": "○"})
+            for axis, unit in (("X", "27"), ("Y", "35"), ("Y", None), ("Z", "23")):
+                pl = self.plan(t, axis, unit)
+                self.assertTrue(pl["clamp_block"], (axis, unit))
+                self.assertIn("未登録", pl["clamp_block"])
+                self.assertEqual(pl["clamp_cfg"]["fanuc_clamp_mcode"], "")
+                txt = "\n".join(p["text"] for p in pl["programs"])
+                self.assertNotIn("M10", txt)
+                self.assertEqual(M.prog_nc(pl), b"")                     # 送れない
+            # 設定に残っていた M10/M11 も使わない
+            pl = self.plan(t, "X", "27", settings={"fanuc_clamp_mcode": "M10", "fanuc_unclamp_mcode": "M11"})
+            self.assertTrue(pl["clamp_block"])
+
+    def test_priority_override_registry_learned_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            import os
+            os.makedirs(tmp + "/a")
+            os.makedirs(tmp + "/b")
+            reg = self.reg(tmp + "/a", **{"クランプ": "○", "クランプM": "M50", "アンクランプM": "M51"})
+            plain = self.reg(tmp + "/b", **{"クランプ": "○", "クランプM": "", "アンクランプM": ""})
+            self.assertEqual(self.plan(reg, "X", "27", settings={"clamp_mcodes_learned": {"27|X": ["M60", "M61"]}})
+                             ["clamp_cfg"]["fanuc_clamp_mcode"], "M50")                                   # 登録 > 覚えた値
+            learned = {"clamp_mcodes_learned": {"23|Y": ["M60", "M61"]}}
+            self.assertEqual(self.plan(plain, "Y", "23", settings=learned)["clamp_cfg"]["fanuc_clamp_mcode"], "M60")   # 覚えた値 > 控え
+            self.assertEqual(self.plan(plain, "Y", "23")["clamp_cfg"]["fanuc_clamp_mcode"], "M41")                       # 控え
+            self.assertEqual(self.plan(plain, "X", "27", settings=learned,
+                                       overrides={"fanuc_clamp_mcode": "M70", "fanuc_unclamp_mcode": "M71"})["clamp_cfg"]["fanuc_clamp_mcode"], "M70")
+
+    def test_remember_after_sent(self):
+        from nd287_app import clamp_mcodes as CM
+        s = {}
+        self.assertTrue(CM.remember(s, "27号機", "X", "M21", "M40"))
+        self.assertEqual(CM.learned(s, "27", "x"), ("M21", "M40"))
+        self.assertFalse(CM.remember(s, "", "X", "M21", "M40"))                  # 号機が分からなければ覚えない
+
+
 class Dialog(unittest.TestCase):
     def test_program_dialog_takes_registered_clamp_without_touching_settings(self):
         import os

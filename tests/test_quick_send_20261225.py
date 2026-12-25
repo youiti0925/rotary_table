@@ -322,7 +322,8 @@ class Quick(W.TestNormal):
         reg_before = Path(st["conditions_csv"]).read_bytes(), Path(st["user_rotary_repeat_csv"]).read_bytes()
         self.fav()
         quick_send.update_fav(st, 0, opts={"cond": {"wheel_pitch": 20.0, "rep_n": 3, "repeats": 2},
-                                           "prog": {"fanuc_clamp_enabled": True}})
+                                           "prog": {"fanuc_clamp_enabled": True,
+                                                    "fanuc_clamp_mcode": "M41", "fanuc_unclamp_mcode": "M23"}})
         f = quick_send.favs(st)[0]
         seen = {}
 
@@ -337,9 +338,32 @@ class Quick(W.TestNormal):
         self.assertEqual(plan["cond_applied"]["repeats"], 2)
         self.assertTrue(any("お気に入りで変えた条件" in n for n in plan["notes"]), plan["notes"])
         text = "\n".join(p["text"] for p in plan["programs"])
-        self.assertIn("M10", text)                                            # クランプ
+        self.assertIn("M41", text)                                            # お気に入りのクランプのM番号
+        self.assertNotIn("M10", text)
         self.assertEqual(seen["handoff"]["cond_applied"]["wheel_pitch"], 20.0)
         self.assertEqual((Path(st["conditions_csv"]).read_bytes(), Path(st["user_rotary_repeat_csv"]).read_bytes()), reg_before)
+
+    def test_clamp_without_mcode_is_not_sent_automatically(self):
+        """クランプのM番号が引けない軸（表に無い）は、M10・M11 を入れず、自動では送らない。"""
+        self.full_in()
+        self.estop(False)
+        st = self.day.main.settings
+        self.fav()
+        quick_send.update_fav(st, 0, opts={"prog": {"fanuc_clamp_enabled": True}})
+        f = quick_send.favs(st)[0]
+        seen = {}
+
+        def act(dlg):
+            self.until(lambda: dlg._step == 4 and dlg._prog_dlg is not None and dlg._p_plan is not None
+                       and dlg._p_plan.get("clamp_block"), lambda: dlg.lbl_swap.text(), 40)
+            for _ in range(8):
+                self.app.processEvents()
+            seen["plan"], seen["sent"] = dlg._p_plan, dict(dlg._p_results)
+            seen["note"] = dlg.lbl_swap.text()
+        self.run_fav(f, act)
+        self.assertTrue(seen["plan"]["clamp_block"])
+        self.assertEqual(seen["sent"], {})                                    # 1本も送っていない
+        self.assertNotIn("M10", "\n".join(p["text"] for p in seen["plan"]["programs"]))
 
     def test_off_shows_nothing(self):
         self.full_in()

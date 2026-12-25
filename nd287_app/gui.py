@@ -27,6 +27,7 @@ import time
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 from . import thread_relay
+from . import tool_look
 import pyqtgraph as pg
 
 # グラフは白背景・濃い軸にする。黒背景だと印刷で黒インクを大量に消費するため。
@@ -678,15 +679,17 @@ class SettingsDialog(QtWidgets.QDialog):
         buttons.addWidget(b_cancel)
         buttons.addWidget(b_ok)
 
+        self._tl_bare = True                                            # 左の一覧と右の枠を、地の青の上に直接置く（外の白い枠は付けない）
         outer = QtWidgets.QVBoxLayout(self)
-        outer.addWidget(self.tabs, 1)
+        outer.addLayout(tool_look.tabs_as_list(self.tabs), 1)           # 上の札をやめ、左に種類の一覧（札は同じ5つ・順も同じ）
         outer.addLayout(buttons)
         # 文字サイズを大きくすると画面からはみ出し、OK/キャンセルが押せなくなる。
         # ★この画面で文字サイズを変えるので、押せなくなると元に戻せなくなる。
         # 中身をスクロールへ入れ、ボタン列だけ外に残す。
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
-        fit_to_screen(self, 680, 400)
+        _k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 8.0)
+        fit_to_screen(self, int(1050 / _k), int(592 / _k))                # 字が小さくても同じ大きさ（字7でも字12でも 1050×592）
 
     def _make_file_row(self, value, title):
         """CSVファイルパス用の「入力欄＋参照...」行を作る。
@@ -1396,8 +1399,10 @@ class ProgramDialog(QtWidgets.QDialog):
         settings = dict(settings, **(clamp or {}))
         self.params = params  # 測定条件（rotary, wheel_pitch, blocks 等）
         self._host = host     # 主画面。窓の中で測定条件を変えたら、主画面の同じ欄も同じ値にする（取り込みとプログラムが食い違わないように）
+        self._tl_bare = True                      # 中の枠をそのまま青い地に置く（外の白い枠は付けない）
         self.setWindowTitle("FANUC測定プログラム作成")
         root = QtWidgets.QVBoxLayout(self)
+        root.setSpacing(6)
 
         form = QtWidgets.QFormLayout()
         # 幅が狭いときは項目名を入力欄の上へ折り返す（横並びで左が細くなるため）
@@ -1458,10 +1463,10 @@ class ProgramDialog(QtWidgets.QDialog):
             "ONにすると各測定点で軸をクランプしてから完了信号を出し、読取後に"
             "アンクランプして次へ動きます。クランプ/アンクランプの信号と待ち時間は下で設定します")
         self.e_clamp_m = QtWidgets.QLineEdit("")            # 号機・軸から自動で入る（M10 は4軸目の例。黙って入れない）
-        self.e_clamp_m.setMaximumWidth(80)
+        self.e_clamp_m.setMaximumWidth(70)
         self.e_clamp_m.setToolTip("クランプ信号のMコードです（軸ごとに決まります。例 4軸 M10）")
         self.e_unclamp_m = QtWidgets.QLineEdit("")
-        self.e_unclamp_m.setMaximumWidth(80)
+        self.e_unclamp_m.setMaximumWidth(70)
         self.e_unclamp_m.setToolTip("アンクランプ信号のMコードです（例 4軸 M11）")
         self.e_clamp_dwell = QtWidgets.QDoubleSpinBox()
         self.e_clamp_dwell.setRange(0.0, 30.0)
@@ -1557,16 +1562,26 @@ class ProgramDialog(QtWidgets.QDialog):
         for _sp in (self.e_pre, self.e_reset_sw, self.e_swing_dwell, self.e_dwell,
                     self.e_clamp_dwell, self.e_unclamp_dwell, self.e_main, self.e_sub):
             _sp.setMaximumWidth(WP.FIELD_W["num"] + 24)
-        self.cmb_eob.setMaximumWidth(220)
+            _sp.setMinimumHeight(32)
+        for _sp in (self.e_clamp_dwell, self.e_unclamp_dwell):
+            _sp.setFixedWidth(84)
+        for _w32 in (self.e_axis, self.e_mcode, self.cmb_eob):
+            _w32.setMinimumHeight(32)
+        for _w30 in (self.e_clamp_m, self.e_unclamp_m, self.e_clamp_dwell, self.e_unclamp_dwell):
+            _w30.setMinimumHeight(30)
+        self.cmb_eob.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_eob.setMinimumContentsLength(13)
+        self.cmb_eob.setMaximumWidth(230)
         self.e_pre.setToolTip("測定点でバックラッシを消すための行き過ぎ量です")
         self.e_reset_sw.setToolTip("先頭のカウンター0設定で振る量です（測定の前振りとは別）")
+        grid = stay(QtWidgets.QFormLayout())             # 動き: 絵と同じ 1列×6行（項目名の幅をそろえ、欄は中身の幅）
+        grid.setVerticalSpacing(6)
+        grid.setHorizontalSpacing(10)
+        for _t, _w in (("割出軸", self.e_axis), ("前振り量", self.e_pre), ("リセット振り量", self.e_reset_sw),
+                       ("振りドゥエル", self.e_swing_dwell), ("測定ドゥエル", self.e_dwell), ("完了信号Mコード", self.e_mcode)):
+            grid.addRow(_t, _w)
         form = stay(QtWidgets.QFormLayout())
-        form.addRow("割出軸", self.e_axis)
-        form.addRow("前振り量", self.e_pre)
-        form.addRow("リセット振り量", self.e_reset_sw)
-        form.addRow("振りドゥエル", self.e_swing_dwell)
-        form.addRow("測定ドゥエル", self.e_dwell)
-        form.addRow("完了信号Mコード", self.e_mcode)
+        form.setVerticalSpacing(3)
         form.addRow(self.c_clamp)
         clamp_m_row = QtWidgets.QHBoxLayout()
         clamp_m_row.addWidget(QtWidgets.QLabel("クランプ"))
@@ -1589,16 +1604,21 @@ class ProgramDialog(QtWidgets.QDialog):
         clamp_d_row.addStretch(1)
         form.addRow("クランプ後ドゥエル", clamp_d_row)
         clamp_p_row = QtWidgets.QHBoxLayout()
+        clamp_p_row.setSpacing(18)                       # 3つのチェックの間（絵は18）
         for _cb in self.c_cl_parts.values():
             clamp_p_row.addWidget(_cb)
         clamp_p_row.addStretch(1)
         form.addRow("クランプする所", clamp_p_row)
         g_move = QtWidgets.QGroupBox("動き")
-        g_move.setLayout(form)
+        g_move.setLayout(grid)
+        g_clamp = QtWidgets.QGroupBox("クランプ")
+        g_clamp.setLayout(form)
         form_no = stay(QtWidgets.QFormLayout())
+        form_no.setVerticalSpacing(4)
         form_no.addRow("メインO番号", self.e_main)
         form_no.addRow("再現サブプロO番号", self.e_sub)
-        form_no.addRow("改行(EOB)の形式", self.cmb_eob)
+        form_no.addRow(QtWidgets.QLabel("改行(EOB)の形式"))          # 項目名は欄の上（絵と同じ。横に並べると窓が広がる）
+        form_no.addRow(self.cmb_eob)
         g_no = QtWidgets.QGroupBox("番号・形式")
         g_no.setLayout(form_no)
         form_inc = QtWidgets.QVBoxLayout()
@@ -1607,29 +1627,45 @@ class ProgramDialog(QtWidgets.QDialog):
         g_inc = QtWidgets.QGroupBox("含める物")
         g_inc.setLayout(form_inc)
 
-        # --- 左：設定（縦に長いのでスクロール）／右：プレビュー の横並び ---
-        # 縦一列だと画面の下にはみ出してボタンが押せなかったため（実機で指摘あり）
-        left = QtWidgets.QWidget()
-        lv = QtWidgets.QVBoxLayout(left)
+        # --- 左: 動き（と測定条件）／中: 番号・形式＋含める物、その下にクランプ／右: プレビュー（絵の並び。動かし棒は付けない）---
+        lv = QtWidgets.QVBoxLayout()
         lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(10)
         if self._host is not None:
             lv.addWidget(self._build_conditions_group())
         lv.addWidget(g_move)
-        _row2 = QtWidgets.QHBoxLayout()               # 番号・形式 と 含める物 を横に並べて高さを詰める
-        _row2.addWidget(g_no, 0)
-        _row2.addWidget(g_inc, 1)
-        lv.addLayout(_row2)
-        self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())     # 折りたたみ。送る時は下の［機械へ送信］
-        self.send_fold.summary.setText("送り方・送り先。下の［制御装置へ送る］で送ります")
-        lv.addWidget(self.send_fold)
         lv.addStretch(1)
-        self.left_scroll = QtWidgets.QScrollArea()
-        self.left_scroll.setWidgetResizable(True)
-        self.left_scroll.setWidget(left)
-        self.left_scroll.setMinimumWidth(440)
-        self.left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        mv = QtWidgets.QVBoxLayout()
+        mv.setContentsMargins(0, 0, 0, 0)
+        mv.setSpacing(10)
+        _top = QtWidgets.QHBoxLayout()
+        _top.setSpacing(10)
+        _top.addWidget(g_no, 0)
+        _top.addWidget(g_inc, 1)
+        mv.addLayout(_top)
+        mv.addWidget(g_clamp)
+        mv.addStretch(1)
+        # 機械へ送信の設定: ふだんは変えないので、下の「機械につなぐ」の枠の題の右のボタンで、中を重ねて出す（中身・働きは今までと同じ折りたたみ）
+        self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())
+        self.send_fold.summary.setText("送り方・送り先。下の［制御装置へ送る］で送ります")
+        self.send_fold.button.hide()
+        self.send_fold.summary.hide()
+        self._send_pop = QtWidgets.QFrame(self)
+        self._send_pop.setObjectName("tlPop")
+        self._send_pop.setStyleSheet("QFrame#tlPop{background:#ffffff;border:2px solid #173a8a;border-radius:10px;}")
+        _pl = QtWidgets.QVBoxLayout(self._send_pop)
+        _pl.setContentsMargins(10, 8, 10, 8)
+        _pl.addWidget(self.send_fold.content)
+        self._send_pop.hide()
+        self.send_fold.toggled.connect(self._place_send_pop)
+        self.b_send_fold = QtWidgets.QPushButton("機械へ送信の設定（ふだんは変えない）")
+        self.b_send_fold.setCheckable(True)
+        self.b_send_fold.toggled.connect(self.send_fold.set_open)
+        self.send_fold.toggled.connect(lambda on: self.b_send_fold.setChecked(bool(on)))
 
         right = QtWidgets.QWidget()
+        right.setObjectName("tlPlain")                    # 枠の角の外に白い角が出ないよう、入れ物は透明
+        right.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         rv = QtWidgets.QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
         self.lbl_warn = QtWidgets.QLabel()
@@ -1643,7 +1679,9 @@ class ProgramDialog(QtWidgets.QDialog):
         self.preview.setReadOnly(True)
         self.preview.setStyleSheet("font-family: monospace; font-size: 12px;")
         self.preview.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
-        rv.addWidget(self.preview, 1)
+        self._card_prev = tool_look.Card("プレビュー")
+        self._card_prev.body.addWidget(self.preview, 1)
+        rv.addWidget(self._card_prev, 1)
         # 送り方が「機械へ直接（FOCAS）」のときだけ、つなぐ帯（IP・つなぐ・状態）をこの窓の中に最初から出す。
         # 部品は送信窓（FocasProgramSendDialog）そのもの。つなぐ・控え・確認・読み戻しは同じ物で、止める条件も同じ。
         self.focas_box = QtWidgets.QGroupBox("機械につなぐ（FOCAS）")
@@ -1658,29 +1696,52 @@ class ProgramDialog(QtWidgets.QDialog):
         unwrap_scrollable(self.focas_panel)
         self.focas_panel.b_write.setVisible(False)        # 窓下の「送る」が同じ働き（二度押させない）
         self.focas_panel.b_cleanup.setVisible(False)
+        for _sa in self.focas_panel.findChildren(QtWidgets.QScrollArea):
+            if _sa.parent() is self.focas_panel:
+                _sa.hide()                                                  # 外す前の入れ物の残り（何も入っていない）
+        self.focas_panel.b_write.parentWidget().setVisible(False)       # 2つとも隠したので、その行の空きも出さない
         self.focas_panel.sent.connect(self._on_clamp_sent)
-        self.focas_panel.box_write.setTitle("控えと結果")
+        self.focas_panel.box_write.setTitle("")                  # 「控えと結果」の枠は、外の枠の中の枠になるのでやめる（中の文はそのまま）
+        self.focas_panel.box_write.setStyleSheet("QGroupBox{border:none;background:transparent;margin:0px;padding:0px;}")
+        self.focas_panel.box_write._tl_carded = True
+        self.focas_panel.setStyleSheet("QDialog{background:transparent;}")
+        for _te in self.focas_panel.findChildren(QtWidgets.QPlainTextEdit):
+            _te.setMaximumHeight(34)          # 結果の欄は1行ぶん（絵の2行目。長い時は欄の中を縦に動かす）
         self.c_replace = self.focas_panel.c_replace
-        _fb.addWidget(self.focas_panel)
 
-        self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
-        self.split.addWidget(self.left_scroll)
-        self.split.addWidget(right)
-        self.split.setStretchFactor(0, 0)
-        self.split.setStretchFactor(1, 1)
-        self.split.setSizes([380, 660])
-        root.addWidget(self.split, 1)
+        self.split = QtWidgets.QWidget()
+        self.split.setObjectName("tlPlainRow")
+        self.split.setStyleSheet("QWidget#tlPlainRow{background:transparent;}")
+        _row = QtWidgets.QHBoxLayout(self.split)
+        _row.setContentsMargins(0, 0, 0, 0)
+        _row.setSpacing(10)
+        _row.addLayout(lv, 0)
+        _row.addLayout(mv, 1)
+        _row.addWidget(right, 0)
+        self._right = right
+        # 絵の幅（1250）では動かし棒は出ない。狭い画面・大きい字のときだけ、窓の中を横に動かせる（押せない所を作らない）
+        self.left_scroll = QtWidgets.QScrollArea()
+        self.left_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.left_scroll.setWidgetResizable(True)
+        self.left_scroll.setStyleSheet("QScrollArea{background:transparent;border:none;} QScrollArea > QWidget > QWidget{background:transparent;}")
+        self.left_scroll.viewport().setAutoFillBackground(False)
+        self.left_scroll.setWidget(self.split)
+        root.addWidget(self.left_scroll, 1)
         # 字が大きい時に窓の高さが画面を超えないよう、スクロールの中に入れて高さに上限を付ける
-        self.focas_scroll = QtWidgets.QScrollArea()
-        self.focas_scroll.setWidgetResizable(True)
-        self.focas_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.focas_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.focas_scroll.setWidget(self.focas_box)
+        # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）。題の帯の枠の中に、小さい画面でだけ動く入れ物を置く
+        self.focas_scroll = tool_look.Card("機械につなぐ（FOCAS）")
+        self.focas_scroll.body.setContentsMargins(6, 6, 6, 6)
+        self.focas_scroll.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
+        self.focas_panel.layout().setContentsMargins(0, 0, 0, 0)
+        self.focas_panel.layout().setSpacing(4)
+        self.focas_scroll.body.setContentsMargins(6, 4, 6, 4)
+        self.focas_scroll.body.setSpacing(0)
+        self.focas_scroll.add_right(self.b_send_fold)
+        self.focas_scroll.body.addWidget(self.focas_panel)
+        self.focas_box.hide()
         _scr = self.screen() or QtWidgets.QApplication.primaryScreen()
         _avail_h = _scr.availableGeometry().height() if _scr else 700
-        self.focas_scroll.setMaximumHeight(max(160, int(_avail_h * 0.40)))
-        self.focas_scroll.setMinimumHeight(0)
-        root.addWidget(self.focas_scroll)     # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
+        root.addWidget(self.focas_scroll)
 
         buttons = QtWidgets.QHBoxLayout()
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
@@ -1699,8 +1760,10 @@ class ProgramDialog(QtWidgets.QDialog):
         self.b_send.clicked.connect(self.do_send)
         b_sendhelp.clicked.connect(self.show_send_help)
         b_close.clicked.connect(self.accept)
-        buttons.addWidget(b_refresh)
-        buttons.addWidget(self.b_edit)
+        for _pb in (b_refresh, self.b_edit):
+            _pb.setStyleSheet("padding:2px 8px;")
+        self._card_prev.add_right(b_refresh)               # プレビューの枠の題の右へ
+        self._card_prev.add_right(self.b_edit)
         buttons.addStretch(1)
         b_save.setObjectName("primary")            # 主ボタンは窓に1つ（保存）。閉じる → 機械へ送信 → 保存 の順
         for _b in (b_save, self.b_send, b_close):
@@ -1709,7 +1772,10 @@ class ProgramDialog(QtWidgets.QDialog):
         buttons.addWidget(b_close)
         buttons.addWidget(self.b_send)
         buttons.addWidget(b_save)
-        root.addWidget(hscroll_buttons(buttons))   # 文字を大きくしても横に収める
+        _bw = QtWidgets.QWidget()                  # 下の帯に入れる行（窓の見た目の骨組みが「下の帯」へ移す）
+        _bw.setLayout(buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(_bw)
 
         self._fit_to_screen()
 
@@ -1816,14 +1882,32 @@ class ProgramDialog(QtWidgets.QDialog):
         """画面からはみ出さない大きさで開く（下のボタンが押せなくなるのを防ぐ）。"""
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()
         avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 800)
-        w = max(760, min(1000, avail.width() - 80))
-        h = max(420, min(560, avail.height() - 80))
+        w = max(760, min(1250, avail.width() - 30))                 # 字の大きさで窓を変えない（7ptでも12ptでも同じ並び）
+        h = max(420, min(632, avail.height() - 40))
         self.setMaximumHeight(avail.height())
         self.resize(w, h)
-        need = min(560, max(440, self.left_scroll.widget().sizeHint().width() + 6))     # 左の中身がそのまま見える幅
-        self.left_scroll.setMinimumWidth(need)
-        lw = max(need, int(w * 0.44))
-        self.split.setSizes([lw, max(300, w - lw)])
+        _pw = max(220, int(320 * min(1.0, QtWidgets.QApplication.font().pointSizeF() / 12.0)))      # プレビューの幅（絵は380。字12でも1行が入る幅。字が小さい時はその分狭く）
+        self._right.setFixedWidth(_pw)
+
+    def _place_send_pop(self, on=None):
+        """「機械へ送信の設定」の中身を、中の列の上に重ねて出す（開いていなければ隠す）。"""
+        pop = self._send_pop
+        if not self.send_fold.is_open():
+            pop.hide()
+            return
+        top = self.split.mapTo(self, QtCore.QPoint(0, 0))
+        w = min(560, max(380, self.split.width() // 2))
+        x = top.x() + self.split.width() - self._right.width() - 10 - w
+        pop.setFixedWidth(w)
+        pop.adjustSize()
+        pop.move(max(8, x), top.y() + 4)
+        pop.raise_()
+        pop.show()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if getattr(self, "_send_pop", None) is not None and self.send_fold.is_open():
+            QtCore.QTimer.singleShot(0, self._place_send_pop)
 
     def _check(self):
         """機械が読めない書き方が残っていないか点検して、赤帯で知らせる。"""
@@ -3054,19 +3138,24 @@ class FocasDialog(QtWidgets.QDialog):
         self._state_err = False          # lbl_state が赤いエラーの文になっている
         self._state_err_poll = False     # その赤い文は、2秒ごとの読み直しの失敗によるもの
         self.setWindowTitle("機械と直接つなぐ（FOCAS）")
-        fit_to_screen(self, 860, 520)
-        v = QtWidgets.QVBoxLayout(self)
+        _k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 11.0)       # 中身の大きさ（字11ptまでは 990×500。それより大きい字では少しだけ広げる）
+        fit_size_exact = lambda: self.resize(int(min(990 * _k, 1240)), int(min(500 * _k, 632)))
+        fit_size_exact()
 
         _can_send = hasattr(parent, "current_program_params")      # 主画面から開いたときは、測定プログラムを送れる
-        lead = QtWidgets.QLabel(
-            "上でつないで、左の「制御装置へ送る」を押すと、主画面の条件のプログラムを送ります（機械に書くのはこの時だけ。ほかは<b>読むだけ</b>です）。"
+        self._lead_text = (
+            "上でつないで、左の「制御装置へ送る」を押すと、主画面の条件のプログラムを送ります（機械に書くのはこの時だけ。ほかは読むだけです）。"
             if _can_send else
-            "<b>読むだけ</b>で、機械には何も書きません。上でつないで、左の ① → ② → ③ の順に進めます。")
-        lead.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読む FANUC の仕組みです。"
-                        "社内LAN・機械と1対1の配線での利用を想定しています。")
-        lead.setWordWrap(True)
-        lead.setTextFormat(QtCore.Qt.RichText)
-        v.addWidget(lead)
+            "読むだけで、機械には何も書きません。上でつないで、左の ① → ② → ③ の順に進めます。")
+        _chip = tool_look.chip_label("読むだけ。機械には何も書きません" if not _can_send else "書くのは「制御装置へ送る」の時だけ",
+                                     "ok" if not _can_send else "warn")
+        _chip.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読む FANUC の仕組みです。"
+                         "社内LAN・機械と1対1の配線での利用を想定しています。")
+        self._tl_head, _root = tool_look.skin(
+            self, "機械と直接つなぐ（FOCAS）",
+            "上でつないで、左の ① → ② → ③ の順に進めます" if not _can_send else "上でつないで、左の「制御装置へ送る」を押すと、主画面の条件のプログラムを送ります",
+            _chip)
+        v = tool_look.body_box(_root, scroll=True)
 
         # ① つなぐ
         from . import window_parts as WP
@@ -3085,16 +3174,23 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_setup.setToolTip("FOCAS 用の Python（32bit）と、FANUC のライブラリ（Fwlib32.dll）の場所を選びます")
         self.b_setup.clicked.connect(self.first_setup)
         self.lbl_state = WP.StateLabel("つながっていません")
+        self.b_connect.setObjectName("now")                 # 今押す所は黄色（つなぐ）
         box = WP.connect_band("機械のIPアドレス", self.e_host, "ポート", self.sp_port,
-                              self.b_connect, self.b_disconnect, self.b_setup, self.lbl_state)         # 全部の窓で同じ「つなぐ帯」
+                              self.b_connect, self.b_disconnect, self.b_setup, self.lbl_state, state_inline=True)         # 全部の窓で同じ「つなぐ帯」
+        box.setObjectName("tlCard")
+        box.setStyleSheet("")
         v.addWidget(box)
         stack = QtWidgets.QStackedWidget()          # 左に段の一覧、右に選んだ段だけ（縦1本をやめる。2026-12-21）
         self.steps = QtWidgets.QListWidget()
-        self.steps.setFixedWidth(170)
         WP.step_list_style(self.steps)
+        self.steps.setStyleSheet(self.steps.styleSheet() + "QListWidget{border:none;}")        # 枠の中にもう1つ枠を作らない
         self.steps.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self._steps_card = tool_look.Card("進める順")
+        self._steps_card.body.setContentsMargins(6, 6, 6, 6)
+        self._steps_card.body.addWidget(self.steps, 1)
         mid = QtWidgets.QHBoxLayout()
-        mid.addWidget(self.steps, 0)
+        mid.setSpacing(10)
+        mid.addWidget(self._steps_card, 0)
         mid.addWidget(stack, 1)
         v.addLayout(mid, 1)
 
@@ -3219,7 +3315,10 @@ class FocasDialog(QtWidgets.QDialog):
         self.b_copy.clicked.connect(self._copy_report)
         self.b_why = QtWidgets.QPushButton("いまどこで止まっている？")
         self.b_why.clicked.connect(self.show_diagnosis)
-        dl.addWidget(WP.btn_row(self.b_diag, self.chk_full, self.b_copy, self.b_why))
+        for _b in (self.b_diag, self.b_copy, self.b_why):
+            _b.setMinimumWidth(_b.fontMetrics().horizontalAdvance(_b.text()) + 30)
+        dl.addWidget(WP.btn_row(self.b_diag, self.b_copy, self.b_why))
+        dl.addWidget(self.chk_full)
         self.diag = QtWidgets.QPlainTextEdit()
         self.diag.setReadOnly(True)
         self.diag.setMinimumHeight(110)
@@ -3241,15 +3340,18 @@ class FocasDialog(QtWidgets.QDialog):
         self.steps.setCurrentRow(0)
         self.log_line.connect(self.log.appendPlainText)
 
-        bbx = QtWidgets.QHBoxLayout()
-        b_close = QtWidgets.QPushButton("閉じる")
+        foot = tool_look.Foot()
+        b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
         b_close.setMinimumWidth(88)
         b_close.clicked.connect(self.reject)
-        bbx.addStretch(1)
-        bbx.addWidget(b_close)
-        v.addLayout(bbx)
+        foot.right(b_close)
+        _root.addWidget(foot)
         wrap_long_labels(self)
-        wrap_scrollable(self, keep_bottom=1)
+        tool_look.cardify_pages(stack)
+        self._tl_head.lbl_hint.setWordWrap(False)
+        # 段の名前を全部出す（切れない幅）
+        _fm = self.steps.fontMetrics()
+        self.steps.setFixedWidth(max(_fm.horizontalAdvance(self.steps.item(k).text()) for k in range(self.steps.count())) + 44)
 
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(2000)
@@ -3564,6 +3666,8 @@ class FocasDialog(QtWidgets.QDialog):
         idle = not self._busy and not (self._send_panel is not None and self._send_panel._busy)
         c = self._connected
         self.b_connect.setEnabled(idle and not c)
+        from . import window_parts as _WPc
+        _WPc.connect_now_style(self.b_connect, c)
         self.b_disconnect.setEnabled(idle and c)
         self.b_setup.setEnabled(idle and not c)
         self.e_host.setEnabled(not c)
@@ -4040,13 +4144,13 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.lbl_target = QtWidgets.QLabel("書き込む相手: まだ機械につながっていません")
         self.lbl_target.setWordWrap(True)
         self.lbl_target.setStyleSheet(
-            "background:#fffbeb; color:#92400e; padding:8px; font-weight:bold;"
+            "background:#fffbeb; color:#92400e; padding:5px 8px; font-weight:bold;"
             "border:2px solid #f59e0b; border-radius:4px;")
         f = self.lbl_target.font()
         if f.pointSizeF() > 0:
             f.setPointSizeF(f.pointSizeF() * 1.1)
             self.lbl_target.setFont(f)
-        self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 2 + 20)     # 長い機種名・CNC ID の文で、高さが足りず切れた
+        self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 2 + 14)     # 長い機種名・CNC ID の文で、高さが足りず切れた
         v.addWidget(self.lbl_target)
 
         # つなぐ帯（全部の窓で同じ物）。号機は帯の中、非常停止の赤い帯・状態は帯の下
@@ -4069,7 +4173,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_disconnect.clicked.connect(self.disconnect_machine)
         self.lbl_state = WP.StateLabel("つながっていません")
         box = WP.connect_band("IP", self.e_host, "ポート", self.sp_port, self.b_connect, self.b_disconnect, None,
-                              self.lbl_state, extra=(("号機（記録に残ります）", self.cmb_unit),))
+                              self.lbl_state, extra=(("号機（記録に残ります）", self.cmb_unit),), state_inline=True)
         self.lbl_estop = QtWidgets.QLabel("")
         self.lbl_estop.setWordWrap(True)
         self.lbl_estop.setStyleSheet(
@@ -4157,14 +4261,31 @@ class FocasWriteDialog(QtWidgets.QDialog):
         # 確認
         cf = QtWidgets.QGroupBox("② 元に戻す" if self._undo_only else "② 確認 → 書く")
         cl = QtWidgets.QVBoxLayout(cf)
+        # 上の段: 左=何を書くかの要約・注意／右=書き方の選び（チェック3つ）。縦を食わない並べ方（2026-12-25 見た目）
+        _top = QtWidgets.QHBoxLayout()
+        _top.setSpacing(12)
+        _left = QtWidgets.QVBoxLayout()
+        _left.setSpacing(4)
+        _right = QtWidgets.QVBoxLayout()
+        _right.setSpacing(2)
+        _rbox = QtWidgets.QWidget()
+        _rbox.setObjectName("tlOpts")
+        _rbox.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        _rbox.setStyleSheet("QWidget#tlOpts{background:#eef3fc;border-radius:8px;}")
+        _rbox.setLayout(_right)
+        _right.setContentsMargins(10, 3, 10, 3)
+        self._lay_left, self._lay_right = _left, _right
+        _top.addLayout(_left, 1)
+        _top.addWidget(_rbox, 1, QtCore.Qt.AlignTop)
+        cl.addLayout(_top)
         self.lbl_summary = QtWidgets.QLabel("控えを取ると、機械と違う項目の一覧がここに出ます")
         self.lbl_summary.setWordWrap(True)
         self.lbl_summary.setTextFormat(QtCore.Qt.RichText)
-        cl.addWidget(self.lbl_summary)
+        _left.addWidget(self.lbl_summary)
         self.lbl_missing = QtWidgets.QLabel("")
         self.lbl_missing.setWordWrap(True)
         self.lbl_missing.setStyleSheet("color:#b91c1c;")
-        cl.addWidget(self.lbl_missing)
+        _left.addWidget(self.lbl_missing)
         self.lbl_leftover = QtWidgets.QLabel("")
         self.lbl_leftover.setWordWrap(True)
         self.lbl_leftover.setStyleSheet("background:#fffbeb; color:#92400e; padding:6px;"
@@ -4178,14 +4299,14 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.leftover_box = QtWidgets.QWidget()
         self.leftover_box.setLayout(lo)
         self.leftover_box.setVisible(False)
-        cl.addWidget(self.leftover_box)
+        _left.addWidget(self.leftover_box)
         self.chk_zero_all = QtWidgets.QCheckBox(
             "個体データ（1850・1851・1852）を全軸 0 にする（既定は製品の軸だけ）")
         self.chk_zero_all.setToolTip(
             "元にするのが『いまの機械』なので、既定では製品の軸だけ 0 にします。\n"
             "製品でない軸の実測値まで 0 にしたいときだけチェックします")
         self.chk_zero_all.toggled.connect(self._zero_scope_changed)
-        cl.addWidget(self.chk_zero_all)
+        _right.addWidget(self.chk_zero_all)
         self._origin_pick = None
         self.chk_origin = QtWidgets.QCheckBox("原点確立する（書いたあと、原点復帰で原点を決め直します）")
         self.chk_origin.setToolTip(
@@ -4193,12 +4314,12 @@ class FocasWriteDialog(QtWidgets.QDialog):
             "測り終わって控えから戻せば、1005 も元の値に戻ります。\n"
             "ピッチエラー補正を入れる時・DD モーターは、原点復帰が要るので ON にします。")
         self.chk_origin.toggled.connect(self._origin_changed)
-        cl.addWidget(self.chk_origin)
+        _right.addWidget(self.chk_origin)
         self.lbl_origin = QtWidgets.QLabel("")
         self.lbl_origin.setWordWrap(True)
         self.lbl_origin.setStyleSheet("color:#854d0e;")
         self.lbl_origin.setVisible(False)
-        cl.addWidget(self.lbl_origin)
+        _right.addWidget(self.lbl_origin)
         self.chk_keep_motor = QtWidgets.QCheckBox(
             "モーター番号（N02020）は機械の値のまま書かない（仮モーターなど、製品と違うモーターが付いているとき）")
         self.chk_keep_motor.setToolTip(
@@ -4207,18 +4328,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
             "サーボの値を入れ直す必要があります（かんたん作成の「DGPRを0にする」）。")
         self.chk_keep_motor.setChecked(self._keep_motor)
         self.chk_keep_motor.toggled.connect(self._keep_motor_changed)
-        cl.addWidget(self.chk_keep_motor)
+        _right.addWidget(self.chk_keep_motor)
         self.lbl_motor = QtWidgets.QLabel("")
         self.lbl_motor.setWordWrap(True)
         self.lbl_motor.setStyleSheet("color:#92400e;")
         self.lbl_motor.setVisible(False)
-        cl.addWidget(self.lbl_motor)
+        _right.addWidget(self.lbl_motor)
         self.lbl_stage1 = QtWidgets.QLabel("")
         self.lbl_stage1.setWordWrap(True)
         self.lbl_stage1.setStyleSheet("background:#fffbeb; color:#92400e; padding:6px;"
                                       "border:1px solid #f59e0b; border-radius:4px;")
         self.lbl_stage1.setVisible(False)
-        cl.addWidget(self.lbl_stage1)
+        _left.addWidget(self.lbl_stage1)
+        _left.addStretch(1)                                  # 文は上に寄せる（余った高さを文の間に配らない）
         self.tbl = QtWidgets.QTableWidget(0, len(self.COLS))
         self.tbl.setHorizontalHeaderLabels(self.COLS)
         self.tbl.verticalHeader().setVisible(False)
@@ -4230,6 +4352,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.tbl.setMinimumHeight(80)
         self.tbl.setMinimumWidth(200)
         self.tbl.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        self.tbl.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)       # 一覧は高さの残りをもらう（大きさの見当で窓の外側に動かし棒を出さない）
         cl.addWidget(self.tbl, 1)
         vr = QtWidgets.QHBoxLayout()
         self.cmb_verify = QtWidgets.QComboBox()
@@ -4315,7 +4438,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.steps.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.steps.setCurrentRow(0)
 
-        bbx = QtWidgets.QWidget()
+        bbx = QtWidgets.QFrame()
         _bh = QtWidgets.QHBoxLayout(bbx)
         _bh.setContentsMargins(0, 0, 0, 0)
         _b_close = QtWidgets.QPushButton("閉じる")
@@ -4325,8 +4448,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         _bh.addWidget(_b_close)
         v.addWidget(bbx)
         self._bbx = bbx
+        self._b_close = _b_close
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
+        self._tl_apply()
 
         self.item_done.connect(self._on_item_done)
         self._timer = QtCore.QTimer(self)
@@ -4739,8 +4864,148 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._backup = None
         self._refresh_enabled()
 
-    def arrange_embedded(self):
-        """かんたん作成の画面の中に入れたとき: 閉じるを隠し、③確認→書くを対象の行のすぐ下（つなぐ・控えより上）へ出す。"""
+    # --- 新しい見た目（2026-12-25 絵の担当の案）。窓として開く時だけ。かんたん作成の中に入れる時は arrange_embedded が元へ戻す ----------
+    def _tl_apply(self):
+        """上の帯（名前・一言・札）／白い枠／下の帯（右に 閉じる・主ボタン。書く・中止・G10 もここ）にする。中の部品・呼ぶ先は同じ。"""
+        self._tl_orig_style = self.styleSheet()
+        lay = self.layout()
+        self.setObjectName("tl")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        self.setStyleSheet(self._tl_orig_style + tool_look.SKIN)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        hint = ("前に書いた値を、書く前の控えに戻します" if self._undo_only else
+                "① 控え → ② 確認して書く → ③ 結果（書く前に控え・書いた後に読み戻し）")
+        self._tl_head = tool_look.Head("機械を元に戻す（FOCAS）" if self._undo_only else "機械へ直接書く（FOCAS）", hint)
+        self._tl_head.lbl_hint.setToolTip(self.lbl_lead.text().replace("<b>", "").replace("</b>", ""))      # 前の文（全部）は、ここに乗せると出る
+        self._tl_chip = None
+        if self._subtitle:
+            self._tl_chip = tool_look.chip_label(str(self._subtitle))
+            self._tl_head.add_right(self._tl_chip)
+        lay.insertWidget(0, self._tl_head)
+        self.lbl_lead.setVisible(False)                      # 同じ事は上の帯に出す
+        # 中身（scroll の中）を、青い地の上の1枚の白い枠に入れる
+        scroll = next((lay.itemAt(i).widget() for i in range(lay.count()) if isinstance(lay.itemAt(i).widget(), QtWidgets.QScrollArea)), None)
+        self._tl_scroll = scroll
+        inner = scroll.widget()
+        iv = inner.layout()
+        inner.setObjectName("tlGround")
+        inner.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        inner.setStyleSheet(f"QWidget#tlGround{{background:{tool_look.GROUND};}}")
+        scroll.setStyleSheet(f"QScrollArea{{background:{tool_look.GROUND};border:none;}}")
+        # 外の白い枠は作らない（三重の枠になる）。相手の帯・つなぐ行・段と中身 を、青い地の上に直接並べる
+        iv.setContentsMargins(8, 8, 8, 8)
+        iv.setSpacing(6)
+        self._tl_inner = inner
+        for w in (self.servo_box, self.noestop_box, self.box_first):          # 青い地に直接載る小さな入れ物は、白い札にして字を読めるように
+            w.setObjectName("tlWhite")
+            w.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+            w.setStyleSheet("QWidget#tlWhite{background:#ffffff;border-radius:8px;}")
+        self._tl_status_style = self.lbl_status.styleSheet()
+        self.lbl_status.setStyleSheet("color:#ffffff;background:transparent;font-weight:bold;")
+        self._tl_steps_style = self.steps.styleSheet()
+        self.steps.setStyleSheet(self.steps.styleSheet() + "QListWidget{border:none;}")
+        self._tl_steps_card = tool_look.Card("進める順")
+        self._tl_steps_card.body.setContentsMargins(6, 6, 6, 6)
+        self._mid_layout.removeWidget(self.steps)
+        self._tl_steps_card.body.addWidget(self.steps, 1)
+        self._mid_layout.insertWidget(0, self._tl_steps_card)
+        self._tl_pages = tool_look.cardify_pages(self.stack)
+        # 下の帯: 右はしに 閉じる と 書く・中止・G10（主ボタンが一番右）。書く物は ② の段を見ている間だけ出す（今までも ② の中にあった）
+        bbx = self._bbx
+        bbx.setObjectName("tlFoot")
+        bbx.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        bl = bbx.layout()
+        bl.setContentsMargins(14, 8, 14, 8)
+        bl.setSpacing(8)
+        self._cl_layout.removeWidget(self._wr_widget)
+        self._wr_widget.layout().setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(self._wr_widget)                          # [伸び][閉じる][G10 中止 書く]
+        self._b_close.setObjectName("close")
+        self._wr_widget.setVisible(self.steps.currentRow() == 1)
+        self._tl_foot_on = True
+        self.steps.currentRowChanged.connect(self._tl_page_changed)
+        self.b_write.setObjectName("now")
+        if self._undo_only:
+            self.b_undo.setObjectName("now")
+        self._tl_fix_steps()
+
+    def _tl_page_changed(self, row):
+        if getattr(self, "_tl_foot_on", False):
+            self._wr_widget.setVisible(row == 1)
+
+    def _tl_fix_steps(self):
+        fm = self.steps.fontMetrics()
+        self.steps.setFixedWidth(max(fm.horizontalAdvance(self.steps.item(k).text()) for k in range(self.steps.count())) + 44)
+
+    def _tl_restore(self):
+        """かんたん作成の中に入れる時: 窓としての見た目を外し、今までの並べ方へ戻す。"""
+        if not getattr(self, "_tl_foot_on", False):
+            return
+        self._tl_foot_on = False
+        try:
+            self.steps.currentRowChanged.disconnect(self._tl_page_changed)
+        except Exception:
+            pass
+        self._wr_widget.setVisible(True)
+        self._bbx.layout().removeWidget(self._wr_widget)
+        self._b_close.setObjectName("")
+        self._tl_head.setVisible(False)
+        tool_look.uncardify_pages(self.stack, self._tl_pages)
+        self._mid_layout.removeWidget(self._tl_steps_card)
+        self._tl_steps_card.body.removeWidget(self.steps)
+        self._mid_layout.insertWidget(0, self.steps)
+        self._tl_steps_card.setParent(None)
+        self._tl_steps_card.deleteLater()
+        self.steps.setStyleSheet(self._tl_steps_style)
+        self.lbl_status.setStyleSheet(self._tl_status_style)
+        for w in (self.servo_box, self.noestop_box, self.box_first):
+            w.setObjectName("")
+            w.setStyleSheet("")
+        self._tl_inner.layout().setContentsMargins(0, 0, 0, 0)
+        self._tl_inner.layout().setSpacing(6)
+        self._tl_inner.setObjectName("")
+        self._tl_inner.setStyleSheet("")
+        self._tl_scroll.setStyleSheet("")
+        self._bbx.setObjectName("")
+        self.setObjectName("")
+        self.setStyleSheet(self._tl_orig_style)
+        self.layout().setContentsMargins(9, 9, 9, 9)
+        self.layout().setSpacing(6)
+        self.b_write.setObjectName("primary")
+        if self._undo_only:
+            self.b_undo.setObjectName("primary")
+        self.lbl_lead.setVisible(True)
+
+    def arrange_embedded(self, keep_look=False):
+        """かんたん作成の画面の中に入れたとき: 閉じるを隠し、③確認→書くを対象の行のすぐ下（つなぐ・控えより上）へ出す。
+        keep_look=True（新しい外装のかんたん作成の窓の中）: 書く窓と同じ並び（段の一覧は左の枠・中は題の帯の枠）のまま入れる。
+        上の帯と下の帯は外の窓が持つので、ここでは隠し、書く・中止・G10 は外の窓の下の帯へ移す側が持っていく。"""
+        if keep_look and getattr(self, "_tl_foot_on", False):
+            self._tl_head.setVisible(False)
+            self._b_close.setVisible(False)
+            self._bbx.setVisible(False)
+            self.lbl_lead.setVisible(False)
+            self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+            if getattr(self, "_tl_scroll", None) is not None:
+                self._tl_scroll.setMinimumHeight(240)         # 重ならないだけの高さは取る（足りない時は枠の中を縦に動かす）
+            self._embedded_look = True
+            self._lay_left.removeWidget(self.lbl_missing)          # 右の枠の下の空きへ（左は文が多く、表を押し下げていた）
+            self._lay_right.addWidget(self.lbl_missing)
+            _bp = self.font().pointSizeF() * 96 / 72 if self.font().pointSizeF() > 0 else float(self.font().pixelSize())     # 字が小さい時は、今の字のまま（大きい時だけ詰める）
+            self.lbl_missing.setStyleSheet(f"color:#b91c1c;font-size:{int(min(_bp, 13))}px;")
+            self.lbl_summary.setStyleSheet(f"font-size:{int(min(_bp, 14))}px;")
+            _cl = self._cl_layout
+            _cl.setContentsMargins(4, 0, 4, 0)
+            _cl.setSpacing(3)
+            for _i in range(self.stack.count()):
+                _pg = self.stack.widget(_i)
+                if isinstance(_pg, tool_look.Card):
+                    _pg.body.setContentsMargins(4, 2, 4, 2)
+            self.lbl_target.setMinimumHeight(self.lbl_target.fontMetrics().lineSpacing() * 2 + 14)
+            self.lbl_target.setStyleSheet(self.lbl_target.styleSheet().replace("padding:5px 8px", "padding:2px 8px"))
+            return
+        self._tl_restore()                       # 窓としての新しい見た目は外す（かんたん作成の中は今までの並べ方）
         self._bbx.setVisible(False)
         self._cl_layout.removeWidget(self._wr_widget)
         self._cl_layout.insertWidget(0, self._wr_widget)
@@ -5082,8 +5347,17 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self._fit_write_columns()
         self._fit_write_columns_later()
         n_missing = len(wp["missing"])
+        _where = f"控え: {info.get('taken_at')}　{folder}"
+        if getattr(self, "_embedded_look", False):               # かんたん作成の中: 控えの場所は1行に収め（全文は触ると出る）、表が見える高さを残す
+            self.lbl_summary.setToolTip(_where)
+            _fm = self.lbl_summary.fontMetrics()
+            _where = _fm.elidedText(_where, QtCore.Qt.ElideMiddle, 520)
+        _mach = f"<b>{self._machine_name()}</b><br>"
+        if getattr(self, "_embedded_look", False):               # 同じ相手は上の橙の帯に出ているので、ここでは繰り返さない
+            self.lbl_summary.setToolTip(self.lbl_summary.toolTip() + "\n" + self._machine_name())
+            _mach = ""
         self.lbl_summary.setText(
-            f"<b>{self._machine_name()}</b><br>控え: {info.get('taken_at')}　{folder}<br>"
+            f"{_mach}{_where}<br>"
             f"機械と違う項目: <b>{len(items)} 件</b>を書きます。"
             f"機械にその番号が無いので一覧から外した件数: {n_missing} 件。"
             "（元にするのは、いま取った機械の控えです）" + prev_note)
@@ -5106,7 +5380,27 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 (self.lbl_missing.text() + "\n" if self.lbl_missing.text() else "")
                 + f"型コードに『意味が分かっていない印』が付いている行: {n_unk} 件（表の『型』の欄に出しています。"
                 "書けないという意味ではありません）")
+        self._fit_embedded_texts()
+        if getattr(self, "_embedded_look", False):               # 1行は字の高さに合わせる（高い行で、2行目が見えなくなる）
+            _vh = self.tbl.verticalHeader()
+            _vh.setSectionResizeMode(QtWidgets.QHeaderView.Fixed)
+            _vh.setDefaultSectionSize(26)
+            _vh.setMinimumSectionSize(20)
+            for _i in range(self.tbl.rowCount()):
+                self.tbl.setRowHeight(_i, 26)
+            self.tbl.horizontalHeader().setFixedHeight(26)
         self._fill_leftover()
+
+    def _fit_embedded_texts(self):
+        """かんたん作成の中: 折り返す文は、今の幅で要る高さぴったりを取る（押し縮められて表の上に重ならない・余りの空きも作らない）。"""
+        if not getattr(self, "_embedded_look", False):
+            return
+        for lb in (self.lbl_summary, self.lbl_missing):
+            lb.setMinimumHeight(0)
+            wd = lb.width()
+            if wd < 120 or not lb.text():
+                continue
+            lb.setMinimumHeight(lb.heightForWidth(wd) + 2)
 
     def _fill_leftover(self):
         """B-10: 今回は書かない番号のうち、製品の軸で『機械の値と BASIC の値が違う』ものの注意。"""
@@ -5339,6 +5633,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         idle = not self._busy
         c = self._connected
         self.b_connect.setEnabled(idle and not c)
+        from . import window_parts as _WPc
+        _WPc.connect_now_style(self.b_connect, c)
         self.b_disconnect.setEnabled(idle and c)
         self.e_host.setEnabled(not c)
         self.sp_port.setEnabled(not c)
@@ -5366,10 +5662,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
         for w in (self.chk_zero_all, self.chk_origin, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
             w.setVisible(not self._undo_only)
         if ok:
+            _who = "" if getattr(self, "_embedded_look", False) else f"{self._machine_name()} に "       # かんたん作成の中: 同じ相手が上の橙の帯に出ている
             self.lbl_why.setText(
-                f"書けます。ボタンを1回押すと、{self._machine_name()} に {n} 件を書き込みます"
+                f"書けます。ボタンを1回押すと、{_who}{n} 件を書き込みます"
                 "（確認はこのボタンだけです）。")
-            self.lbl_why.setStyleSheet("background:#dcfce7; color:#166534; padding:6px; font-weight:bold;"
+            self.lbl_why.setStyleSheet("background:#dcfce7; color:#166534; padding:3px 6px; font-weight:bold;"
                                        "border:1px solid #86efac; border-radius:4px;")
         else:
             self.lbl_why.setText("書けません: " + " ／ ".join(reasons))
@@ -6111,7 +6408,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.b_disconnect.clicked.connect(self.disconnect_machine)
         self.lbl_state = WP.StateLabel("つながっていません")
         box = WP.connect_band("IP", self.e_host, "ポート", self.sp_port, self.b_connect, self.b_disconnect, None,
-                              self.lbl_state, extra=(("号機", self.cmb_unit),))        # 全部の窓で同じ「つなぐ帯」
+                              self.lbl_state, extra=(("号機", self.cmb_unit),), state_inline=True)        # 全部の窓で同じ「つなぐ帯」
         self.lbl_estop = QtWidgets.QLabel("")
         self.lbl_estop.setWordWrap(True)
         self.lbl_estop.setStyleSheet(
@@ -6139,11 +6436,15 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         f2 = QtWidgets.QVBoxLayout(box2)
         self.lbl_backup = QtWidgets.QLabel("控え: まだ取っていません（つなぐと自動で取ります。機械は読むだけです）")
         self.lbl_backup.setWordWrap(True)
-        f2.addWidget(self.lbl_backup)
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 1)
         self.bar.setValue(0)
-        f2.addWidget(self.bar)
+        _compact = bool(connect_first and wizard)            # 測定プログラム作成の窓: 控え・進み・結果を1行に（絵の2行目）
+        if _compact:
+            self.bar.setFixedWidth(120)
+        else:
+            f2.addWidget(self.lbl_backup)
+            f2.addWidget(self.bar)
         self.b_write = QtWidgets.QPushButton("送る" if self._wizard else "確認して書く…")
         self.b_write.setObjectName("primary")
         self.b_write.clicked.connect(self.start_check)
@@ -6158,7 +6459,20 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.txt_result.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)      # 結果欄は伸び縮みする最後の部品（大きさの見当で窓を押し広げない）
         self.txt_result.setPlaceholderText("書いた結果・読み戻しの照合がここに出ます")
         self.txt_result.setMinimumHeight(30)
-        f2.addWidget(self.txt_result, 1)
+        if _compact:
+            _r2 = QtWidgets.QHBoxLayout()
+            _r2.setSpacing(10)
+            self.lbl_backup.setWordWrap(False)
+            self.lbl_backup.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+            _r2.addWidget(self.lbl_backup, 5)
+            _r2.addWidget(self.bar, 0)
+            self.txt_result.setMinimumHeight(30)
+            _r2.addWidget(self.txt_result, 3)
+            f2.insertLayout(0, _r2)
+            f2.setContentsMargins(4, 2, 4, 2)
+            f2.setSpacing(2)
+        else:
+            f2.addWidget(self.txt_result, 1)
         self.c_replace = QtWidgets.QCheckBox("")      # 機械に同じ番号が違う中身である時だけ出る（既定は入れ替えない）
         self.c_replace.setVisible(False)
         self.c_replace.setToolTip("入れ替える前の機械の中身は、控えに残っています")
@@ -6321,6 +6635,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     def _refresh_enabled(self):
         idle = not self._busy and not self._host_busy
         self.b_connect.setEnabled(idle and not self._connected)
+        from . import window_parts as _WPc
+        _WPc.connect_now_style(self.b_connect, self._connected)
         self.b_disconnect.setEnabled(idle and self._connected)
         backup_ok = self._backup is not None and self._backup[1].get("complete") is True
         self.b_write.setEnabled(idle and self._connected and bool(self._programs)
@@ -7577,7 +7893,8 @@ class ParamViewerDialog(QtWidgets.QDialog):
         self.e_a.editingFinished.connect(self.refresh)
         self.e_b.editingFinished.connect(self.refresh)
 
-        self.tbl = QtWidgets.QTableWidget(0, 5)
+        self.tbl = QtWidgets.QTableWidget(0, 4)
+        self.tbl.setHorizontalHeaderLabels(["番号", "軸", "値", "説明"])      # ファイルを指定する前も、見出しは出す
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl.horizontalHeader().setStretchLastSection(True)
@@ -8278,7 +8595,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_go_driver.setToolTip("駆動装置（モーターと制御装置のセット）で測るので、社内の号機を選ばず、"
                                     "パラメータも測定プログラムも書きません。型式と測り方を測定の画面に入れて閉じます")
         self.b_go_driver.clicked.connect(self._driver_go)
+        self._btn_row = row
         row.insertWidget(row.indexOf(self.b_next), self.b_go_driver)
+        self.lbl_wait = QtWidgets.QLabel("")            # 「次へ」が押せない間、その左に何を待っているかを点線の枠で言う（今ある『次にやること』と同じ中身）
+        self.lbl_wait.setVisible(False)
+        row.insertWidget(row.indexOf(self.b_next), self.lbl_wait)
         self.handoff = None                        # 測定の画面へ渡すもの（WP.handoff。機械に入れ終えたときだけ）
         self.ref_needed = False                    # 書いた結果として原点のアラーム（DS0300）が出た
         self.power_cycled = False                  # 書いたあと、電源の入れ直しが要った（はじめてモードが原点復帰を案内する）
@@ -9890,7 +10211,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()
         avail = screen.availableGeometry().height() if screen else 672
         if self._step not in (1, 2):                    # ③④は中に別の窓が入るので、いつもの高さ
-            h = max(300, min(612, avail - 40))
+            h = max(300, min(632, avail - 40))
             if self.height() < h:
                 self.resize(self.width(), h)
             return
@@ -9899,7 +10220,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         sa = max(sas, key=lambda a: a.viewport().height()) if sas else None
         if sa is not None:                              # 中身は外側の動かし棒の中にある: 中身の高さ + 窓の枠・下の帯
             want = sa.widget().sizeHint().height() + (self.height() - sa.viewport().height()) + 14
-        h = max(300, min(want, 612, avail - 40))
+        h = max(300, min(want, 632, avail - 40))
         if abs(self.height() - h) > 6:
             self.resize(self.width(), h)
 
@@ -11141,6 +11462,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         basic_missing = not self.e_basic.text().strip()
         self.box3.setVisible(step == 2 and basic_missing and self.cmb_ctrl.currentData() not in (None, -1))
         self.panel.setVisible(step == 3)
+        _w = self._writer
+        if _w is not None and getattr(_w, "_embedded_look", False):
+            _w._wr_widget.setVisible(step == 3 and _w.steps.currentRow() == 1)
         self.b_file.setVisible(step == 2)
         self.b_back.setVisible(step > 1)
         self.b_next.setVisible(step < 3 and not (step == 1 and self.is_driver()))
@@ -11149,6 +11473,29 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.box_motor.setVisible(False)          # 駆動装置: 社内のモーター・号機は使わない
         self.b_next.setEnabled(st["can_next"])
         self.b_next.setText("次へ: 制御装置を選ぶ ▶" if step == 1 else "次へ: 機械につなぐ ▶")
+        # 黄色は「今押す所」1つだけ: 探し終わったら「探す」は白に戻す／選んでいないモーターの欄を黄色の枠に／押せない「次へ」の左に待っている事
+        _on = "now" if self.objectName() == "tl" else "primary"
+        _want = _on if (step == 1 and not self._files) else ""
+        if self.b_seiban_search.objectName() != _want:
+            self.b_seiban_search.setObjectName(_want)
+            self.b_seiban_search.style().unpolish(self.b_seiban_search); self.b_seiban_search.style().polish(self.b_seiban_search)
+        _need_motor = bool(step == 1 and self._files and self._selected_files() and not self.cmb_motor.currentData())
+        self.cmb_motor.setStyleSheet("QComboBox{background:#fff7d6;border:2px solid #fbbf24;}" if _need_motor else "")
+        _wait = ""
+        if self.b_next.isVisible() or (step < 3 and not (step == 1 and self.is_driver())):
+            if not st["can_next"] and st["missing"]:
+                _m = st["missing"][0]
+                _wait = ("モーターを選ぶと押せます" if "モーター" in _m else
+                         "制御装置（号機）を選ぶと押せます" if ("号機" in _m or "制御装置" in _m) else
+                         "受注番号を探すと押せます" if "探" in _m else
+                         "作るものにチェックすると押せます" if "チェック" in _m else
+                         "「次にやること」を済ませると押せます")
+        self.lbl_wait.setText(_wait)
+        self.lbl_wait.setToolTip(st["missing"][0] if (_wait and st["missing"]) else "")
+        _light = self.objectName() == "tl"
+        self.lbl_wait.setStyleSheet("QLabel{border:1px dashed %s;border-radius:8px;padding:5px 12px;color:%s;font-weight:600;background:transparent;}"
+                                    % (("#8fa5d6", "#d6e4ff") if _light else ("#94a3b8", "#475569")))
+        self.lbl_wait.setVisible(bool(_wait))
         names = []
         for n in W.STEPS:
             t = W.STEP_TITLES[n]
@@ -11239,7 +11586,22 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._close_writer(force=True)
         d = FocasWriteDialog(self, settings, plan_fn, **kw)
         d.setWindowFlags(QtCore.Qt.Widget)
-        d.arrange_embedded()
+        _keep = self.objectName() == "tl"                  # 新しい外装の窓の中: 書く窓と同じ並びで入れる
+        d.arrange_embedded(keep_look=_keep)
+        if _keep and getattr(d, "_embedded_look", False):
+            _wr = d._wr_widget
+            d._bbx.layout().removeWidget(_wr)
+            self._btn_row.insertWidget(self._btn_row.indexOf(self.b_next), _wr)       # 書く・中止・G10 は、この窓の下の帯へ
+            _hd = getattr(self, "_tl_head", None)                                       # 「モード MDI…」の1行は、上の帯の空いている所へ（表の高さを取り戻す）
+            if _hd is not None:
+                _st = d.lbl_status
+                d.layout().removeWidget(_st)
+                _st.setParent(_hd)
+                _st.setWordWrap(False)
+                _st.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+                _hd.lay.insertWidget(2, _st, 0, QtCore.Qt.AlignVCenter)
+                _hd.lbl_hint.hide()
+                _st.show() if _st.text() else None
         self.panel.layout().addWidget(d)
         self.panel.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Ignored)
         self._params_ok = False
@@ -11338,8 +11700,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
             return
         if text != self.lbl_now.text():
             self.lbl_now.setText(text)
-            self.lbl_now.setStyleSheet("padding:3px 8px; border-radius:4px; font-weight:bold;"
-                                       + self.NOW_STYLE[kind])
+            _ns = self.NOW_STYLE[kind]
+            if self.objectName() == "tl":                      # 新しい外装: 枠は細く、上下の空きを詰める（表を動かさずに見せるため）
+                _ns = _ns.replace("border:2px", "border:1px")
+            self.lbl_now.setStyleSheet("padding:2px 8px; border-radius:4px; font-weight:bold;" + _ns)
         wd = self.lbl_now.width()
         if wd > 50:                               # 折り返した文が切れない高さにする（幅が変わっても追いかける）
             # 文字そのものの高さから決める。heightForWidth は今の最低の高さを含んで返すので、使うと 0.5 秒ごとに +20 ずつ伸び続けた
@@ -11348,9 +11712,33 @@ class ParamWizardDialog(QtWidgets.QDialog):
             f = self.lbl_now.font()
             f.setBold(True)
             fm = QtGui.QFontMetrics(f)
-            h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 14     # 余白 3px×2 と枠
+            h = fm.boundingRect(0, 0, max(10, wd - 16), 10000, QtCore.Qt.TextWordWrap, self.lbl_now.text()).height() + 10     # 余白 2px×2 と枠
             if h > 14 and h != self.lbl_now.minimumHeight():
                 self.lbl_now.setMinimumHeight(h)
+        _fit = getattr(self._writer, "_fit_embedded_texts", None)
+        if _fit is not None:
+            _fit()
+        _top = getattr(self, "_tl_top", None)
+        if self.objectName() == "tl" and self._step >= 3 and _top is not None and self.lbl_decided.width() > 50:   # 上の枠は中の3行の高さぴったり（余りの空きを作らない）
+            _hs = self.lbl_steps.minimumSizeHint().height() + 2
+            _fd = self.lbl_decided.fontMetrics().boundingRect(0, 0, self.lbl_decided.width(), 10000, QtCore.Qt.TextWordWrap, self.lbl_decided.text()).height() + 2
+            _hn = self.lbl_now.minimumHeight() or self.lbl_now.sizeHint().height()
+            self.lbl_steps.setFixedHeight(_hs)
+            self.lbl_now.setFixedHeight(_hn)
+            _top.setFixedHeight(_hs + _fd + _hn + 2 * 2 + 8)
+        elif _top is not None and _top.maximumHeight() != 16777215:
+            _top.setMaximumHeight(16777215); _top.setMinimumHeight(0)
+            self.lbl_steps.setMaximumHeight(16777215); self.lbl_steps.setMinimumHeight(0)
+            self.lbl_now.setMaximumHeight(16777215)
+        if self.objectName() == "tl" and self._step >= 3:      # 新しい外装・段③④: 「決めたこと」は文字の高さぴったり（上下の空きを作らない）
+            wd2 = self.lbl_decided.width()
+            if wd2 > 50:
+                h2 = self.lbl_decided.fontMetrics().boundingRect(0, 0, wd2, 10000, QtCore.Qt.TextWordWrap, self.lbl_decided.text()).height() + 2
+                if self.lbl_decided.height() != h2 or self.lbl_decided.maximumHeight() != h2:
+                    self.lbl_decided.setFixedHeight(h2)
+        elif self.lbl_decided.maximumHeight() != 16777215:
+            self.lbl_decided.setMaximumHeight(16777215)
+            self.lbl_decided.setMinimumHeight(0)
 
     def _close_writer(self, force=False):
         """入れた窓を片づける。書いている最中は、今の窓と同じ確認をする。片づけたら True。"""
@@ -11364,6 +11752,17 @@ class ParamWizardDialog(QtWidgets.QDialog):
             d._shutdown()
         except Exception:
             pass
+        if getattr(d, "_embedded_look", False):
+            try:
+                self._btn_row.removeWidget(d._wr_widget)
+                d._wr_widget.setParent(None)
+                if d.lbl_status.parent() is getattr(self, "_tl_head", None):
+                    self._tl_head.lay.removeWidget(d.lbl_status)
+                    d.lbl_status.setParent(None)
+                    d.lbl_status.deleteLater()
+                    self._tl_head.lbl_hint.setVisible(bool(self._tl_head.lbl_hint.text()))
+            except Exception:
+                pass
         d.setParent(None)
         d.deleteLater()
         self._writer = None
@@ -11484,7 +11883,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_p_intro.setWordWrap(True)
         lay.addWidget(self.lbl_p_intro)
         krow = QtWidgets.QHBoxLayout()
-        self.lbl_p_kind = QtWidgets.QLabel("")
+        from . import window_parts as _wparts
+        self.lbl_p_kind = _wparts.AutoHideLabel("")
         self.lbl_p_kind.setWordWrap(True)
         self.cmb_p_kind = QtWidgets.QComboBox()
         if self._normal:                    # 通常の画面: 2軸の製品は、測る方を人が選ぶまで作らない（初めはどちらも選ばない）
@@ -11520,6 +11920,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.tbl_p.setHorizontalHeaderLabels(["機械に入れるもの", "番号", "入れ替える", "いまの機械／結果"])
         self.tbl_p.verticalHeader().setVisible(False)
         self.tbl_p.horizontalHeader().setStretchLastSection(True)
+        for _c in range(3):
+            self.tbl_p.horizontalHeader().setSectionResizeMode(_c, QtWidgets.QHeaderView.ResizeToContents)      # 見出しが切れない幅
         self.tbl_p.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.tbl_p.setMinimumHeight(60)
         self.tbl_p.setMaximumHeight(150)
@@ -11725,6 +12127,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         d = FocasProgramSendDialog(self, self.settings, b"", fanuc.DEFAULT_EOB, wizard=True, auto=self._prog_auto,
                                    client_factory=self._prog_client_factory)
         d.setWindowFlags(QtCore.Qt.Widget)
+        if self.objectName() == "tl":
+            d.setStyleSheet("QDialog{background:transparent;}")          # 新しい外装の窓の中: 青い地をそのまま見せる
         unwrap_scrollable(d)                 # 外の画面がスクロールする。中にもあると二重になり「送る」の枠が1行しか見えなかった
         d.sent.connect(self._p_on_sent)
         d.inspected.connect(self._p_on_inspected)
@@ -14647,6 +15051,58 @@ class ConditionRegistryDialog(QtWidgets.QDialog):
             w.on_model_entered()
 
 
+class _TwoLineDelegate(QtWidgets.QStyledItemDelegate):
+    """過去データの表の2行表示。kind="cond": 測定条件を「／」で ホイール／ウォーム の2行に。
+    kind="mode": 1行目=モード、2行目=別の列（種類・クランプなど）の字をうす字で。表の中身（CSV に出す字）は変えない。"""
+
+    def __init__(self, parent, kind, second_col=-1):
+        super().__init__(parent)
+        self.kind, self.second_col = kind, second_col
+
+    def _lines(self, index):
+        import re
+        t = str(index.data() or "")
+        if self.kind == "cond":
+            parts = [re.sub(r"範囲\s*", "", x.strip()) for x in t.split("／") if x.strip()]    # 表の中は短い形（全文は下の「選んだ1件」）
+            return [(x, False) for x in (parts or [t])[:2]]
+        sec = str(index.sibling(index.row(), self.second_col).data() or "") if self.second_col >= 0 else ""
+        short = []
+        for part in sec.split("／"):
+            part = re.sub(r"（[^）]*）", "", part)
+            part = re.sub(r"^\s*(モーター|種類)\s*[:：]?\s*", "", part).strip()
+            if part:
+                short.append(part)
+        return [(t, False)] + ([("・".join(short), True)] if short else [])
+
+    def sizeHint(self, option, index):
+        fm = option.fontMetrics
+        lines = self._lines(index)
+        first = [fm.horizontalAdvance(x) if not dim else min(fm.horizontalAdvance(x), 150) for x, dim in lines] + [20]   # 幅は1行目で決める（うす字の2行目は120までで、あとは「…」で省く）
+        return QtCore.QSize(max(first) + 10, fm.height() * max(2, len(lines)) + 8)
+
+    def paint(self, painter, option, index):
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        st = opt.widget.style() if opt.widget else QtWidgets.QApplication.style()
+        st.drawControl(QtWidgets.QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        sel = bool(option.state & QtWidgets.QStyle.State_Selected)
+        fm = option.fontMetrics
+        painter.save()
+        f = QtGui.QFont(option.font)
+        if sel:
+            f.setBold(True)
+        painter.setFont(f)
+        y = option.rect.top() + 4
+        w = option.rect.width() - 8
+        for text, dim in self._lines(index):
+            painter.setPen(QtGui.QColor("#64748b" if dim and not sel else "#1e293b"))
+            painter.drawText(QtCore.QRect(option.rect.left() + 4, y, w, fm.height()), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                             fm.elidedText(text, QtCore.Qt.ElideRight, w))
+            y += fm.height()
+        painter.restore()
+
+
 class PastDataDialog(QtWidgets.QDialog):
     """過去データ検索。.BS/.KS（検査表）フォルダを型式・機番で探し、保存済みの結果を表示。
 
@@ -14678,8 +15134,10 @@ class PastDataDialog(QtWidgets.QDialog):
         thread_relay.make_safe(self, "_search_done", "_search_prog", "_facts_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("過去データ検索（分割・再現）")
-        fit_to_screen(self, 1200, 316)
-        layout = QtWidgets.QVBoxLayout(self)
+        fit_to_screen(self, 1290, 480, margin=8)
+        _head, _root = tool_look.skin(self, "過去データ検索（分割・再現）", "保存してある測定結果を、型式・機番で探して読み込む")
+        layout = tool_look.body_box(_root)
+        c_find = tool_look.Card("さがす")
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
         self.e_model = QtWidgets.QLineEdit(self.win.e_model.text().strip())
@@ -14703,50 +15161,64 @@ class PastDataDialog(QtWidgets.QDialog):
         b_search.clicked.connect(self.reload)
         top.addWidget(b_search)
         top.addStretch(1)
-        layout.addLayout(top)
+        c_find.body.addLayout(top)
 
         self.lbl_root = QtWidgets.QLabel("")
         self.lbl_root.setStyleSheet("color:#666;")
-        layout.addWidget(self.lbl_root)
+        c_find.body.addWidget(self.lbl_root)
+        layout.addWidget(c_find)
 
         self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
+        _f = QtGui.QFont(self.table.font())
+        if _f.pointSizeF() >= 10:                                  # 17列を横に動かさず見せるため、表の字だけ1つ小さく（それでも13px以上）
+            _f.setPointSizeF(max(10.0, _f.pointSizeF() - 2))
+            self.table.setFont(_f)
+        self.table.horizontalHeader().setStyleSheet("QHeaderView::section{padding:3px 3px;}")
+        self.table.verticalHeader().setVisible(False)
         # 見出しは2行にして、列の幅を見出しの字に合わせる（「ｲｰﾙCW 精…」と前後が切れていた。写真の矛盾 C13）
-        self.table.setHorizontalHeaderLabels([c.replace(" ", "\n", 1) if " " in c else c for c in self.COLUMNS])
+        self.table.setHorizontalHeaderLabels([self._head_text(c) for c in self.COLUMNS])
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
         self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
         self.table.cellDoubleClicked.connect(self.load_selected)
+        _cj, _mj, _fj = self.COLUMNS.index("測定条件"), self.COLUMNS.index("モード"), self.COLUMNS.index("種類・クランプなど")
+        self.table.setItemDelegateForColumn(_cj, _TwoLineDelegate(self.table, "cond"))        # 測定条件は ホイール／ウォーム の2行
+        self.table.setItemDelegateForColumn(_mj, _TwoLineDelegate(self.table, "mode", _fj))   # 種類・クランプなどは、モードの下の行に
+        self.table.viewport().installEventFilter(self)                                          # 枠の幅が決まったら列を割り付け直す
+        self.table.setMinimumHeight(self.table.fontMetrics().height() * 7 + 70)                # 見出し3行 + 2行の行が2つは見える
+        self.table.setColumnHidden(_fj, True)                                                  # （列は残す: CSV と全文は今までどおり）
         self.lbl_empty = QtWidgets.QLabel("まだありません。型式や機番を入れて［検索］を押してください。")   # 空の時の一言
         self.lbl_empty.setAlignment(QtCore.Qt.AlignCenter)
         self.lbl_empty.setStyleSheet("color:#64748b;")
-        layout.addWidget(self.lbl_empty, 1)
-        layout.addWidget(self.table, 1)
+        c_found = tool_look.Card("見つかった物")
+        c_found.body.setContentsMargins(4, 4, 4, 4)
+        c_found.body.addWidget(self.lbl_empty, 1)
+        c_found.body.addWidget(self.table, 1)
+        layout.addWidget(c_found, 1)
         self.table.setVisible(False)
         # 選んだ1件の条件を全部（長くて「…」で切れても、ここで読める）
         self.lbl_detail = QtWidgets.QLabel("")
         self.lbl_detail.setWordWrap(True)
         self.lbl_detail.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        self.lbl_detail.setStyleSheet("color:#1e293b; background:#f1f5f9; padding:4px 6px;")
-        self.lbl_detail.setVisible(False)
-        layout.addWidget(self.lbl_detail)
+        self.lbl_detail.setStyleSheet("color:#1e293b; background:transparent;")
+        self.lbl_detail.setText("一覧の行を選ぶと、その1件の条件がここに出ます。")
+        c_sel = tool_look.Card("選んだ1件")
+        c_sel.body.addWidget(self.lbl_detail)
+        layout.addWidget(c_sel)
         self.table.itemSelectionChanged.connect(self._show_detail)
 
-        buttons = QtWidgets.QHBoxLayout()
+        foot = tool_look.Foot()
         b_csv = QtWidgets.QPushButton("CSV出力")
         b_csv.setToolTip("検索結果の一覧表をCSV(Excelで開ける)で保存します")
-        b_load = QtWidgets.QPushButton("選択をロード")
-        b_load.setObjectName("primary")             # 主ボタンは窓に1つ
-        b_load.setMinimumWidth(88)
-        b_close = QtWidgets.QPushButton("閉じる")
+        b_load = tool_look.make_primary(QtWidgets.QPushButton("選択をロード"))
+        b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
         b_csv.clicked.connect(self.export_csv)
         b_load.clicked.connect(self.load_selected)
         b_close.clicked.connect(self.accept)
-        buttons.addWidget(b_csv)
-        buttons.addStretch(1)
-        buttons.addWidget(b_close)          # 全部の窓で「閉じる ＋ 右に主ボタン」の順
-        buttons.addWidget(b_load)
-        layout.addLayout(buttons)
+        foot.left(b_csv)
+        foot.right(b_close, b_load)
+        _root.addWidget(foot)
         self._records = []
         self._search_gen = 0
         self._search_done.connect(self._on_search_done)
@@ -14793,6 +15265,75 @@ class PastDataDialog(QtWidgets.QDialog):
 
         threading.Thread(target=work, daemon=True).start()
 
+    @staticmethod
+    def _head_text(c):
+        """見出しを2〜3行にして、列を細くする（全部の列を横に動かさず見せるため）。CSV の見出しは COLUMNS のまま。"""
+        for a in ("ホイール", "ウォーム"):
+            if c.startswith(a) and len(c) > len(a) and c[len(a)] in "CW":
+                c = a + "\n" + c[len(a):]
+        if len(c) > 6 and "・" in c:
+            c = c.replace("・", "・\n")
+        return c.replace(" ", "\n")
+
+    def _fit_columns(self):
+        """全部の列を、横に動かさずに枠の幅へ入れる（2026-12-25 新しい見た目）。数字の列は中身の幅、
+        長い3列（測定条件・種類・ファイル）が残りを分け合う。長い字は「…」で省き、全文は上の吹き出しと下の「選んだ1件」で読める。"""
+        t = self.table
+        hh = t.horizontalHeader()
+        t.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        n = t.columnCount()
+        flex = [self.COLUMNS.index(c) for c in ("測定条件", "ファイル")]
+        hh.setStretchLastSection(False)
+        for c in range(n):
+            hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
+        t.resizeColumnsToContents()
+        hh.setStyleSheet("QHeaderView::section{font-size:13px;font-weight:700;padding:3px 2px;}")      # 見出しは 13px（下限）。精度の10列を細くして、長い列へ幅を回す
+        hb = QtGui.QFont(hh.font()); hb.setBold(True); hb.setPixelSize(13)
+        hm = QtGui.QFontMetrics(hb)
+        cm = t.fontMetrics()
+        for c in range(n):                                          # 数字の列は、見出しの一番長い行と数字がちょうど入る幅
+            if c in flex or c < self.COLUMNS.index("ホイールCW 精度"):
+                continue
+            hw = max(hm.horizontalAdvance(x) for x in t.horizontalHeaderItem(c).text().split("\n"))
+            cw = max([cm.horizontalAdvance(t.item(r, c).text()) for r in range(t.rowCount()) if t.item(r, c)] + [0])
+            t.setColumnWidth(c, max(hw, cw) + 3)
+        for c in range(self.COLUMNS.index("ホイールCW 精度")):
+            if c not in flex:
+                t.setColumnWidth(c, int(t.columnWidth(c) * 1.0) + 2)          # 選んだ行は太字になるので、少し余裕
+        nat = [0 if t.isColumnHidden(c) else t.columnWidth(c) for c in range(n)]
+        total = max(200, t.viewport().width() - 2)
+        fixed = sum(nat[c] for c in range(n) if c not in flex)
+        _cb = QtGui.QFont(t.font()); _cb.setBold(True)
+        _cbm = QtGui.QFontMetrics(_cb)
+        hmin = {c: max(hm.horizontalAdvance(x) for x in t.horizontalHeaderItem(c).text().split("\n")) + 12 for c in flex}
+        _fc = self.COLUMNS.index("ファイル")
+        hmin[_fc] = max(hmin[_fc], max([_cbm.horizontalAdvance(t.item(r, _fc).text()) for r in range(t.rowCount()) if t.item(r, _fc)] + [0]) + 14)
+        extra = max(0, total - fixed - sum(hmin.values()))                # 見出しが入る幅のあと、残りを長い字の列へ（ファイル名は後回し）
+        grow = {c: max(0, nat[c] - hmin[c]) for c in flex[:1]}
+        gs = sum(grow.values()) or 1
+        for c in flex:
+            t.setColumnWidth(c, hmin[c] + (min(int(extra * grow[c] / gs), grow[c] + 24) if c in grow else 0))
+        # 余りは最後の列へ
+        used = sum(0 if t.isColumnHidden(c) else t.columnWidth(c) for c in range(n))
+        if used < total:
+            first = [c for c in range(self.COLUMNS.index("ホイールCW 精度")) if c not in flex and not t.isColumnHidden(c)]
+            give = total - used
+            for c in first:                                                                  # 余りは、前の列（日付〜モード）へ等分
+                t.setColumnWidth(c, t.columnWidth(c) + give // len(first))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.table.isVisible():
+            QtCore.QTimer.singleShot(0, self._fit_columns)
+
+    def eventFilter(self, obj, ev):
+        if obj is self.table.viewport() and ev.type() == QtCore.QEvent.Resize and self.table.isVisible():
+            w = obj.width()
+            if w != getattr(self, "_fit_w", -1):
+                self._fit_w = w
+                QtCore.QTimer.singleShot(0, self._fit_columns)
+        return super().eventFilter(obj, ev)
+
     def _on_search_prog(self, gen, where, done, total):
         if gen == self._search_gen and getattr(self, "_wait", None):
             self._wait.set_progress(where=where, done=done, total=total)
@@ -14829,12 +15370,14 @@ class PastDataDialog(QtWidgets.QDialog):
         self._csv_rows = {}
         self._start_facts(gen, records)
         self.table.setTextElideMode(QtCore.Qt.ElideRight)
+        self._fit_columns()
+        self.table.resizeRowsToContents()
         self.table.setVisible(bool(records))
         self.lbl_empty.setVisible(not records)
         self.lbl_empty.setText("見つかりませんでした。" if self._search_gen else "まだありません。")
         if records:                                  # 行数に合わせて窓の高さを決める（空きを作らない）
-            want = 150 + self.table.horizontalHeader().height() + 24 * len(records)
-            fit_to_screen(self, 1200, max(316, want))
+            want = 330 + self.table.horizontalHeader().height() + 44 * min(len(records), 5)      # 3つの枠 + 2行の行
+            fit_to_screen(self, 1290, max(400, want), margin=8)
         self.win.statusBar().showMessage(f"過去データ検索: {len(records)}件")
 
     # ---- 種類・クランプなど（同じ機番のCSVの作業の記録＋機番の末尾。検索のあと、見えている行だけ読む） ----
@@ -14867,22 +15410,32 @@ class PastDataDialog(QtWidgets.QDialog):
             if i < self.table.rowCount() and rows:
                 it = QtWidgets.QTableWidgetItem(self._facts_cell(rec, rows))
                 self.table.setItem(i, fj, it)
+        self.table.viewport().update()
         self._show_detail()
 
     def _show_detail(self):
         row = self.table.currentRow()
         if row < 0 or row >= len(self._records):
-            self.lbl_detail.setVisible(False)
+            self.lbl_detail.setTextFormat(QtCore.Qt.PlainText)
+            self.lbl_detail.setText("一覧の行を選ぶと、その1件の条件がここに出ます。")
             return
         rec = self._records[row]
-        lines = []
+        pairs = []
         if rec.get("条件"):
-            lines.append(f"ファイルの条件: {rec['条件']}")
+            pairs.append(("ファイルの条件", rec["条件"]))
         for k, v in past_conditions.facts(rec, (self._csv_rows or {}).get(row) or []):
-            lines.append(f"{k}: {v}")
-        if not lines:
-            lines.append("この件は、ファイルからも機番の末尾からも、分かる条件がありません。")
-        self.lbl_detail.setText(f"{rec.get('機番', '')}（{rec.get('モード', '')}）\n" + "\n".join(lines))
+            pairs.append((k, v))
+        if not pairs:
+            pairs.append(("", "この件は、ファイルからも機番の末尾からも、分かる条件がありません。"))
+        from html import escape as _e
+        half = (len(pairs) + 1) // 2                        # 2列に分けて、縦に長くならないように（選んだ1件）
+        cols = [pairs[:half], pairs[half:]]
+        def cell(kv):
+            return (f"<b style='color:#1f3f96'>{_e(kv[0])}</b>　{_e(str(kv[1]))}" if kv[0] else _e(str(kv[1])))
+        rows = "".join("<tr>" + "".join(f"<td style='padding:1px 14px 1px 0' valign='top'>{cell(c[i]) if i < len(c) else ''}</td>" for c in cols) + "</tr>"
+                       for i in range(half))
+        self.lbl_detail.setTextFormat(QtCore.Qt.RichText)
+        self.lbl_detail.setText(f"<b>{_e(rec.get('機番', ''))}（{_e(rec.get('モード', ''))}）</b><table>{rows}</table>")
         self.lbl_detail.setVisible(True)
 
     @classmethod
@@ -14954,9 +15507,18 @@ class AnalysisDialog(QtWidgets.QDialog):
         tabs = QtWidgets.QTabWidget()
         tabs.addTab(self._build_compare_tab(), "横断比較")
         tabs.addTab(self._build_single_tab(), "1件詳細")
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.addWidget(tabs)
-
+        _head, _root = tool_look.skin(self, "分析", "保存先の過去データを比べる／いまの測定を詳しく見る")
+        _lay = tool_look.body_box(_root)
+        tabs.setStyleSheet("QTabWidget::pane{border:none;background:#ffffff;border-top-right-radius:10px;border-bottom-left-radius:10px;border-bottom-right-radius:10px;} QTabWidget QStackedWidget{background:#ffffff;}"
+                           "QTabBar::tab{margin-bottom:0px;} QTabBar::tab:selected{background:#ffffff;border-bottom:none;}")
+        _lay.addWidget(tabs, 1)
+        _foot = tool_look.Foot()
+        _foot.left(*self._cmp_buttons)
+        _b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
+        _b_close.clicked.connect(self.accept)
+        _foot.right(_b_close)
+        _root.addWidget(_foot)
+        tool_look.squeeze_table(self.cmp_table)
         self.reload_compare()
         self.load_single()
 
@@ -14980,6 +15542,8 @@ class AnalysisDialog(QtWidgets.QDialog):
                     item.setForeground(QtGui.QBrush(QtGui.QColor("red")))
                 table.setItem(i, j, item)
         table.resizeColumnsToContents()
+        if getattr(table, "_tl_squeezed", False):
+            tool_look.fit_columns(table)
 
     @staticmethod
     def _fill_kv_table(table, rows):
@@ -14998,7 +15562,11 @@ class AnalysisDialog(QtWidgets.QDialog):
 
     def _build_compare_tab(self):
         w = QtWidgets.QWidget()
+        w.setObjectName("tlPlain")
         v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(8, 8, 8, 8)
+        v.setSpacing(8)
+        # さがす行（「見つかった物」の枠の題の右に置く。縦の高さをグラフへ回すため）
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
         self.e_cmp_model = QtWidgets.QLineEdit(self.win.e_model.text().strip())
@@ -15028,60 +15596,70 @@ class AnalysisDialog(QtWidgets.QDialog):
         b_search = QtWidgets.QPushButton("検索")
         b_search.clicked.connect(self.reload_compare)
         top.addWidget(b_search)
-        top.addWidget(QtWidgets.QLabel("グラフ指標"))
+
+        # グラフの枠の題の右: 指標・横軸・集計・グラフの種類・更新
         self.cmb_metric = QtWidgets.QComboBox()
         self.cmb_metric.currentIndexChanged.connect(self.update_compare_plot)
-        top.addWidget(self.cmb_metric, 1)
-        b_refresh = QtWidgets.QPushButton("更新")
-        b_refresh.clicked.connect(self.reload_compare)
-        top.addWidget(b_refresh)
-        v.addLayout(top)
-
-        # 2段目: グラフの横軸・集計・種類の切り替え
-        opt = QtWidgets.QHBoxLayout()
-        opt.addWidget(QtWidgets.QLabel("横軸"))
         self.cmb_xaxis = QtWidgets.QComboBox()
         for label in report.XAXIS_FIELDS:  # 機番 / 日付 / 型式
             self.cmb_xaxis.addItem(label, label)
         self.cmb_xaxis.currentIndexChanged.connect(self.update_compare_plot)
-        opt.addWidget(self.cmb_xaxis)
-        opt.addWidget(QtWidgets.QLabel("集計"))
         self.cmb_agg = QtWidgets.QComboBox()
         for label, key in (("個別", "none"), ("平均", "mean"),
                            ("最大", "max"), ("最小", "min")):
             self.cmb_agg.addItem(label, key)
         self.cmb_agg.currentIndexChanged.connect(self.update_compare_plot)
-        opt.addWidget(self.cmb_agg)
-        opt.addWidget(QtWidgets.QLabel("グラフ"))
         self.cmb_gtype = QtWidgets.QComboBox()
         for label, key in (("棒", "bar"), ("折れ線", "line")):
             self.cmb_gtype.addItem(label, key)
         self.cmb_gtype.currentIndexChanged.connect(self.update_compare_plot)
-        opt.addWidget(self.cmb_gtype)
-        opt.addStretch(1)
-        v.addLayout(opt)
+        b_refresh = QtWidgets.QPushButton("更新")
+        b_refresh.clicked.connect(self.reload_compare)
 
-        # 出力ボタンは上に置く（下だと画面に収まらず見えないことがあるため）
-        btns = QtWidgets.QHBoxLayout()
+        # 見つかった物の枠（表）
+        c_found = tool_look.Card("見つかった物")
+        _fw = QtWidgets.QWidget()
+        _fw.setObjectName("tlGraphCtl")
+        _fw.setStyleSheet("QWidget#tlGraphCtl{background:transparent;} QWidget#tlGraphCtl QLabel{color:#ffffff;background:transparent;font-weight:700;}")
+        top.setContentsMargins(0, 2, 0, 2)
+        _fw.setLayout(top)
+        c_found.add_right(_fw)
+        self.cmp_table = QtWidgets.QTableWidget(0, 0)
+        self.cmp_table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
+        self.cmp_table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
+        _fh = self.cmp_table.fontMetrics().height()
+        self.cmp_table.setMinimumHeight(_fh * 4 + 40)          # 見出し3行 + 見つかった行が1つは見える
+        self.cmp_table.setMaximumHeight(_fh * 3 + 14 + (_fh + 10) * 3 + 6)     # 見出し + 3行まで（それより多い時は表の中を縦に動かす）。残りはグラフへ
+        c_found.body.addWidget(self.cmp_table, 1)
+        v.addWidget(c_found, 1)
+
+        c_graph = tool_look.Card("グラフ")
+        _ctl = QtWidgets.QWidget()
+        _ctl.setObjectName("tlGraphCtl")
+        _ctl.setStyleSheet("QWidget#tlGraphCtl{background:transparent;} QWidget#tlGraphCtl QLabel{color:#ffffff;background:transparent;font-weight:700;}")
+        _cl = QtWidgets.QHBoxLayout(_ctl)
+        _cl.setContentsMargins(0, 2, 0, 2)
+        _cl.setSpacing(6)
+        for lab, wd in (("指標", self.cmb_metric), ("横軸", self.cmb_xaxis), ("集計", self.cmb_agg), ("グラフ", self.cmb_gtype)):
+            _cl.addWidget(QtWidgets.QLabel(lab))
+            _cl.addWidget(wd)
+        _cl.addWidget(b_refresh)
+        c_graph.add_right(_ctl)
+        self.cmp_plot = pg.PlotWidget()
+        self.cmp_plot.showGrid(x=True, y=True, alpha=0.3)
+        self.cmp_plot.setLabel("left", "値", units='"')
+        self.cmp_plot.getAxis("left").enableAutoSIPrefix(False)
+        c_graph.body.addWidget(self.cmp_plot, 1)
+        v.addWidget(c_graph, 4)
+        self.cmb_metric.setMinimumWidth(220)
+        # 出力ボタンは下の帯の左へ（窓を作る側が置く）
+        self._cmp_buttons = []
         for label, slot in (("CSV出力", self.export_compare_csv),
                             ("Excel出力", self.export_compare_xlsx),
                             ("印刷", self.print_compare)):
             b = QtWidgets.QPushButton(label)
             b.clicked.connect(slot)
-            btns.addWidget(b)
-        btns.addStretch(1)
-        v.addLayout(btns)
-
-        self.cmp_table = QtWidgets.QTableWidget(0, 0)
-        self.cmp_table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
-        self.cmp_table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
-        v.addWidget(self.cmp_table, 3)
-
-        self.cmp_plot = pg.PlotWidget()
-        self.cmp_plot.showGrid(x=True, y=True, alpha=0.3)
-        self.cmp_plot.setLabel("left", "値", units='"')
-        self.cmp_plot.getAxis("left").enableAutoSIPrefix(False)
-        v.addWidget(self.cmp_plot, 2)
+            self._cmp_buttons.append(b)
         return w
 
     def reload_compare(self, *args):
@@ -15426,18 +16004,22 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
     """ピッチエラー補正（提出用）。補正表＋補正前後グラフを表示し、CSV保存/印刷する。
 
     補正間隔・補正単位はその場で変更でき、「既定にする」で settings.json にも保存できる。
+    見た目（2026-12-25）: 上の帯・白い枠と題の帯・下の帯。左にグラフ（主役）・右に補正表。
     """
 
     def __init__(self, win):
         super().__init__(win)
         self.win = win
         self.setWindowTitle("ピッチエラー補正（提出用）")
-        fit_to_screen(self, 780, 600)
+        fit_to_screen(self, 1250, 632, margin=40)
         self._rows = []
         start_interval, start_unit = win.pitch_interval_unit()
-        layout = QtWidgets.QVBoxLayout(self)
+        head, root = tool_look.skin(self, "ピッチエラー補正（提出用）", "補正表と、補正後のグラフ")
+        lay = tool_look.body_box(root)
 
+        bar = tool_look.Card()
         top = QtWidgets.QHBoxLayout()
+        top.setSpacing(10)
         top.addWidget(QtWidgets.QLabel("補正間隔"))
         self.sp_interval = QtWidgets.QDoubleSpinBox()
         self.sp_interval.setRange(0.001, 360.0)
@@ -15445,6 +16027,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.sp_interval.setSuffix(" °")
         self.sp_interval.setValue(start_interval)
         top.addWidget(self.sp_interval)
+        top.addSpacing(14)
         top.addWidget(QtWidgets.QLabel("補正単位"))
         self.sp_unit = QtWidgets.QDoubleSpinBox()
         self.sp_unit.setRange(0.0001, 1.0)
@@ -15452,54 +16035,65 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self.sp_unit.setSuffix(" °")
         self.sp_unit.setValue(start_unit)
         top.addWidget(self.sp_unit)
+        top.addSpacing(14)
         self.c_default = QtWidgets.QCheckBox("この間隔/単位を既定にする")
         top.addWidget(self.c_default)
         top.addStretch(1)
-        layout.addLayout(top)
+        bar.body.addLayout(top)
         self.lbl_old = QtWidgets.QLabel()                 # 測る前の機械の補正の記録（あるか・読めなかったか・無いか）
         self.lbl_old.setWordWrap(True)
         self.lbl_old.setStyleSheet("font-size:12px; color:#8A5A00;")
         from . import pitch_apply as _PA
         self.lbl_old.setText(_PA.record_text(getattr(win, "pitch_record", None)))
-        layout.addWidget(self.lbl_old)
+        bar.body.addWidget(self.lbl_old)
+        lay.addWidget(bar)
         self.sp_interval.valueChanged.connect(self.recompute)
         self.sp_unit.valueChanged.connect(self.recompute)
 
-        self.plot = pg.PlotWidget(title="ホイール偏差（補正前＝破線／補正後＝実線）")
-        legend = self.plot.addLegend(offset=(10, 10))
-        try:
-            legend.setColumnCount(2)        # 凡例を2列にして、波形に重なる面積を減らす
-        except Exception:
-            pass
+        self.plot = pg.PlotWidget(title=None)             # 凡例はグラフの中に出さない（波形に重なる）。題の帯の右に出す
         self.plot.setLabel("bottom", "指令角度", units="°")
         self.plot.setLabel("left", "偏差", units='"')
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         for axis in ("left", "bottom"):
             self.plot.getAxis(axis).enableAutoSIPrefix(False)
-        self.table = QtWidgets.QTableWidget(0, 6)
-        self.table.horizontalHeader().setStretchLastSection(False)       # 補正値の列も中身の幅（伸ばさない）
+        self.table = QtWidgets.QTableWidget(0, 8)
         self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
-        self.table.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Expanding)       # 幅は列の合計で固定
-        layout.addWidget(self.plot, 2)                                    # 上にグラフ（窓の幅いっぱい）、下に表（列は中身の幅・右は空いてよい）
-        layout.addWidget(self.table, 3, QtCore.Qt.AlignLeft)
+        self.table.setAlternatingRowColors(False)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(26)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)    # 列は中身の幅（見出しも数も切れない）。表の枠の幅は _fill_table で合わせる
+        hh.setDefaultAlignment(QtCore.Qt.AlignCenter)
+        self.table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        mid = QtWidgets.QHBoxLayout()
+        mid.setSpacing(10)
+        self.card_plot = tool_look.Card("ホイール偏差")
+        self.card_plot.add_right(tool_look.LineLegend([("#7fb2ff", True, "CW 補正前"), ("#7fb2ff", False, "CW 補正後"),
+                                                       ("#ff8a8a", True, "CCW 補正前"), ("#ff8a8a", False, "CCW 補正後")]))
+        self.card_plot.body.setContentsMargins(4, 4, 4, 4)
+        self.card_plot.body.addWidget(self.plot, 1)
+        self.card_table = tool_look.Card("補正表", "色の付いた所が、補正を入れる点")
+        self.card_table.body.setContentsMargins(6, 6, 6, 6)
+        self.card_table.body.addWidget(self.table, 0, QtCore.Qt.AlignTop)
+        self.card_table.body.addStretch(1)
+        self.card_table.installEventFilter(self)                          # 表の高さは行の高さの整数倍（一番下の行が半分で切れない）
+        mid.addWidget(self.card_plot, 13)                                  # 左のグラフを主役に（約 690）・右の表（約 530）
+        mid.addWidget(self.card_table, 10)
+        lay.addLayout(mid, 1)
 
-        btns = QtWidgets.QHBoxLayout()
+        foot = tool_look.Foot()
         b_csv = QtWidgets.QPushButton("CSV保存")
         b_print = QtWidgets.QPushButton("印刷")
         b_fanuc = QtWidgets.QPushButton("補正パラメータ生成（FANUC・三菱）")
         b_fanuc.setToolTip("この補正表から実機用のピッチエラー補正パラメータ"
                            "（No.3620〜＋補正点データ）を作り、.PRMで保存します")
-        b_close = QtWidgets.QPushButton("閉じる")
+        b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
         b_csv.clicked.connect(self.export_csv)
         b_print.clicked.connect(self.print_table)
         b_fanuc.clicked.connect(self.open_fanuc_params)
         b_close.clicked.connect(self._close)
-        btns.addStretch(1)
-        btns.addWidget(b_csv)
-        btns.addWidget(b_print)
-        btns.addWidget(b_fanuc)
-        btns.addWidget(b_close)
-        layout.addLayout(btns)
+        foot.right(b_csv, b_print, b_fanuc, b_close)
+        root.addWidget(foot)
 
         self.recompute()
 
@@ -15515,23 +16109,48 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         self._fill_table()
         self._draw()
 
-    def _fit_table_width(self):
-        self.table.resizeColumnsToContents()
-        for c in range(self.table.columnCount()):
-            self.table.setColumnWidth(c, self.table.columnWidth(c) + 12)        # 見出しが切れない余裕
-        w = sum(self.table.columnWidth(c) for c in range(self.table.columnCount())) + self.table.verticalHeader().width() + 48
-        self.table.setFixedWidth(max(260, w))
+    def eventFilter(self, obj, ev):
+        if obj is getattr(self, "card_table", None) and ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            QtCore.QTimer.singleShot(0, self._snap_table)
+        return super().eventFilter(obj, ev)
+
+    def _snap_table(self):
+        try:
+            t = self.table
+            rh = t.verticalHeader().defaultSectionSize()
+            hd = t.horizontalHeader().height()
+            avail = self.card_table.height() - self.card_table.layout().itemAt(0).widget().height() - 12 - 2 * t.frameWidth()
+            n = max(3, (avail - hd) // rh)
+            t.setFixedHeight(int(hd + n * rh + 2 * t.frameWidth()))
+        except RuntimeError:
+            pass
+
+    def _show_headers(self):
+        """窓の表の見出し（2〜3行に折って、列を狭くしても切れない）。CSV・印刷の見出し（_headers）は変えない。"""
+        return ["No", "角度\n[°]", "補正前\nCW[\"]", "補正前\nCCW[\"]", f"補正量\n0°基準\n[{self.sp_unit.value():g}°]",
+                "前の点\nとの差", "補正後\nCW[\"]", "補正後\nCCW[\"]"]
 
     def _fill_table(self):
-        headers = self._headers()
+        headers = self._show_headers()
         rows = self._export_rows()
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         self.table.setRowCount(len(rows))
+        tint = QtGui.QBrush(QtGui.QColor("#e3ecff"))
         for i, cells in enumerate(rows):
             for j, text in enumerate(cells):
-                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(str(text) if text != "" else "—"))
-        self._fit_table_width()
+                it = QtWidgets.QTableWidgetItem(str(text) if text != "" else "—")
+                it.setTextAlignment(QtCore.Qt.AlignCenter if j == 0 else (QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter))
+                if j in (4, 5) and str(text) not in ("", "0", "—"):
+                    it.setBackground(tint)                    # 補正を入れる点だけ色を付ける（見た目だけ。値は同じ）
+                self.table.setItem(i, j, it)
+        self.table.horizontalHeader().setFixedHeight(max(52, self.table.horizontalHeader().fontMetrics().height() * 3 + 10))
+        self.card_table.lbl_title.setText(f"補正表（{len(rows)} 点）")
+        self.table.resizeColumnsToContents()
+        for c in range(self.table.columnCount()):
+            self.table.setColumnWidth(c, self.table.columnWidth(c) + 10)
+        need = sum(self.table.columnWidth(c) for c in range(self.table.columnCount())) + self.table.style().pixelMetric(QtWidgets.QStyle.PM_ScrollBarExtent) + 8
+        self.card_table.setFixedWidth(need + 14)                           # 表の枠は列の合計。残りの幅は全部グラフ
 
     def _draw(self):
         self.plot.clear()
@@ -15943,9 +16562,9 @@ class BatchProgramDialog(QtWidgets.QDialog):
         b_run.clicked.connect(self.run)
         b_close = QtWidgets.QPushButton("閉じる")
         b_close.clicked.connect(self.accept)
-        row.addWidget(b_run)
         row.addStretch(1)
         row.addWidget(b_close)
+        row.addWidget(b_run)                       # 主ボタンは一番右（閉じるの右）
         v.addLayout(row)
 
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()
@@ -17282,11 +17901,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_easy.setToolTip("絵で1つずつ案内する、初心者用の画面を開きます（今の画面はそのまま残ります）")
         self.b_easy.clicked.connect(self.show_easy_mode)
         # よく使わないものは「その他 ▾」へまとめる（無くしたボタンは無い）
-        self.b_tools = QtWidgets.QToolButton()
+        self.b_tools = tool_look.ToolsButton(self)         # 押すと一覧の板が出る（menu() は今までどおり QMenu。項目はそこへ足す）
         self.b_tools.setText("その他 ▾")
         self.b_tools.setToolTip("測定条件の登録／ピッチエラー補正／測定プログラムを作る など")
-        self.b_tools.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        tools_menu = QtWidgets.QMenu(self.b_tools)
+        tools_menu = self.b_tools.menu()
         # 画面の幅が足りないとき、右のはしのボタンから順に「その他」の中へ移す（_fit_top。無くなるボタンは無い）
         self._top_overflow = []
         for b in (self.b_analysis, self.b_raw, self.b_alarm, self.b_pdf, self.b_past, self.b_partial, b_load,
@@ -17358,7 +17976,6 @@ class MainWindow(QtWidgets.QMainWindow):
             act = self.more_menu.addAction(text)
             act.setToolTip(tip)
             act.triggered.connect(slot)
-        self.b_tools.setMenu(tools_menu)
         left = QtWidgets.QWidget()
         lh = QtWidgets.QHBoxLayout(left)
         lh.setContentsMargins(0, 0, 0, 0)

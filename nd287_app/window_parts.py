@@ -278,17 +278,31 @@ class CircleSteps(QtWidgets.QWidget):
             mark = QtWidgets.QLabel("✓" if state == "done" else str(n))
             mark.setFixedSize(20, 20)
             mark.setAlignment(QtCore.Qt.AlignCenter)
-            mark.setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else GRAY};"
-                               f"border:1px solid {color};border-radius:10px;font-weight:bold;")
+            if state == "now":                                 # 今の段だけ濃い青の面に白い字（丸は白）
+                mark.setStyleSheet(f"background:#ffffff;color:{NAVY};border:1px solid #ffffff;border-radius:10px;font-weight:bold;")
+            else:
+                mark.setStyleSheet(f"background:{color if filled else '#ffffff'};color:{'#ffffff' if filled else '#334155'};"
+                                   f"border:1px solid {color if filled else '#64748b'};border-radius:10px;font-weight:bold;")
             if note and state in ("wait", "skip"):            # まだ先の段の補足は名前の下に出さず、触ると出す（字が大きい時に右が切れる）
                 lab = QtWidgets.QLabel(name)
                 lab.setToolTip(f"{name}（{note}）")
             else:
                 lab = QtWidgets.QLabel(name + (f"（{note}）" if note else ""))
-            lab.setStyleSheet(f"background:transparent;color:{'#1f2933' if state in ('done', 'now') else GRAY};"
-                              f"font-weight:{'bold' if state == 'now' else 'normal'};")
-            self._h.addWidget(mark)
-            self._h.addWidget(lab)
+            if state == "now":
+                lab.setStyleSheet("background:transparent;color:#ffffff;font-weight:bold;")
+                pill = QtWidgets.QFrame()
+                pill.setObjectName("wpNowPill")
+                pill.setStyleSheet(f"QFrame#wpNowPill{{background:{NAVY};border-radius:8px;}}")
+                _pl = QtWidgets.QHBoxLayout(pill)
+                _pl.setContentsMargins(6, 3, 12, 3)
+                _pl.setSpacing(6)
+                _pl.addWidget(mark)
+                _pl.addWidget(lab)
+                self._h.addWidget(pill)
+            else:
+                lab.setStyleSheet(f"background:transparent;color:{'#1f2933' if state == 'done' else '#334155'};font-weight:normal;")
+                self._h.addWidget(mark)
+                self._h.addWidget(lab)
             if i < len(items) - 1:
                 line = QtWidgets.QLabel("─")
                 line.setStyleSheet(f"background:transparent;color:{GRAY};")
@@ -513,7 +527,7 @@ def btn_row(*widgets, stretch_left=False):
     return row
 
 
-def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state, extra=()):
+def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state, extra=(), state_inline=False):
     """「機械につなぐ」の1行の帯（全部の窓で同じ物。2026-12-21 設計 決まり5）:
     IP・ポート・［つなぐ］［切る］［はじめての設定］・右に状態の札。欄は中身の幅で伸ばさない。"""
     band = QtWidgets.QFrame()
@@ -543,6 +557,14 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
         b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         h.addWidget(b)
     h.addStretch(1)
+    if state_inline:                                   # 新しい見た目: 状態の札は同じ行の右はし（長い文は下の行へ折り返さず、札の中で2行になる）
+        lbl_state.setWordWrap(True)
+        lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        lbl_state.setMinimumWidth(lbl_state.fontMetrics().horizontalAdvance("つながっていません") + 34)       # この一言は折り返さない
+        lbl_state.setMaximumWidth(max(260, lbl_state.fontMetrics().horizontalAdvance("つながりました（127.0.0.1:8193）") + 40))
+        lbl_state.setContentsMargins(18, 0, 0, 0)
+        h.addWidget(lbl_state)
+        return band
     lbl_state.setWordWrap(True)                       # 長い知らせ（例: FOCAS 用の Python が見つかりません）を切らずに2行で出す
     lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
     lbl_state.setMinimumWidth(max(110, lbl_state.fontMetrics().horizontalAdvance("つながっていません") + 28))
@@ -709,6 +731,12 @@ class _TidyFilter(QtCore.QObject):
             except Exception:
                 pass
         if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QDialog):
+            if type(obj).__module__.startswith("nd287_app"):
+                try:                                           # 表だけ・欄だけの窓は、同じ共通の見た目（上の帯・白い枠・下の帯）にする
+                    from . import tool_look
+                    tool_look.reskin(obj)
+                except Exception:
+                    pass
             if type(obj).__name__ not in _TIDY_SKIP and type(obj).__module__.startswith("nd287_app"):
                 try:
                     tidy_dialog(obj)
@@ -740,3 +768,12 @@ def japanese_error(e, what="読めませんでした"):
     else:
         why = "中身の形が想定と違います"
     return f"{what}: {why}（くわしい内容は記録に残しました）"
+
+
+def connect_now_style(btn, connected):
+    """つなぐ: つながっていない間は「今押す所」の黄色、つながったら白（黄色は次の主ボタンへ移る）。"""
+    want = "tlplain" if connected else "now"
+    if btn.objectName() != want:
+        btn.setObjectName(want)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)

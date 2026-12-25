@@ -106,6 +106,19 @@ class TestTool(unittest.TestCase):
         rc, out = self.run_tool("--only", "RTV-223,SC")
         self.assertIn("もう共有にあります", out)
 
+    def test_diff_does_not_confuse_rows_with_the_same_first_three_columns(self):
+        """同じ型式・種類・条件名の行が複数ある表（例: RTT-112,FA）でも、同じ表どうしなら違いは0、1行足せば足す1行だけ。"""
+        head = ["型式", "種類", "条件", "開始"]
+        rows = [head, ["RTT-112", "FA", "セミ", "-110"], ["RTT-112", "FA", "セミ", "-112.5"], ["RTT-112", "FA", "セミ", "0"]]
+        same = xlsx(rows)
+        self.assertEqual(self.tool.row_diff("a.xlsx", same, xlsx(rows)), [])
+        more = xlsx(rows + [["RTV-223", "SC", "セミ", "5"]])
+        d = self.tool.row_diff("a.xlsx", same, more)
+        self.assertEqual(len(d), 1)
+        self.assertIn("足す  RTV-223,SC,セミ,5", d[0])
+        rows2 = [rows[0], rows[2], rows[1], rows[3]]                 # 並びだけ違う
+        self.assertEqual(self.tool.row_diff("a.xlsx", same, xlsx(rows2)), [])
+
 
 if __name__ == "__main__":
     unittest.main()

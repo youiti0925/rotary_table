@@ -37,23 +37,26 @@ def rows_of(name, data):
 
 
 def row_diff(name, before, after):
-    """共有の今(before) → 送った後(after) で、増えた行・変わった行・消えた行（先頭3列で見分ける）。"""
+    """共有の今(before) → 送った後(after) で、増えた行・変わった行・消えた行。
+    行を丸ごと数えて比べる（先頭3列が同じ行が複数ある表で、行を取り違えない。2026-12-25 下見が222行を「変える」と誤表示した）。
+    先頭3列が同じ「消える行」と「足す行」の組は「変える」と見せる。"""
+    from collections import Counter
     out = []
     A, Z = rows_of(name, before), rows_of(name, after)
     for sheet in sorted(set(A) | set(Z)):
-        a = [tuple(r) for r in A.get(sheet, [])]
-        z = [tuple(r) for r in Z.get(sheet, [])]
-        key = lambda r: r[:3]
-        amap, zmap = {key(r): r for r in a}, {key(r): r for r in z}
+        a = Counter(tuple(r) for r in A.get(sheet, []))
+        z = Counter(tuple(r) for r in Z.get(sheet, []))
+        gone, new = list((a - z).elements()), list((z - a).elements())
         tag = f"{name}{' / ' + sheet if sheet else ''}"
-        for r in z:
-            if key(r) not in amap:
+        for r in new:
+            mate = next((g for g in gone if g[:3] == r[:3]), None)
+            if mate is not None:
+                gone.remove(mate)
+                out.append(f"{tag}: 変える {','.join(mate)}  →  {','.join(r)}")
+            else:
                 out.append(f"{tag}: 足す  {','.join(r)}")
-            elif amap[key(r)] != r:
-                out.append(f"{tag}: 変える {','.join(amap[key(r)])}  →  {','.join(r)}")
-        for r in a:
-            if key(r) not in zmap:
-                out.append(f"{tag}: 消える {','.join(r)}")
+        for g in gone:
+            out.append(f"{tag}: 消える {','.join(g)}")
     return out
 
 

@@ -6210,7 +6210,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         info = self._backup[1]
         nc, eob = self._nc, self._eob
         overwrite = bool(chk["overwrite_needed"])         # 確認の窓で、上書きと分かった上で承認された
-        allowed = self._allowed()
+        allowed = self._allowed_with_own()
         if self._wizard:
             ow = {int(n) for n in (self._overwrite_fn() if self._overwrite_fn else ())}
 

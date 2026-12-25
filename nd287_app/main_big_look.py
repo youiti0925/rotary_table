@@ -34,6 +34,17 @@ QToolBar#topBar {{ background: {S['bar_bg']}; border: none; }}
 QToolBar#topBar QWidget {{ background: transparent; }}
 QToolBar#topBar QScrollArea {{ border: none; }}
 QToolBar#flowBar QWidget {{ background: transparent; }}
+/* ---- 帯の中のボタンが開くメニュー・選ぶ欄の一覧（「その他 ▾」など）----
+   上の「QWidget は透明」を受けると、開いたメニューの地が塗られず黒地になる（2026-12-25 別PC 12pt）。
+   この窓の規則はアプリ全体のテーマの規則より強いので、ここで地と字をはっきり指定する。 */
+QToolBar#topBar QMenu, QToolBar#flowBar QMenu, QStatusBar QMenu {{ background: #ffffff; color: {S['text']};
+    border: 1px solid {S['card_border']}; }}
+QToolBar#topBar QMenu::item, QToolBar#flowBar QMenu::item, QStatusBar QMenu::item {{ background: transparent; color: {S['text']}; padding: 4px 22px 4px 22px; }}
+QToolBar#topBar QMenu::item:selected, QToolBar#flowBar QMenu::item:selected, QStatusBar QMenu::item:selected {{ background: {S['blue']}; color: #ffffff; }}
+QToolBar#topBar QMenu::item:disabled, QToolBar#flowBar QMenu::item:disabled, QStatusBar QMenu::item:disabled {{ background: transparent; color: {S['text_dim']}; }}
+QToolBar#topBar QMenu::separator, QToolBar#flowBar QMenu::separator, QStatusBar QMenu::separator {{ height: 1px; background: {S['line']}; margin: 3px 6px; }}
+QToolBar#topBar QAbstractItemView, QToolBar#flowBar QAbstractItemView, QStatusBar QAbstractItemView {{ background: #ffffff; color: {S['text']};
+    border: 1px solid {S['card_border']}; selection-background-color: {S['blue']}; selection-color: #ffffff; }}
 QToolBar#topBar QPushButton, QToolBar#topBar QToolButton {{ background: transparent; border: none; border-radius: 15px;
     color: {S['bar_text']}; padding: 3px 9px; }}
 QToolBar#topBar QPushButton:hover, QToolBar#topBar QToolButton:hover {{ background: rgba(255,255,255,41); color: {S['bar_text']}; border: none; }}

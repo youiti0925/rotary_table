@@ -650,6 +650,12 @@ class TestSC27(TestSC):
         bd = Path(self.day.main.settings["param_basic_dir"])
         for f in list(bd.glob("F23BASIC*")):
             _sh.copy(f, bd / f.name.replace("23", "27"))
+        for f in bd.glob("F27BASIC*"):                              # 実機の BASIC には 1013・1260 がある（偽物の BASIC に足す）
+            t = f.read_text(encoding="latin-1")
+            if "N01013" not in t and t.rfind("%") >= 0:
+                k = t.rfind("%")
+                t = t[:k] + "N01013Q1A1P00000000A2P00000000A3P00000000A4P00000000\nN01260Q1A1P360.0A2P360.0A3P360.0A4P360.0\nN01820Q1A1P2A2P2A3P2A4P2\n" + t[k:]
+                f.write_text(t, encoding="latin-1")
         # 27号機の実機の控え（12/16 16:22 書込前。X=A1、( )はA2/A3/A4）
         X = {1005: "11000001", 1006: "00000000", 1320: "-1.0", 1321: "1.0", 1420: "4000.0", 1425: "183.0", 1620: "250", 1815: "00000010",
              1820: "2", 1821: "45000", 1825: "3000", 1828: "3333", 1851: "0", 1852: "0", 2000: "00001010", 2018: "00000001",
@@ -659,13 +665,14 @@ class TestSC27(TestSC):
         m_.axes_txt, m_.max_axis, m_.axis_names = b"4 ", 4, [b"X", b"Y", b"Z", b"A"]
         m_.cnc_id = [0x0A270027, 0x11223344, 0x55667788, 0x99AABBCC]   # 27号機の機械ごとの番号は未読。台帳に無い機械として扱う
         allv = {1005: "11000001 11000001 11000001 11000001", 1006: "00000000 00000000 00000000 00000000", 1425: "183.0 255.0 255.0 23.0",
-                2000: "00001010 00000010 00001010 00011010", 2018: "00000001 00000001 00000001 00000001"}
+                2000: "00001010 00000010 00001010 00011010", 2018: "00000001 00000001 00000001 00000001",
+                1013: "00000000 00000000 00000000 00000000", 1260: "360.0 360.0 360.0 360.0"}   # 設定単位・1回転の移動量（写真のフル側と同じ値。27号機の実際の値は未読）
         txt = self.lib.m.param_dat.decode("latin-1")             # 偽の機械の吸い出しに無い番号の行を足す（実機には全部ある）
         extra = "".join(f"N{no:05d}Q1" + "".join(f"A{i + 1}P{v}" for i, v in enumerate(vs.split())) + "\n" for no, vs in allv.items()
                         if f"N{no:05d}Q1" not in txt)
         k = txt.rfind("%")
         self.lib.m.param_dat = (txt[:k] + extra + txt[k:]).encode("latin-1")
-        for no in (1005, 1006, 2000, 2018):
+        for no in (1005, 1006, 2000, 2018, 1013):
             self.lib.m.types.setdefault(no, 68)                   # ビットの軸別（1815と同じ型）
         for no, vs in allv.items():
             for i, v in enumerate(vs.split()):
@@ -1003,6 +1010,20 @@ class TestSCFull27(TestSC27):
         """フル（50013490の値）を書いたあと、④でプログラムを作る→送る。SCのフルの行（10°・0.5°×5°・4か所×7回）になるか。"""
         self._prog_rows(False)
 
+    def test_sc_full_prm_to_semi(self):
+        """会社の R50015080.prm がフルクロの値（50013490 と同じ）に作り直された日: 50015080 のままセミ・モーターを選ぶと、何が書かれるか。
+        前のセミの値（1815=00100000・1821=2000・2000=***0***0・2018=行なし・2024=12500・2084/2085=1/500・2209=*0******）と比べる。"""
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,SC\nSeiban=50015080\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in self.PB_ROWS))
+        (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")
+        main = self.day.main
+        main._focas_watch_host = "127.0.0.1"
+        try:
+            self.phase("50015080", True, "フルのprmからセミ")
+        finally:
+            self.dump()
+
     def test_full_first(self):
         try:
             self.phase(self.FULL_SEIBAN, False, "フル先")
@@ -1063,7 +1084,7 @@ def _only(cls, keep):
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
 _only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
-_only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_program_full", "test_semi_then_full", "test_full_then_semi"})
+_only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_sc_full_prm_to_semi", "test_program_full", "test_semi_then_full", "test_full_then_semi"})
 
 
 if __name__ == "__main__":

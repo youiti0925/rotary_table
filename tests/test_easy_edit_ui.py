@@ -265,21 +265,22 @@ class TestDestPanel(unittest.TestCase):
     def test_panel_only_for_roster(self):
         self.assertFalse(self.dlg.grp_dest.isHidden())
         self.assertTrue(self.dlg.chk_dest[("測るもの", "傾斜")].isChecked())
-        self.assertFalse(self.dlg.chk_dest[("測るもの", "縦置き回転")].isChecked())
+        self.assertTrue(self.dlg.chk_dest[("測るもの", "縦置き回転")].isChecked())      # 元の出し先: 傾斜と縦置き回転（2026-12-26）
+        self.assertFalse(self.dlg.chk_dest[("測るもの", "横置き回転")].isChecked())
         self.dlg._open("start1")
         self.assertTrue(self.dlg.grp_dest.isHidden())
 
-    def test_checking_vertical_changes_diagram_and_row(self):
+    def test_checking_horizontal_changes_diagram_and_row(self):
         from nd287_app import easy_routes as R, easy_flow as F
-        self.dlg.cmb_kind.setCurrentIndex(2)                        # 縦置き回転
-        self.assertEqual(self.dlg.kind_opt, "vertical")
+        self.dlg.cmb_kind.setCurrentIndex(0)                        # 回転（横置き）
+        self.assertEqual(self.dlg.kind_opt, "")
         self.assertNotIn("ws_tools", [r["id"] for r in self.dlg._diagram()["rows"]])
-        self.dlg.chk_dest[("測るもの", "縦置き回転")].setChecked(True)
+        self.dlg.chk_dest[("測るもの", "横置き回転")].setChecked(True)
         self.assertIn("ws_tools", [r["id"] for r in self.dlg._diagram()["rows"]])
-        self.assertEqual(self.dlg._dest_text(), "測るもの=傾斜+縦置き回転")
+        self.assertEqual(self.dlg._dest_text(), "いつも")
         row = self.dlg._current_row()
-        self.assertEqual(row["出す条件"], "測るもの=傾斜+縦置き回転")
-        self.assertIn("縦置き回転", R.label_of("ws_tools"))
+        self.assertEqual(row["出す条件"], "いつも")
+        self.assertIn("いつも", R.label_of("ws_tools"))
 
     def test_never_and_original(self):
         self.dlg.chk_never.setChecked(True)

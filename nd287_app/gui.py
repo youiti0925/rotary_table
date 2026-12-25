@@ -3711,7 +3711,11 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.lbl_detach.setWordWrap(True)
         self.lbl_detach.setStyleSheet("background:#fffbeb; color:#92400e; padding:6px; border:1px solid #f59e0b;")
         self.lbl_detach.setVisible(False)
+        from .lan_offer import LanOfferBox
+        self.lan_offer = LanOfferBox(self, self.settings, getattr(parent, "_lan_run", None))   # つながらない時だけ出る
+        self.lan_offer.fixed.connect(self.connect_machine)                                      # 住所が入ったら、つなぎ直す
         v.addWidget(box)
+        v.addWidget(self.lan_offer)
         v.addWidget(self.lbl_estop)
         v.addWidget(self.lbl_detach)
         self.noestop_box = WP.plain(QtWidgets.QWidget())          # 「非常停止なしで書く」を選んである時だけ出る（no_estop.py）
@@ -4126,7 +4130,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
             unit = _focas_registry_unit(settings, ident, h) if auto else ""
             return (ident, client.call("status"), client.call("alarms"), h, unit)
 
-        self._run(work, self._connected_ok, mode="connect")
+        self.lan_offer.clear()
+        self._run(work, self._connected_ok, on_err=lambda _e, h=host: self._connected or self.lan_offer.check(h), mode="connect")
 
     def _connected_ok(self, res):
         ident, status, alarms = res[:3]
@@ -5641,7 +5646,11 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.b_allow = QtWidgets.QPushButton("")
         self.b_allow.setVisible(False)
         self.b_allow.clicked.connect(self.allow_alarms)
+        from .lan_offer import LanOfferBox
+        self.lan_offer = LanOfferBox(self, self.settings, getattr(parent, "_lan_run", None))   # つながらない時だけ出る
+        self.lan_offer.fixed.connect(self.connect_machine)                                      # 住所が入ったら、つなぎ直す
         v.addWidget(box)
+        v.addWidget(self.lan_offer)
         v.addWidget(self.lbl_estop)
         v.addWidget(self.b_allow)
         v.addWidget(self.lbl_status)
@@ -5934,7 +5943,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             unit = _focas_registry_unit(settings, ident, h) if auto else ""
             return (ident, client.call("status"), client.call("alarms"), h, unit, _focas_read_detached(client, ident))
 
-        self._run(work, self._connected_ok)
+        self.lan_offer.clear()
+        self._run(work, self._connected_ok, on_err=lambda _e, h=host: self._connected or self.lan_offer.check(h))
 
     def _connected_ok(self, res):
         ident, status, alarms, h, reg_unit = res[:5]
@@ -10636,6 +10646,17 @@ class ParamWizardDialog(QtWidgets.QDialog):
         "done": "background:#dcfce7; color:#166534; border:2px solid #22c55e;",
     }
 
+    def _lan_hint(self, d):
+        """中の窓に「LAN の口に住所を入れる」が出ている時: 上の帯で案内し、1回だけ、そのボタンが見える所まで画面を動かす。"""
+        box = getattr(d, "lan_offer", None)
+        on = box is not None and not box.isHidden() and box.fix is not None and not d._connected
+        if on and getattr(self, "_lan_hint_for", None) is not box:
+            for sa in self.findChildren(QtWidgets.QScrollArea):
+                if sa.isAncestorOf(box):
+                    sa.ensureWidgetVisible(box, 0, 80)
+        self._lan_hint_for = box if on else None
+        return "\n→ 下の「このPCの LAN の口に住所を入れる」のボタンを押すと、住所を入れて、つなぎ直します。" if on else ""
+
     def _tick_now(self):
         """段③の帯を、入れた窓の状態から書き直す（0.5秒ごと。読むだけ）。"""
         d = self._writer
@@ -10649,7 +10670,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         except Exception:
             return
         head = {"do": "▶ 次にやること: ", "wait": "… ", "stop": "■ 止まっています: ", "done": "✓ "}[g["kind"]]
-        self._set_now(head + g["text"], g["kind"])
+        self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
         same = bool(g["next"]) and not self._params_ok
         if same != self._params_same:
             self._params_same = same
@@ -10681,7 +10702,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             skipped=(self.handoff is None and any(WP.row_status(self._p_results.get(n))[1] == "skip" for n in nums)),
             sent_bad=any(WP.row_status(self._p_results.get(n))[1] == "bad" for n in nums))
         head = {"do": "▶ 次にやること: ", "wait": "… ", "stop": "■ 止まっています: ", "done": ""}[g["kind"]]
-        self._set_now(head + g["text"], g["kind"])
+        self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
 
     def _set_now(self, text, kind):
         self.now_kind, self.now_raw = kind, text          # はじめてモードが短い言葉にするために読む

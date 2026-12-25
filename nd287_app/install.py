@@ -564,6 +564,10 @@ def main(argv=None):
             text, ok = f"入れられませんでした。\n\n{type(e).__name__}: {e}", False
             break
     write_log(dst, text)
+    try:                                                 # インストール.bat が終わりに見せる（毎回上書き。--quiet の時は窓が無いのでこれで知らせる）
+        (dst / "install_last.txt").write_text(text + "\n", encoding="utf-8")
+    except OSError:
+        pass
     start = ok and "--start" in argv
     if start:
         text += "\n\nOK を押すと、アプリを開きます。"

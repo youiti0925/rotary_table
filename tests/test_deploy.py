@@ -42,15 +42,27 @@ class TestInstallerFiles(unittest.TestCase):
             self.assertNotIn(b"cscript", data)
             self.assertNotIn(b"wscript", data)
 
-    def test_bat_is_ascii_and_runs_the_exe(self):
-        # コードページに左右されないよう、インストール.bat の中身は英数字だけにする
-        data = (REPO / "installer" / "インストール.bat").read_bytes()
-        data.decode("ascii")
-        self.assertIn(b'set "EXE=%~dp0app\\nd287_bunkatsu.exe"', data)              # USB などの配布セット
-        self.assertIn(b'set "EXE=%~dp0app_%V%\\nd287_bunkatsu.exe"', data)         # 共有: version.txt の版のフォルダ
-        self.assertIn(b'start "" /wait "%EXE%" --install', data)
-        self.assertIn(b"pause", data)                          # 失敗したら止まって見せる
-        self.assertIn(b"\r\n", data)
+    def test_bat_runs_the_exe_and_shows_progress_in_japanese(self):
+        # 2026-12-25 ゆうさん: 共有から押すと「UNC パスはサポートされません」だけで黒い窓のまま。何をしているか日本語で出す。
+        raw = (REPO / "installer" / "インストール.bat").read_bytes()
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))                       # BOM があると最初の行が壊れる
+        data = raw.decode("utf-8")
+        self.assertNotIn("\n", data.replace("\r\n", ""))                         # 改行は全部 CRLF
+        self.assertIn("chcp 65001", data)
+        # 動きを決める行は英数字だけ（日本語は echo の文だけ）
+        for line in data.split("\r\n"):
+            if not line.startswith(("echo", "rem")) and line.strip():
+                if "DEST=" in line or "type " in line or "DEST%" in line:
+                    continue                                                       # アプリの場所の名前に日本語が入る
+                line.encode("ascii")
+        self.assertIn('set "EXE=%~dp0app\\nd287_bunkatsu.exe"', data)              # USB などの配布セット
+        self.assertIn('set "EXE=%~dp0app_%V%\\nd287_bunkatsu.exe"', data)         # 共有: version.txt の版のフォルダ
+        self.assertIn('start "" /wait "%EXE%" --install --quiet %*', data)
+        self.assertLess(data.index("cls"), data.index("アプリを入れています"))      # UNC の警告を先に消す
+        for w in ("この窓は閉じないで", "終わりました", "止まりました", "install_last.txt"):
+            self.assertIn(w, data)
+        self.assertIn("pause", data)                           # 失敗したら窓を残して見せる
+        self.assertNotIn("pause\r\nexit /b 0", data)           # 成功では止めない（15秒で閉じる）
 
     def test_exe_is_built_from_the_entry_file(self):
         # nd287_app\\__main__.py を直接渡すと相対 import で落ちる exe になる

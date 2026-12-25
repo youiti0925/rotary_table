@@ -1361,9 +1361,12 @@ def program_bytes_from_settings(settings, params):
 class ProgramDialog(QtWidgets.QDialog):
     """FANUC測定プログラム生成ダイアログ（設定→プレビュー→保存）"""
 
-    def __init__(self, parent, settings, params, host=None):
+    def __init__(self, parent, settings, params, host=None, clamp=None):
         super().__init__(parent)
         self.settings = settings
+        # 登録の条件に決まっているクランプ（kind_conditions.clamp_settings）。窓の初めの値だけに重ねる（設定そのものは書き換えない。
+        # 窓で保存したときに、次の製品へ残らないよう、条件を選ぶたびに窓がこの値で開き直る）
+        settings = dict(settings, **(clamp or {}))
         self.params = params  # 測定条件（rotary, wheel_pitch, blocks 等）
         self._host = host     # 主画面。窓の中で測定条件を変えたら、主画面の同じ欄も同じ値にする（取り込みとプログラムが食い違わないように）
         self.setWindowTitle("FANUC測定プログラム作成")
@@ -11456,7 +11459,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             kinds = [f["kind"] for f in self._selected_files()]
             plan = WP.make_plan(self.settings, self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
-                                kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes())
+                                kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
+                                scale=str(getattr(self._p_host(), "measure_scale", "") or ""))
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
                 # 2軸で両方を書いたとき: どちらのプログラムかを黙って回転にしない（2026-12-12 利用者・設計 B3/E5）
                 plan = dict(plan, programs=[], need_tilt=True,
@@ -24670,7 +24674,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def show_program_dialog(self):
         """現在の測定条件からFANUC測定プログラムを作成するダイアログを開く"""
-        ProgramDialog(self, self.settings, self.current_program_params(), host=self).exec()
+        ProgramDialog(self, self.settings, self.current_program_params(), host=self,
+                      clamp=self._registered_clamp()).exec()
+
+    def _registered_clamp(self):
+        """いま選んでいる登録の条件（型式・種類・条件の名前）のクランプ設定。条件が決まっていなければ {}（設定のまま）。"""
+        try:
+            model = self.e_model.text().strip()
+            tilt = self.is_tilt()
+            base = dict(self.settings)
+            s2, _line, _note = WP.clamp_overlay(base, self.kind_table, model, tilt, self.active_kind(tilt) or "",
+                                                self.measure_scale)
+            return {k: v for k, v in s2.items() if k.startswith(("fanuc_clamp_", "fanuc_unclamp_")) and base.get(k) != v}
+        except Exception:
+            return {}
 
     def _which_for_wizard(self):
         """主画面で型式を入れて測り方を決めていれば、その軸（回転だけ／傾斜だけ）。型式が空なら聞く（""）。"""

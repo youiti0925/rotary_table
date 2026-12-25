@@ -18,12 +18,16 @@ PLAN_COLUMNS = ["型式", "回転/傾斜", "フルで測る", "セミで測る",
 PLAN_CHOICES = ("", "分割だけ", "再現性だけ", "両方")
 
 VARIANT = "条件の名前"          # 同じ型式・同じ種類で、特殊な条件を別に持つとき（空＝標準）。2026-12-12 利用者
+# クランプ分割（2026-12-25 利用者 RTH-522）。クランプの有無・M番号・クランプ後/アンクランプ後のドゥエルを、条件ごとに持つ。
+# 古い表（この列が無い）はそのまま読める。列が無い・空の条件は「クランプなし」。
+CLAMP = "クランプ"
+CLAMP_COLUMNS = [CLAMP, "クランプM", "アンクランプM", "クランプ後ドゥエル", "アンクランプ後ドゥエル"]
 ROTARY_COLUMNS = ["型式", "測定の種類", "スケール名", "歯数", "ホイール刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始",
                   "ブロック数", "回数", "再現開始", "再現終了",
-                  "MINA", "MINB", "MAXA", "MAXB", "傾きH", "傾きW", "メモ", VARIANT]
+                  "MINA", "MINB", "MAXA", "MAXB", "傾きH", "傾きW", "メモ", VARIANT] + CLAMP_COLUMNS
 # 傾斜の規格で今アプリが使うのは傾きH・傾きW だけ。MINA〜MAXB は登録画面とひな形に出さない（書いてあっても読めるが、判定には使わない）
 TILT_COLUMNS = ["型式", "測定の種類", "スケール名", "開始角度", "終了角度", "刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始",
-                "ブロック数", "回数", "再現開始", "再現終了", "傾きH", "傾きW", "メモ", VARIANT]
+                "ブロック数", "回数", "再現開始", "再現終了", "傾きH", "傾きW", "メモ", VARIANT] + CLAMP_COLUMNS
 TILT_HIDDEN_COLUMNS = ["MINA", "MINB", "MAXA", "MAXB"]
 
 HELP_LINES = [
@@ -39,6 +43,9 @@ HELP_LINES = [
     "精度の合否（回転のみ）: MINA・MINB・MAXA・MAXB（温度で変わる精度の上限下限の式）と傾きH・傾きW（傾きの規格）。合否判定.csv と同じ意味です。種類ごとに別の値にできます。空欄なら、今までの合否判定.csv の型式の値を使います。",
     "傾斜シートの合否の欄は 傾きH・傾きW（傾きの規格）だけです。傾斜と回転の規格は全く違うので、回転の値・合否判定.csv は傾斜に引き継ぎません。空欄なら傾斜の傾きの合否は出さず「傾斜の規格が未登録」と出ます。傾斜のバックラッシ・割出精度・再現性の合否は出しません。",
     "規格の引き継ぎは、欄ごとではなくまとまりごとです（バックラッシの4つ＝MINA・MINB・MAXA・MAXB、傾きの2つ＝傾きH・傾きW）。まとまりが全部空のときだけ、種類なしの行 → （回転だけ）合否判定.csv の順に使います。数字でない字が入っているまとまりは使いません。",
+    "クランプ分割の条件（RTH-522 など）: 「クランプ」に ○ を書くと、その条件を選んだとき測定プログラムが各点で クランプ→読取→アンクランプ になります。"
+    "「クランプM」「アンクランプM」（例 M10・M11。空なら M10・M11）、「クランプ後ドゥエル」「アンクランプ後ドゥエル」（秒。空なら 1 秒）も条件ごとに書けます。"
+    "「クランプ」が空の条件を選ぶと、クランプは付きません（前の製品のクランプは引き継ぎません）。",
     "この表を最初に作ったときの行は、今までの登録（ユーザー条件CSV・測定条件.csv）を、種類を空にして写したものです。",
 ]
 
@@ -80,7 +87,7 @@ def normalize_kind(text):
     return ""
 
 
-TEXT_COLS = ("型式", "測定の種類", "スケール名", "メモ", VARIANT)
+TEXT_COLS = ("型式", "測定の種類", "スケール名", "メモ", VARIANT, CLAMP, "クランプM", "アンクランプM")
 ROW_CELL = "同じ表の中で"
 KNOWN_COLS = {c: c for c in dict.fromkeys(ROTARY_COLUMNS + TILT_COLUMNS + TILT_HIDDEN_COLUMNS + PLAN_COLUMNS)}
 
@@ -293,6 +300,59 @@ def params(rec, tilt):
     # 傾斜で、登録のメモに「ウォームを測らない」とある行（特別なスケール。2026-12-18 利用者）。欄が空なだけの行は今までどおり初めの値で測る
     out["no_worm"] = bool(tilt) and "ウォームを測らない" in str(rec.get("メモ") or "")
     return out
+
+
+_CLAMP_ON = {"○", "〇", "◯", "有", "有り", "あり", "有効", "1", "TRUE", "YES", "Y", "ON", "T"}
+
+
+def _m_code(v):
+    """Mコードの欄 → 'M10'。空は ''。読めない字は None（呼ぶ側が知らせる）。"""
+    t = _nfkc(v).upper().replace(" ", "")
+    if not t:
+        return ""
+    if t.endswith(".0"):
+        t = t[:-2]
+    if t.isdigit():
+        t = "M" + t
+    return t if (t[:1] == "M" and t[1:].isdigit()) else None
+
+
+def clamp_settings(rec):
+    """条件の1行 → (設定のキーの辞書, 知らせる文)。キーは fanuc_clamp_enabled / _mcode / fanuc_unclamp_mcode / fanuc_clamp_dwell_sec /
+    fanuc_unclamp_dwell_sec（fanuc.FanucConfig.from_settings がそのまま読む名前）。
+    rec が None → ({}, "")（条件が決まっていない: 設定は触らない）。
+    「クランプ」が空・○でない → {"fanuc_clamp_enabled": False}（前の製品のクランプを引き継がない）。
+    ○ のとき: M番号・ドゥエルは書いてある物だけ入れる（空は設定の値＝初めは M10/M11・1秒のまま）。読めない字は入れず、文で知らせる。"""
+    if rec is None:
+        return {}, ""
+    if _nfkc(rec.get(CLAMP)).upper() not in _CLAMP_ON:
+        return {"fanuc_clamp_enabled": False}, ""
+    out, bad = {"fanuc_clamp_enabled": True}, []
+    for col, key in (("クランプM", "fanuc_clamp_mcode"), ("アンクランプM", "fanuc_unclamp_mcode")):
+        m = _m_code(rec.get(col))
+        if m is None:
+            bad.append(f"「{col}」({_s(rec.get(col))})")
+        elif m:
+            out[key] = m
+    for col, key in (("クランプ後ドゥエル", "fanuc_clamp_dwell_sec"), ("アンクランプ後ドゥエル", "fanuc_unclamp_dwell_sec")):
+        if not _s(rec.get(col)):
+            continue
+        v = _num(rec.get(col))
+        if v is None or v < 0 or v > 30:
+            bad.append(f"「{col}」({_s(rec.get(col))})")
+        else:
+            out[key] = v
+    note = ("クランプの登録の " + "・".join(bad) + " が読めないので、その欄は今の設定のままです") if bad else ""
+    return out, note
+
+
+def clamp_text(cfg):
+    """画面に出す1行（cfg は設定の辞書か FanucConfig 相当）。"""
+    g = cfg.get if isinstance(cfg, dict) else (lambda k, d=None: getattr(cfg, k.replace("fanuc_", ""), d))
+    if not g("fanuc_clamp_enabled", False):
+        return "クランプ: なし"
+    return (f"クランプ: あり（{g('fanuc_clamp_mcode', 'M10')} → {g('fanuc_clamp_dwell_sec', 1.0):g}秒 → 読取 → "
+            f"{g('fanuc_unclamp_mcode', 'M11')} → {g('fanuc_unclamp_dwell_sec', 1.0):g}秒）")
 
 
 JUDGE_COLS = (("MINA", "min_a"), ("MINB", "min_b"), ("MAXA", "max_a"), ("MAXB", "max_b"), ("傾きH", "slope_h"), ("傾きW", "slope_w"))

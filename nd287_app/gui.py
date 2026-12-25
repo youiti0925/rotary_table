@@ -16041,14 +16041,14 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         top.addSpacing(14)
         self.c_default = QtWidgets.QCheckBox("この間隔/単位を既定にする")
         top.addWidget(self.c_default)
-        top.addStretch(1)
-        bar.body.addLayout(top)
         self.lbl_old = QtWidgets.QLabel()                 # 測る前の機械の補正の記録（あるか・読めなかったか・無いか）
         self.lbl_old.setWordWrap(True)
         self.lbl_old.setStyleSheet("font-size:12px; color:#8A5A00;")
         from . import pitch_apply as _PA
         self.lbl_old.setText(_PA.record_text(getattr(win, "pitch_record", None)))
-        bar.body.addWidget(self.lbl_old)
+        top.addSpacing(14)
+        top.addWidget(self.lbl_old, 1)                   # 同じ段に置く（表の行数を減らさない）
+        bar.body.addLayout(top)
         lay.addWidget(bar)
         self.sp_interval.valueChanged.connect(self.recompute)
         self.sp_unit.valueChanged.connect(self.recompute)

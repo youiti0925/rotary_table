@@ -703,6 +703,9 @@ def run(settings, out, say, pump, inside, Poller):
                 p.b_main.click()
                 idle(p)
                 F.did(f"「{t}」を押した")
+                if os.environ.get("FLOWS_DS_AFTER_POWER"):          # 電源を入れ直したら、測る軸に DS0300 が出ている形（原点が決まっていない）
+                    F.lib.m.alarms = [a for a in F.lib.m.alarms if a[0] != 300] + [(300, 10, int(os.environ["FLOWS_DS_AFTER_POWER"]), "APC ALARM: NEED REF RETURN")]
+                    F.did("電源を入れ直したあと、機械に DS0300 が出た")
                 last = ""
             elif pg == "prog":
                 if p.prog_sent:

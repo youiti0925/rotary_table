@@ -55,6 +55,23 @@ def _check_image(fill="#ffffff"):
     return path.replace("\\", "/")
 
 
+def _arrow_image(direction, color):
+    """選ぶ欄(▾)・数の欄(▲▼)の矢印の SVG を一時フォルダに置く（QSS の枠線で作る三角は四角になって出ないため）。
+    2026-12-24 全動作確認: 枠のある欄は矢印が出ず、プルダウン・数の増減が見分けにくかった。"""
+    import os
+    import tempfile
+    pts = "3,5.5 13,5.5 8,11" if direction == "down" else "3,10.5 13,10.5 8,5"
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><polygon points="{pts}" fill="{color}"/></svg>'
+    path = os.path.join(tempfile.gettempdir(), f"nd287_arrow_{direction}_{color.lstrip('#')}.svg")
+    try:
+        if not os.path.isfile(path) or open(path, encoding="utf-8").read() != svg:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(svg)
+    except OSError:
+        return ""
+    return path.replace("\\", "/")
+
+
 def _light(accent, accent_hover, accent_press, bg, panel, border,
            header_bg, header_fg, text, muted, primary_fg="#ffffff",
            pad="2px 8px", btn_pad="4px 11px"):
@@ -82,6 +99,12 @@ QTextEdit, QAbstractSpinBox {{
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QDateEdit:focus, QAbstractSpinBox:focus {{ border: 1px solid {accent}; }}
 QComboBox::drop-down {{ border: none; width: 20px; }}
+QComboBox::down-arrow {{ image: url({_arrow_image("down", muted)}); width: 12px; height: 12px; margin-right: 4px; }}
+QSpinBox, QDoubleSpinBox, QDateEdit {{ padding-right: 0px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button, QDateEdit::up-button {{ subcontrol-origin: border; subcontrol-position: top right; width: 8px; border: none; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button, QDateEdit::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right; width: 8px; border: none; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QDateEdit::up-arrow {{ image: url({_arrow_image("up", muted)}); width: 8px; height: 8px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QDateEdit::down-arrow {{ image: url({_arrow_image("down", muted)}); width: 8px; height: 8px; }}
 QComboBox QAbstractItemView {{
     background: {panel}; border: 1px solid {border}; outline: none;
     selection-background-color: {accent}; selection-color: {sel_fg};
@@ -242,8 +265,30 @@ def apply_theme(app, name):
         app.setStyle("Fusion")
     except Exception:
         pass
-    app.setStyleSheet(THEMES.get(name, ""))
+    app.setStyleSheet(_scale_for_font(THEMES.get(name, ""), app.font()))
     return name in THEMES
+
+
+def _scale_for_font(qss, font):
+    """字を大きくしたとき、枠の題（QGroupBox）が枠や中の字に重ならないよう、題の場所を字の高さから決める。
+    7pt の見た目は今までと同じ（余白は下限）。チェック・丸ボタンの四角も字に合わせて大きくする。"""
+    try:
+        from PySide6 import QtGui
+        if font.pointSize() < 11:
+            return qss                                  # 10pt以下は今までの見た目のまま
+        f = QtGui.QFont(font)
+        f.setPointSizeF(f.pointSizeF() + 1)           # 枠の題は基準+1の字（gui.apply_ui_fonts）
+        t = QtGui.QFontMetrics(f).height() + 2        # 題の高さ（上下1pxの余白つき）
+        margin = max(9, t // 2)
+        pad_top = max(5, t - margin + 1)
+        box = max(13, min(18, int(QtGui.QFontMetrics(font).height() * 0.8)))
+    except Exception:
+        return qss
+    qss = qss.replace("margin-top: 9px; padding: 5px 7px 4px 7px;",
+                      f"margin-top: {margin}px; padding: {pad_top}px 7px 4px 7px;")
+    qss = qss.replace("width: 13px; height: 13px; border: 1px solid", f"width: {box}px; height: {box}px; border: 1px solid")
+    qss = qss.replace("border-radius: 7px; background: #ffffff; }", f"border-radius: {max(7, box // 2)}px; background: #ffffff; }}")
+    return qss
 
 
 def apply_font(app, point_size):
@@ -257,3 +302,62 @@ def apply_font(app, point_size):
     font.setPointSize(pt)
     app.setFont(font)
     return pt
+
+
+# 字11pt以上の画面（左の列の案B）の色・線・角の丸み。見た目を替える時はここだけを直す（2026-12-24 設計の頼み）。
+# 値は main_big_b.py の各部品が、この表から作った文字列で使う。
+BIG_STYLE = {
+    "accent": "#0f2466",          # 題・帯の紺
+    "accent_text": "#ffffff",
+    "text": "#0f172a",
+    "text_sub": "#334155",
+    "text_dim": "#475569",        # 15px 以上・これより薄くしない（2026-12-24 設計）
+    "text_faint": "#475569",
+    "text_unit": "#475569",
+    "card_bg": "#ffffff",
+    "card_border": "#173a8a",     # エリアの枠の線
+    "line": "#d5def0",            # 札の行の間・案内の帯の下
+    "name_bg": "#e9f0ff",
+    "changed": "#c2570a",         # 登録と違う値の数字・名前
+    "changed_text": "#92400e",
+    "badge_bg": "#fff1dc",
+    "badge_border": "#f6c98a",
+    "tag_wheel": "#1f77b4",
+    "tag_worm": "#2ca02c",
+    "tag_rep": "#8b5cf6",
+    "radius_card": "10px",
+    "radius_tag": "6px",
+    "radius_small": "4px",
+    # ---- 色1「仕切りをはっきり」（2026-12-24 ゆうさん決定）----
+    "ground": "#2a4fa3",          # 地
+    "band_bg": "#1f3f96",         # 枠の題の帯
+    "band_text": "#ffffff",
+    "band_sub": "#d6e4ff",        # 帯の中の日付
+    "gband_bg": "#dbe6fb",        # グラフの題の帯
+    "gband_text": "#0f2466",
+    "bar_bg": "#0f2466",          # 上のボタンの帯・一番下の帯
+    "bar_text": "#e8eefc",
+    "bar_status_text": "#dbe4f5",
+    "now_bg": "#fbbf24",          # 今やる所
+    "now_text": "#1f2937",
+    "easy_border": "#6ee7a8",
+    "easy_text": "#a7f3c8",
+    "flow_bg": "#e9f0ff",
+    "flow_line": "#d5def0",
+    "step_done_bg": "#d9f2e3",
+    "step_done_text": "#15803d",
+    "blue": "#1d4ed8",
+    "input_bg": "#f3f6fc",
+    "input_line": "#c3cfe6",
+    "need_bg": "#fff7d6",
+    "need_line": "#f0b429",
+    "seg_bg": "#e3eaf7",
+    "row_line": "#e7edf8",
+    "on_ground": "#ffffff",       # 地の上にじかに載る字
+    "ng": "#dc2626",
+    "ng_text": "#b91c1c",
+    "ok": "#16a34a",
+    "ok_text": "#15803d",
+    "warn_bg": "#fef3c7",
+    "warn_text": "#92400e",
+}

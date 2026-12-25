@@ -26,6 +26,7 @@ import time
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
+from . import thread_relay
 import pyqtgraph as pg
 
 # グラフは白背景・濃い軸にする。黒背景だと印刷で黒インクを大量に消費するため。
@@ -93,7 +94,7 @@ from .export import (
     save_repeat_csv,
     series_rows,
 )
-from . import excel_export, report
+from . import excel_export, report, search_wait
 from . import carto_import
 from . import data_type
 from . import work_record as WR
@@ -144,10 +145,11 @@ from . import sent_cleanup_ui, sent_programs
 from . import swap_go
 from . import wizard_steps as W
 from . import flow_guide
-from . import main_top
+from . import main_top, main_big, main_big_b, main_big_look
 from . import easy_art
 from . import wizard_programs as WP
 from . import kind_runtime as KR
+from .rs_format import UnknownAngles, fmt_angle, is_unknown
 from . import model_standard
 from . import serial_suffix as SS
 from .serial_suffix_ui import SuffixPanel
@@ -239,12 +241,13 @@ class _CenterHint(QtCore.QObject):
 
     def place(self):
         """升目の真ん中に置く。細いグラフ（ウォーム）では折り返して、左の目盛りの字に重ねない（2026-12-23）。"""
-        room = max(40, self.plot.width() - self.AXIS_W - 12)
         fm = self.label.fontMetrics()
+        axis_w = max(self.AXIS_W, fm.horizontalAdvance("0.88") + 26)      # 字が大きいと左の目盛りも広い
+        room = max(40, self.plot.width() - axis_w - 12)
         w = min(room, fm.horizontalAdvance(self.label.text()) + 8)
         self.label.setFixedWidth(w)
         self.label.setFixedHeight(self.label.heightForWidth(w))
-        self.label.move(self.AXIS_W + (room - w) // 2 + 6, (self.plot.height() - self.label.height()) // 2)
+        self.label.move(axis_w + (room - w) // 2 + 6, (self.plot.height() - self.label.height()) // 2)
 
     def eventFilter(self, obj, ev):
         if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
@@ -331,7 +334,7 @@ def rep_axis(plot, rep_points, rep_data):
     top = plot.getAxis("top")
     plot.showAxis("top", True)
     top.setStyle(tickLength=0)
-    top.setTicks([[(i * per + (per + 1) / 2.0, f"{float(rep_points[i]):g}°") for i in range(blocks)], []])
+    top.setTicks([[(i * per + (per + 1) / 2.0, fmt_angle(rep_points[i])) for i in range(blocks)], []])
     for i in range(1, blocks):
         ln = pg.InfiniteLine(pos=i * per + 0.5, angle=90, movable=False,
                              pen=pg.mkPen("#64748b", width=1, style=QtCore.Qt.DashLine))
@@ -653,7 +656,7 @@ class SettingsDialog(QtWidgets.QDialog):
         for _e in (self.e_baud, self.e_parity):
             _e.setFixedWidth(WP.FIELD_W["pick"])
         self.e_port.setFixedWidth(WP.FIELD_W["pick"])
-        self.e_theme.setFixedWidth(200)
+        self.e_theme.setFixedWidth(max(200, self.e_theme.sizeHint().width() + 8))
         self.e_font.setFixedWidth(WP.FIELD_W["num"])
         f_view = stay(QtWidgets.QFormLayout())
         f_view.addRow("画面テーマ", self.e_theme)
@@ -1317,8 +1320,9 @@ def fit_to_screen(dialog, want_w, want_h, margin=60):
     """
     screen = dialog.screen() or QtWidgets.QApplication.primaryScreen()
     avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 800)
-    w = max(360, min(int(want_w), avail.width() - margin))
-    h = max(280, min(int(want_h), avail.height() - margin))
+    k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 8.0)        # 字を大きくした時(12pt)は窓も大きくする（画面を越えない）
+    w = max(360, min(int(want_w * k), avail.width() - margin))
+    h = max(280, min(int(want_h * k), avail.height() - margin))
     dialog.setMaximumSize(avail.width(), avail.height())
     dialog.resize(w, h)
     return w, h
@@ -3685,7 +3689,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.cmb_unit = QtWidgets.QComboBox()
         self.cmb_unit.addItem("（号機を決めない）", "")
         self.cmb_unit.setToolTip("号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
-        self.cmb_unit.setMaximumWidth(130)
+        self.cmb_unit.setMaximumWidth(max(130, self.cmb_unit.sizeHint().width() + 8))      # 字が大きい時も「（号機を決めない）」が切れない
         self.cmb_unit.currentIndexChanged.connect(lambda _i: self._show_target())
         self.cmb_unit.activated.connect(self._unit_chosen)
         self.b_connect = QtWidgets.QPushButton("つなぐ")
@@ -4486,40 +4490,10 @@ class FocasWriteDialog(QtWidgets.QDialog):
         機械の控え（raw）の行から、値だけその場で置換して作る（他のビットは機械の今のまま）。
         サーボの値（2021〜）は DGPR で機械が標準値に上書きするので、ここでは書かない
         （電源を入れ直したあとの2段目で書く）。"""
-        if self._keep_motor or plan.get("fmt") != "fanuc":
+        if self._keep_motor:
             return None
-        changed = []
-        for (num, lab, old, new) in fanuc_param.diff(raw, plan["newtext"]):
-            n = str(num).strip().lstrip("Nn")
-            if n.isdigit() and int(n) == MOTOR_ID_PARAM and old is not None and new is not None:
-                changed.append((lab, old, new))
-        if not changed:
-            return None
-        zp = str(self.settings.get("motor_zero_param", "2000"))
-        zb = int(self.settings.get("motor_zero_bit", 1))
-        text, rows, labels, cant = raw, [], [], []
-        for lab, old, new in changed:
-            text, ok = fanuc_param.set_value(text, MOTOR_ID_PARAM, new, lab)
-            if not ok:
-                cant.append(f"N{MOTOR_ID_PARAM:05d} {lab or '-'}")
-                continue
-            rows.append((f"{MOTOR_ID_PARAM:05d}", lab, old, new, "製品値", True))
-            labels.append(lab)
-        for lab in labels:
-            cur = fanuc_param.get_value(raw, zp, lab)
-            if cur is None:
-                cant.append(f"N{int(zp):05d} {lab or '-'}")
-                continue
-            new = fanuc_param.set_bit_value(cur, zb, False)
-            if new != str(cur):
-                text, ok = fanuc_param.set_value(text, zp, new, lab)
-                if not ok:
-                    cant.append(f"N{int(zp):05d} {lab or '-'}")
-                    continue
-                rows.append((f"{int(zp):05d}", lab, cur, new, "DGPRを0にする", True))
-        p1 = dict(plan)
-        p1.update(newtext=text, rows=rows, missing=[], problems=list(plan.get("problems") or []))
-        return p1, {"labels": labels, "zero_param": zp, "zero_bit": zb, "cant": cant}
+        from . import two_stage
+        return two_stage.stage1_plan(raw, plan, self.settings)
 
     def _show_stage1_note(self):
         st = self._stage1
@@ -7139,6 +7113,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
     def __init__(self, parent, settings, *, model="", probe_machine=False, kind="", kind_table=None,
                  normal=False, chosen_kind="", which=""):
         super().__init__(parent)
+        thread_relay.make_safe(self, "_semi_ref_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         # 主画面で型式と測り方（回転分割／傾斜分割）を決めてから開いたとき、2軸の製品でも同じことを聞き直さない（2026-12-12 写真の矛盾）
         self._which_pref = which if which in ("tilt", "rotary", "both") else ""
         self._which_model = str(model or "").strip().upper()
@@ -7325,9 +7300,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.e_seiban = QtWidgets.QLineEdit()
         self.e_seiban.setPlaceholderText("例 50013078（在庫品は型式）")
         self.e_seiban.setMaximumWidth(240)
-        self.e_seiban.returnPressed.connect(self.search)
-        b_search = QtWidgets.QPushButton("探す")
-        b_search.setObjectName("primary"); b_search.clicked.connect(self.search)
+        self.e_seiban.returnPressed.connect(self.search_clicked)
+        b_search = self.b_seiban_search = QtWidgets.QPushButton("探す")
+        b_search.setObjectName("primary"); b_search.clicked.connect(self.search_clicked)
         srow.addWidget(QtWidgets.QLabel("受注伝票番号")); srow.addWidget(self.e_seiban, 1)
         srow.addWidget(b_search)
         srow.addStretch(1)
@@ -7467,7 +7442,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             "FANUC: DGPR を 0 にすると、電源を入れ直したときに自動で 1 に戻ります。モーターを変えたときに使います")
         f3.addRow("オプション", self.chk_zero)
         self.cmb_motor = QtWidgets.QComboBox()
-        self.cmb_motor.setMaximumWidth(300)
+        self.cmb_motor.setMaximumWidth(max(300, self.cmb_motor.fontMetrics().horizontalAdvance("選んでください（機械へ直接書くときに必要）") + 48))      # 字が大きい時も切れない
         self.cmb_motor.addItem("選んでください（機械へ直接書くときに必要）", "")
         self.cmb_motor.addItem("製品のモーター（製品データどおり）", "product")
         self.cmb_motor.addItem("社内の仮モーター（機械のまま。モーター番号 2020 は書かない）", "temp")
@@ -8434,6 +8409,24 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 basic_axes.setdefault(no, []).append(v)
         return prod, basic_axes
 
+    def _pre_axis_number(self, kind, pr, cands=None):
+        """つなぐ前（②）に選んだ軸（号機×軸の候補の軸）の、機械の軸番号。容量（2165）が制御装置マスタと合うときだけ返す（合わなければ 0）。
+        モーター番号（2020）が違うだけなら、その選択を守る（2026-12-24 ゆうさん）。"""
+        idx = self.cmb_ctrl.currentData()
+        if idx is None or idx < 0 or idx >= len(self._cand) or not pr:
+            return 0
+        c, asg = self._cand[idx]
+        if pr.get("unit") and str(pr.get("unit")) != str(c.unit):
+            return 0
+        sel = self._selected_files()
+        letter = next((a for f, a in zip(sel, asg) if f.get("kind") == kind), "")
+        axes = pr.get("axes") or {}
+        k = next((k for k in axes if self._axis_letter(k) == letter), 0) if letter else 0
+        if not k or (cands is not None and k not in cands):
+            return 0
+        have = controllers.amr_to_capacity((axes.get(k) or {}).get("amr"))
+        return k if have and have == c.caps.get(letter) else 0
+
     def _axis_cands(self, f, pr, typed_id=""):
         """1つの製品の軸の候補を、①機械の 2165（製品データ自身の 2165、無ければ容量+電圧の読み替え）→
         ②機械の 2020 が仮モーター番号と同じ軸 の順に絞る（読むだけ）。戻り値 ctx {"cands","why","prod","n","inp"}。"""
@@ -8472,6 +8465,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
         cands, off = wizard_probe.prefer_attached(cands, pr)
         if off:
             why.append("操作盤で取り外されている " + "・".join(off) + "軸は外しました")
+        pre_k = self._pre_axis_number(f.get("kind"), pr, cands)
+        if pre_k and len(cands) > 1:                     # つなぐ前に選んだ軸の容量が機械と合っている: その選択を守る（モーター番号では動かさない）
+            cands = [pre_k]
+            why.append(f"つなぐ前に選んだ {self._axis_letter(pre_k)}軸（容量は機械の読みと合っています）")
         return {"cands": cands, "why": why, "prod": prod, "n": 0, "inp": inp, "cap": cap}
 
     def _start_axis_detect(self, f, pr):
@@ -8864,6 +8861,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._update_candidates()
         if dec["kind"] == "product" and len(dec["axes"]) == 1 and pr.get("unit"):
             letter = self._axis_letter(dec["axes"][0])
+            _keep = self._pre_axis_number(sel[0].get("kind"), pr)
+            if _keep:                                          # つなぐ前に選んだ軸の容量が合っていれば、モーター番号が同じ軸があっても選択を守る
+                letter = self._axis_letter(_keep)
             for i, (c, asg) in enumerate(self._cand):          # 同じ号機・同じ軸の候補があれば選んでおく
                 if str(c.unit) == pr["unit"] and [nc_param.axis_name(seiban_flow_axis(a)) for a in asg] == [letter]:
                     self.cmb_ctrl.setCurrentIndex(self.cmb_ctrl.findData(i))
@@ -9050,6 +9050,84 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
     # ----- ① 探す -----
     def search(self):
+        """［探す］の中身（その場で終わるまで待つ版。はじめてモードの案内役・試験が使う）。"""
+        self._search_impl()
+
+    def search_clicked(self):
+        """［探す］を押した。製品データの共有フォルダを読むので数秒かかることがある → 裏で読み、画面は動かしたまま
+        「検索中なのでお待ちください」と、どこを・何件目・経過秒・あと何秒かを出す。"""
+        seiban = self.e_seiban.text().strip()
+        if not seiban or model_standard.looks_like_model(seiban) or getattr(self, "sync_search", False):
+            self._search_impl()                          # 番号が空・型式（別の窓が自分で裏で探す）: 待つ所は無い
+            return
+        self._seiban_gen = getattr(self, "_seiban_gen", 0) + 1     # 押し直しは、前の結果を捨てて始め直す
+        gen = self._seiban_gen
+        self._clear_found()
+        if getattr(self, "_seiban_wait", None) is None:
+            self._seiban_wait = search_wait.SearchWait(self.lbl_found, "seiban_search", parent=self)
+        elif self._seiban_wait.running:
+            self._seiban_wait.finish(remember=False)
+        self._seiban_wait.start(f"受注伝票番号『{seiban}』の製品データの場所を調べています")
+        self.b_seiban_search.setEnabled(False)
+        pd, cd = self._abs_dir("param_product_dir"), self._abs_dir("param_custom_dir")
+
+        relay = search_wait.make_relay()                 # 窓が先に閉じても裏から安全に知らせられる受け口（窓へ直接 emit しない）
+        relay.prog.connect(self._on_seiban_prog)
+        relay.done.connect(self._on_seiban_done)
+
+        def work():
+            err = ""
+            try:
+                self.prefetch_seiban(seiban, pd, cd, lambda w, d, t: relay.prog.emit(gen, w, d, t))
+            except Exception as e:                       # noqa: BLE001
+                err = str(e) or type(e).__name__
+            relay.done.emit(gen, seiban, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_seiban_prog(self, gen, where, done, total):
+        w = getattr(self, "_seiban_wait", None)
+        if gen == getattr(self, "_seiban_gen", 0) and w is not None:
+            w.set_progress(where=where, done=done, total=total)
+
+    def _on_seiban_done(self, gen, seiban, err):
+        if gen != getattr(self, "_seiban_gen", 0):
+            return                                       # 押し直された＝古い結果は捨てる
+        w = self._seiban_wait
+        w.finish()
+        self.b_seiban_search.setEnabled(True)
+        if self.e_seiban.text().strip() != seiban:       # 待っている間に番号を書き換えた: 古い番号の結果は入れない
+            self.lbl_found.setText("番号を変えたので、さっきの結果は使いません。もう一度［探す］を押してください。")
+            return
+        if err:
+            self.lbl_found.setText(f"探せませんでした: {err}")
+            return
+        try:
+            self._refresh_cidx_note()
+        except Exception:                                # noqa: BLE001
+            pass
+        self._search_impl()                              # 読み込み済みなので一瞬
+
+    def prefetch_seiban(self, seiban, pd, cd, progress=None):
+        """［探す］の時間のかかる所（共有フォルダの一覧・ファイルの読み込み・特注の索引の更新）だけを先に済ませる。
+        画面の部品には触らない（裏のスレッドから呼ぶ）。結果は _pre_files / _text_cache に置き、_search_impl が使う。"""
+        say = progress or (lambda *a: None)
+        say("製品データの場所の一覧を調べています", 0, 0)
+        files = []
+        if pd and Path(pd).is_dir():
+            files = seiban_flow.find_seiban_files(pd, seiban)
+        self._pre_files = getattr(self, "_pre_files", {})
+        self._pre_files[(pd, seiban)] = files
+        self._text_cache = getattr(self, "_text_cache", {})
+        for i, f in enumerate(files):
+            say(f"製品データ {len(files)} 件を読んでいます", i, len(files))
+            try:
+                self._text_cache[f["path"]] = Path(f["path"]).read_text(encoding="cp932", errors="replace")
+            except Exception:                            # noqa: BLE001
+                self._text_cache[f["path"]] = ""
+        say("特注パラの索引を確かめています（変わっていれば作り直します）", 0, 0)
+        self._tk_refresh_if_stale(cd=cd, gui=False)
+
+    def _search_impl(self):
         seiban = self.e_seiban.text().strip()
         if seiban and model_standard.looks_like_model(seiban):      # 伝票番号の欄に型式（在庫品など）→ 型式の標準／型式で探す
             self.search_model_entry(seiban)
@@ -9063,7 +9141,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         models = set()
         # ① 製品データ(.prm) を探す（フォルダ名一致だけ＝速い）。型式が分かる。
         if pd and Path(pd).is_dir():
-            items, models = self._load_product_fdicts(seiban_flow.find_seiban_files(pd, seiban))
+            pre = getattr(self, "_pre_files", {}).pop((pd, seiban), None)
+            items, models = self._load_product_fdicts(pre if pre is not None else seiban_flow.find_seiban_files(pd, seiban))
         # ② 特注パラ＝索引から「製品の型式」で引く（特注は製番が無い）。型式がそのまま同じ物だけ（設計 3-2）
         tk_found = []
         for m in models:
@@ -9096,8 +9175,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         受注番号で探したときと、型式で探して選んだとき（use_product_group）で同じ読み方にする。"""
         items, models = [], set()
         for fdict in fdicts:
+            cached = getattr(self, "_text_cache", {}).pop(fdict["path"], None)
             try:
-                text = Path(fdict["path"]).read_text(encoding="cp932", errors="replace")
+                text = cached if cached is not None else Path(fdict["path"]).read_text(encoding="cp932", errors="replace")
             except Exception:
                 text = ""
             fdict["meta"] = seiban_flow.read_product_meta(
@@ -9334,10 +9414,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._tk_index = idx
         self._custom_index = idx["products"]
 
-    def _tk_refresh_if_stale(self):
+    def _tk_refresh_if_stale(self, cd=None, gui=True):
         """Excel が増えた・変わったときだけ、その分を読み直す（『索引を更新』の押し忘れで古くならない）。
         共有ドライブが見えない（0本）ときは今の索引のまま使う。"""
-        cd = self._abs_dir("param_custom_dir")
+        if cd is None:
+            cd = self._abs_dir("param_custom_dir")
         if not cd or not Path(cd).is_dir():
             return
         try:
@@ -9345,12 +9426,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 return
             if not tokuchu.index_is_stale(self._tk_index, cd):
                 return
-            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            if gui:
+                QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
             try:
                 self._tk_rebuild(cd)
             finally:
-                QtWidgets.QApplication.restoreOverrideCursor()
-            self._refresh_cidx_note()
+                if gui:
+                    QtWidgets.QApplication.restoreOverrideCursor()
+            if gui:
+                self._refresh_cidx_note()
         except Exception as e:                                   # noqa: BLE001
             self.warnings = getattr(self, "warnings", []) + [f"特注パラの索引を更新できませんでした（今の索引のまま使います）: {e}"]
 
@@ -9725,6 +9809,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             mine = [(c, [a]) for u in conn_units for c in self._controllers if str(c.unit) == u
                     for a in c.axes() if not letters or a in letters]
             self._cand = mine + [(c, a) for c, a in self._cand if str(c.unit) not in conn_units]
+        if not temp and not fixed_multi and not self._decided_axis and sel and all(needs):
+            self._cand = seiban_flow.expand_axis_ties(self._cand)       # 同じ容量の軸が複数なら「どの軸につなぐか」も1回選ぶ（つなぐ前）
         if temp and len(conn_units) > 1:
             self._cand = [(c, a) for c, a in self._cand if str(c.unit) in conn_units]    # 同じ条件の号機だけ
         if conn_unit:
@@ -9743,7 +9829,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
                    f"号機と軸を選んでください … {len(self._cand)}通り"))
         else:
             self.lbl_need.setText(
-                f"{kinds}（{len(sel)}軸／容量 {capstr}{vtxt}）を載せられる号機 … {len(self._cand)}台")
+                f"{kinds}（{len(sel)}軸／容量 {capstr}{vtxt}）を載せられる号機 … {len({str(c.unit) for c, _a in self._cand})}台"
+                + (f"（同じ容量の軸が複数ある号機は、軸ごとに {len(self._cand)} 通りに分けて出しています。線をつなぐ軸を選んでください）"
+                   if len(self._cand) > len({str(c.unit) for c, _a in self._cand}) else ""))
         if self._used_rule_notes:
             self.lbl_need.setText(self.lbl_need.text() + "　モーターの末尾の規則（"
                                   + "／".join(self._used_rule_notes) + "）で号機を絞っています。")
@@ -10057,6 +10145,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, title, "②で制御装置を選んでください")
             return None
         ctl, asg = self._cand[idx]
+        _pr = self._machine_probe
+        if _pr and str(_pr.get("unit") or "") == str(ctl.unit) and (_pr.get("axes") or {}):
+            for f, a in zip(sel, asg):                          # つなぐ前に決めた軸の容量が、機械の読み（2165）と違えば書かない
+                k = next((k for k in _pr["axes"] if self._axis_letter(k) == a), 0)
+                have = controllers.amr_to_capacity(((_pr["axes"] or {}).get(k) or {}).get("amr")) if k else ""
+                if have != ctl.caps.get(a):
+                    QtWidgets.QMessageBox.warning(
+                        self, title,
+                        f"{f['kind']}: つなぐ前に決めた {a}軸は {ctl.caps.get(a)} ですが、機械の {a}軸は "
+                        f"{have or '読めません（軸がありません）'} です。このままでは書きません。\n"
+                        "動力線を機械の読みどおりの軸につなぎ直して、②で軸を選び直してください。")
+                    return None
         master = self.e_basic.text().strip()
         out = self.e_out.text().strip()
         seiban = self.e_seiban.text().strip()
@@ -13685,6 +13785,7 @@ class PastDataDialog(QtWidgets.QDialog):
     """
 
     _search_done = QtCore.Signal(int, list)
+    _search_prog = QtCore.Signal(int, str, int, int)
 
     RESULT_COLUMNS = [
         ("ホイールCW 精度", "ホイール CW 精度PP"),
@@ -13700,6 +13801,7 @@ class PastDataDialog(QtWidgets.QDialog):
 
     def __init__(self, win):
         super().__init__(win)
+        thread_relay.make_safe(self, "_search_done", "_search_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("過去データ検索（.BS/.KS）")
         fit_to_screen(self, 900, 316)
@@ -13766,6 +13868,7 @@ class PastDataDialog(QtWidgets.QDialog):
         self._records = []
         self._search_gen = 0
         self._search_done.connect(self._on_search_done)
+        self._search_prog.connect(self._on_search_prog)
         self.reload()
 
     def _bs_root(self):
@@ -13787,7 +13890,8 @@ class PastDataDialog(QtWidgets.QDialog):
             self.win.statusBar().showMessage(
                 f"検索できません：保存先フォルダが存在しません（{root}）")
             return
-        self.lbl_root.setText(f"検索中… {root}")
+        self._wait = getattr(self, "_wait", None) or search_wait.SearchWait(self.lbl_root, "past_data")
+        self._wait.start(f"探している場所: {root}")
         self._search_gen += 1
         gen = self._search_gen
         model = self.e_model.text()
@@ -13797,18 +13901,27 @@ class PastDataDialog(QtWidgets.QDialog):
         def work():
             try:
                 recs = report.search_inspection(
-                    root, model=model, machine=machine, limit=limit)
+                    root, model=model, machine=machine, limit=limit,
+                    progress=lambda w, d, t: self._search_prog.emit(gen, w, d, t))
             except Exception:
                 recs = []
             self._search_done.emit(gen, recs)
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_search_prog(self, gen, where, done, total):
+        if gen == self._search_gen and getattr(self, "_wait", None):
+            self._wait.set_progress(where=where, done=done, total=total)
+
     def _on_search_done(self, gen, records):
         if gen != self._search_gen:
             return  # 新しい検索が始まっているので古い結果は捨てる
         self._records = records
+        if getattr(self, "_wait", None):
+            self._wait.finish()
         self.lbl_root.setText(f"検索先: {self._bs_root()}")
+        if not records:
+            self.lbl_root.setText(f"検索先: {self._bs_root()}（見つかりませんでした）")
         self.table.setRowCount(len(records))
         for i, rec in enumerate(records):
             cells = ([rec.get("日付", ""), rec.get("型式", ""), rec.get("機番", ""),
@@ -13872,10 +13985,12 @@ class AnalysisDialog(QtWidgets.QDialog):
     どちらも CSV / Excel(.xlsx・グラフ入り) で出力でき、印刷もできる。
     """
 
-    _cmp_done = QtCore.Signal(int, list)   # 検索世代, 結果（過去データと同じ非同期方式）
+    _cmp_done = QtCore.Signal(int, list)
+    _cmp_prog = QtCore.Signal(int, str, int, int)   # 検索世代, 結果（過去データと同じ非同期方式）
 
     def __init__(self, win):
         super().__init__(win)
+        thread_relay.make_safe(self, "_cmp_done", "_cmp_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("分析")
         fit_to_screen(self, 1040, 720)
@@ -13888,6 +14003,7 @@ class AnalysisDialog(QtWidgets.QDialog):
         self._models_loaded = False
         self._cmp_gen = 0
         self._cmp_done.connect(self._on_compare_done)
+        self._cmp_prog.connect(self._on_compare_prog)
 
         tabs = QtWidgets.QTabWidget()
         tabs.addTab(self._build_compare_tab(), "横断比較")
@@ -14041,7 +14157,9 @@ class AnalysisDialog(QtWidgets.QDialog):
                 f"分析できません：保存先フォルダが存在しません（{root}）")
             self._cmp_done.emit(gen, [])
             return
-        self.win.statusBar().showMessage("過去データを検索中...")
+        self._cmp_wait = getattr(self, "_cmp_wait", None) or search_wait.SearchWait(
+            search_wait.StatusLabel(self.win.statusBar()), "past_compare", parent=self)
+        self._cmp_wait.start(f"探している場所: {root}")
         model = self.e_cmp_model.text()
         machine = self.e_cmp_machine.text()
         limit = self.sp_count.value()
@@ -14049,16 +14167,23 @@ class AnalysisDialog(QtWidgets.QDialog):
         def work():
             try:
                 recs = report.search_inspection(
-                    root, model=model, machine=machine, limit=limit)
+                    root, model=model, machine=machine, limit=limit,
+                    progress=lambda w, d, t: self._cmp_prog.emit(gen, w, d, t))
             except Exception:
                 recs = []
             self._cmp_done.emit(gen, recs)
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_compare_prog(self, gen, where, done, total):
+        if gen == self._cmp_gen and getattr(self, "_cmp_wait", None):
+            self._cmp_wait.set_progress(where=where, done=done, total=total)
+
     def _on_compare_done(self, gen, records):
         if gen != self._cmp_gen:
             return                      # 新しい検索が始まっている＝古い結果は捨てる
+        if getattr(self, "_cmp_wait", None):
+            self._cmp_wait.finish()
         self.records = records
         # 種別（回転分割/傾斜分割/再現…）で絞る＝表がごちゃつかない
         sel_mode = self.cmb_cmp_mode.currentData()
@@ -14077,8 +14202,7 @@ class AnalysisDialog(QtWidgets.QDialog):
             self.cmb_metric.setCurrentIndex(idx)
         self.cmb_metric.blockSignals(False)
         self.update_compare_plot()
-        if self.records:
-            self.win.statusBar().showMessage(f"分析: {len(self.records)}件")
+        self.win.statusBar().showMessage(f"分析: {len(self.records)}件" if self.records else "分析: 見つかりませんでした")
 
     def _compare_options(self):
         """グラフの選択状態 (指標, 横軸キー, 集計キー, グラフ種別) を返す"""
@@ -15165,6 +15289,8 @@ class HelpDialog(QtWidgets.QDialog):
         split = QtWidgets.QHBoxLayout()
         self.list = QtWidgets.QListWidget()
         self.list.setMaximumWidth(240)
+        self.list.setWordWrap(True)                                     # 長い見出しは折り返す（横に切れない・横スクロールを出さない）
+        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.body = QtWidgets.QTextBrowser()
         self.body.setOpenExternalLinks(False)
         # ヘルプ本文中の <img src="xxx.png"> を nd287_app/help_images から解決する
@@ -15488,9 +15614,12 @@ class MainWindow(QtWidgets.QMainWindow):
     _sync_done = QtCore.Signal(str)
     # Webアプリ連動の指令（Firestoreポーリングスレッド→GUIスレッド）
     _command_signal = QtCore.Signal(object)
+    # 検査アプリ（社内サーバー）につながっているか（指令を読んだ結果。"ok" / "login" / "down"）
+    _link_health = QtCore.Signal(str)
 
     def __init__(self, device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
         super().__init__()
+        thread_relay.make_safe(self, "_conn_done", "_focas_seen", "_loop_read", "_diag_done", "_bot_msg", "_sync_done", "_command_signal", "_link_health")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         # 題名に版を出す（入れ替えた後、アイコンから開いた窓でどの版かを見るため。2026-12-23。ソースから動かす時は出ない）
         try:
             from .shared_sync import own_build as _own_build
@@ -15632,13 +15761,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._kind_btn_lay.setSpacing(0)
         self._kind_btn_lay.setVerticalSpacing(3)
         self._kind_btns = {}
-        info_grid.addWidget(self.kind_btn_box, 7, 0, 1, 2)
+        info_grid.addWidget(self.kind_btn_box, 7, 0, 1, 4)
         self.kind_btn_box.setVisible(False)
         self.lbl_kind_source = QtWidgets.QLabel("")
         self.lbl_kind_source.setWordWrap(False)                # 折り返すと窓が高くなる。長いときは切れ、全文は吹き出し
         self.lbl_kind_source.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         self.lbl_kind_source.setStyleSheet("color:#555;")
-        info_grid.addWidget(self.lbl_kind_source, 8, 0, 1, 2)
+        info_grid.addWidget(self.lbl_kind_source, 8, 0, 1, 4)
         self.lbl_kind_source.setVisible(False)
         self._kind_user_none = False      # 人が「今までの登録」を押した（自動で選び直さない）
         self.machine_closed_loop = None   # 機械から読めた "フル"/"セミ"（つながっていなければ None）
@@ -16023,20 +16152,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self.axis_box.setObjectName("axisCaution")
         self.axis_box.setStyleSheet(
             "QFrame#axisCaution { background:#fef2f2; border:2px solid #dc2626; border-radius:6px; }")
-        _abh = QtWidgets.QHBoxLayout(self.axis_box)
-        _abh.setContentsMargins(6, 4, 8, 4)
+        _abv = QtWidgets.QVBoxLayout(self.axis_box)
+        _abv.setContentsMargins(6, 4, 8, 4)
+        _abv.setSpacing(2)
+        _abh = QtWidgets.QHBoxLayout()
+        _abh.setContentsMargins(0, 0, 0, 0)
         _abh.setSpacing(8)
+        _abv.addLayout(_abh, 1)
         self.axis_pic = QtWidgets.QLabel()             # 2軸テーブルの絵: いま動かす軸だけ橙の矢印（もう一方は灰色と ✕）
         self.axis_pic.setStyleSheet("background:transparent; border:none;")
         self.axis_pic.setToolTip("2軸テーブル: 橙の矢印が、いま測る（動かす）軸です。灰色の ✕ の軸は取り外してください")
-        _abh.addWidget(self.axis_pic, 0, QtCore.Qt.AlignVCenter)
+        _abpic = QtWidgets.QVBoxLayout()               # 絵と「傾斜を測る」は縦に重ねる（横に並べると、字が大きいとき帯の最低幅が窓を広げた）
+        _abpic.setContentsMargins(0, 0, 0, 0)
+        _abpic.setSpacing(2)
+        _abpic.addWidget(self.axis_pic, 0, QtCore.Qt.AlignHCenter)
+        _abh.addLayout(_abpic, 0)
         self.axis_pic_cap = QtWidgets.QLabel()         # 絵の横に「傾斜を測る」（絵が小さくても字で分かる）
         self.axis_pic_cap.setStyleSheet("color:#7A5600; background:#FFF3CF; border:2px solid #F0A400; border-radius:5px; padding:1px 6px;")
         _cf = self.axis_pic_cap.font()
         _cf.setPointSizeF(_cf.pointSizeF() * 1.2)
         _cf.setBold(True)
         self.axis_pic_cap.setFont(_cf)
-        _abh.addWidget(self.axis_pic_cap, 0, QtCore.Qt.AlignVCenter)
+        _abpic.addWidget(self.axis_pic_cap, 0, QtCore.Qt.AlignHCenter)
+        _abpic.addStretch(1)
         _ab = QtWidgets.QVBoxLayout()
         _ab.setContentsMargins(0, 0, 0, 0)
         _ab.setSpacing(2)
@@ -16060,8 +16198,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.chk_axis_both = QtWidgets.QCheckBox("やむを得ず、両軸有効のまま測る")
         self.chk_axis_both.setStyleSheet("background:transparent;")
         self.chk_axis_both.setToolTip("両軸を有効にしないと測れないときだけチェックを入れます。入れると、機械を読まずに始めます。")
-        _abr.addWidget(self.chk_axis_both, 0)
         _ab.addLayout(_abr)
+        _abv.addWidget(self.chk_axis_both, 0)        # 字を大きくしたとき帯の最低幅が窓を広げないよう、チェックは絵と文の下の行に置く
         self.axis_box.setVisible(False)
         # 測定条件のスクロールの中に置くと、低い画面で帯が切れて見えなくなる。左の列に、いつも全部見えるように置く（下で）
         self.e_model.textChanged.connect(lambda _t: self._sync_axis_caution(reset=True))
@@ -16089,7 +16227,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_cancel.clicked.connect(self.cancel)
         self.b_take.clicked.connect(self.take_manual)
         self.b_undo.clicked.connect(self.undo)
-        self.b_partial.clicked.connect(self.show_partial_remeasure)
+        self.b_partial.clicked.connect(lambda: self.show_partial_remeasure())      # ボタンの信号の引数(bool)を渡さない
         # 取込開始・自動測定は上部ツールバー（セーブの横）へ。
         # ここには取込中の操作（中止・手動取込・1点戻る）だけ置く。
         # 枠の見出し（取込中の操作）の段は高さを取るので、横一列の「取込中:」ラベル＋ボタンにする（2026-12-05 すき間を詰める）
@@ -16350,6 +16488,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.live.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         self._live_in_worm = None
         self._place_live(True)
+        self.plot_wheel.installEventFilter(self)
+        self.worm_leg.installEventFilter(self)          # 幅が決まったら（字を変えたら）、受信の置き場所を決め直す
         for _w in (wheel_leg, self.worm_leg, self.plot_wheel, self.plot_worm):      # 7:3 は中身の幅に引きずられないように（凡例の字の長さで割合が変わらない）
             _w.setSizePolicy(QtWidgets.QSizePolicy.Ignored, _w.sizePolicy().verticalPolicy())
         self.plots_grid.addWidget(wheel_leg, 0, 0)
@@ -16363,7 +16503,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rep_box = _plot_box(self.legend_rep, self.plot_rep)
         plots.addWidget(self.rep_box, 2)        # 縦 3:2（前は 5:2 で再現が低すぎ、点の上下が読めなかった。2026-12-23）
         self._plot_hints = []
-        for _plot, _text in ((self.plot_wheel, "測ると、ここにホイールのグラフが出ます"), (self.plot_worm, "測ると、ここに\nウォームのグラフが出ます")):
+        for _plot, _text in ((self.plot_wheel, "ホイール\n測るとグラフが出ます"), (self.plot_worm, "ウォーム\n測ると出ます")):
             _hint = _CenterHint(_plot, _text)
             _hint.label.hide()
             self._plot_hints.append(_hint.label)
@@ -16800,6 +16940,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cmd_bus = make_web_sync(           # 社内サーバー or Firebase（webapp_backend）
                 self.settings,
                 str(self.settings.get("webapp_command_collection") or "rotaryCommands"))
+            # 指令を読めない時（ログインが切れた・社内サーバーにつながらない）だけ、下の右に赤い札を出す。
+            # 2026-12-24 点検: 黙って読めなくなり、検査アプリで測定開始を押しても動かない事に誰も気づけなかった。窓・確認は出さない。
+            self.lbl_link_health = QtWidgets.QLabel("")
+            self.lbl_link_health.setStyleSheet("color:#B02A20; font-weight:bold;")
+            self.lbl_link_health.setVisible(False)
+            self.statusBar().addPermanentWidget(self.lbl_link_health)
+            self._link_health.connect(self._on_link_health)
             self.cmd_timer = QtCore.QTimer(self)
             self.cmd_timer.timeout.connect(self.poll_commands)
             interval = int(float(self.settings.get("webapp_command_poll_sec") or 3.0) * 1000)
@@ -16841,8 +16988,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 try:
                     # 自分のPC宛て・まだの指令だけを読む（社内サーバーはサーバーで絞る。Firebase は全部読んで下で絞る）
                     docs = self.cmd_bus.list_documents(where={"station": station, "status": "pending"})
-                except Exception:
+                except Exception as e:
+                    self._link_health.emit("login" if e.__class__.__name__ == "NotLoggedIn" else "down")
                     return
+                self._link_health.emit("ok")
                 stale = self._cmd_first_poll
                 self._cmd_first_poll = False
                 for doc_id, fields in docs:
@@ -16860,6 +17009,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._cmd_poll_busy = False
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _on_link_health(self, state):
+        """指令を読めた結果を下の右の札に出す。読めている間は札を隠す（測定は止めない）。"""
+        lb = getattr(self, "lbl_link_health", None)
+        if lb is None:
+            return
+        text = {"login": "🔗検査アプリ: ログインが切れています",
+                "down": "🔗検査アプリ: 社内サーバーにつながりません"}.get(state, "")
+        tip = {"login": "検査アプリから測定の指令が届きません。上の「その他 ▾」→「検査アプリ（社内サーバー）にログイン…」でログインし直してください（測定そのものは続けられます）",
+               "down": "検査アプリから測定の指令が届きません。測り終わりや結果は、このPCに預かって、つながったら自動で送ります（測定は続けられます）"}.get(state, "")
+        lb.setText(text)
+        lb.setToolTip(tip)
+        lb.setVisible(bool(text))
 
     def on_command(self, command):
         """指令をGUIスレッドで実行する"""
@@ -16922,6 +17084,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """測り終わった台(wid)の段を知らせる（active_work_id は測り終わりで外れているので台を渡す）。"""
         if self.cmd_bus is None or self.link_panel is None or not wid or not stage:
             return
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミ: 製品検査の段は動かさない（フルの測定・結果の段が戻ってしまう）
         import time as _t
         if stage == self._link_stage and wid == self._link_stage_wid:
             return
@@ -16937,6 +17101,8 @@ class MainWindow(QtWidgets.QMainWindow):
         wid = self._link_wid()
         if not wid:
             return                                  # 検査アプリから指令が来ていない（連動していない測定）
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミ: 製品検査の段は動かさない（2026-12-24 フルの結果の段のあとに「測定」へ戻してしまう）
         if stage == self._link_stage and wid == self._link_stage_wid:
             return
         import time as _t
@@ -17093,12 +17259,23 @@ class MainWindow(QtWidgets.QMainWindow):
         doc = dict(workId=work_id, station=station, type=event_type,
                    createdAtEpoch=int(_t.time() * 1000), **(extra or {}))
         doc_id = f"{work_id}_{event_type}_{int(_t.time() * 1000)}"
+        self._push_link_doc(bus, doc_id, doc, str(self.settings.get("webapp_event_collection") or "rotaryEvents"),
+                            f"検査アプリ {event_type} {work_id}")
+
+    def _push_link_doc(self, bus, doc_id, doc, collection, label):
+        """検査アプリへ1件送る。網の切れ・相手の不調で届かなければ、このPCの送り待ちに預ける（つながったら自動で送る）。
+        2026-12-24 点検: 切れているあいだの「測り終わり」が捨てられ、つながっても検査アプリの時間取りが止まらなかった。
+        測定は止めない（送る処理は後ろの糸）。設定の誤り（未設定・HTTP 4xx）は送り直しても通らないので預けない。"""
         try:
-            bus.push_document(doc_id, doc,
-                              collection=str(self.settings.get("webapp_event_collection")
-                                             or "rotaryEvents"))
-        except Exception:
-            pass
+            ok, message = bus.push_document(doc_id, doc, collection=collection)
+        except Exception as e:
+            ok, message = False, f"送信失敗: {e}"
+        if not ok and OB.web_retry(message):
+            try:
+                OB.put_web(app_dir(), doc_id, doc, collection=collection, label=label)
+            except OSError:
+                pass
+        return ok
 
     def _push_link_graph(self, work_id, rnd):
         """測ったグラフ（ホイール・ウォーム）を画像にして rotaryGraphs/<workId> へ。失敗しても測定には影響させない。"""
@@ -17126,10 +17303,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bus = self.cmd_bus
 
         def send():
-            try:
-                bus.push_document(work_id, doc, collection="rotaryGraphs")
-            except Exception:
-                pass
+            self._push_link_doc(bus, work_id, doc, "rotaryGraphs", f"検査アプリ グラフ {work_id}")
 
         threading.Thread(target=send, daemon=True).start()
 
@@ -17197,6 +17371,8 @@ class MainWindow(QtWidgets.QMainWindow):
         short = f"測り方:{KR.label(kind)}／規格:{srcs[0]}" if same else (
             f"測り方:{KR.label(kind)}／" + "／".join(f"{n}:{x}" for n, x in zip(("バックラッシ", "傾き"), srcs)))
         short = short.replace("前の表（合否判定.csv）", "会社の一覧")
+        if main_big.is_big():
+            short = main_big.short_kind_source(short)     # 字が大きいときは「規格: 未登録」（測り方は押してあるボタンで分かる）
         lb.setText(short)
         lb.setToolTip(full)
         lb.setVisible(True)
@@ -17520,7 +17696,12 @@ class MainWindow(QtWidgets.QMainWindow):
         except ValueError as e:
             text = f"保存する名前を作れません: {e}"
         full = text                     # 「名前の区別は仮です…」は作る側の覚え書きなので画面に出さない（写真の矛盾 B16）
-        lb.setText(full)
+        if main_big.is_big():
+            lb.setToolTip(full)
+            lb.setText(main_big.short_save(full))       # 字が大きいときは「保存名 260976K」（全部の文は吹き出し）
+        else:
+            lb.setToolTip("")
+            lb.setText(full)
         alive = []
         for x in getattr(self, "_save_name_labels", []):          # ほかの画面（はじめてモード）の名前の表示も同じ文にそろえる
             try:
@@ -17630,24 +17811,42 @@ class MainWindow(QtWidgets.QMainWindow):
         while lay.count():
             it = lay.takeAt(0)
             old = it.widget()
+            if old is self.lbl_kind_source:
+                old.setParent(self.info_group)           # 作り直しで消さない（字が大きいときは、このボタンの行へ移してある）
+                continue
             if old is not None:
                 old.hide()                               # 消すのは後でも、すぐ見えなくする（古いボタンが重なって見えないように）
                 old.deleteLater()
         self._kind_btns = {}
+        _ig = self.info_group.layout()
+        if not main_big.is_big() and _ig.indexOf(self.lbl_kind_source) < 0:
+            _ig.addWidget(self.lbl_kind_source, 8, 0, 1, 4)        # 字が小さい時の場所（字が大きい時はボタンの行にある）
         self.kind_btn_box.setVisible(bool(kinds))
         if not kinds:
             if getattr(self, "cmb_variant", None) is not None:
                 self.cmb_variant.setVisible(False)
             return
         loop = getattr(self, "machine_closed_loop", None)
-        head = QtWidgets.QLabel("測定の種類" + (f"（機械: {loop}クロ）" if loop in ("フル", "セミ") else ""))
+        _big = main_big.is_big()
+        head = QtWidgets.QLabel(("種類" if _big else "測定の種類") + (f"（機械: {loop}クロ）" if loop in ("フル", "セミ") and not _big else ""))
         head.setToolTip("機械につながっていれば、パラメータ 1815 を読んで、フルクロ／セミクロを先に選んでおきます。違えば押し直してください。"
                         "● はこの型式・種類の測り方が登録されているものです。")
-        lay.addWidget(head, 0, 0, 1, max(1, len(kinds) - 1), QtCore.Qt.AlignVCenter)
+        _bb = _big and main_big_b.active(self)           # 案B: 種類は札の上の1行・「今の値のまま」などは板の下
+        if _big:
+            head.setMinimumWidth(36)
+            head.setToolTip(head.toolTip() + (f"\n（機械: {loop}クロ）" if loop in ("フル", "セミ") else ""))
+            if _bb:
+                head.deleteLater()
+            else:
+                lay.addWidget(head, 0, 0, QtCore.Qt.AlignVCenter)
+        else:
+            lay.addWidget(head, 0, 0, 1, max(1, len(kinds) - 1), QtCore.Qt.AlignVCenter)
         # 種類は1行の切り替え（モーター｜駆動装置｜フルクロ。選んだものが紺）。「今の値のまま」は種類を選ばない時の小さな札を見出しの右へ
         # （種類を選ばず、画面の今の値・会社の一覧などで測る）
         seg_css = ("QPushButton{padding:2px 4px; border:1px solid #94a3b8; background:#ffffff; %s}"
                    "QPushButton:checked{background:#1e3a8a; color:white; font-weight:bold; border:1px solid #14296b;}")
+        if main_big_look.active(self):
+            seg_css = main_big_look.seg_css()
         none_b = QtWidgets.QPushButton("今の値のまま")
         none_b.setCheckable(True)
         none_b.setFlat(False)
@@ -17661,7 +17860,12 @@ class MainWindow(QtWidgets.QMainWindow):
         none_b.setToolTip("測定の種類: " + (KR.HINT.get("") or "種類を選ばず、今までの登録で測ります。"))
         none_b.clicked.connect(lambda _c=False: self._on_kind_button(""))
         self._kind_btns[""] = none_b
-        lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
+        if _bb:
+            pass                                                         # 板の下へ（下で置く）
+        elif _big:
+            lay.addWidget(none_b, 1, 0, 1, 2, QtCore.Qt.AlignLeft)      # 2行目: ［今の値のまま］［この条件を登録］ 規格: …（設計）
+        else:
+            lay.addWidget(none_b, 0, max(1, len(kinds) - 1), 1, 1, QtCore.Qt.AlignRight)
         last = len(kinds) - 1
         for n, k in enumerate(kinds):
             text = ("●" if k in registered else "") + KR.label(k)
@@ -17678,14 +17882,22 @@ class MainWindow(QtWidgets.QMainWindow):
             b.setToolTip("測定の種類: " + tip)
             b.clicked.connect(lambda _c=False, k=k: self._on_kind_button(k))
             self._kind_btns[k] = b
-            lay.addWidget(b, 1, n)
-        self.b_kind_register = QtWidgets.QPushButton("この型式・種類で登録")
+            (lay.setColumnStretch(n, 1), b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)) if _bb else None
+            lay.addWidget(b, 0, n) if _bb else (lay.addWidget(b, 0, n + 1) if _big else lay.addWidget(b, 1, n))
+        self.b_kind_register = QtWidgets.QPushButton("この条件を登録" if main_big.is_big() else "この型式・種類で登録")
         self.b_kind_register.setStyleSheet("padding:2px 4px;")
         self.b_kind_register.setToolTip("いま画面に入っている測定条件を、この型式・選んだ種類の測り方として"
                                         "測定条件_種類別.xlsx に登録します（規格の欄・ほかの種類は触りません）")
         self.b_kind_register.clicked.connect(lambda _c=False: self.register_kind_here())
         self.b_kind_register.setVisible(bool(self.chosen_kind()))
-        lay.addWidget(self.b_kind_register, 2, 0, 1, max(2, len(kinds)))
+        if _bb:
+            main_big_b.place_extras(self, none_b, self.b_kind_register, self.lbl_kind_source)
+        elif _big:
+            lay.addWidget(self.b_kind_register, 1, 2, 1, 2, QtCore.Qt.AlignLeft)
+            lay.addWidget(self.lbl_kind_source, 1, 4, 1, 2, QtCore.Qt.AlignVCenter)
+            self.lbl_kind_source.setMinimumWidth(0)
+        else:
+            lay.addWidget(self.b_kind_register, 2, 0, 1, max(2, len(kinds)))
         # 同じ型式・同じ種類の特殊な条件（条件の名前）。名前つきの登録があるときだけ、測定条件の「モード」の横に選ぶ欄を出す
         cmb = getattr(self, "cmb_variant", None)
         if cmb is not None:
@@ -17698,13 +17910,23 @@ class MainWindow(QtWidgets.QMainWindow):
             cmb.setCurrentIndex(max(0, cmb.findData(self.measure_scale)))
             cmb.blockSignals(False)
             cmb.setVisible(bool(names) and names != [""])
-        for c in range(len(kinds)):
-            lay.setColumnStretch(c, 1)
+        if _big:
+            for _b in list(self._kind_btns.values()) + [self.b_kind_register]:
+                _b.setFixedHeight(25)                 # 設計の欄の高さ（27）に近い低さ
+        for c in range(len(kinds) + (2 if _big else 0)):
+            lay.setColumnStretch(c, 0 if (_big and not _bb) else 1)
+        if _big and not _bb:
+            lay.setColumnStretch(len(kinds) + 1, 1)
+            lay.setHorizontalSpacing(4)
 
     def _show_register_button(self, on):
         b = getattr(self, "b_kind_register", None)
         if b is not None:
             try:
+                if main_big_b.active(self):                  # 案B: 板の下に いつも出す（種類を選ぶまでは押せない）
+                    b.setVisible(True)
+                    b.setEnabled(bool(on) or bool(self.chosen_kind()))
+                    return
                 b.setVisible(bool(on) or bool(self.chosen_kind()))
             except RuntimeError:
                 pass
@@ -18058,6 +18280,65 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_analysis(self):
         AnalysisDialog(self).exec()
 
+    def _apply_metrics(self):
+        """字の大きさに合わせて、欄の幅を測り直す（起動時と、設定で字を変えたとき）。
+        2026-12-24 字12ptで日付・温度・数字の欄が切れた: 幅を起動時の字で1回だけ決めていた。
+        どの幅も「字で測った必要な幅」の下限つき。7ptでは今までの値のまま。"""
+        if not hasattr(self, "cond_group"):
+            return
+        fm = self.cond_group.fontMetrics()      # 左の列の枠は基準+1の字
+        em = fm.horizontalAdvance("あ")
+        adv = fm.horizontalAdvance
+        big = QtWidgets.QApplication.instance().font().pointSize() >= 11     # 10pt以下は今までの寸法のまま
+        em = em if big else 0
+        e = self.e_machine
+        e.setMinimumWidth(min(160, adv("266492CRYK") + 18 + em // 2))
+        e.setMaximumWidth(max(130, e.minimumWidth()))
+        self.e_model.setMaximumWidth(max(160, adv("RWE-200XXX") + 2 * em))
+        self.e_date.setMinimumWidth(adv("2026-11-25") + 36 + (em // 2 if big else 4))
+        self.e_date.setMaximumWidth(max(112, self.e_date.minimumWidth()))
+        self.e_operator.setMinimumWidth(adv("shimizu00") + 16 + em // 2 if big else adv("shimizu00") + 16)
+        self.e_operator.setMaximumWidth(max(90, self.e_operator.minimumWidth()))
+        tw = adv("23.5") + 28 + em // 2
+        self.e_temp.setMinimumWidth(tw)
+        self.e_temp.setMaximumWidth(max(52, tw))
+        # 数字の欄: 値と単位と上下ボタンが入る幅（左の列の7つの欄は同じ幅にそろえる）
+        spins = [sp for sp in self.cond_group.findChildren(QtWidgets.QAbstractSpinBox)]
+        for sp in spins:
+            sp.setMinimumWidth(0)
+            sp.setMaximumWidth(16777215)
+        need = 90
+        if QtWidgets.QApplication.instance().font().pointSize() >= 11:     # 10pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
+            need = max([sp.minimumSizeHint().width() + em // 2 for sp in spins] + [90])
+        # 傾斜の「角度」は1行に2つ並ぶ。単位が ° だけで短いので、その分だけ詰める
+        self._spin_w = (need, need)
+        for sp in spins:
+            sp.setMinimumWidth(need)
+            sp.setMaximumWidth(need)
+        for sp in (self.e_wstart, self.e_wend):
+            w = max(80, sp.minimumSizeHint().width() + em // 2) if big else 80
+            sp.setMinimumWidth(w)
+            sp.setMaximumWidth(w + 4)
+        for sp in (self.e_r1s, self.e_r1e, self.e_r2s, self.e_r2e):
+            wdt = max(adv("-360.00 °") + 34, sp.minimumSizeHint().width() + 6)
+            sp.setMinimumWidth(wdt)
+            sp.setMaximumWidth(wdt + 24)
+        base = QtWidgets.QApplication.instance().font().pointSizeF()
+        if hasattr(self, "lbl_axis_caution"):
+            _f = self.lbl_axis_caution.font()
+            _f.setPointSizeF(base * (1.35 if base < 11 else 1.15))      # 赤い警告の見出し: 字が大きいとき3行に折れて上下が切れた
+            _f.setBold(True)
+            self.lbl_axis_caution.setFont(_f)
+            self.lbl_axis_caution.updateGeometry()
+        self.b_corr.setMaximumWidth(max(84, self.b_corr.sizeHint().width()) if big else 84)
+        self.e_blcorr.setMaximumWidth(max(96, need))
+        if hasattr(self, "_rg_fields") and getattr(self, "_rg_stacked", None) is not None:
+            self._arrange_repeat(self._rg_stacked, force=True)
+        if getattr(self, "_cond_narrow", None) is not None:
+            self._arrange_cond(self._cond_narrow)
+        if hasattr(self, "top_scroll"):
+            self._fit_top()
+
     def apply_ui_fonts(self):
         """基準フォントサイズに合わせて、強調表示（ガイド・主要ボタン等）を拡大する。
 
@@ -18091,6 +18372,9 @@ class MainWindow(QtWidgets.QMainWindow):
             wf = w.font()
             wf.setPointSize(base + 1)
             w.setFont(wf)
+        main_big.apply(self)         # 字が大きいときの配置（11pt以上。10pt以下は今まで通り）
+        self._apply_metrics()       # 字を変えたあとも、欄の幅・上の段の高さを今の字で測り直す（起動時の1回だけにしない）
+        from . import main_big_cond; main_big_cond.late(self)
         # フォント変更後に右カラムの幅と各表の高さを実寸へ合わせ直す
         # （幅だけだと、行が新フォントで高くなったとき固定高が足りず最終行が切れる）
         QtCore.QTimer.singleShot(0, self._shrink_result_tables)
@@ -18613,6 +18897,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         shown = any(t.rowCount() for t in (self.table_series, self.table_series2, self.table_misc))
         text = self.tilt_type_text() if shown else ""
+        self.lbl_type_banner.setToolTip(text)
+        if main_big.is_big():
+            text = main_big.short_cell(text)         # 「傾斜・セミクロ・仮モーター」（設計。全文は吹き出し）
         self.lbl_type_banner.setText(text)
         self.lbl_type_banner.setVisible(bool(text))
 
@@ -18694,11 +18981,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.axis_box.setVisible(self.is_two_axis())
             if hasattr(self, "axis_pic"):
                 self.axis_pic_cap.setText(("傾斜" if self.is_tilt() else "回転") + "を測る")
-                h = max(40, int(self.lbl_axis_caution.fontMetrics().height() * 2.8))
+                h = max(40, min(56, int(self.lbl_axis_caution.fontMetrics().height() * 2.8)))      # 字が大きくても絵は56まで（帯が窓を広げない）
                 w = int(h * 240 / 80)
                 dpr = max(1.0, self.devicePixelRatioF()) * 2
                 self.axis_pic.setPixmap(main_top.svg_pixmap(easy_art.two_axis_icon(self.is_tilt()), w, h, dpr))
                 self.axis_pic.setFixedSize(w, h)
+                if main_big.is_big():
+                    self.axis_pic.setFixedSize(0, 0)             # 字が大きいときは絵を出さない（同じ絵がモードの欄にある）
             if reset:                                  # 型式が変わったら、チェックはやり直し
                 self.chk_axis_both.setChecked(False)
                 self._axis_shown = None
@@ -18857,6 +19146,19 @@ class MainWindow(QtWidgets.QMainWindow):
     def _place_live(self, in_worm):
         """「受信」の置き場所。分割=ウォームの凡例の右の空き／再現性だけ（ウォームのグラフなし）=ホイールの凡例の行の右。
         上のボタンの帯に置くと、帯が中の列より広くなって横の動かし棒が出た（2026-12-23）。"""
+        self._live_want_worm = in_worm
+        if not hasattr(self, "_live_min"):
+            self._live_min = self.live.minimumWidth()
+        self.legend_wheel.setSizePolicy(QtWidgets.QSizePolicy.Fixed, self.legend_wheel.sizePolicy().verticalPolicy())
+        self.legend_worm.setSizePolicy(QtWidgets.QSizePolicy.Fixed, self.legend_worm.sizePolicy().verticalPolicy())
+        self.live.setMinimumWidth(self._live_min)
+        if in_worm:
+            # ウォームの凡例の行が狭い（字が大きい）と、「受信」が凡例の「CCW」を押し出して切る。入らないときはホイール側の行へ
+            need = self.legend_worm.sizeHint().width() + self.live.minimumWidth() + 6
+            if self.worm_leg.width() > 40 and self.worm_leg.width() < need:
+                in_worm = False
+        if not in_worm:
+            self.live.setMinimumWidth(0)       # 凡例（CW/CCW の名前）を先に守り、受信の値は入る幅まで「…」で省く
         if in_worm == self._live_in_worm:
             return
         self._live_in_worm = in_worm
@@ -18884,7 +19186,11 @@ class MainWindow(QtWidgets.QMainWindow):
             g.addWidget(self.l_wstart_worm, 1, 2)
             g.addWidget(self.e_start, 1, 3)
         for _sp in (self.e_range, self.e_start):         # 1行に2つ並べる時だけ詰める（単位が ° だけで短い）。別の行の時は、ほかの欄と同じ幅
-            lo, hi = getattr(self, "_spin_w", (88, 92)) if narrow else (68, 76)
+            _sw = getattr(self, "_spin_w", (88, 92))[0]
+            _h = _sp.minimumSizeHint().width() + 4        # 字の大きさで要る幅（字が大きいと 68〜76 では切れる）
+            if QtWidgets.QApplication.instance().font().pointSize() < 11:
+                _h = 0                                   # 10pt以下は今までの 68〜76
+            lo, hi = (_sw, _sw) if narrow else (max(68, _h), max(76, _h + 4))
             _sp.setMinimumWidth(lo)
             _sp.setMaximumWidth(hi)
         og = self._og
@@ -18912,7 +19218,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._rg_stacked = stacked
         for _lab, _ed in self._rg_fields:
             if isinstance(_ed, QtWidgets.QAbstractSpinBox):
-                _ed.setFixedWidth(90 if stacked else 70)
+                _w = getattr(self, "_spin_w", (90, 90))[0]
+                _ed.setFixedWidth(_w if stacked else max(70, _w - 20))
         rg = self._rg
         for w in [self._rg_head] + [x for pair in self._rg_fields for x in pair] + [getattr(self, "_rg_iso", None)]:
             if w is not None:
@@ -18961,6 +19268,7 @@ class MainWindow(QtWidgets.QMainWindow):
             g.invalidate()
 
     def on_mode_changed(self, mode):
+        self._rep_range_enable(True)
         if hasattr(self, "now"):                    # 今回測る軸・測るものを、1か所の入れ物にも入れる
             self.now.set(tilt=self.is_tilt(),
                          what="repeat" if self.is_repeat() else ("both" if self.is_combined() else "division"))
@@ -18980,7 +19288,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.repeat_group.setVisible(show_repeat)
         self._arrange_tight(0)                                   # いちばん詰めた並べ方は、入りきらない時だけ（_fit_side_width が決める）
         self._arrange_repeat(show_division and show_repeat)     # 分割+再現は縦に並べて幅を詰める
-        self._arrange_cond(not is_tilt and not (show_division and show_repeat))      # 分割+再現は行が多いので、細くすると縦に入りきらない
+        self._arrange_cond(True if main_big.is_big() else (not is_tilt and not (show_division and show_repeat)))      # 分割+再現は行が多いので、細くすると縦に入りきらない
         # ホイールの開始/終了角度は傾斜分割のときだけ（回転は0〜360固定）
         for w in (self.l_wstart2, self.e_wstart, self.l_wend2, self.e_wend):
             w.setVisible(is_tilt)
@@ -18991,7 +19299,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plot_worm.setVisible(show_division)
         self.legend_worm.setVisible(show_division)
         if hasattr(self, "plots_grid"):
-            self.plots_grid.setColumnStretch(1, 3 if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
+            self.plots_grid.setColumnStretch(1, (8 if main_big_look.active(self) else 3) if show_division else 0)       # 再現性だけのときは、ホイールの側が幅を全部使う
             self.worm_leg.setVisible(show_division)
             self._place_live(show_division)
         if hasattr(self, "side_col"):
@@ -19005,7 +19313,7 @@ class MainWindow(QtWidgets.QMainWindow):
                               else "再現性（ブロックごとのばらつき）　○ CW　× CCW") if is_repeat else "ホイール")
         self.plot_wheel.setTitle(self._wheel_title)
         if getattr(self, "_plot_hints", None):
-            self._plot_hints[0].setText("測ると、ここに再現性のグラフが出ます" if is_repeat else "測ると、ここにホイールのグラフが出ます")
+            self._plot_hints[0].setText("測ると再現性のグラフが出ます" if is_repeat else "ホイール\n測るとグラフが出ます")
         # モードを変えたら取込中の測定はキャンセル
         self.view_kind = "repeat" if is_repeat else ("combined" if is_combined else "indexing")
         self.discard_measurement()
@@ -19452,6 +19760,8 @@ class MainWindow(QtWidgets.QMainWindow):
         wid = getattr(self, "active_work_id", None) or getattr(self, "last_work_id", None)
         if self.cmd_bus is None or not wid:
             return
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミの測り直しは、製品検査の追加測定にしない
         self.active_work_id = wid                 # 測り終わりの notify_measurement_done で done をもう一度送る
         kind = "tilt" if str(reason or "").startswith("傾き") else ("precision" if str(reason or "").startswith("精度") else "")
         self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
@@ -19466,6 +19776,8 @@ class MainWindow(QtWidgets.QMainWindow):
         wid = self.active_work_id
         if self.cmd_bus is None or not wid:
             return
+        if self._link_rz_side_stage():
+            return                                  # 連続測定のセミを中止しても、製品検査の修正作業にはしない（製品検査に返すのはフルだけ）
         self._link_round = int(getattr(self, "_link_round", 0) or 0) + 1
         rnd = self._link_round
         self.push_event(wid, "abort", round=rnd)
@@ -19675,13 +19987,33 @@ class MainWindow(QtWidgets.QMainWindow):
         # 測定範囲から大きく離れてパンできないよう制限（拡大縮小は自由・余裕は1範囲ぶん）
         vb.setLimits(xMin=lo - span, xMax=hi + span)
         # 主目盛りは範囲に合わせる。-180〜180 で 10° ごとだと数字が重なって読めなかった（2026-12-05 TWA-160）
-        major = 30 if span > 200 else (20 if span > 120 else 10)
-        self.plot_wheel.getAxis("bottom").setTickSpacing(major, 5 if major <= 10 else 10)
+        self._fit_wheel_ticks()
         # ウォーム: 自動（細かいので目盛りも自動）
         vw = self.plot_worm.getViewBox()
         vw.enableAutoRange(x=True, y=True)
         vw.setLimits(xMin=None, xMax=None, yMin=None, yMax=None)
         self.plot_worm.getAxis("bottom").setTickSpacing()
+
+    def _fit_wheel_ticks(self):
+        """ホイールの横軸の主目盛りの間隔。範囲で決めたうえで、数字が隣と重ならない（字の幅＋あき）まで広げる。
+        字を大きくすると 30° ごとでは数字が重なった（2026-12-24 字12pt）。"""
+        if self.view_kind == "repeat":
+            return
+        if self.is_tilt():
+            span = self.e_wend.value() - self.e_wstart.value()
+        else:
+            span = 360.0
+        span = max(span, 1.0)
+        major = 30 if span > 200 else (20 if span > 120 else 10)
+        w = max(100, self.plot_wheel.width() - 70)               # 左の目盛りの字ぶんを引いた、升目の幅
+        label_w = QtGui.QFontMetrics(self.plot_wheel.getAxis("bottom").font() if hasattr(self.plot_wheel.getAxis("bottom"), "font") else self.font()).horizontalAdvance("-180") + 14
+        for m in (major, 10, 15, 20, 30, 45, 60, 90, 180):
+            if m >= major and w * m / span >= label_w:
+                major = m
+                break
+        else:
+            major = 180
+        self.plot_wheel.getAxis("bottom").setTickSpacing(major, 5 if major <= 10 else 10)
 
     # ----- 接続 -----
 
@@ -19934,8 +20266,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._top_overflow_sep.setVisible(moved)
         em = self.fontMetrics().horizontalAdvance("あ")
         self.guide.setVisible(avail - need > em * 10)      # ロード名などは、出す場所が十分あるときだけ
-        self.top_scroll.setFixedHeight(max(b.sizeHint().height() for b in (self.b_start, self.b_tools))
-                                       + self.top_cap_h + 1)
+        self.top_cap_h = self.top_left.findChild(QtWidgets.QLabel, "topCap").sizeHint().height()
+        _cap_h = 0 if main_big.is_big() else self.top_cap_h          # 字が大きいときは、かたまりの名前を出さない（そのぶんの高さも取らない）
+        self.top_scroll.setFixedHeight(max(max(b.sizeHint().height() for b in (self.b_start, self.b_tools))
+                                           + _cap_h + 1,
+                                           self.top_left.minimumSizeHint().height()))      # 字を大きくしたとき、ボタンの下が切れない
         if hasattr(self, "flow_steps"):
             em = self.lbl_flow.fontMetrics().horizontalAdvance("あ")
             room = (self.flow_bar.width() - self.flow_steps.full_width() - self.b_flow.sizeHint().width()
@@ -20092,9 +20427,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 card.setVisible(bool(finished and spec))
                 if finished and spec:
                     ok = ng == 0
-                    card.setText(f"規格から外れた所 {ng} か所")
-                    card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:10px; border-radius:8px; %s"
-                                       % (self.font().pointSize() + 4 if self.font().pointSize() > 0 else 12,
+                    card.setText(f"規格外 {ng} か所" if main_big.is_big() else f"規格から外れた所 {ng} か所")
+                    if main_big_look.active(self):
+                        main_big_look.style_verdict(self, card, ok, ng)
+                    else:
+                      card.setStyleSheet("font-weight:bold; font-size:%dpt; padding:%dpx; border-radius:8px; %s"
+                                       % (self.font().pointSize() + (2 if main_big.is_big() else 4) if self.font().pointSize() > 0 else 12,
+                                          4 if main_big.is_big() else 10,
                                           "background:#e8f5ec; color:#15803d; border:1px solid #bbe3c8;" if ok
                                           else "background:#fdecec; color:#b91c1c; border:1px solid #f3bcbc;"))
             btn = getattr(self, "b_remeasure_here", None)
@@ -20103,15 +20442,18 @@ class MainWindow(QtWidgets.QMainWindow):
                            and self.data and any(t for t, _ in self.data.values()) and self.table_series.rowCount())
                 btn.setVisible(can)
                 if can:
-                    btn.setText("規格から外れた系列だけ測り直す…" if self._ng_series() else "一部の系列だけ測り直す…")
+                    _ng = bool(self._ng_series())
+                    btn.setText(("規格外だけ測り直す…" if _ng else "一部だけ測り直す…") if main_big.is_big()
+                                else ("規格から外れた系列だけ測り直す…" if _ng else "一部の系列だけ測り直す…"))
             empty = not self.has_view_data() and not capturing
             for lab in getattr(self, "_plot_hints", ()):
-                lab.setVisible(empty and lab.parent() is not None and lab.parent().isVisible())
+                lab.setVisible(empty and not main_big.is_big() and lab.parent() is not None and lab.parent().isVisible())      # 字が大きいときは案内の字を出さない
         except Exception:
             pass
 
     def _refresh_flow(self):
         self._refresh_verdict()
+        main_big.tick(self)
         if not self.flow_bar.isVisible():
             return
         self._refresh_chips()
@@ -20137,7 +20479,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._flow_action = g["action"]
         self.flow_steps.set_stage(g["stage"])
         head = {"do": "次にやること: ", "wait": "", "stop": "", "done": "✓ "}[g["kind"]]
-        self.lbl_flow.setText(head + g.get("short", g["text"]))     # 短い文。全部の文はマウスを乗せると出る
+        if main_big.is_big():
+            head = {"do": "", "wait": "", "stop": "", "done": "✓ "}[g["kind"]]
+            self.lbl_flow.setText(head + main_big.short_flow(g.get("short", g["text"])))
+        else:
+            self.lbl_flow.setText(head + g.get("short", g["text"]))     # 短い文。全部の文はマウスを乗せると出る
         self.lbl_flow.setToolTip(g["text"])
         self.lbl_flow.setStyleSheet("font-weight:bold;" + self.FLOW_STYLE[g["kind"]])
         self._fit_flow_text(0)
@@ -20501,6 +20847,13 @@ class MainWindow(QtWidgets.QMainWindow):
     _EASY_COND = {"wheel": "e_wheel", "worm": "e_worm", "range": "e_range", "start": "e_start",
                   "wstart": "e_wstart", "wend": "e_wend", "blocks": "e_blocks", "repeats": "e_repeats",
                   "rstart": "e_rstart", "rend": "e_rend"}
+
+    def easy_new_work(self):
+        """はじめてモードで、新しく測りはじめる（同じ製品の2台目を続けるときも）: 前の製品の「セミクロにした」印を残さない。
+        残ると、2台目のフルが「セミ」と見なされて末尾の C が付かず、フルとセミの保存名が同じになって測れなかった（2026-12-24）。"""
+        if getattr(self, "suffix_semi", False):
+            self.suffix_semi = False
+            self.apply_auto_suffix()
 
     def easy_reset_conditions(self):
         """はじめてモードで型式・製品が替わったとき: 測定条件を初めの値にもどす（そのあと新しい型式の登録が入る）。
@@ -21198,6 +21551,8 @@ class MainWindow(QtWidgets.QMainWindow):
             for i in range(lst.count()):
                 it = lst.item(i)
                 label = SERIES_LABELS[it.data(QtCore.Qt.UserRole)]
+                if main_big.is_big():
+                    label = label.replace(" ", "")      # 「①ホイールCW」（設計）
                 if it.checkState() == QtCore.Qt.Checked:
                     it.setText(f"{self.ORDER_MARKS[n]}{label}")
                     n += 1
@@ -21218,8 +21573,8 @@ class MainWindow(QtWidgets.QMainWindow):
         rows = [lst.sizeHintForRow(i) for i in range(lst.count())]
         row_h = max(max(rows), fm.height() + 6, 16)
         frame = 2 * lst.frameWidth()
-        text_w = max(fm.horizontalAdvance("④" + SERIES_LABELS[k]) for k in SERIES_KEYS)      # 番号つきの名前の幅
-        cell_w = text_w + 36                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
+        text_w = max(fm.horizontalAdvance("④" + (SERIES_LABELS[k].replace(" ", "") if main_big.is_big() else SERIES_LABELS[k])) for k in SERIES_KEYS)      # 番号つきの名前の幅
+        cell_w = text_w + (34 if main_big.is_big() else 36)                # 四角(枠こみ15)＋字との間＋左右の余白ぶん
         for i in range(lst.count()):        # 1つぶんの幅を一覧に言い渡す（任せると、枠つきの四角にした時に字の場所が足りず、名前が「…」で切れた。2026-12-23）
             lst.item(i).setSizeHint(QtCore.QSize(cell_w, row_h))
         lst.setGridSize(QtCore.QSize(cell_w, row_h))
@@ -21300,7 +21655,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return CombinedSequence(division, repeat)
         return self.build_division_sequence()
 
+    def _rep_range_enable(self, on=True):
+        """角度の分からない .RS/.RSK を開いている間は、再現の開始・終了の欄を使えなくする（画面の今の設定で、ファイルの角度ではないため）。"""
+        for sp in (self.e_rstart, self.e_rend):
+            sp.setEnabled(on)
+            sp.setToolTip("" if on else "このファイルには角度が入っていないため、ここの値は読み込んだデータとは関係ありません")
+            sp.setStyleSheet("" if on else "QDoubleSpinBox{color:#9aa5b1; background:#e9edf1;}")
+
     def start(self):
+        self._rep_range_enable(True)
         self._after_save = None                  # 前の測定の「保存しました」の知らせは片づける
         self._start_refused = ""                          # 始めなかった理由（はじめてモードが、理由と次の手を出す）
         missing = self.missing_required_fields()
@@ -21600,6 +21963,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if (event.type() == QtCore.QEvent.EnabledChange
                 and obj in (getattr(self, "b_cancel", None), getattr(self, "b_take", None), getattr(self, "b_undo", None))):
             self._update_bar_buttons()
+        elif event.type() == QtCore.QEvent.Resize and obj is getattr(self, "plot_wheel", None):
+            QtCore.QTimer.singleShot(0, self._fit_wheel_ticks)
+        elif event.type() == QtCore.QEvent.Resize and obj is getattr(self, "worm_leg", None):
+            QtCore.QTimer.singleShot(0, lambda: self._place_live(getattr(self, "_live_want_worm", True)))
         return super().eventFilter(obj, event)
 
     def _update_bar_buttons(self):
@@ -21608,6 +21975,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if not hasattr(self, "bar_scroll"):
             return
         ops = any(b.isEnabled() for b in (self.b_cancel, self.b_take, self.b_undo))
+        if self.b_cancel.isEnabled():
+            self._big_ops_seen = True
+        ops = ops or (main_big.is_big() and bool(getattr(self, "_big_ops_seen", False)))      # 字が大きいときは、測り始めてから（終わった後も押せない形で）出す
         measuring = self.b_cancel.isEnabled()
         self.ops_group.setVisible(ops)
         self.b_pitch.setVisible(not measuring)
@@ -21999,10 +22369,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # バックラッシ表（主点精度・任意誤差は上の精度表へ）
         rows = self.compact_misc_rows(summary)
+        _rep5 = False
         if self.is_combined() and self.rep_data:
             rows.append(("― 再現性 ―", ""))
-            rows.extend(repeat_result_rows(
-                repeatability_summary(self.rep_points, self.rep_data), self.sec_digits()))
+            _rs = repeatability_summary(self.rep_points, self.rep_data)
+            _rr = repeat_result_rows(_rs, self.sec_digits())
+            if main_big.is_big():
+                _rep5 = main_big.fill_rep5(self, _rs)          # ブロックごとの行は No・角度・CW・CCW・LM の5列の表へ
+                if _rep5:
+                    _rr = [r for r in _rr if not r[0].startswith("ブロック")]
+            rows.extend(_rr)
+        if not _rep5 and main_big.is_big():
+            main_big.fill_rep5(self, None)
         self.fill_misc_table(rows)
 
     def compact_misc_rows(self, summary, digits=None):
@@ -22023,6 +22401,8 @@ class MainWindow(QtWidgets.QMainWindow):
             cmax = comp[1] + self.applied_blcorr
             cavg = (cmin + cmax) / 2.0
             cdiff = cmax - cmin
+            if main_big.is_big():
+                rows.append(("― 総合バックラッシ ―", ""))          # 題の下に MIN・MAX・平均・差
             if mm:
                 smin, smax = mm
                 savg = (smin + smax) / 2.0
@@ -22160,7 +22540,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for i, b in enumerate(rsum["blocks"]):
             cells = [
                 f"{i + 1}",                 # 5列になったので「ブロック1」は入らない（「ブロッ…」と切れた）。今までのソフトと同じ番号だけ
-                f'{b["angle"]:g}°',
+                fmt_angle(b["angle"]),
                 f'{b["cw"]:.1f}"' if b["cw"] is not None else "―",
                 f'{b["ccw"]:.1f}"' if b["ccw"] is not None else "―",
                 f'{b["lm"]:+.1f}"' if b.get("lm") is not None else "―",
@@ -22191,8 +22571,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fill_misc_table(rows)
         if self.is_iso():
             self.statusBar().showMessage(
-                "測定完了：ISO 230-2 の主要値を表示しています。「JIS評価」で位置別の詳細と"
-                "CSV保存（成績書提出値）ができます。")
+                "測定完了：ISO 230-2 の主要値です。位置別の詳細とCSV保存は「JIS評価」から。")
 
     def _fit_table_height(self, table):
         """全行が確実に見える高さに固定する（空でもヘッダ分だけ＝場所を食わない）。
@@ -22205,6 +22584,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_no_result.setVisible(not any(
                 t.rowCount() for t in (self.table_series, self.table_series2, self.table_misc)))
         self._update_type_banner()
+        main_big.tick(self)
         if table.rowCount() == 0:
             table.setFixedHeight(0)          # 空の表は見出しだけの枠を出さない（右上に小さい空き欄が並んで見えた）
             return
@@ -22213,13 +22593,15 @@ class MainWindow(QtWidgets.QMainWindow):
         # られない（＝描画高＞計算高で末尾が切れる）ようにしておく
         table.verticalHeader().setMinimumSectionSize(1)
         fm = table.fontMetrics()
-        floor = fm.height() + 6  # 文字が収まる最低限＋わずかな余白（詰めすぎない）
+        floor = fm.height() + (2 if main_big_b.active(self) else 6)  # 文字が収まる最低限＋わずかな余白（詰めすぎない。案Bは行の高さ24まで詰める）
         header_h = 0 if table.horizontalHeader().isHidden() else max(table.horizontalHeader().sizeHint().height(), floor)
         height = header_h + 2 * table.frameWidth() + 4
         for r in range(table.rowCount()):
+            if table.isRowHidden(r):
+                continue                  # 隠した行（字11pt以上の主画面の整理）は高さに入れない
             rh = max(table.rowHeight(r), floor)
             if rh < 2 * fm.height():         # 1行に収まる行だけ詰める（折り返した行は触らない）。右下の表が下で切れた（150%で縦の送りが70残った）
-                rh = floor + 2
+                rh = floor + (0 if main_big_b.active(self) else 2)
             table.setRowHeight(r, rh)  # 明示設定＝描画もこの高さ。測定との食い違い防止
             height += rh
         table.setFixedHeight(height)
@@ -22313,6 +22695,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     SIDE_W_MIN, SIDE_W_MAX = 240, 330
 
+    def _side_w_max(self):
+        """左の列の幅の上限。字が大きいと中身が330に入らず横に切れるので、字（全角30字ぶん）か窓の38%まで広げる。7ptは今まで通り330。"""
+        em = self.cond_group.fontMetrics().horizontalAdvance("あ") if hasattr(self, "cond_group") else 10
+        if QtWidgets.QApplication.instance().font().pointSize() < 11:
+            return self.SIDE_W_MAX                  # 10pt以下は今までの330のまま
+        return max(self.SIDE_W_MAX, min(int(self.width() * 0.38), 30 * em))
+
     def _fit_side_width(self):
         """左の列（製品・測る人・測定条件）の幅を、中身がちょうど入る幅にする（余った幅はグラフへ回す）。
         字の大きさ・画面が変わっても、その場の中身の最低の幅から決める（決め打ちの数字にしない）。"""
@@ -22326,7 +22715,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if sp.minimumHeight() != h:
                 sp.setMinimumHeight(h)
         # 細い並べ方（範囲と開始を別の行・測定順を名前の下）は縦に2行ぶん増える。縦に入りきらない画面では、元の1行の並べ方に戻す
-        if self._cond_narrow and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height():
+        if (self._cond_narrow and sc.height() > 60 and self.cond_group.sizeHint().height() > sc.height()
+                and not main_big.is_big()):          # 字が大きいときは、縦に動かす方を選ぶ（横に広げて右の列・グラフを狭くしない）
             self._arrange_cond(False)
         # 分割+再現で、まだ縦に入りきらない時は、再現の4つの欄を横2×縦2にして2行ぶん詰める
         if (self.is_combined() and getattr(self, "_rg_stacked", False) and sc.height() > 60
@@ -22346,7 +22736,7 @@ class MainWindow(QtWidgets.QMainWindow):
             need += (sc.verticalScrollBar().sizeHint().width() or 12) + 2
         for g in (self.info_group, self.who_group):
             need = max(need, g.minimumSizeHint().width())
-        want = max(self.SIDE_W_MIN, min(self.SIDE_W_MAX, need))
+        want = max(self.SIDE_W_MIN, min(self._side_w_max(), need))
         if side.width() != want or side.minimumWidth() != want:
             side.setFixedWidth(want)
 
@@ -22463,11 +22853,11 @@ class MainWindow(QtWidgets.QMainWindow):
             want = max(220, min(need, 480)) + sbw + 2
             # 画面幅の一定割合で頭打ちにする。大きいフォント・狭い画面で右カラムが
             # 画面外へはみ出して「結果が見えない」状態になるのを防ぐ。
-            cap = 290 if self.is_tilt() else 256      # 傾斜は「任意誤差 正（全範囲）」が入る幅まで（256 だと数字が切れる）
+            cap = 290 if main_big.is_big() else (290 if self.is_tilt() else 256)      # 傾斜は「任意誤差 正（全範囲）」が入る幅まで（256 だと数字が切れる）
             sc.setFixedWidth(min(want, cap, max(240, int(self.width() * 0.34))))      # 右の列は最大256（長い値は折り返す。2026-12-22 300→256: 右に空きがあった）
         # 幅を決めたあと、左の「系列」の列だけ残りの幅まで伸ばす（表の右に白い空き欄を作らない。数値の列は中身ぶんのまま）
         for t in (self.table_series, self.table_series2):
-            if t.isVisible():
+            if t.isVisible() and not (main_big.is_big() and t.columnCount() == 5):      # 5列（再現性）は、列の幅を決めてある（main_big.tidy_tables）
                 t.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
                 if any(t.columnSpan(r, 1) > 1 for r in range(t.rowCount())):
                     self._fit_table_height(t)        # 長い文が折り返した分の高さ
@@ -22489,6 +22879,29 @@ class MainWindow(QtWidgets.QMainWindow):
                 cell.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
             elif "OK" in value:
                 cell.setForeground(QtGui.QBrush(QtGui.QColor("#16a34a")))
+            if main_big.is_big() and ncol >= 2 and not value:          # 題の行（― …… ―）は全幅・太字
+                tcell = QtWidgets.QTableWidgetItem(item.replace("―", "").strip())
+                tf = tcell.font(); tf.setBold(True); tcell.setFont(tf)
+                tcell.setBackground(QtGui.QBrush(QtGui.QColor("#e9edf2")))
+                tcell.setToolTip(text)
+                self.table_misc.setItem(i, 0, tcell)
+                self.table_misc.setSpan(i, 0, 1, ncol)
+                continue
+            if main_big.is_big() and ncol >= 2:          # 字が大きいときは 名前｜値 の2列（設計）
+                name_cell = QtWidgets.QTableWidgetItem(item.replace("　", " "))
+                name_cell.setTextAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+                name_cell.setToolTip(text)
+                val_cell = QtWidgets.QTableWidgetItem((value or "").replace("　", " "))
+                val_cell.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+                val_cell.setToolTip(text)
+                if "NG" in value:
+                    val_cell.setForeground(QtGui.QBrush(QtGui.QColor("#dc2626")))
+                elif "OK" in value:
+                    val_cell.setForeground(QtGui.QBrush(QtGui.QColor("#16a34a")))
+                self.table_misc.setItem(i, 0, name_cell)
+                self.table_misc.setItem(i, 1, val_cell)
+                self.table_misc.setSpan(i, 1, 1, ncol - 1)
+                continue
             self.table_misc.setItem(i, 0, cell)
             self.table_misc.setSpan(i, 0, 1, ncol)
         self._fit_right_col_width()  # 結果が入った後の実寸で右カラム幅を合わせる
@@ -22757,6 +23170,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def sync_to_webapp(self, machine_no, saved_files=None):
         """product-inspection（Firestore）へ測定結果を送信する（セーブ時）"""
         if not self.settings.get("webapp_sync_enabled"):
+            if getattr(self, "cmd_bus", None) is not None and (self.active_work_id or getattr(self, "last_work_id", None)):
+                # 検査アプリの台を測ったのに、結果を送らない設定のまま（2026-12-24 CR0579: 12/21 に何かが settings.json を書き直して false になっていた）。
+                # 黙って送らないと、検査アプリに結果が届かない事に誰も気づけない。窓・確認は出さない（下の帯と連動の小窓に出す）。
+                note = "検査アプリの台ですが、結果を送らない設定です（設定 webapp_sync_enabled が false）。結果は検査アプリへ届きません"
+                self.statusBar().showMessage(note)
+                if self.link_panel is not None:
+                    self.link_panel.show_msg(note)
             return
         sync = make_web_sync(self.settings)          # 社内サーバー or Firebase（webapp_backend）
         if not sync.configured():
@@ -22976,8 +23396,9 @@ class MainWindow(QtWidgets.QMainWindow):
         root = resolve_save_root(self.settings)
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "測定データを開く", str(root),
-            "測定データ (*.csv *.bs *.BS *.ks *.KS *.rta);;CSV (*.csv);;"
-            "旧形式 回転 (*.bs *.BS);;旧形式 傾斜 (*.ks *.KS);;CARTO (*.rta)",
+            "測定データ (*.csv *.bs *.BS *.ks *.KS *.rs *.RS *.rsk *.RSK *.rta);;CSV (*.csv);;"
+            "旧形式 回転 (*.bs *.BS);;旧形式 傾斜 (*.ks *.KS);;"
+            "旧形式 再現性 (*.rs *.RS *.rsk *.RSK);;CARTO (*.rta)",
         )
         if not paths:
             return
@@ -23132,7 +23553,7 @@ class MainWindow(QtWidgets.QMainWindow):
             info, data = carto_import.load_files(paths)
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "ロード", f"読み込めませんでした:\n{e}")
-            return
+            return False
         rep = info["repeat"]
         indexing = any(t for t, _ in data.values())
         axis_word = "傾斜" if info.get("tilt") else "回転"
@@ -23168,6 +23589,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self._show_loaded(meta, "indexing", data, paths[0], rep=rep)
         self._loaded_csv = ""               # 作業の記録は CSV にだけ入っている
+        return True
 
 
     def load_path(self, path):
@@ -23177,6 +23599,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if path.lower().endswith(".ks"):
             self.load_ks_file(path)
+            return
+        if path.lower().endswith((".rs", ".rsk")):
+            self.load_rs_file(path)
             return
         if path.lower().endswith(".rta"):
             self.load_carto([path])
@@ -23190,8 +23615,67 @@ class MainWindow(QtWidgets.QMainWindow):
         self._show_loaded(meta, kind, payload, path)
         self._refresh_verdict()                            # 「測ると、ここに…」の一言をすぐ消す（0.7秒ごとの見直しを待たない）
 
+    def load_rs_file(self, path):
+        self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
+        """旧形式の再現性（回転 .RS / 傾斜 .RSK）を読み戻す。機番はファイル名から取る。
+        ファイルには指令角度が入っておらず、偏差["]だけが入っている。角度は次のときだけ出す:
+          ・回転で4か所 → 0/90/180/270°（ゆうさん 12-05 の決まり）
+          ・型式の登録（再現の開始・終了・箇所数）が、このファイルの箇所数と合うとき
+        決まらないときは「1か所目・2か所目…」と出し、角度は書かない（保存のやり直しでも「不明」と残す）。"""
+        try:
+            from .rs_format import parse_rs
+            with open(path, "r", encoding="cp932", errors="replace") as f:
+                doc = parse_rs(f.read())
+            n = len(doc["blocks"])
+            if n == 0 or not any(cw or ccw for cw, ccw in doc["blocks"]):
+                raise ValueError("測定データが入っていません")
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "ロード", f".RS/.RSKの読み込みに失敗しました:\n{e}")
+            return
+        tilt = path.lower().endswith(".rsk")
+        points = None
+        if not tilt and n == 4:
+            points = [0.0, 90.0, 180.0, 270.0]
+        else:
+            try:
+                rec = KR.K.find(self.kind_table, doc["model"], tilt)
+                r = KR.K.repeat(rec) if rec else None
+                if (r and r["blocks_n"] == n and rec.get("再現開始") not in (None, "")
+                        and rec.get("再現終了") not in (None, "") and r["end"] != r["start"]):
+                    points = [r["start"] + (r["end"] - r["start"]) * i / (n - 1) for i in range(n)] if n > 1 else [r["start"]]
+            except Exception:
+                points = None
+        known = points is not None
+        if not known:
+            points = UnknownAngles(n)
+        values = {}
+        for i, (cw, ccw) in enumerate(doc["blocks"]):
+            values[("cw", i)] = [points[i] + v / 3600.0 for v in cw]
+            values[("ccw", i)] = [points[i] + v / 3600.0 for v in ccw]
+        meta = {
+            MODE_KEY: "傾斜再現性" if tilt else "回転再現性",
+            "型式": doc["model"],
+            "機番": Path(path).stem,
+            META_KEYS["date"]: doc["date"].replace("/", "-"),
+            META_KEYS["operator"]: doc["operator"],
+            META_KEYS["blocks"]: str(n),
+            META_KEYS["repeats"]: str(doc["repeats"]),
+        }
+        if known:
+            meta[META_KEYS["rep_start"]] = f"{points[0]:g}"
+            meta[META_KEYS["rep_end"]] = f"{points[-1]:g}"
+        self._loaded_csv = ""
+        self._show_loaded(meta, "repeat", (points, values), path)
+        if not known:
+            note = "角度はファイルに入っていないため、「1か所目・2か所目…」と出しています（偏差と結果の数値は元のまま）"
+            self._rep_range_enable(False)
+            self.guide.setText(f"ロード: {Path(path).name}　{note}")
+            self.statusBar().showMessage(note, 20000)
+        self._refresh_verdict()                  # 「測ると、ここに…が出ます」の一言をすぐ消す（CSVのロードと同じ）
+
     def _show_loaded(self, meta, kind, payload, path, rep=None):
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""
+        self._rep_range_enable(True)
 
         # モードを合わせる（on_mode_changed が状態をリセットする）
         mode = meta.get(MODE_KEY)
@@ -23306,6 +23790,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.update_web_snapshot(with_png=True)
 
     def load_bs_file(self, path):
+        self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式(.BS)を読み戻す。機番はファイル名から取る"""
         try:
             doc = load_bs(path)
@@ -23384,6 +23869,7 @@ class MainWindow(QtWidgets.QMainWindow):
             )
 
     def load_ks_file(self, path):
+        self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式（傾斜分割 .KS）を読み戻す。機番はファイル名から取る"""
         try:
             doc = load_ks(path)
@@ -23907,7 +24393,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 # 片方向しか読みが無い等で None のときは「―」（finish_repeatと同じ）
                 return f'{v:.{self.sec_digits()}f}"' if v is not None else "―"
 
-            rows = [(f"ブロック{i + 1} ({b['angle']:g}°)",
+            rows = [(f"ブロック{i + 1} ({fmt_angle(b['angle'])})",
                      f'CW {_sec(b["cw"])} / CCW {_sec(b["ccw"])}'
                      + (f' / LM {b["lm"]:+.{self.sec_digits()}f}"' if b.get("lm") is not None else ""))
                     for i, b in enumerate(rsum["blocks"])

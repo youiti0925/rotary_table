@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
+from . import thread_relay
 
 from . import report, result_guide as RG
 from . import settings as _settings
@@ -142,6 +143,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
 
     def __init__(self, host, parent=None, *, fixed_kinds=(), search=None):
         super().__init__(parent or host)
+        thread_relay.make_safe(self, "_past_ready")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         _f = self.font()
         _f.setPointSize(base_pt())
         self.setFont(_f)                     # 中の部品（ボタン・説明の文）も、この大きさになる

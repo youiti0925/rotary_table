@@ -340,7 +340,7 @@ def record_from_ks(path):
     }
 
 
-def search_inspection(root, model="", machine="", limit=None):
+def search_inspection(root, model="", machine="", limit=None, progress=None):
     """.BS/.KS の検査表フォルダを型式・機番で検索してレコード列を返す（新しい順）。
 
     型式があるときは**その頭文字フォルダ（例 RWE）だけ**を走査する（全体を歩かない＝
@@ -369,6 +369,14 @@ def search_inspection(root, model="", machine="", limit=None):
             except Exception:
                 pass
 
+    def say(where, done=0, total=0):
+        if progress:
+            try:
+                progress(where, done, total)
+            except Exception:       # noqa: BLE001
+                pass
+
+    say("保存先のフォルダから .BS/.KS を集めています")
     folders = []
     if series and root.is_dir():
         try:
@@ -389,7 +397,9 @@ def search_inspection(root, model="", machine="", limit=None):
         paths.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     except Exception:
         pass
-    for p in paths:
+    for i, p in enumerate(paths):
+        if i % 5 == 0:
+            say(f"{len(paths):,} 件の見出しを読んでいます", i, len(paths))
         try:
             rec = (record_from_bs(p) if p.suffix.lower() == ".bs"
                    else record_from_ks(p))

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import prog_slots, prog_slots_ui, sent_cleanup_ui, sent_programs, swap_go
 from . import carto_reset
@@ -464,6 +465,7 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, settings, model="", machine=""):
         super().__init__(parent)
+        thread_relay.make_safe(self, "said", "done", "exported", "resume_at", "stage", "failed", "link", "m00_tested", "pick_titles", "ask_user", "ask_slots", "slot_alert", "alert")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.settings = settings
         self.setWindowTitle("CARTOで通し測定")
         self._stop = threading.Event()
@@ -1295,8 +1297,21 @@ class CartoRunDialog(QtWidgets.QDialog):
 
     def set_stage(self, loop_text, tilt):
         """切替の後: 回転／傾斜とフルクロ／セミクロを、その段にする（選ぶだけ。何も送らない）。"""
+        changed = (self.c_kind.currentText() != ("傾斜" if tilt else "回転")) or self.c_loop.currentText() != loop_text
         self.c_kind.setCurrentText("傾斜" if tilt else "回転")
         self.c_loop.setCurrentText(loop_text)
+        if changed and not self.b_stop.isEnabled():
+            # 段が変わったら、前の段の「済」・赤い帯・記録を残さない（フル→セミで前の済と記録が残っていた。2026-12-24）
+            try:
+                self.stages.reset()
+                self.fail_row.hide()
+                self.log.clear()
+                self.now_band.show_text("切り替えました。始める前です", "now")
+                self._set_start_primary(True)
+                if self._mini is not None:
+                    self._mini.hide()
+            except Exception:
+                pass
 
     # --- 前回の条件を覚える（入れ替え・起動し直しのたびに入れ直さない。2026-12-21 ゆうさん「測定条件入れてるのにまたCARTOで入れるの？」） ---
     _SPINS = ("s_start", "s_end", "s_wheel", "s_span", "s_div", "s_points", "s_runs", "s_number")
@@ -2371,7 +2386,13 @@ class CartoRunDialog(QtWidgets.QDialog):
                     self.said.emit(f"★{title}: 読み取りの結果がありません（まだ測っていません）")
                 continue
             self.said.emit(f"{title}: 書き出しています")
-            files.append(str(explore.export(title)))
+            try:
+                path = explore.export(title)
+            except Exception:
+                self._archive_rta(files, False)              # 途中で失敗: ここまでに書き出した物は置きっぱなしにしない
+                raise
+            self._app_rta.add(str(path))
+            files.append(str(path))
         self.exported.emit(files)
         self.stage.emit("import", "done", 0, -1)
         carto_app.close_all(say=self.said.emit)          # 終わったら CARTO を閉じる（元から開いていた場合も）
@@ -2397,7 +2418,13 @@ class CartoRunDialog(QtWidgets.QDialog):
             files = []
             for title in answer:
                 self.said.emit(f"{title}: 書き出しています")
-                files.append(str(explore.export(title)))
+                try:
+                    path = explore.export(title)
+                except Exception:
+                    self._archive_rta(files, False)
+                    raise
+                self._app_rta.add(str(path))
+                files.append(str(path))
             self.exported.emit(files)
             carto_app.close_all(say=self.said.emit)
         self._run(work, hands_off=True)
@@ -2465,7 +2492,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         except Exception:
             pass
         finish, self._auto_finish = getattr(self, "_auto_finish", None), None
-        self.parent().load_carto(files)
+        loaded = self.parent().load_carto(files)
         self.said.emit("取り込みました。元の画面で結果を見てください")
         self._laser_report()
         ng = self.ng_kinds()
@@ -2474,7 +2501,30 @@ class CartoRunDialog(QtWidgets.QDialog):
                            + "。測り直すなら「やり直し ▾」の「規格外の段だけ（1回）」を押してください（合格の段は測り直しません）")
         if finish is not None:
             self._finish_save(files, finish)
+        self._archive_rta(files, loaded is not False)
         self._sent_box = sent_cleanup_ui.offer(self, self.settings)        # 送ったプログラムを消すか聞く
+
+    @property
+    def _app_rta(self):
+        if not hasattr(self, "_app_rta_set"):
+            self._app_rta_set = set()
+        return self._app_rta_set
+
+    def _archive_rta(self, files, ok):
+        """アプリが CARTO に書き出させた RTA を、デスクトップ等から測定データの下へ移す（消さない）。
+        取り込みに失敗した時も移し、場所を1行で出す。人が自分で選んだ RTA・アプリが測定データに残した物は動かさない。"""
+        root = Path(self.settings.get("save_root") or "測定データ")
+        moved = []
+        for f in files:
+            if f in self._app_rta:
+                self._app_rta.discard(f)
+                dest = carto_export.archive_rta(f, root)
+                if dest is not None and str(dest) != f:
+                    moved.append(dest)
+        if moved:
+            where = moved[0].parent
+            self.said.emit(("書き出した RTA を " if ok else "★取り込めませんでした。書き出した RTA は消さずに ")
+                           + f"{where} へ移しました（{len(moved)}件）")
 
     def finish_problems(self, files, sections):
         """正式な保存をしてはいけない理由の一覧（点が足りない・点のずれ・段が無い）。無ければ []。"""

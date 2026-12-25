@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .analysis import deviation_sec, judge_minmax, rep_unwrap
+from .rs_format import UnknownAngle, UnknownAngles, fmt_angle
 from .sequence import SERIES_KEYS, SERIES_LABELS
 
 RESULT_LABELS = {
@@ -182,9 +183,9 @@ def repeat_result_rows(rsum, digits=2):
     for i, b in enumerate(rsum["blocks"]):
         for dirn, label in (("cw", "CW"), ("ccw", "CCW")):
             if b[dirn] is not None:
-                rows.append((f"ブロック{i + 1} ({b['angle']:g}°) {label}範囲", f'{b[dirn]:.{digits}f}"'))
+                rows.append((f"ブロック{i + 1} ({fmt_angle(b['angle'])}) {label}範囲", f'{b[dirn]:.{digits}f}"'))
         if b.get("lm") is not None:
-            rows.append((f"ブロック{i + 1} ({b['angle']:g}°) LM", f'{b["lm"]:+.{digits}f}"'))
+            rows.append((f"ブロック{i + 1} ({fmt_angle(b['angle'])}) LM", f'{b["lm"]:+.{digits}f}"'))
     for key, label in (
         ("cw", "再現性 CW（全ブロック最大）"),
         ("ccw", "再現性 CCW（全ブロック最大）"),
@@ -216,6 +217,10 @@ def save_repeat_csv(path, points, data, rsum, meta=None, record=None):
             for dirn, label in (("cw", "CW"), ("ccw", "CCW")):
                 for r, v in enumerate(data.get((dirn, i), []), start=1):
                     dev = (rep_unwrap(angle, v) - angle) * 3600.0  # 0/360またぎ対策
+                    if isinstance(angle, UnknownAngle):
+                        # 角度がファイルに入っていない（.RS/.RSK）: 仮の角度を本物として書かない。偏差だけ書く
+                        w.writerow([i + 1, "不明", label, r, "不明", f"{dev:.2f}"])
+                        continue
                     w.writerow(
                         [i + 1, f"{angle:.4f}", label, r, f"{v:.6f}", f"{dev:.2f}"]
                     )
@@ -264,10 +269,16 @@ def _parse_repeat(rows):
             break
         if in_data and len(row) >= 5:
             block = int(row[0]) - 1
-            angles[block] = float(row[1])
             dirn = "cw" if row[2].upper() == "CW" else "ccw"
+            if row[1] == "不明":                          # 角度が分からない保存（.RS/.RSK から）: 偏差から戻す
+                angles[block] = UnknownAngle(block)
+                data.setdefault((dirn, block), []).append(float(row[5]) / 3600.0)
+                continue
+            angles[block] = float(row[1])
             data.setdefault((dirn, block), []).append(float(row[4]))
     points = [angles[i] for i in sorted(angles)]
+    if points and all(isinstance(p, UnknownAngle) for p in points):
+        points = UnknownAngles(len(points))
     return points, data
 
 

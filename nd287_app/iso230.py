@@ -32,6 +32,7 @@
 import math
 
 from .analysis import rep_unwrap
+from .rs_format import fmt_angle
 
 DIR_UP, DIR_DN = "cw", "ccw"          # ↑=CW / ↓=CCW
 
@@ -71,7 +72,7 @@ def iso_stats(points, data) -> dict:
     positions = []
     notes = []
     for i, angle in enumerate(points):
-        row = {"angle": float(angle)}
+        row = {"angle": angle if type(angle).__name__ == "UnknownAngle" else float(angle)}
         for dirn, tag in ((DIR_UP, "up"), (DIR_DN, "dn")):
             devs = _devs(angle, data.get((dirn, i)) or [])
             row[f"n_{tag}"] = len(devs)
@@ -131,7 +132,7 @@ def iso_stats(points, data) -> dict:
         axis["R"] = max(p["r"] for p in both)
 
     # 注意書き（規格の推奨サイクルとの差・除外を作業者へ知らせる）
-    skipped = [f'{p["angle"]:g}°' for p in positions
+    skipped = [fmt_angle(p["angle"]) for p in positions
                if p["mean_up"] is None or p["mean_dn"] is None]
     if skipped:
         notes.append("測定値が片方向だけ、または2回未満のため、双方向の評価から外した角度: "
@@ -207,7 +208,7 @@ def position_rows(stats) -> list:
 
     rows = []
     for p in stats["positions"]:
-        rows.append((f'{p["angle"]:g}°',
+        rows.append((fmt_angle(p["angle"]),
                      str(p["n_up"]), f(p["mean_up"]),
                      f(2 * p["s_up"]) if p["s_up"] is not None else "―",
                      str(p["n_dn"]), f(p["mean_dn"]),

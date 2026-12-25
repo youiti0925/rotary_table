@@ -1217,7 +1217,8 @@ class TestDialog(unittest.TestCase):
                 kids = [x for x in (dlg.lbl_who, dlg.lbl_title, dlg.lbl_lines, dlg.lbl_why, dlg.lbl_watch, dlg.b_manual, dlg.v_map) if x.isVisible()]
                 bottom = max(x.mapTo(dlg.right_w, QtCore.QPoint(0, x.height())).y() for x in kids)
                 gap_top, gap_bot = top, dlg.right_w.height() - bottom
-                self.assertLess(abs(gap_top - gap_bot), 12, (w, h, sid, gap_top, gap_bot))   # 上下の余白が同じ（まん中）
+                self.assertLess(gap_top, 60, (w, h, sid, gap_top, gap_bot))   # 枠は上から置く（真ん中に浮かせない。2026-12-24 Fable）
+                self.assertGreaterEqual(gap_bot, 0, (w, h, sid, gap_top, gap_bot))
             sizes[w] = int(dlg.lbl_title.font().pixelSize() if dlg.lbl_title.font().pixelSize() > 0 else 0)
         dlg._enter(F.INDEX["dial_mdi"])
         self.assertTrue(dlg.v_map.isVisible())                  # 操作盤の絵は右の空きに置く

@@ -7,6 +7,7 @@
   - Qt の警告・致命的なエラー
 測った値や機械には触らない。書けなければ何もしない（アプリは止めない）。
 """
+import atexit
 import datetime
 import faulthandler
 import sys
@@ -16,6 +17,8 @@ from pathlib import Path
 
 _file = None                 # faulthandler が書く先（開いたままにしておく）
 LOG_NAME = "落ちた記録.txt"
+ALIVE_NAME = "動いている印.txt"          # 30秒ごとに時刻を上書きする（落ちた記録に「いつ落ちたか」が無いため。2026-12-24）
+ALIVE_EVERY = 30.0
 
 
 def log_path(base=None):
@@ -38,7 +41,45 @@ def _stamp():
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def install(base=None):
+def _alive_path(base=None):
+    return log_path(base).with_name(ALIVE_NAME)
+
+
+def _put_alive(path, text):
+    try:
+        path.write_text(f"{text} {_stamp()}\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _previous_run(path):
+    """前の回の印を読んで、正常に閉じていなければその旨（最後に動いていた時刻つき）を返す。無ければ ""。"""
+    try:
+        t = path.read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+    if t.startswith("動いています"):
+        return f"前の回は {t[len('動いています'):].strip()} まで動いていて、正常に閉じていません（落ちたか、強制終了）"
+    return ""
+
+
+def _start_alive(path, every):
+    _put_alive(path, "動いています")
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(every):
+            _put_alive(path, "動いています")
+    threading.Thread(target=beat, name="alive-mark", daemon=True).start()
+
+    def bye():
+        stop.set()
+        _put_alive(path, "終了しました")
+        _write(f"---- 終了 {_stamp()} ----")
+    atexit.register(bye)
+
+
+def install(base=None, alive_every=None):
     """起動のはじめに1回呼ぶ。書いた先の Path を返す（書けなければ None）。"""
     global _file
     try:
@@ -50,6 +91,14 @@ def install(base=None):
     except Exception:
         return None
     _write(f"==== 起動 {_stamp()} ====")
+    try:
+        ap = _alive_path(base)
+        prev = _previous_run(ap)
+        if prev:
+            _write(prev)
+        _start_alive(ap, ALIVE_EVERY if alive_every is None else alive_every)
+    except Exception:
+        pass
     try:
         faulthandler.enable(file=_file, all_threads=True)
     except Exception:

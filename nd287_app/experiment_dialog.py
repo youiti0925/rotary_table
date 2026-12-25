@@ -6,6 +6,7 @@ import re
 import threading
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import carto_m00
 from . import experiment_ops as E
@@ -21,6 +22,7 @@ class ExperimentDialog(QtWidgets.QDialog):
 
     def __init__(self, parent, settings):
         super().__init__(parent)
+        thread_relay.make_safe(self, "said", "done", "trial_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.settings = settings
         self._eff = no_estop.enabled(settings)
         self._last = "9" if self._eff else "8"        # 項目のいちばん後ろの番号（案内の文に使う）

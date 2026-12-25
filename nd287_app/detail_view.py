@@ -74,7 +74,8 @@ def fmt(v, sign=False, digits=2):
 
 
 def fmt_deg(a):
-    return f"{a:g}°"
+    from .rs_format import fmt_angle
+    return fmt_angle(a)
 
 
 class DetailDialog(QtWidgets.QDialog):
@@ -152,7 +153,7 @@ class DetailDialog(QtWidgets.QDialog):
         note.setStyleSheet("color: gray;")
         lay.addWidget(note)
         self._blocks_sig = None
-        self.resize(560, 700)
+        self.resize(560, min(700, max(420, QtWidgets.QApplication.primaryScreen().availableGeometry().height() - 40)))   # 画面より高くしない
         self.refresh()
 
     # ----- 中身 -----

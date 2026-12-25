@@ -5,6 +5,7 @@ import threading
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import growth as GR
 from . import settings as _settings
@@ -81,6 +82,7 @@ class GrowthDialog(QtWidgets.QDialog):
 
     def __init__(self, host, parent=None, *, search=None, threaded=True):
         super().__init__(parent or host)
+        thread_relay.make_safe(self, "_saved_ready")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         from .result_guide_ui import base_pt
         self._pt = base_pt()                  # 文字 7pt の PC でも読める大きさにする（結果を読む と同じ下限）
         _f = self.font()

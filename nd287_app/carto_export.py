@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import shutil
 import time
 from pathlib import Path
 
@@ -26,6 +27,33 @@ def export_folders():
 
 def rta_files(folders):
     return {p for d in folders for p in Path(d).glob("*.rta")}
+
+
+ARCHIVE_DIR = "CARTO書き出し"
+
+
+def archive_rta(path, root):
+    """アプリが書き出させた RTA を、デスクトップ等から測定データの下へ移す（消さない）。
+
+    移し先: <測定データ>/CARTO書き出し/<日付>_<時分>_<元の名前>.rta（元の名前に機番が入る）。
+    同じ名前があれば上書きせず _2, _3 …を付ける。移せなければ元の場所のまま（None を返す）。"""
+    src = Path(path)
+    try:
+        if not src.is_file():
+            return None
+        folder = Path(root) / ARCHIVE_DIR
+        if src.parent.resolve() == folder.resolve():
+            return src
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M", time.localtime(src.stat().st_mtime))
+        dest, n = folder / f"{stamp}_{src.name}", 2
+        while dest.exists():
+            dest = folder / f"{stamp}_{src.stem}_{n}{src.suffix}"
+            n += 1
+        shutil.move(str(src), str(dest))
+        return dest
+    except OSError:
+        return None
 
 
 class Explore:

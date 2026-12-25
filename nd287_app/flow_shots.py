@@ -264,6 +264,14 @@ def run(settings, out, say, pump, inside, Poller):
             card = dict(n=n, file=f, page=name or (self.page_name() if wd is self.d else tag), did=did, sid=self.sid)
             self.cards.append(card)
             say(f"[{self.tag}] {n:02d} {card['page']}: 窓 {wd.width()}x{wd.height()}　画面の中に{inside(wd)}" + (f"　→ {did}" if did else ""))
+            try:
+                from . import clip_check
+                for m_ in clip_check.find(wd)[:12]:
+                    say(f"★切れ [{self.tag}] {n:02d} {m_}")
+                for m_ in clip_check.hscroll(wd)[:4]:
+                    say(f"★横棒 [{self.tag}] {n:02d} {m_}")
+            except Exception:
+                pass
             if wd is self.d and not tag:                 # 縦に長くて隠れている所があれば、下の方も写す（頁を飛ばさない）
                 scs = [sc for sc in [self.d.right_scroll] + self.d.findChildren(QtWidgets.QScrollArea)
                        if sc.isVisible() and sc.verticalScrollBar().maximum() > 40]
@@ -634,6 +642,9 @@ def run(settings, out, say, pump, inside, Poller):
                 idle(p, 90)
                 F.modal_handler = None
                 last = "" if p.page != "prog" or p.prog_sent else last
+            elif pg in ("dprog", "mprog"):                     # 駆動装置・つながない道の最後の頁（見せる頁。ここで写して終わる）
+                F.snap(name={"dprog": "駆動装置のプログラムを選ぶ頁", "mprog": "つながない道: プログラムを画面で見て手で打つ頁"}[pg])
+                return
             else:
                 raise Stuck(f"知らない頁: {pg}")
         raise Stuck("機械に入れる画面が終わりません")

@@ -18,6 +18,7 @@ from . import shared_sync as SS
 from .settings import app_dir
 
 TICK_MS = 60_000
+STARTUP_BUDGET = 8.0               # 起動時に共有と合わせてよい秒数（マスタは先に全部合わせ、写真・BASIC・履歴はこの枠まで。残りは窓が出てから）
 DATA_EVERY = 5
 
 
@@ -35,7 +36,7 @@ def startup(settings, app=None):
     try:
         import time as _t
         t0 = _t.monotonic()
-        rep = SS.sync(settings, app_dir(), data=False)
+        rep = SS.sync(settings, app_dir(), data=False, budget=STARTUP_BUDGET)
         t1 = _t.monotonic()
         use_shared_basic(settings, app_dir())
         t2 = _t.monotonic()

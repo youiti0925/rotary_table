@@ -253,6 +253,9 @@ from test_wizard_machine_write import WizardBase                    # noqa: E402
 
 class PanelBase(WizardBase):
     scenario = {"status": {"emergency": 1}}
+    # 試験の機械の Z 軸は仮のモーター（290。製品は 299）。今までの試験は「製品のモーターとは言っていない」道を見ているので、
+    # 「製品のモーター」と言った道（2回に分けて書く）を見る試験だけ True にする（2026-12-24）
+    said_product = False
 
     def setUp(self):
         super().setUp()
@@ -299,6 +302,8 @@ class PanelBase(WizardBase):
         self.gate_asked = getattr(self, "gate_asked", [])
         env.update(extra)
         p = MachineInPanel(env)
+        if not self.said_product:
+            p.product_said_list = lambda: [False] * len(p.products)
         self.addCleanup(p.reject)
         return p
 
@@ -628,7 +633,7 @@ class TestPanelNewOrder(PanelBase):
         self.assertEqual(p.page, "order")
         self.assertEqual(p.known_units, [])
         self.assertIsNone(p.rd)
-        self.assertIn("【伝票番号】", p.lbl_stage.text())
+        self.assertIn("伝票番号", p.lbl_stage.text())
         self.assertIn("受注伝票番号", p.lbl_title.text())
         self.assertTrue(p.lbl_msg.isHidden())
         self.assertEqual(self.lib.called("cnc_wrparam"), 0)
@@ -950,6 +955,84 @@ class TestPanelNoDeadEnd20261212(PanelBase):
     labels = TestPanelNewOrder.labels
     rows = TestPanelNewOrder.rows
 
+    def two_axis_panel(self, t_cap="80A", r_cap="160A"):
+        """傾斜＋回転の2製品（T・R の2ファイル）。23号機のマスタ: 80A は A・B（同じ容量）、160A は C。"""
+        from pathlib import Path
+        from test_wizard_machine_write import PRODUCT
+        data = Path(self.settings["param_product_dir"])
+        (data / "R50014984.prm").write_text(PRODUCT, encoding="cp932")
+        (data / "T50014984.prm").write_text(PRODUCT.replace("Axis=R", "Axis=T").replace('"2020","A5","","","299"', '"2020","A5","","","250"'),
+                                            encoding="cp932")
+        self.up[0] = True
+        p = self.panel()
+        built = []
+        orig = p.planner.build
+        p.planner.build = lambda seiban, unit, rows, **kw: (built.append([(r["kind"], r["axis"]) for r in rows]), orig(seiban, unit, rows, **kw))[1]
+        self.built = built
+        p.start()
+        p.e_seiban.setText("50014984")
+        p._search()
+        self.assertEqual(sorted(x["kind"] for x in p.products), ["傾斜", "回転"])
+        for x in p.products:
+            x["cap"], x["voltage"] = (t_cap if x["kind"] == "傾斜" else r_cap), "200V"
+        p.planner.candidates = lambda: {"units": ["23"], "assign": {}, "notes": []}     # 号機の候補は、この容量で決める（上で容量を書き換えたため）
+        p.cand = p.planner.candidates()
+        p._render()
+        p._main()
+        p.measure_btns[True].click()
+        p.connect_btns[True].click()
+        if p._kind_missing():
+            p._cond_pick_kind("セミ・モーター")
+        p._main()
+        p._how_choose("unit")
+        TestPanel.pick(self, p, "23")
+        return p
+
+    def test_two_axis_each_product_goes_to_the_axis_chosen_before_connecting(self):
+        p = self.two_axis_panel()
+        pre = {r["kind"]: r["axis"] for r in p.pre_rows()}
+        self.assertEqual(pre, {"傾斜": "", "回転": "C"})                  # 傾斜(80A)は A か B（同じ容量）、回転(160A)は C だけ
+        p._pre_press("傾斜", "B")
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertEqual({r["kind"]: r["axis"] for r in p.rows}, {"傾斜": "B", "回転": "C"})      # 傾斜と回転は取り違えない
+        self.assertEqual(p._pre_diffs(), [])
+        self.assertIsNotNone(p.job, p._job_error)
+        self.assertEqual(p.job["axes"], ["B", "C"])
+        self.assertIn([("傾斜", "B"), ("回転", "C")], self.built)             # 傾斜の値は B、回転の値は C へ作る
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
+    def test_two_axis_same_capacity_never_gets_the_same_axis_twice(self):
+        p = self.two_axis_panel(t_cap="80A", r_cap="80A")                  # どちらも A・B
+        self.assertEqual([r["axis"] for r in p.pre_rows()], ["", ""])
+        p._pre_press("傾斜", "A")
+        p._pre_press("回転", "A")                                           # 同じ軸を選び直しても、2つが A にはならない
+        axes = [r["axis"] for r in p.pre_rows() if r["axis"]]
+        self.assertEqual(axes, ["A"])
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        got = [r["axis"] for r in p.rows]
+        self.assertEqual(len(set(got)), 2, got)
+        self.assertEqual({r["kind"]: r["axis"] for r in p.rows}["回転"], "A")      # 最後に選んだ回転→A を守る。傾斜は残りの B
+
+    def test_two_axis_capacity_mismatch_on_one_product_writes_nothing(self):
+        for kind, wrong in (("傾斜", "Z"), ("回転", "Y")):                  # 傾斜(80A)を 40A の Z へ／回転(160A)を 20A の Y へつなぐと決めてしまった
+            p = self.two_axis_panel()
+            p._pre_press("傾斜", "B")
+            p._pre_pick(kind, wrong)
+            p._main()
+            p._read()
+            p._main()
+            self.assertEqual(p.page, "decide")
+            self.assertTrue(p._pre_diffs(), kind)
+            self.assertFalse(p.b_main.isEnabled(), kind)                    # どちらの製品も、書く画面へ進めない
+            self.assertIsNone(p.job)
+            self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+
     def test_other_units_can_be_shown_and_chosen(self):
         p = self.panel()
         TestPanel.to_unit(self, p)
@@ -985,6 +1068,98 @@ class TestPanelNoDeadEnd20261212(PanelBase):
         p = self.panel()
         TestPanel.to_unit(self, p)
         self.assertTrue(any(t.startswith("23号機") and "（前回）" in t for t in self.rows(p)), self.rows(p))
+        self.assertTrue(any(t.startswith("23号機") and t.count("（前回）") == 1 for t in self.rows(p)), self.rows(p))   # 2つ並んでいた(2026-12-24)
+
+    def test_unit_page_shows_the_axis_before_connecting(self):
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        self.pick(p, "23")
+        p._render()
+        txt = "\n".join(self.labels(p))
+        self.assertIn("この線を Z軸（40A）につなぐ", txt)                   # 23号機のマスタ: 40A は Z だけ
+        self.assertIn("機械を読んで、この軸と合うか確かめます", txt)
+
+    def test_pre_axes_logic(self):
+        c = controllers.Controller("23", caps={"X": "20A", "Y": "20A", "Z": "40A", "A": "80A", "B": "80A", "C": "160A"}, voltage="AC200V")
+        need = lambda k, cap: {"kind": k, "cap": cap, "voltage": "200V"}
+        r = M.pre_axes([need("回転", "160A"), need("傾斜", "40A")], c)
+        self.assertEqual([(x["kind"], x["axis"]) for x in r], [("回転", "C"), ("傾斜", "Z")])      # 2軸とも
+        r = M.pre_axes([need("回転", "20A")], c)                                                   # X・Y どちらかは読まないと決まらない: 推測しない
+        self.assertEqual(r[0]["axis"], "")
+        self.assertIn("X・Y", r[0]["reason"])
+        self.assertEqual(M.pre_axes([need("回転", "")], c)[0]["axis"], "")                         # 容量が分からない
+        self.assertIn("マスタに軸の容量が入っていません", M.pre_axes([need("回転", "20A")], controllers.Controller("9"))[0]["reason"].replace("（", "").replace("）", ""))
+        probe = {"axes": {1: {"amr": "25"}, 2: {"amr": "25"}, 3: {"amr": "45"}}}
+        self.assertEqual(M.pre_unsafe([{"kind": "回転", "axis": "Y", "need": "20A"}], probe, c), [])        # 容量が合う（番号は見ない）
+        self.assertEqual(len(M.pre_unsafe([{"kind": "回転", "axis": "Z", "need": "20A"}], probe, c)), 1)    # 製品の容量と違う
+        self.assertEqual(len(M.pre_unsafe([{"kind": "回転", "axis": "C", "need": "160A"}], probe, c)), 1)   # 機械にその軸が無い
+        self.assertEqual(M.pre_mismatch([{"kind": "回転", "axis": "Y"}], [{"kind": "回転", "axis": "Z"}]), [("回転", "Y", "Z")])
+        self.assertEqual(M.pre_mismatch([{"kind": "回転", "axis": "Z"}], [{"kind": "回転", "axis": "Z"}]), [])
+        self.assertEqual(M.pre_mismatch([{"kind": "回転", "axis": ""}], [{"kind": "回転", "axis": "Z"}]), [])
+
+    def test_connected_machine_matches_the_axis_decided_before(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_connect(self, p)
+        pre = {r["kind"]: r["axis"] for r in p.pre_rows()}
+        self.assertEqual(pre, {"回転": "Z"})
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertEqual(p._pre_diffs(), [])                          # 合っていれば何も聞かない
+        self.assertNotIn("機械の読みが合いません", "\n".join(self.labels(p)))
+        self.assertIsNotNone(p.job)
+
+    def test_same_capacity_axes_are_offered_before_connecting_and_the_choice_is_kept(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        p.products[0]["cap"] = "20A"                                  # 23号機の20Aは X と Y
+        self.pick(p, "23")
+        p._render()
+        txt = "\n".join(self.labels(p))
+        self.assertIn("X軸かY軸（どちらも20A）。線をつなぐ方を押してください", txt)
+        self.assertIn("回転: Y軸につなぐ", txt)
+        p._pre_press("回転", "Y")                                      # 1回押して、Y につなぐ
+        self.assertIn("この線を Y軸（20A）につなぐ", "\n".join(self.labels(p)))
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        self.assertEqual({r["kind"]: r["axis"] for r in p.rows}, {"回転": "Y"})   # 容量が合っていれば選んだ軸を守る（機械の若い順は X）
+        self.assertEqual(p._pre_diffs(), [])
+        self.assertNotIn("容量が、機械の読みと合いません", "\n".join(self.labels(p)))
+        self.assertTrue(p.b_main.isEnabled() or p.job is not None)
+
+    def test_motor_number_difference_alone_does_not_stop_the_chosen_axis(self):
+        # 試験の機械は Z 軸だけ仮のモーター（290）。Z の容量（40A）が合っていれば、モーター番号が違っても止めない
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_connect(self, p)
+        p._read()
+        p._main()
+        self.assertEqual(p._pre_diffs(), [])
+        self.assertIsNotNone(p.job)
+
+    def test_capacity_mismatch_stops_and_does_not_write(self):
+        self.up[0] = True
+        p = self.panel()
+        TestPanel.to_unit(self, p)
+        p.products[0]["cap"] = "20A"
+        self.pick(p, "23")
+        p._pre_pick("回転", "Z")                                       # 20A の製品なのに 40A の Z につなぐと決めた（［変える］）
+        p._main()
+        p._read()
+        p._main()
+        self.assertEqual(p.page, "decide")
+        d = p._pre_diffs()
+        self.assertEqual([(k, a) for k, a, _h, _w in d], [("回転", "Z")])
+        self.assertIn("容量が、機械の読みと合いません", "\n".join(self.labels(p)))
+        self.assertFalse(p.b_main.isEnabled())
+        self.assertIsNone(p.job)
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)
+        p._pre_ack()                                                   # 線を機械の読みの軸につなぎ直した
+        self.assertEqual(p._pre_diffs(), [])
 
 
 class TestPanelPrograms(PanelBase):

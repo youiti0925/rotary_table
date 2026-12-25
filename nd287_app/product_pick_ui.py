@@ -7,8 +7,10 @@
 import threading
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import product_search as PS
+from . import search_wait
 
 COLS = ("型式", "軸", "モーター", "メーカー", "容量", "フルクロ／セミクロ", "フルクロの検出器", "減速比", "もとのデータ")
 
@@ -59,6 +61,7 @@ class ProductPickDialog(QtWidgets.QDialog):
     def __init__(self, parent, *, folder, query="", index_path="", motor_caps=None, loop=("1815", 1, 1),
                  extra_rows=None, auto=True):
         super().__init__(parent)
+        thread_relay.make_safe(self, "_done", "_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.setWindowTitle("型式で製品データを探す（伝票番号が無いとき）")
         self.folder, self.index_path, self.motor_caps, self.loop = folder, index_path, motor_caps, loop
         self.extra_rows = extra_rows or (lambda q: [])
@@ -145,7 +148,8 @@ class ProductPickDialog(QtWidgets.QDialog):
         self.b_go.setEnabled(False)
         self.tbl.setRowCount(0)
         self.b_use.setEnabled(False)
-        self.lbl.setText("探しています…（読むだけです）")
+        self._wait = getattr(self, "_wait", None) or search_wait.SearchWait(self.lbl, "product_pick")
+        self._wait.start("製品データの場所を調べています（読むだけです）")
         folder, ip, mc, loop = self.folder, self.index_path, self.motor_caps, self.loop
 
         def prog(n, total):
@@ -172,8 +176,11 @@ class ProductPickDialog(QtWidgets.QDialog):
 
     def _on_prog(self, gen, text):
         if gen == self._gen:
-            self.lbl.setText(text)
             n, total = PS.STATE["done"], PS.STATE["total"]
+            if text.startswith("型式が合った"):
+                self._wait.set_progress(where=text.rstrip("。"), done=0, total=0)
+            else:
+                self._wait.set_progress(where="製品データの見出しを読んでいます" + ("（初めての時だけ長くかかります。2回目からは数秒）" if PS.STATE["busy"] else ""), done=n, total=total)
             if PS.STATE["busy"] and total:
                 self.bar.setVisible(True)
                 self.bar.setMaximum(total)
@@ -186,6 +193,8 @@ class ProductPickDialog(QtWidgets.QDialog):
             return
         self.b_go.setEnabled(True)
         self.bar.setVisible(False)
+        if getattr(self, "_wait", None):
+            self._wait.finish()
         q = self.e_query.text().strip()
         if res is None:
             return

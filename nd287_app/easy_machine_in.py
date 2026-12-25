@@ -310,8 +310,80 @@ def axes_summary(probe):
     return "　".join(f"{a} {c}" for a, c in caps.items())
 
 
+def master_probe(ctl):
+    """つなぐ前の見込み用に、制御装置マスタの軸ごとの容量を「機械から読んだ形」（2165）にしたもの。
+    決める規則は、つないだあとと同じ choose_axes を使う（別の規則を作らない。2026-12-24 ゆうさん「繋ぐ前に軸選択を」）。"""
+    axes = {}
+    if ctl is not None:
+        for a in ctl.axes():
+            m = re.match(r"\s*(\d+)", str(ctl.caps.get(a) or ""))
+            if m:
+                axes[AXES.index(a) + 1] = {"amr": str(int(m.group(1)) + 5)}
+    return {"axes": axes}
+
+
+def pre_axes(products, ctl, motors=None):
+    """つなぐ前に、「この線を何軸につなぐか」を決める（制御装置マスタの容量と製品の必要容量から）。
+    戻り値 [{"kind","axis","cands","reason"}]。axis が "" のときは reason に理由（推測の軸は出さない）:
+    マスタに容量が無い・製品の容量が分からない・合う軸が無い・同じ容量の軸が複数あり、モーター番号を読まないと決まらない。"""
+    motors = list(motors or [])
+    motors += [None] * (len(products) - len(motors))
+    prods = []
+    for p, m in zip(products, motors):
+        q = {"cap": p.get("cap") or "", "voltage": p.get("voltage") or "", "motor_id": p.get("motor_id") or "",
+             "values": p.get("values") or {}, "temp": m is not None}
+        if m is not None:
+            q.update(cap=m.get("cap") or "", voltage=m.get("voltage") or "")
+        prods.append(q)
+    mp = master_probe(ctl)
+    mv = re.search(r"(\d+)\s*V", str(getattr(ctl, "voltage", "") or "").upper()) if ctl is not None else None
+    chosen = machine_decide.choose_axes(prods, mp, f"{mv.group(1)}V" if mv else "")
+    out = []
+    for p, q, c in zip(products, prods, chosen):
+        need = q["cap"]
+        if need and q["voltage"] and mv and q["voltage"] != f"{mv.group(1)}V":
+            need = machine_decide.seiban_flow.equivalent_cap(need, q["voltage"], f"{mv.group(1)}V") or need
+        row = {"kind": p.get("kind") or "", "axis": "", "cands": list(c["alternatives"]), "reason": "", "need": need}
+        if not mp["axes"]:
+            row["reason"] = "この号機は、会社の表（マスタ）に軸の容量が入っていません"
+        elif not q["cap"]:
+            row["reason"] = "容量が分かりません（製品データ・仮モーターに書いていません）"
+        elif not c["alternatives"]:
+            row["reason"] = "この号機に、必要な容量の軸がありません"
+        elif len(c["alternatives"]) > 1:
+            row["reason"] = "・".join(c["alternatives"]) + " が同じ容量です。線をつなぐ軸を選んでください"
+        else:
+            row["axis"] = c["alternatives"][0]
+        out.append(row)
+    return out
+
+
+def pre_unsafe(pre, probe, ctl):
+    """つなぐ前に決めた軸のうち、機械の読みでは書くと危ない物。[(種類, 軸, 機械の容量, 先に見込んだ容量)]。
+    止めるのは、その軸が機械に無い・容量（2165）が違う時だけ。モーター番号の違い（これから書き換える値）では止めない
+    （2026-12-24 ゆうさん「電源を落とす手間」。選んだ軸の容量が合っていれば、その選択を守る）。"""
+    have = machine_decide.machine_caps(probe)
+    out = []
+    for r in pre:
+        a = r.get("axis")
+        if not a:
+            continue
+        want = str((ctl.caps.get(a) if ctl is not None else "") or "")
+        need = str(r.get("need") or "")
+        if have.get(a, "") != want or (need and have.get(a, "") != need):
+            out.append((r["kind"], a, have.get(a, ""), want))
+    return out
+
+
+def pre_mismatch(pre, rows):
+    """つないだあとに機械の読みで決めた軸（rows）が、つなぐ前に決めた軸（pre）と違う所。[(種類, 先の軸, 機械の読みの軸)]。"""
+    got = {str(r.get("kind") or ""): r.get("axis") or "" for r in rows or []}
+    return [(p["kind"], p["axis"], got[p["kind"]]) for p in pre
+            if p.get("axis") and got.get(p["kind"]) and got[p["kind"]] != p["axis"]]
+
+
 # ------------------------------------------------------------------ 決める
-def decide_rows(products, probe, ctl, motors=None):
+def decide_rows(products, probe, ctl, motors=None, product_said=None):
     """製品ごとの {"kind","axis","alternatives","why","motor","motor_id","pid"}。
     軸は choose_axes（400V×2 もそこ）。モーターは「決めた軸の 2020 が製品の 2020 と同じなら製品、違えば仮（機械のいまの番号）」。
     motors（2026-12-13）: 製品と同じ順の、人が先に言った仮モーター（temp_motor.find の戻り。番号が分からないときは {}）か
@@ -339,9 +411,14 @@ def decide_rows(products, probe, ctl, motors=None):
     for p, c in zip(products, chosen):
         rows.append({"kind": p.get("kind") or "", "axis": c["axis"], "alternatives": list(c["alternatives"]),
                      "why": c["why"], "pid": str(p.get("motor_id") or "").strip()})
+    said_p = list(product_said) if isinstance(product_said, (list, tuple)) else [bool(product_said)] * len(rows)
+    said_p += [False] * (len(rows) - len(said_p))
+    for r, s_ in zip(rows, said_p):                        # 人が「製品のモーター」と言った（2026-12-24）: 機械の番号が違っても製品の番号を書く
+        r["said_product"] = bool(s_)
     for r, m, p in zip(rows, motors, products):
         if m is not None:                                  # pid は「機械の軸に入っているはずの番号」＝仮モーターの番号（軸を探すため）
             r["said_temp"], r["temp"], r["product_pid"] = True, dict(m), str(p.get("_pid") or "").strip()
+            r["said_product"] = False
     # 容量で決めた軸でも、ギヤ比（2084/2085）が製品と違い、ほかの候補の軸と合うなら、合う方にする（2026-12-12 29号機の TWA-200:
     # Z・A とも 40A・モーター 273。容量だけだと傾斜→Z になるが、機械の A は 1/250 で製品の傾斜と同じ）。決めたことは人が確かめる
     gears = [_product_gear(p.get("values") or {}, p.get("gear")) for p in prods]
@@ -459,6 +536,9 @@ def set_motors(rows, probe):
         if r.get("said_temp"):                             # 人が仮モーターと言った: 機械の番号が何でも仮（2020 は書かない）
             want = str((r.get("temp") or {}).get("no") or "")
             r.update(motor="temp", motor_id=mid, temp_differs=bool(want and mid and want != mid))
+        elif r.get("said_product") and r["axis"]:         # 人が製品のモーターと言った: 機械の番号が違う・読めなくても、製品の番号を書く（仮モーターにしない）
+            r.update(motor="product", motor_id=mid, motor_unread=False,
+                     motor_rewrite=bool(r["pid"] and mid != r["pid"]), motor_cur_unread=not mid or mid == "0")
         elif r["pid"] and mid and r["pid"] == mid:
             r.update(motor="product", motor_id=mid)
         else:
@@ -646,7 +726,7 @@ def semi_lines(report):
     return out
 
 
-def plan_step(bk, plan_fn, settings, *, seiban, unit, axes, keep_motor, host, port, semi_name=""):
+def plan_step(bk, plan_fn, settings, *, seiban, unit, axes, keep_motor, host, port, semi_name="", product_axes=()):
     """控えと plan_fn（かんたん作成と同じ中身）から、書く一覧を作る。機械には触らない。戻り値は job（cli_write と同じ形）。
     semi_name を渡すと（セミクロに変換したとき）、書いたあとの機械の姿を、その名前（SEMI 入り）で控えのフォルダに残す。"""
     ident, res, raw, types, folder = bk["ident"], bk["res"], bk["raw"], bk["types"], bk["folder"]
@@ -661,8 +741,25 @@ def plan_step(bk, plan_fn, settings, *, seiban, unit, axes, keep_motor, host, po
     items = wplan["items"]
     if not items:
         raise EasyError("書くものがありません（機械はすでに同じ値です）")
-    if not keep_motor and any(it["no"] == 2020 for it in items):
+    # 人が「製品のモーター」と言った軸で、機械の番号（2020）が製品と違うときは2段階（通常画面と同じ部品）:
+    # 1段目 = 2020 と DGPR だけ → 電源の入れ直し → つなぎ直して控えを取り直し → 2段目 = 残り
+    mine = {f"A{AXES.index(a) + 1}" for a in (product_axes or ()) if a in AXES}
+    m_items = [it for it in items if it["no"] == 2020]
+    others = [it for it in m_items if it.get("label") not in mine]
+    stage1 = None
+    if others and not keep_motor:
         raise EasyError("モーター番号が機械と違います。この画面では、仮のモーターにして書きます（通常の画面のかんたん作成なら、製品のモーターも書けます）")
+    if len(m_items) > len(others):
+        from . import two_stage
+        s1 = two_stage.stage1_plan(raw, plan, settings, labels_only=mine)
+        if s1 is None:
+            raise EasyError("モーター番号（2020）の1段目を作れませんでした")
+        if s1[1]["cant"]:
+            raise EasyError("機械に無い番号があり、1段目を書けません: " + "、".join(s1[1]["cant"]))
+        plan = s1[0]
+        wplan = focas_ops.plan_writes(raw, plan, types, verified=focas_ops.verified_list(settings, family))
+        items = wplan["items"]
+        stage1 = s1[1]
     verify_keys = sorted(wplan["unverified"])
     problems = [b for b in wplan["blockers"] if not (verify_keys and b.startswith("型 ") and "まだ書いたことがありません" in b)]
     if problems:
@@ -671,7 +768,7 @@ def plan_step(bk, plan_fn, settings, *, seiban, unit, axes, keep_motor, host, po
             "family": family, "cnc_id": ident["cnc_id"], "backup_folder": str(folder), "backup_info": res.info,
             "items": items, "expected": wplan["expected"], "unwritable": wplan["unwritable"],
             "verify_keys": verify_keys, "newtext": plan["newtext"], "semi": bool(semi_name), "plan_file": semi_name,
-            "made_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            "made_at": time.strftime("%Y-%m-%d %H:%M:%S"), "stage1": stage1}
 
 
 # ------------------------------------------------------------------ 書く

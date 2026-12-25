@@ -323,6 +323,12 @@ class LinkPanel(QtWidgets.QFrame):
         st = self.state
         self.lbl_head.setText(st.headline())
         self.lbl_status.setText(st.status())
+        # 1行の見出し・経過は、字が大きくても長い台・工程名でも右が切れない幅を取る（2026-12-24 字12で「…制御装置用意」が切れた）。
+        # 折り返しにすると窓が細くなって他の行と重なったので、1行のまま幅を確保する（画面からはみ出す分は _clamped が戻す）。
+        r = self._screen_rect()
+        cap = max(200, (r.width() - 60) if r is not None else 900)
+        for lb in (self.lbl_head, self.lbl_status):
+            lb.setMinimumWidth(min(cap, lb.fontMetrics().horizontalAdvance(lb.text()) + 24) if lb.text() else 0)
         lines = st.inspection_lines()
         self.lbl_insp.setText("\n".join(lines))
         self.lbl_insp.setVisible(bool(lines) and not self._folded)

@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
+from . import thread_relay
 
 from . import growth as GR
 from . import precheck as PC
@@ -45,6 +46,18 @@ class PrePanel(QtWidgets.QFrame):
             return
         self._key = key
         head, todo = PC.summary(rows)
+        from . import main_big
+        if main_big.is_big():                 # 字が大きいとき: 見出しは無くし、やることだけを短く出す（ほかの行は吹き出しに）
+            self.setToolTip("\n".join(PC.MARK[r["level"]] + " " + str(r["text"]) for r in rows))
+            todos = [r for r in rows if r["level"] == "todo"]
+            self.lbl_head.setVisible(False)
+            self.lbl_rows.setText("".join(
+                f'<p style="margin:0 0 3px 0; color:{COLOR["todo"]};"><b>{PC.MARK["todo"]}</b> '
+                f'{str(main_big.short_check(r["text"])).replace("&", "&amp;").replace("<", "&lt;")}</p>' for r in todos)
+                or f'<p style="margin:0; color:{COLOR["ok"]};"><b>✓</b> 用意できています</p>')
+            return
+        self.lbl_head.setVisible(True)
+        self.setToolTip("")
         self.lbl_head.setText(head)
         self.lbl_head.setStyleSheet(f"color:{COLOR['todo'] if todo else COLOR['ok']};")
         esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")   # noqa: E731
@@ -60,6 +73,7 @@ class PreWatch(QtCore.QObject):
 
     def __init__(self, win, search=None, threaded=True):
         super().__init__(win)
+        thread_relay.make_safe(self, "_saved_ready")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.search = search
         self.threaded = threaded
@@ -89,8 +103,14 @@ class PreWatch(QtCore.QObject):
                 self._files = ([], [])
         fixes, times = self._files
         self._want_saved(model, w.e_machine.text().strip())
+        missing = list(w.missing_required_fields())
+        try:      # 末尾がまだ決まっていないとき（欄が黄色く点滅し、取込開始で聞かれる）は、点検でも「用意できた」と言わない
+            if getattr(w, "b_suffix_form", None) is not None and w.b_suffix_form in w.needs_input():
+                missing.append("機番の末尾（無ければ「末尾なし」）")
+        except Exception:
+            pass
         return dict(nd_ok=bool(g.get("nd_ok")), nd_dummy=bool(g.get("nd_dummy")),
-                    missing=list(w.missing_required_fields()), model=model,
+                    missing=missing, model=model,
                     has_conditions=(bool(model) and not g.get("model_unknown") and self._has_conditions(model)),
                     same_saved=self._saved[0], last_saved_date=self._saved[1],
                     fix_rows=GR.rows_for_model(fixes, model), time_rows=times, mode=g.get("mode", ""))

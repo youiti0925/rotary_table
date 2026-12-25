@@ -22,6 +22,35 @@
 import math
 
 
+class UnknownAngle(float):
+    """指令角度がファイルに入っていない（.RS/.RSK）ときの、n か所目。値は 0.0（偏差を出すための置き場）で、
+    角度として表示・保存しない（format すると「n か所目」になる）。"""
+
+    def __new__(cls, index):
+        obj = super().__new__(cls, 0.0)
+        obj.index = int(index)
+        return obj
+
+    def __format__(self, spec):
+        return f"{self.index + 1}か所目"
+
+
+class UnknownAngles(list):
+    """UnknownAngle だけのリスト。角度が分からない再現性を、本物の角度と取り違えない印。"""
+
+    def __init__(self, n):
+        super().__init__(UnknownAngle(i) for i in range(n))
+
+
+def is_unknown(points) -> bool:
+    return isinstance(points, UnknownAngles) or any(isinstance(p, UnknownAngle) for p in (points or []))
+
+
+def fmt_angle(a) -> str:
+    """表の角度の字。分かる角度は「90°」、分からない時は「2か所目」。"""
+    return format(a, "") if isinstance(a, UnknownAngle) else f"{float(a):g}°"
+
+
 def _round1(value) -> float:
     """0.1刻みで四捨五入（0から離れる向き＝LabVIEW流）。-0.0 は 0.0 に。"""
     value = float(value)

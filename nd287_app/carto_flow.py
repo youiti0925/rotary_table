@@ -418,6 +418,11 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
         if i == 0 and not guard and hasattr(capture, "recover_home"):                         # 前に止めたテストが実行中のまま残っていると条件が入らない（傾斜は align_single で済み）
             capture.recover_home(say)
         told_late = []
+        try:
+            from . import carto_run as _cr
+            del _cr.OPS[:]                               # この準備の内訳だけを数える
+        except Exception:
+            _cr = None
 
         def late():
             """機械がドゥエルで待つ形（つながない通し）: 前の段の保存の終わりから、ドゥエルの終わりまでが近いのに準備が終わっていなければ、機械が動く前に知らせる。
@@ -455,6 +460,12 @@ def run_all(capture, watch, sections, titles, *, say=lambda text: None, stop_req
                 watch.stop_at = None                         # 段ごとに分けた形の最後の段: ふつうの終わり（リセット）を待つ
         if t_done is not None:                           # 前の区切りが終わってから、次の準備ができるまで（切り替えの待ち 150 秒を詰める材料）
             say(f"{title}: 切り替えの準備にかかった時間 {time.monotonic() - t_done:.0f} 秒（機械の停止はこの間に終わらせる）")
+            try:
+                line = _cr.ops_summary() if _cr is not None else ""
+                if line:
+                    say(f"{title}: 準備の内訳 {line}")
+            except Exception:
+                pass
         try:
             got = _measure(capture, watch, i, title, say, stop_requested, empty, c,
                            launch=launch if i == 0 else None, events=events, started=guard,

@@ -30,14 +30,14 @@ def say(s):
 
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-G.apply_font(app, 7)
+G.apply_font(app, int(os.environ.get("FPT","7")))
 G.apply_theme(app, "ネイビー・コーポレート")
 x = Path(_tmp) / K.FILE_NAME
 K.build_template(x, [{"型式": "TEST-1", "測定の種類": "セミ・モーター", "歯数": 60},
                      {"型式": "TEST-1", "測定の種類": "フル・スケール付き", "ホイール刻み": 5}])
 st = copy.deepcopy(DEFAULTS)
 st.update(focas_auto_find=False, save_root=_tmp, bs_save_root="", webapp_sync_enabled=False,
-          kind_conditions_xlsx=str(x), last_kinds={}, ui_font_pt=7)
+          kind_conditions_xlsx=str(x), last_kinds={}, ui_font_pt=int(os.environ.get("FPT","7")))
 
 TYPES = (QtWidgets.QLabel, QtWidgets.QPushButton, QtWidgets.QCheckBox, QtWidgets.QRadioButton, QtWidgets.QToolButton,
          QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox)

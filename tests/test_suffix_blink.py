@@ -111,5 +111,58 @@ class TestSuffixBlink(unittest.TestCase):
         self.assertFalse(w._suffix_confirmed)
 
 
+class TestSuffixDialogSize(unittest.TestCase):
+    def test_opens_wide_enough_to_show_every_column(self):
+        d = SuffixDialog(None, serial="266492")
+        d.show()
+        app.processEvents()
+        tbl = d.picker.findChildren(QtWidgets.QTableWidget)
+        if tbl:
+            t = tbl[0]
+            need = sum(t.columnWidth(c) for c in range(t.columnCount())) + t.verticalHeader().width()
+            self.assertLessEqual(need, t.viewport().width() + t.verticalHeader().width() + 4)
+        d.close()
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSuffixDialogOneClick(unittest.TestCase):
+    """別窓の機番末尾の表: マスを1回押したらその末尾で決定（2026-12-24 ゆうさん）。"""
+
+    def _dlg(self, sel=None):
+        return SuffixDialog(None, "117073", sel)
+
+    def test_one_click_decides(self):
+        from nd287_app import serial_suffix_ui as U
+        d = self._dlg()
+        r = [i for i, x in enumerate(U.ROWS) if x[0] == "driver" and not x[1]][0]
+        c = [i for i, x in enumerate(U.COLUMNS) if x[0] == "rotary"][0]
+        d.picker._clicked(r, c)
+        self.assertEqual(d.result(), QtWidgets.QDialog.Accepted)
+        self.assertEqual(d.result_name(), "117073KR")
+
+    def test_gray_cell_does_not_decide(self):
+        from nd287_app import serial_suffix_ui as U
+        d = self._dlg()
+        r = 1
+        c = [i for i, x in enumerate(U.COLUMNS) if x[0] == "tilt_set"][0]
+        d.picker._clicked(r, c)
+        self.assertNotEqual(d.result(), QtWidgets.QDialog.Accepted)
+
+    def test_already_on_cell_keeps_and_decides(self):
+        from nd287_app import serial_suffix_ui as U
+        d = self._dlg()
+        r = [i for i, x in enumerate(U.ROWS) if x[0] == "driver" and not x[1]][0]
+        c = [i for i, x in enumerate(U.COLUMNS) if x[0] == "rotary"][0]
+        d.picker.sel.press("driver", False, "rotary", 1)
+        d.picker._refresh()
+        d.picker._clicked(r, c)
+        self.assertEqual(d.result_name(), "117073KR")
+        self.assertEqual(d.result(), QtWidgets.QDialog.Accepted)
+
+    def test_none_button_same_size_as_others(self):
+        d = self._dlg()
+        self.assertGreaterEqual(d.b_none.minimumHeight(), 36)
+        self.assertGreaterEqual(d.b_none.minimumWidth(), 120)

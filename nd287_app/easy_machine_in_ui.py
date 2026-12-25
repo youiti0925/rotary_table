@@ -42,6 +42,13 @@ def _practice_on():
         return False
 
 
+from .easy_fit import FIT_QSS as _FIT_QSS
+
+
+def easy_fit_qss():
+    return _FIT_QSS
+
+
 class _WrapLabel(QtWidgets.QLabel):
     """折り返す字の札。幅が決まったら、その幅で要る高さを確保する（黄色の枠の上下が欠けた 12-19）。"""
 
@@ -51,6 +58,16 @@ class _WrapLabel(QtWidgets.QLabel):
             h = self.heightForWidth(self.width())
             if h > 0 and self.minimumHeight() != h:
                 self.setMinimumHeight(h)
+
+
+def _drop_window(w):
+    def go(*_a):
+        try:
+            w.close()
+            w.deleteLater()
+        except RuntimeError:                  # もう消えている
+            pass
+    return go
 
 
 class PlanError(Exception):
@@ -422,8 +439,61 @@ class _Worker(QtCore.QThread):
         self.done.emit(res)
 
 
+WAIT_BLUE = "background:#E3EDFB; color:#1e3a8a; border-radius:10px; padding:8px 12px; font-size:14px; font-weight:bold;"
+
+
+class _MsgLabel:
+    """search_wait の表示を、はじめてモードの上の帯（_msg）に出す入れ物。"""
+
+    def __init__(self, panel):
+        self.p = panel
+
+    def setText(self, text):
+        try:
+            self.p._msg(text, WAIT_BLUE)
+        except (RuntimeError, AttributeError):
+            pass
+
+
 SELECTED_QSS = ("QPushButton{border:2px solid #16864C; background:#E8F6EE; color:#0E5A33; font-weight:bold;"
                 " border-radius:8px; padding:4px 12px;}")
+
+
+class _StageBar(QtWidgets.QWidget):
+    """題の帯の「伝票番号 › 号機 › つなぐ …」。今の段は左右8pxの余白と丸みのある白い札（高さ22〜24。Fable 2026-12-24）。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("stagebar")
+        self._lay = QtWidgets.QHBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(6)
+        self._names = []
+
+    def set_stages(self, names, i):
+        while self._lay.count():
+            it = self._lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self._names = list(names)
+        for k, n in enumerate(names):
+            if k:
+                sep = QtWidgets.QLabel("›")
+                sep.setStyleSheet("color:#7F9BD8; font-size:14px; background:transparent;")
+                self._lay.addWidget(sep)
+            lb = QtWidgets.QLabel(n)
+            if k == i:
+                lb.setStyleSheet("background:#FFFFFF; color:#1F3F96; font-size:14px; font-weight:700; border-radius:11px; padding:1px 8px;")
+                lb.setFixedHeight(23)
+            else:
+                lb.setStyleSheet("color:#D6E4FF; font-size:14px; background:transparent;")
+            self._lay.addWidget(lb)
+        self._lay.addStretch(1)
+
+    def text(self):
+        return " › ".join(self._names)
 
 
 class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
@@ -434,6 +504,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
     def __init__(self, env, parent=None):
         super().__init__(parent)
+        self.setObjectName("mipanel")
         from .easy_mode import SvgView
         self.env = env
         self.settings = env["settings"]
@@ -443,10 +514,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             lambda st: focas_client.make_client(st, log_path=str(app_dir() / "focas_helper.log")))
         self.port_open = env.get("port_open")
         self.planner = env.get("planner") or Planner(self.settings)
+        if not env.get("planner"):          # この画面が作った見えない窓（親なし）は、画面が消えたら一緒に消す（頁の行き来のたびに残って増えていた。12-24 早回しで確認）
+            self.destroyed.connect(_drop_window(self.planner.w))
         self.page = "order"
         self.known_units = []        # 入ったとき読んで分かった、つながっている機械の号機（一覧の先頭に ★ を付けるだけ）
         self.cand = {"units": [], "assign": {}, "notes": []}      # 製品に合う号機（マスタ＋モーターの規則）
         self.temp_on = False         # 人が「社内の仮モーターで回す」と言った（2026-12-13。「何で回しますか」の頁）
+        self.product_said = False    # 人が「社内の号機 ＋ 製品のモーター」と言った（2026-12-24。機械の番号が違っても製品の番号を書く）
+        self._stage2_wait = False    # モーター番号を書いた1段目のあと、電源を入れ直して、機械を読み直して2段目へ進む途中
+        self._stage2 = False         # いま2段目（残りを書く）
         self.temp_by_kind = {}       # {種別: 選んだ仮モーター（TM.find の戻り。番号が分からないときは {}）}。無い種別は製品のモーター
         self._tm_items = None        # 仮モーターのリスト（モーター番号表から。初めて使うときに読む）
         self._tm_query = ""
@@ -503,9 +579,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
-        self.lbl_stage = QtWidgets.QLabel("")
-        self.lbl_stage.setStyleSheet("font-size:14px; color:#5A6876;")
-        root.addWidget(self.lbl_stage)
+        self.lbl_stage = _StageBar()                         # 「伝票番号 › 号機 › つなぐ …」は、右の枠の題の帯の中へ（縦を詰める。2026-12-24 設計）
         self.badge = QtWidgets.QLabel("")                    # 壊れる注意が出ている間、ずっと見える小さい赤い札
         self.badge.setStyleSheet("background:#DC2626; color:white; border-radius:8px; padding:2px 10px; font-weight:bold; font-size:13px;")
         self.badge.setVisible(False)
@@ -531,16 +605,30 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         card = QtWidgets.QFrame()                    # 白い札にまとめて、上下まん中に置く
         card.setObjectName("rightcard")
-        outer.addStretch(1)
-        outer.addWidget(card)
-        outer.addStretch(1)
-        right = QtWidgets.QVBoxLayout(card)
-        right.setContentsMargins(24, 20, 24, 20)
-        right.setSpacing(8)
+        outer.addWidget(card, 1)
+        cv = QtWidgets.QVBoxLayout(card)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.setSpacing(0)
+        hdr = QtWidgets.QFrame()                            # 枠の題の帯（高さ32・青）。段の名前と頁の番号
+        hdr.setObjectName("cardhead")
+        hdr.setFixedHeight(32)
+        hdr.setStyleSheet("QFrame#cardhead{background:#1F3F96; border-top-left-radius:9px; border-top-right-radius:9px; border:0;}")
+        hh = QtWidgets.QHBoxLayout(hdr)
+        hh.setContentsMargins(12, 0, 12, 0)
+        hh.addWidget(self.lbl_stage, 1)
         self.lbl_pageno = QtWidgets.QLabel("")              # 頁の番号（口で伝えられる。2026-12-15）
-        self.lbl_pageno.setAlignment(QtCore.Qt.AlignRight)
-        self.lbl_pageno.setStyleSheet("color:#8A96A3; font-size:12px;")
-        right.addWidget(self.lbl_pageno)
+        self.lbl_pageno.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        self.lbl_pageno.setStyleSheet("color:#D6E4FF; font-size:13px; background:transparent;")
+        hh.addWidget(self.lbl_pageno, 0)
+        cv.addWidget(hdr)
+        self._card_head = hdr
+        cbody = QtWidgets.QWidget()
+        cbody.setObjectName("cbody")
+        cbody.setStyleSheet("QWidget#cbody{background:transparent;}")
+        cv.addWidget(cbody, 1)
+        right = QtWidgets.QVBoxLayout(cbody)
+        right.setContentsMargins(22, 12, 22, 14)
+        right.setSpacing(6)
         self.lbl_title = QtWidgets.QLabel("")
         self.lbl_title.setObjectName("title")
         self.lbl_title.setWordWrap(True)
@@ -556,6 +644,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.lbl_msg.setWordWrap(True)
         self.lbl_msg.setVisible(False)
         right.addWidget(self.lbl_msg)
+        right.addStretch(1)                                  # 枠が縦に広がっても、中の文の間をあけない（上に詰める）
         right_sc = QtWidgets.QScrollArea()           # 右の札が窓より高くても、中の文を潰さない（足りない分は縦に動かす）
         right_sc.setWidgetResizable(True)
         right_sc.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -566,6 +655,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         body.addWidget(right_sc, 6)
         root.addLayout(body, 1)
         foot = QtWidgets.QHBoxLayout()
+        self.foot_lay = foot                               # はじめてモードの窓に埋め込む時、ここの「ひとつ前・次へ」を窓の下のボタンの段へ移す（1段にする。2026-12-24）
         self.b_prev = QtWidgets.QPushButton("◀ ひとつ前")
         self.b_prev.setObjectName("back")
         self.b_prev.clicked.connect(self._prev)
@@ -603,6 +693,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(lambda _c=False: slot())
         self.extra.addWidget(b)
+        from .easy_fit import fit_text
+        fit_text(b)                                    # 幅の広い字体でも字が切れない（2026-12-24）
         return b
 
     WAIT_STYLE = ("color:#5A3B00; background:#FFF1C9; border:2px solid #E0A800; border-radius:8px;"
@@ -669,6 +761,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 raise
 
     def _on_progress(self, text):
+        if text.startswith("seiban:"):                     # 伝票番号でさがす途中（search_wait の文に流す）
+            try:
+                g, wh, d, t = text[7:].split("\t")
+                if int(g) == getattr(self, "_sb_gen", -1) and getattr(self, "_sb_wait", None) is not None:
+                    self._sb_wait.set_progress(where=wh, done=int(d), total=int(t))
+            except (ValueError, RuntimeError):
+                pass
+            return
         if text.startswith("kata:"):                   # 型式でさがす途中: 札の上の帯と棒に出す（下の小さい字だけだと固まったように見える）
             self._kata_prog_text = text[5:]
             self._kata_prog_update()
@@ -931,6 +1031,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.power_needed = True                  # FSSB の設定は、電源を入れ直すと効く
             self._go(MP.after("fssb"))
         elif self.page == "power":
+            if (self.job or {}).get("stage1"):
+                self._stage2_begin()
+                return
             if self._checked and self._checked["all_ok"]:
                 if self.switch:
                     self._sw_origin_keep()
@@ -1057,14 +1160,16 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.right_w.setStyleSheet(
             f"QLabel#title{{font-size:{self._fs(26)}px;}} QLabel#line{{font-size:{self._fs(17)}px;}}"
             f"QPushButton#act{{font-size:{self._fs(19)}px;}} QPushButton#fallback{{font-size:{self._fs(15)}px;}}"
-            f"QPushButton#back{{font-size:{self._fs(15)}px;}}")
-        self.lbl_stage.setStyleSheet(f"font-size:{self._fs(14)}px; color:#5A6876;")
+            f"QPushButton#back{{font-size:{self._fs(15)}px;}}" + easy_fit_qss())
         self._clear(self.extra)
+        self.extra.setSpacing(8)
         self._msg("")
+        if getattr(self, "_sb_err", "") and self.page == "order":      # 探せなかった理由は、別の読み終わりで描き直されても残す
+            self._msg(self._sb_err, RED)
         self.lbl_text.setStyleSheet("")
         self._art_small(self.page in ("order", "how", "kind", "unit", "motor", "mparams", "mprog", "dprog"))         # 案7: 選ぶ頁は絵を小さくして、選ぶ所を広く（送らないと選べない頁を作らない）
         i = self.stage_index()
-        self.lbl_stage.setText("　".join((f"【{n}】" if k == i else n) + (" ✓" if k < i else "") for k, n in enumerate(self.stages())))
+        self.lbl_stage.set_stages(self.stages(), i)
         self.lbl_stage.setVisible(self.page not in ("drive", "mparams", "mprog", "dprog")
                                   and not (getattr(self, "_how_first_on", False)
                                            and (self.page == "how" or (self.page == "order" and getattr(self, "_how_pre", "") in ("drive", "other")))))         # 駆動装置では号機・つなぐ・書くを使わない（使わない段を出さない。洗い出し B14）
@@ -1193,6 +1298,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if getattr(self, "_unlisted", False) and not self.unit and self.idn.get("units"):
                 self._apply_unit(str(self.idn["units"][0]), keep_rd=True)   # 一覧に無いつもりでも、台帳で当たった号機
             self._rd_unit = self.unit
+        if self._stage2_wait and self.rd.get("ok"):          # 2回目: つなげたら、そのまま「決まったこと」へ（押す物を増やさない）
+            self._stage2_wait = False
+            self.page = "decide"
         self._render()
 
     def _page_connect(self):
@@ -1403,18 +1511,28 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self.b_main.setEnabled(False)
             return
         self.lbl_title.setText("受注伝票番号を入れてください")
+        self.extra.setSpacing(4)                           # この頁は縦を詰める（1280×672 で縦の棒を出さない。2026-12-24 Fable）
         how = getattr(self, "_how_pre", "") if getattr(self, "_how_first_on", False) else ""
         self.lbl_text.setText({"drive": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。",
                                "other": "型式を決めるために使います（測り方と規格を引くため）。パラメータは PC からは書きません。伝票番号が無ければ、下の「型式でさがす」で型式を入れてください。"}.get(
                                   how, "型式・モーター・機械に書く値は、製品のデータから自動で入ります。"))
+        self.lbl_text.setStyleSheet(f"font-size:{self._fs(15)}px; color:#475569;")
         e = QtWidgets.QLineEdit(self.seiban or (self.env.get("seiban") or (lambda: ""))())
         e.setObjectName("fld")
-        e.setMaximumWidth(340)
+        e.setFixedWidth(340)
+        e.setMinimumHeight(42)
         e.setPlaceholderText("例 50014984 ／ RTV-510")
         e.returnPressed.connect(self._search)
-        self.extra.addWidget(e)
         self.e_seiban = e
-        self._btn("さがす", self._search)
+        row0 = QtWidgets.QHBoxLayout()                     # 伝票番号の欄と「さがす」は1行（欄の下に別の行にしない）
+        row0.setSpacing(8)
+        row0.addWidget(e)
+        b0 = self._btn("さがす", self._search)
+        self.extra.removeWidget(b0)
+        b0.setFixedHeight(42)
+        b0.setStyleSheet("QPushButton{padding:4px 22px; font-size:18px;}")
+        row0.addWidget(b0, 1)
+        self.extra.addLayout(row0)
         self._kata_box()
         if self.products:
             self._show_products()
@@ -1668,6 +1786,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._refresh_semi()
 
     # ---------------------------------------------------------------- 仮モーター（人が先に言う。2026-12-13）
+    def product_said_list(self):
+        """製品と同じ順の「製品のモーターと言った」。仮モーターの選びの中で、仮にしなかった製品も製品のモーター。"""
+        if self.temp_on:
+            return [m is None for m in (self.motors() or [])]
+        return [bool(self.product_said)] * len(self.products)
+
     def motors(self):
         """製品と同じ順の、言ってある仮モーター（製品のモーターのままの製品は None）。仮モーターを言っていなければ None。"""
         if not self.temp_on:
@@ -1731,14 +1855,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         row.setSpacing(10)
         self.measure_btns = {}
         for val, text in ((True, "傾斜を測る"), (False, "回転を測る")):
-            b = ChoiceButton(text, easy_art.choice_tilt(val), compact=True)
+            b = ChoiceButton(text, easy_art.choice_tilt(val), compact=True, row=True)
             b.setChecked(self.measure_tilt is val)
             b.clicked.connect(lambda _c=False, v=val: self._measure_pick(v))
             row.addWidget(b)
             self.measure_btns[val] = b
         self.extra.addLayout(row)
         if self.measure_tilt is None:
-            self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER)
+            g_ = self._lab("選ぶと「次へ」が押せます。両方測るときは、1つ目を測って保存したあとに、もう片方を測ります。", AMBER + " padding:3px 12px;")
+            g_.setMinimumHeight(30)
             return
         if self._drive_kind():                         # 駆動装置は制御装置につながない（写真の見直し E3）
             return
@@ -1792,18 +1917,24 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _kata_box(self):
         """型式で製品データを探して、使える可能性のあるものを札で並べる。札を押すと、それを使う（その先は伝票番号のときと同じ）。"""
         from . import product_search as PS
-        self._lab("伝票番号が無いとき（修理品など）は、型式でさがせます。"
-                  "共有の製品データから、使えそうなものを並べます（読むだけです）。", GREY)
         row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        hd = QtWidgets.QLabel("伝票番号が無い時（修理品など）")      # 長い説明は、欄とボタンにマウスを乗せた時に出す（縦を詰める。2026-12-24 Fable）
+        hd.setStyleSheet("font-size:14px; color:#475569; background:transparent;")
+        row.addWidget(hd)
         # 測り方の頁で決めた型式を、初めから入れておく（2026-12-12 利用者「型式ぐらい入力されててもいいかな」。伝票番号が分かればそちらが先）
         e = QtWidgets.QLineEdit(getattr(self, "kata_query", "") or self._env_model())
         e.setObjectName("fld")
-        e.setMaximumWidth(340)
+        e.setFixedWidth(220)
+        e.setMinimumHeight(42)
+        e.setToolTip("伝票番号が無いとき（修理品など）は、型式でさがせます。共有の製品データから、使えそうなものを並べます（読むだけです）。")
         e.setPlaceholderText("型式 例 RTV-231")
         e.returnPressed.connect(self._kata_search)
         row.addWidget(e)
         b = QtWidgets.QPushButton("型式でさがす")
         b.setObjectName("back")
+        b.setFixedHeight(42)
+        b.setToolTip(e.toolTip())
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(lambda _c=False: self._kata_search())
         row.addWidget(b)
@@ -2051,7 +2182,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if nod:                                    # 製品データなし: 「入りました」の緑にしない（写真の見直し E7）
                 self._lab(f"{p['kind']}　製品データなし", "background:#EEF1F4; color:#5A6876; border-radius:10px; padding:8px 12px; font-size:15px; font-weight:bold;")
                 continue
-            self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB)
+            g_ = self._lab(f"● {p['kind']}　{p['cap'] or '容量不明'}　{p['voltage']}　{p['name']}", GREENB + " padding:3px 12px;")
+            g_.setFixedHeight(34)
         try:                                           # 間違うと壊れるモーター（バッテリーレス・ブレーキ付きなど）は、製品が決まった直後に大きく出す
             from . import cautions
             if nod:                                    # 製品データが無い: モーターが分からないので、黄で1行（黙らない）
@@ -2064,7 +2196,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             pass
         models = sorted({p["model"] for p in self.products if p["model"]})
         if models:
-            self._lab("型式: " + "・".join(models) + ("（手で入れた型式です。製品データはありません）" if getattr(self, "_no_data", False) else "（製品のデータから入れました）"), GREY)
+            tip_ = "型式: " + "・".join(models) + ("（手で入れた型式です。製品データはありません）" if getattr(self, "_no_data", False) else "（製品のデータから入れました）")
+            try:                                       # 型式は欄にもう出ている。同じ文は欄にマウスを乗せた時に出す（縦を詰める。2026-12-24 Fable）
+                self.e_kata.setToolTip(tip_ + "\n" + self.e_kata.toolTip())
+            except (AttributeError, RuntimeError):
+                self._lab(tip_, GREY)
         self._semi_choices()
 
     # ---------------------------------------------------------------- 位置を読む検出器（フルクロの製品だけ）
@@ -2184,11 +2320,53 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self.kata_pick = None
         self.kata_res = None                               # 前の「型式でさがす」の結果（見つからない・札）を残さない（2026-12-12 本物の画面）
         self._from_model = False                           # 伝票番号から: 初めは伝票どおり全部書く（設計 I4）
-        self._set_products(self.planner.search(sb))
+        if self.sync:                                      # 試験用: その場で
+            self._set_products(self.planner.search(sb))
+            return
+        # 共有フォルダを読むので数秒かかる → 裏で読み、「検索中なのでお待ちください」と どこを・何件目・経過・あと何秒 を出す。画面は止めない
+        from . import search_wait
+        self._sb_err = ""
+        self._sb_gen = getattr(self, "_sb_gen", 0) + 1      # 押し直し・番号の書き換え・窓を閉じた時、古い結果は入れない
+        gen = self._sb_gen
+        if getattr(self, "_sb_wait", None) is None:
+            self._sb_wait = search_wait.SearchWait(_MsgLabel(self), "seiban_search", parent=self)
+        elif self._sb_wait.running:
+            self._sb_wait.finish(remember=False)
+        self._sb_wait.start(f"受注伝票番号『{sb}』の製品データの場所を調べています")
+        w = self.planner.w
+        pd, cd = w._abs_dir("param_product_dir"), w._abs_dir("param_custom_dir")
+
+        relay = search_wait.make_relay()                   # 窓が先に閉じても裏から安全に知らせられる受け口
+        relay.prog.connect(lambda g, wh, d, t: self._on_progress(f"seiban:{g}\t{wh}\t{d}\t{t}"))
+
+        def work():
+            try:
+                w.prefetch_seiban(sb, pd, cd, lambda wh, d, t: relay.prog.emit(gen, wh, d, t))
+            finally:
+                relay.done.emit(gen, sb, "")               # 受け口を片づける
+            return None
+
+        def done(res):
+            if gen != self._sb_gen or sb != self.seiban:
+                return                                     # 押し直された／番号が変わった: 古い結果は捨てる
+            self._sb_wait.finish()
+            self._msg("", "")
+            if isinstance(res, dict) and res.get("__error__"):
+                self._sb_err = f"探せませんでした: {res['__error__']}"
+                self._render()
+                self._msg(self._sb_err, RED)
+                return
+            try:
+                w._refresh_cidx_note()
+            except Exception:
+                pass
+            self._set_products(self.planner.search(sb))
+        self._spawn(work, done)
 
     def _set_products(self, products):
         """製品が決まった（伝票番号で探した／型式で選んだ）。合う号機の候補を出し直す。"""
         self._forced_kind = {}
+        self._sb_err = ""
         self._no_data = False
         self.products = products
         self.temp_on, self.temp_by_kind = False, {}        # 製品が変わったら、仮モーターは言い直す
@@ -2369,6 +2547,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._manual_off()
         was = self.temp_on
         self.temp_on = key == "temp"
+        self.product_said = key == "unit"
         if was != self.temp_on:                                # 号機の候補・決めた軸は、モーターが変われば作り直す
             self._motor_changed()
         want = "セミ・駆動装置" if key == "drive" else None
@@ -2603,7 +2782,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(why, f"color:#5A6876; font-size:{self._fs(13)}px;")
         if self.connect_line() and not unknown_cap:            # 前提（何軸つなぐか）を一覧の上に出す。違えば「ひとつ前」で製品の頁へ
             self._lab(self.connect_line(), AMBER)              # 容量が不明なら絞っていないので出さない（写真の見直し E6・E15）
-        self._lab("どの軸に書くかは、つないで機械（モーター番号・ギヤ比）を読んでから出します。", f"color:#5A6876; font-size:{self._fs(13)}px;")
+        self._lab("軸は、号機を選ぶと下に「この線を○軸につなぐ」と出ます（違えば［変える］）。つないだあとは、機械を読んで合うかを確かめるだけで、合わなければ「決まったこと」の画面で赤く知らせます。", f"color:#5A6876; font-size:{self._fs(13)}px;")
         if unknown_cap and not nodata:
             self._lab("つないだあと、機械のモーター番号で軸を確かめます。",
                       f"color:#5A6876; font-size:{self._fs(13)}px;")
@@ -2633,7 +2812,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             star = "★ " if u in self.known_units else ""
             caps = ("　" + ctl.caps_text()) if ctl is not None else ""
             mark = "　（前回）" if u == last else ""
-            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}"
+            head = f"{star}{u}号機　{(ctl.cnc if ctl is not None else '')}{caps}　{use}"      # 「（前回）」は mark で後ろに付ける（head にも入れると2つ並んだ。2026-12-24）
             try:                                          # 実績は、横に収まるときは同じ行・収まらないときだけ次の行
                 rec = _PH.unit_record_text(_hist, _models, u) if _PH is not None else ""
                 if rec:                                   # 全部を2行にすると5台目が画面の下に隠れた（会社PC 150%・2026-12-20）
@@ -2694,7 +2873,82 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                       f"ほかの号機も出す（仮モーターで測るとき用。{len(others)} 台）", self._show_others, "fallback")
         self._btn("一覧に無い制御装置を使う（つないで読んで、登録します）", self._use_unlisted, "fallback")
         if self.unit:
+            self._pre_axes_box()
             self._prep_choice()
+
+    # ---- つなぐ前の軸（2026-12-24 ゆうさん「繋いだ後だと、動力線をつなぐ時に制御装置の電源を落とす時間がかかる」）
+    def pre_rows(self):
+        """号機を選んだ時点の「この線を何軸につなぐか」（マスタの容量と製品の必要容量。つないだあとと同じ決め方）。人が［変える］で選んだ軸を優先。"""
+        if not self.unit or getattr(self, "_no_data", False) or not self.products:
+            return []
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        try:
+            rows = M.pre_axes(self.products, ctl, motors=self.motors())
+        except Exception:
+            return []
+        ov = getattr(self, "pre_override", None) or {}
+        for r in rows:
+            a = ov.get(r["kind"])
+            if a and a in M.AXES:
+                r.update(axis=a, reason="", chosen=True)
+        return rows
+
+    def _pre_axes_box(self):
+        rows = self.pre_rows()
+        if not rows:
+            return
+        fs = f"font-size:{self._fs(15)}px;"
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        lines = []
+        for r in rows:
+            if r["axis"]:
+                cap = (ctl.caps.get(r["axis"]) if ctl is not None else "") or ""
+                lines.append(f"{r['kind']}: この線を {r['axis']}軸（{cap}）につなぐ" + ("（選んだ軸）" if r.get("chosen") else ""))
+            elif len(r["cands"]) > 1:
+                cap = (ctl.caps.get(r["cands"][0]) if ctl is not None else "") or ""
+                lines.append(f"{r['kind']}: {'軸か'.join(r['cands'])}軸（どちらも{cap}）。線をつなぐ方を押してください")
+            else:
+                lines.append(f"{r['kind']}: この号機はつないでから決まります（{r['reason']}）")
+        head = self._lab(f"{self.unit}号機の線のつなぎ先（つなぐ前の見込み。電源を入れる前に線をつなげます）\n" + "\n".join(lines)
+                         + "\nつないだあと、機械を読んで、この軸と合うか確かめます。", f"color:#17212B; font-weight:bold; {fs}")
+        if any(not r["axis"] and len(r["cands"]) > 1 for r in rows):
+            # 押して選ぶ軸があるときは、号機の一覧の下に隠れて見えない（会社PC 1280×672 では下へ動かさないと出ない）ので、ここまで動かす
+            for ms in (30, 200, 600):
+                QtCore.QTimer.singleShot(ms, lambda w=head: self._kata_reveal(w))
+        for r in rows:                                         # 同じ容量の軸が複数: 線をつなぐ方を1回押して選ぶ
+            if not r["axis"] and len(r["cands"]) > 1:
+                for a_ in r["cands"]:
+                    self._btn(f"{r['kind']}: {a_}軸につなぐ", lambda k=r["kind"], ax_=a_: self._pre_press(k, ax_), "back")
+        if getattr(self, "_pre_changing", False):
+            ax = list(M.machine_decide.machine_caps(M.master_probe(M.controller_of(self.planner.controllers(), self.unit))))
+            for r in rows:
+                cmb = QtWidgets.QComboBox()
+                cmb.addItem(f"{r['kind']} → つないでから決める", "")
+                for a in ax:
+                    cmb.addItem(f"{r['kind']} → {a}軸（{ctl.caps.get(a)}）", a)
+                cmb.setCurrentIndex(max(0, cmb.findData(r["axis"] if r.get("chosen") else "")))
+                cmb.currentIndexChanged.connect(lambda _i, k=r["kind"], c=cmb: self._pre_pick(k, c.currentData()))
+                cmb.setStyleSheet(f"QComboBox {{ font-size:{self._fs(15)}px; padding:5px 8px; }}")
+                self.extra.addWidget(cmb)
+        self._btn("決める" if getattr(self, "_pre_changing", False) else "変える", self._pre_toggle, "back")
+
+    def _pre_press(self, kind, axis):
+        self._pre_pick(kind, axis)
+        self._render()
+
+    def _pre_toggle(self):
+        self._pre_changing = not getattr(self, "_pre_changing", False)
+        self._render()
+
+    def _pre_pick(self, kind, axis):
+        ov = dict(getattr(self, "pre_override", None) or {})
+        if axis:
+            for k in [k for k, a in ov.items() if a == axis and k != kind]:
+                ov.pop(k)                                      # 2つの線が同じ軸にならない
+            ov[kind] = axis
+        else:
+            ov.pop(kind, None)
+        self.pre_override = ov
 
     def _prep_shown(self):
         try:
@@ -2832,7 +3086,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             return
         if not self.rows:
             ctl = M.controller_of(self.planner.controllers(), self.unit)
-            self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors())
+            self.rows = M.decide_rows(self.products, self.rd["probe"], ctl, motors=self.motors(),
+                                      product_said=self.product_said_list())
+            self._pre_check()                                   # 機械の読みで決めた軸を覚える（つなぐ前の軸と比べる）
             self._keep_last_axes()
             self._refresh_semi()
         self._set_bands([])
@@ -2849,6 +3105,14 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         table = "／".join(f"{a} {M.axis_label(probe, a)}" for a in [M.AXES[i - 1] for i in sorted((probe.get("axes") or {})) if 0 < i <= len(M.AXES)] if M.axis_label(probe, a))
         if table:                                              # 機械の軸の表（軸・モーター番号・容量）。選ぶときの手がかり
             self._lab("機械の軸: " + table, f"color:#17212B; font-size:{self._fs(14)}px;")
+        for r in self.rows:                                    # 製品のモーターと言った: 機械の番号が違えば、製品の番号を書く
+            if r.get("axis") and r.get("said_product") and r.get("motor") == "product" and r.get("motor_rewrite"):
+                cur = "読めませんでした" if r.get("motor_cur_unread") else f"{r.get('motor_id')}"
+                self._lab(f"{r['kind']}: 製品のモーターで測ります。機械の {r['axis']}軸のモーター番号は{'' if r.get('motor_cur_unread') else ' '}{cur}、"
+                          f"製品は {r.get('pid')} なので、製品の番号に書き換えます。電源の入れ直しが1回増えます"
+                          "（1回目はモーター番号だけ書き、入れ直したあとに残りを書きます）。", AMBER)
+        if getattr(self, "_stage2", False):
+            self._lab("2回目です。モーター番号は書けました。残りの値を書きます。", GREENB)
         for r in self.rows:                                    # モーター番号が違う（仮モーター）: 両方を並べて出す（設計 D2）
             if not (r.get("axis") and r.get("motor") == "temp"):
                 continue
@@ -2892,12 +3156,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._btn("変える", self._change, "back")
         elif M.changeable(self.rows):
             self._btn("変える", self._change, "back")
+        self._pre_band()
         self.b_main.setText("書く画面へ ▶")
-        self.b_main.setEnabled(self.job is not None and not self._busy)
+        self.b_main.setEnabled(self.job is not None and not self._busy and not self._pre_block())
         if not self.planner.basic_path(self.unit):
             self._lab(f"{self.unit}号機の BASIC がありません。BASIC を取って登録すると、書く内容を作れます（この画面の先へは進めます）", AMBER)
             self._reg_inline()
-        elif self.job is None and not bad and not self._busy and not self._job_error:
+        elif self.job is None and not bad and not self._busy and not self._job_error and not self._pre_block():
             self._make_job()
             return
         if self._job_error and self._job_error.startswith("書くものがありません"):
@@ -2917,6 +3182,55 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._wait_box("機械の今の中身を控えています（読むだけです。1分ほどかかります）")
         if self.job is not None:
             self._choices_box()
+
+    def _pre_check(self):
+        """機械を読んで決めた軸（自動）を覚える。つなぐ前に決めた軸の容量が機械と合っていれば、その軸を守る
+        （モーター番号の違いでは止めない。違いは下の文で知らせる）。"""
+        self._pre_auto = {str(r.get("kind") or ""): r.get("axis") or "" for r in self.rows}
+        probe = (self.rd or {}).get("probe")
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        bad = {k for k, *_ in M.pre_unsafe(self.pre_rows(), probe, ctl)}
+        for pr in self.pre_rows():
+            if not pr.get("axis") or pr["kind"] in bad:
+                continue
+            for k, r in enumerate(self.rows):
+                if r.get("kind") == pr["kind"] and r.get("axis") != pr["axis"] and pr["axis"] in r.get("alternatives", []):
+                    try:
+                        self.rows = M.change_axis(self.rows, k, pr["axis"], probe)
+                        self.rows[k]["why"] = f"つなぐ前に決めた {pr['axis']}軸（容量は機械の読みと合っています）"
+                    except Exception:
+                        pass
+
+    def _pre_diffs(self):
+        probe = (self.rd or {}).get("probe")
+        ctl = M.controller_of(self.planner.controllers(), self.unit)
+        return M.pre_unsafe(self.pre_rows(), probe, ctl)
+
+    def _pre_block(self):
+        return bool(self._pre_diffs()) if self.page == "decide" else False
+
+    def _pre_band(self):
+        d = self._pre_diffs()
+        if not d:
+            return
+        auto = getattr(self, "_pre_auto", None) or {}
+        lines = [f"{k}: つなぐ前は {a}軸（{want}）と決めましたが、機械の {a}軸は " + (have or "読めません（軸がありません）")
+                 + (f"。機械を読むと {auto[k]}軸が合います" if auto.get(k) else "") for k, a, have, want in d]
+        self._lab("つなぐ前に決めた軸の容量が、機械の読みと合いません。このままでは機械に書きません。\n" + "\n".join(lines)
+                  + "\n動力線を機械の読みどおりの軸につなぎ直したら、下の［つなぎ直した］を押してください。", RED)
+        self._btn("つなぎ直した（機械の読みの軸にする）", self._pre_ack, "back")
+
+    def _pre_ack(self):
+        ov = dict(getattr(self, "pre_override", None) or {})
+        for k, _a, _h, _w in self._pre_diffs():
+            if (getattr(self, "_pre_auto", None) or {}).get(k):
+                ov[k] = self._pre_auto[k]
+            else:
+                ov.pop(k, None)
+        self.pre_override = ov
+        self.rows = []
+        self.job = None
+        self._render()
 
     def _retry_job(self):
         self._job_error = ""
@@ -2983,8 +3297,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         """人が号機を選んだ。覚えておく（次に開いたとき、初めから選ばれている）。"""
         first = not self._prep_shown()
         self._apply_unit(unit, render=True)
-        if first and unit and self.page == "unit" and isinstance(self.env, dict) and self.env.get("set_prep"):
-            QtCore.QTimer.singleShot(0, self._render_keep)    # 号機が決まったので、準備の仕方を下に出す（11章 E5）
+        if unit and self.page == "unit" and (self.pre_rows() or (first and isinstance(self.env, dict) and self.env.get("set_prep"))):
+            QtCore.QTimer.singleShot(0, self._render_keep)    # 号機が決まったので、準備の仕方（11章 E5）と、つなぐ前の軸（12-24）を下に出す
         try:
             if unit and (self.settings.get("last_ctrl") or {}).get("unit") != str(unit):
                 self.settings["last_ctrl"] = {"unit": str(unit), "axes": []}
@@ -2998,6 +3312,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         """号機を替える。つないで確かめた機械は、号機が違えば確かめ直し（keep_rd は、同じ仕様の別の号機に替えるとき）。"""
         if not unit:
             return
+        if unit != self.unit:
+            self.pre_override, self._pre_changing, self._pre_auto = {}, False, {}     # つなぐ前に決めた軸は、号機ごと
         self.unit = unit
         self._estop_now = None                         # 機械が替われば、非常停止は読み直す
         self.job, self._job_error = None, ""
@@ -3077,7 +3393,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             try:
                 self.job_full = M.plan_step(bk, plan_fn, self.settings, seiban=self.seiban, unit=self.unit,
                                             axes=[r["axis"] for r in self.rows], keep_motor=keep, host=probe["host"],
-                                            port=probe["port"], semi_name=semi_name)
+                                            port=probe["port"], semi_name=semi_name,
+                                            product_axes=[r["axis"] for r in rows_now
+                                                          if r.get("said_product") and r.get("motor") == "product"])
                 self.job_full["dd"] = bool(prods) and all(str(p.get("dd") or "") in ("1", "True", "true") for p in prods)   # 特注の DD初期設定は1回で書く
                 self.job_full = F.strip(self.job_full)          # FSSB の番号は画面で入れる（アプリは書かない）
                 if self.excluded is None and not getattr(self, "_from_model", False):
@@ -3321,6 +3639,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             return False
 
     def _after_write(self):
+        if self.job is not None and self.job.get("stage1"):
+            return "power"                            # 1回目（モーター番号だけ）: 電源の入れ直し → 機械を読み直して2回目
         if self.job is not None:
             self.job = dict(self.job, fssb_axes=self._full_axes())
         job = self.job
@@ -3396,6 +3716,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                           + "。残りは、製品データと標準の値です。", GREY)
         except Exception:                                    # noqa: BLE001
             pass
+        if job.get("stage1"):
+            self.power_needed = True
+            self.lbl_title.setText("機械に書きます（1回目: モーター番号だけ）")
+            self.lbl_text.setText(f"{len(job['items'])} 件を書きます（モーター番号 2020 と、サーボの初期化 2000）。"
+                                  "書く前に、機械の今の中身は控えてあります。残りの値は、電源を入れ直したあと（2回目）に書きます。")
         _sc = self._stop_cautions()                          # 書く前にも、壊れる注意を全文で出す（書くボタンを押すとき、読んだかを1回聞く）
         if _sc:
             from . import cautions
@@ -3546,8 +3871,35 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._spawn(work, done)
 
     # ---------------------------------------------------------------- 電源を入れ直す → 確かめる
+    def _stage2_begin(self):
+        """1回目（モーター番号だけ）を書いて電源を入れ直した。機械を読み直して、控えを取り直し、残りの差を書く一覧にする（2回目）。"""
+        if self._busy:
+            return
+        self._stage2_wait, self._stage2 = True, True
+        self.job = self.job_full = None
+        self._job_error = ""
+        self.excluded = None
+        self.rows = []
+        self.rd, self._rd_unit = None, ""
+        self._bk, self._bk_key = None, None
+        self.trial_ok = False
+        self._checked, self._outcome = None, {}
+        self.power_needed, self.ref_axes = False, []
+        self._read()
+
     def _page_power(self):
         self._set_bands([])
+        if (self.job or {}).get("stage1"):
+            self.cycled = True
+            self.lbl_title.setText("電源を入れ直してください（モーター番号を書きました）")
+            self.lbl_text.setText("機械の電源の「切」を押して、画面が消えたら「入」を押します。入れ直したら下のボタンを押すと、"
+                                  "機械を読み直して、残りの値を書く一覧を作ります。")
+            self.art.set_svg(easy_art.power(False, True, 0.0))
+            self.b_main.setText("入れ直しました。残りの値へ")
+            self.b_main.setEnabled(not self._busy)
+            if self._outcome.get("text"):
+                self._msg(self._outcome["text"], AMBER)
+            return
         self.cycled = self.power_needed
         if self._checked is None:
             self.lbl_title.setText("電源を入れ直してください" if self.power_needed else

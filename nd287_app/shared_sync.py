@@ -470,6 +470,7 @@ class Report:
         self.backup_down = 0
         self.last_ok = ""         # 最後に共有サーバーと合わせた時刻（ISO）
         self.error = ""
+        self.cut_short = False    # 起動時の時間の枠で切り上げた（残りは窓が出てから、動いているあいだの合わせで写す）
 
     def as_dict(self):
         return dict(self.__dict__)
@@ -609,7 +610,7 @@ def _walk(folder):
     return out
 
 
-def sync_data(local, server, state, rep, *, now=None, key="data", kind=DATA_DIR, count="data"):
+def sync_data(local, server, state, rep, *, now=None, key="data", kind=DATA_DIR, count="data", deadline=None):
     """測定データ（と BASIC）を両方へ写す（どちらにも無いものだけ・変わったものだけ）。消さない。
     key: 状態に覚える名前、kind: 共有の控えの中の置き場所、count: rep の数える欄（data / basic）。"""
     local, server = Path(local), Path(server)
@@ -621,6 +622,9 @@ def sync_data(local, server, state, rep, *, now=None, key="data", kind=DATA_DIR,
     lf, sf = _walk(local), _walk(server)
     now = now or time.time()
     for rel in sorted(set(lf) | set(sf)):
+        if deadline is not None and time.monotonic() > deadline:
+            rep.cut_short = True                              # 時間の枠が来た。残りは次の合わせで（消さない・飛ばした物は覚えていないので、次にまた見る）
+            break
         l, s = lf.get(rel), sf.get(rel)
         k = known.get(rel) or {}
         lp, sp = local / rel, server / rel
@@ -706,9 +710,12 @@ def backup_folder(settings, app_dir):
     return Path(app_dir) / root
 
 
-def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
-    """共有サーバーと合わせる。戻り値 Report（つながらなければ connected=False で、前の時刻を last_ok に入れる）。"""
+def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT, budget=None):
+    """共有サーバーと合わせる。戻り値 Report（つながらなければ connected=False で、前の時刻を last_ok に入れる）。
+    budget: 秒。マスタのあと、写真・BASIC・履歴などはこの時間で切り上げる（起動時用。窓が出るのを待たせない。残りは動いているあいだの合わせで写す。
+    2026-12-25 会社PC: 共有を入れ直した最初の起動で、窓が出るまで約3分半かかった）。"""
     rep = Report()
+    deadline = (time.monotonic() + float(budget)) if budget else None
     app_dir = Path(app_dir)
     state = load_state(app_dir)
     rep.last_ok = state.get("last_ok", "")
@@ -730,10 +737,13 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
             local_data = data_folder(settings, app_dir)
             if local_data is not None:
                 sync_data(local_data, root / DATA_DIR, state, rep)
-        sync_data(app_dir / PHOTO_DIR, root / PHOTO_DIR, state, rep, key="photos", kind=PHOTO_DIR, count="photo")   # はじめての写真
-        for d in (BASIC_DIR, MACHINE_BASIC_DIR):            # BASIC も（どちらの向きも。消さない）
-            sync_data(app_dir / d, root / d, state, rep, key=f"basic:{d}", kind=d, count="basic")
-        sync_data(app_dir / HISTORY_DIR, root / HISTORY_DIR, state, rep, key="history", kind=HISTORY_DIR, count="backup")   # 測定保存のパラメータ
+        sync_data(app_dir / PHOTO_DIR, root / PHOTO_DIR, state, rep, key="photos", kind=PHOTO_DIR, count="photo", deadline=deadline)   # はじめての写真
+        for d in (BASIC_DIR, MACHINE_BASIC_DIR):
+            if deadline is not None and time.monotonic() > deadline:
+                rep.cut_short = True
+                break            # BASIC も（どちらの向きも。消さない）
+            sync_data(app_dir / d, root / d, state, rep, key=f"basic:{d}", kind=d, count="basic", deadline=deadline)
+        sync_data(app_dir / HISTORY_DIR, root / HISTORY_DIR, state, rep, key="history", kind=HISTORY_DIR, count="backup", deadline=deadline)   # 測定保存のパラメータ
         if data:
             local_bk = backup_folder(settings, app_dir)       # 機械の控え（足すだけ。どのPCで取ったものも見られる）
             if local_bk is not None:
@@ -767,6 +777,8 @@ def sync(settings, app_dir, *, data=True, timeout=REACH_TIMEOUT):
         log(app_dir, f"BASIC: 送った {rep.basic_up} 件・写した {rep.basic_down} 件")
     if rep.backup_up or rep.backup_down:
         log(app_dir, f"機械の控え: 送った {rep.backup_up} 件・写した {rep.backup_down} 件")
+    if rep.cut_short:
+        log(app_dir, f"起動時の時間の枠（{budget}秒）で切り上げました。残りは窓が出てから、動いているあいだの合わせで写します")
     if not rep.connected:
         log(app_dir, f"共有サーバー: {rep.error}")
     return rep

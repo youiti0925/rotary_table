@@ -165,6 +165,41 @@ class ToolWindows(unittest.TestCase):
             self.assertEqual(sum(g.rowCount() for g in d.g_rot.halves), len(K.ROTARY_FIELDS))
             d.close()
 
+    def test_other_windows(self):
+        """設定は左の一覧（札と同じ5つ）、分析は下の帯に閉じる、過去データは全部の列が横の棒なし、履歴の右は460、つなぐは黄色。"""
+        for pt in (7, 12):
+            G.apply_font(app, pt); G.apply_theme(app, "ネイビー・コーポレート")
+            d = G.SettingsDialog(None, st(pt)); d.show(); pump()
+            self.assertEqual(d.tabs.nav.count(), d.tabs.count())
+            for i in range(d.tabs.count()):
+                d.tabs.nav.setCurrentRow(i)
+                self.assertEqual(d.tabs.currentIndex(), i)
+            self.assertFalse(d.tabs.tabBar().isVisible())
+            d.close()
+            w = main_win(pt)
+            a = G.AnalysisDialog(w); a.show(); pump()
+            self.assertTrue(any(b.text() == "閉じる" for b in a.findChildren(QtWidgets.QPushButton)))
+            self.assertFalse(a.cmp_table.horizontalScrollBar().isVisible(), pt)
+            a.close()
+            pd = G.PastDataDialog(w); pd.show(); pump()
+            self.assertFalse(pd.table.horizontalScrollBar().isVisible(), pt)
+            pd.close()
+            wd = G.FocasWriteDialog(None, st(pt), lambda *a, **k: None); wd.show(); pump()
+            self.assertEqual(wd.b_connect.objectName(), "now")
+            wd._connected = True; wd._refresh_enabled()
+            self.assertNotEqual(wd.b_connect.objectName(), "now")
+            wd.close()
+            w.close()
+            app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+    def test_param_history_right_460(self):
+        from nd287_app import param_history_ui as PH
+        for pt in (7, 12):
+            G.apply_font(app, pt); G.apply_theme(app, "ネイビー・コーポレート")
+            d = PH.ParamHistoryDialog(None, st(pt), hist_root=str(_tmp / "h"), bk_root=str(_tmp / "b")); d.show(); pump()
+            self.assertEqual(d.ptbl.parentWidget().width(), 460)
+            d.close()
+
 
 if __name__ == "__main__":
     unittest.main()

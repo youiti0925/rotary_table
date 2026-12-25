@@ -31,6 +31,9 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         v.setSpacing(4)
         self.lbl = QtWidgets.QLabel("")
         self.lbl.setWordWrap(True)
+        self.lbl.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        self.lbl.setMinimumHeight(0)
+        self.lbl.setFixedHeight(self.lbl.fontMetrics().height() * 2 + 6)      # 1〜2行。窓の上に空きを作らない
         v.addWidget(self.lbl)
         top = QtWidgets.QHBoxLayout()
         self.e_find = QtWidgets.QLineEdit()
@@ -81,7 +84,10 @@ class ParamHistoryDialog(QtWidgets.QDialog):
             ph.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeToContents)
         lv.addWidget(self.ptbl, 1)
         split.addWidget(low)
-        split.setSizes([560, 460])
+        low.setFixedWidth(460)                                   # 右（選んだ1件のパラメータ）は 460 の列。縦は窓の高さいっぱい
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
+        split.setSizes([700, 460])
         v.addWidget(split, 1)
         row = QtWidgets.QHBoxLayout()
         for text, slot in (("場所を開く", self._open_folder), ("マスタとの食い違い…", self._master_notes), ("一覧をCSVに書き出す…", self._export),

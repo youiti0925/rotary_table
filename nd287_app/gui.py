@@ -680,14 +680,14 @@ class SettingsDialog(QtWidgets.QDialog):
         buttons.addWidget(b_ok)
 
         outer = QtWidgets.QVBoxLayout(self)
-        outer.addWidget(self.tabs, 1)
+        outer.addLayout(tool_look.tabs_as_list(self.tabs), 1)           # 上の札をやめ、左に種類の一覧（札は同じ5つ・順も同じ）
         outer.addLayout(buttons)
         # 文字サイズを大きくすると画面からはみ出し、OK/キャンセルが押せなくなる。
         # ★この画面で文字サイズを変えるので、押せなくなると元に戻せなくなる。
         # 中身をスクロールへ入れ、ボタン列だけ外に残す。
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
-        fit_to_screen(self, 680, 400)
+        fit_to_screen(self, 700, 380)
 
     def _make_file_row(self, value, title):
         """CSVファイルパス用の「入力欄＋参照...」行を作る。
@@ -1710,7 +1710,10 @@ class ProgramDialog(QtWidgets.QDialog):
         buttons.addWidget(b_close)
         buttons.addWidget(self.b_send)
         buttons.addWidget(b_save)
-        root.addWidget(hscroll_buttons(buttons))   # 文字を大きくしても横に収める
+        _bw = QtWidgets.QWidget()                  # 下の帯に入れる行（窓の見た目の骨組みが「下の帯」へ移す）
+        _bw.setLayout(buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(_bw)
 
         self._fit_to_screen()
 
@@ -1817,8 +1820,9 @@ class ProgramDialog(QtWidgets.QDialog):
         """画面からはみ出さない大きさで開く（下のボタンが押せなくなるのを防ぐ）。"""
         screen = self.screen() or QtWidgets.QApplication.primaryScreen()
         avail = screen.availableGeometry() if screen else QtCore.QRect(0, 0, 1280, 800)
-        w = max(760, min(1000, avail.width() - 80))
-        h = max(420, min(560, avail.height() - 80))
+        k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 8.0)         # 字を大きくした時は窓も大きく（画面は越えない）
+        w = max(760, min(int(1000 * k), avail.width() - 30 if k > 1 else avail.width() - 80))
+        h = max(420, min(int(560 * k), avail.height() - 40 if k > 1 else avail.height() - 80))
         self.setMaximumHeight(avail.height())
         self.resize(w, h)
         need = min(560, max(440, self.left_scroll.widget().sizeHint().width() + 6))     # 左の中身がそのまま見える幅
@@ -14834,7 +14838,7 @@ class PastDataDialog(QtWidgets.QDialog):
         thread_relay.make_safe(self, "_search_done", "_search_prog", "_facts_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("過去データ検索（分割・再現）")
-        fit_to_screen(self, 1200, 316)
+        fit_to_screen(self, 1260, 420, margin=20)
         layout = QtWidgets.QVBoxLayout(self)
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
@@ -14866,8 +14870,14 @@ class PastDataDialog(QtWidgets.QDialog):
         layout.addWidget(self.lbl_root)
 
         self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
+        _f = QtGui.QFont(self.table.font())
+        if _f.pointSizeF() >= 10:                                  # 17列を横に動かさず見せるため、表の字だけ1つ小さく（それでも13px以上）
+            _f.setPointSizeF(max(10.0, _f.pointSizeF() - 2))
+            self.table.setFont(_f)
+        self.table.horizontalHeader().setStyleSheet("QHeaderView::section{padding:3px 3px;}")
+        self.table.verticalHeader().setVisible(False)
         # 見出しは2行にして、列の幅を見出しの字に合わせる（「ｲｰﾙCW 精…」と前後が切れていた。写真の矛盾 C13）
-        self.table.setHorizontalHeaderLabels([c.replace(" ", "\n", 1) if " " in c else c for c in self.COLUMNS])
+        self.table.setHorizontalHeaderLabels([self._head_text(c) for c in self.COLUMNS])
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
@@ -14949,6 +14959,58 @@ class PastDataDialog(QtWidgets.QDialog):
 
         threading.Thread(target=work, daemon=True).start()
 
+    @staticmethod
+    def _head_text(c):
+        """見出しを2〜3行にして、列を細くする（全部の列を横に動かさず見せるため）。CSV の見出しは COLUMNS のまま。"""
+        for a in ("ホイール", "ウォーム"):
+            if c.startswith(a) and len(c) > len(a) and c[len(a)] in "CW":
+                c = a + "\n" + c[len(a):]
+        if len(c) > 6 and "・" in c:
+            c = c.replace("・", "・\n")
+        return c.replace(" ", "\n")
+
+    def _fit_columns(self):
+        """全部の列を、横に動かさずに枠の幅へ入れる（2026-12-25 新しい見た目）。数字の列は中身の幅、
+        長い3列（測定条件・種類・ファイル）が残りを分け合う。長い字は「…」で省き、全文は上の吹き出しと下の「選んだ1件」で読める。"""
+        t = self.table
+        hh = t.horizontalHeader()
+        t.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        n = t.columnCount()
+        flex = [self.COLUMNS.index(c) for c in ("測定条件", "種類・クランプなど", "ファイル")]
+        for c in range(n):
+            hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
+        t.resizeColumnsToContents()
+        hb = QtGui.QFont(hh.font()); hb.setBold(True)
+        hm = QtGui.QFontMetrics(hb)
+        cm = t.fontMetrics()
+        for c in range(n):                                          # 数字の列は、見出しの一番長い行と数字がちょうど入る幅
+            if c in flex or c < self.COLUMNS.index("ホイールCW 精度"):
+                continue
+            hw = max(hm.horizontalAdvance(x) for x in t.horizontalHeaderItem(c).text().split("\n"))
+            cw = max([cm.horizontalAdvance(t.item(r, c).text()) for r in range(t.rowCount()) if t.item(r, c)] + [0])
+            t.setColumnWidth(c, max(hw, cw) + 2)
+        for c in range(self.COLUMNS.index("ホイールCW 精度")):
+            if c not in flex:
+                t.setColumnWidth(c, t.columnWidth(c) + 6)
+        nat = [t.columnWidth(c) for c in range(n)]
+        total = max(200, t.viewport().width() - 2)
+        fixed = sum(nat[c] for c in range(n) if c not in flex)
+        hmin = {c: max(hm.horizontalAdvance(x) for x in t.horizontalHeaderItem(c).text().split("\n")) + 12 for c in flex}
+        extra = max(0, total - fixed - sum(hmin.values()))                # 見出しが入る幅のあと、残りを長い字の列へ（ファイル名は後回し）
+        grow = {c: max(0, nat[c] - hmin[c]) for c in flex[:2]}
+        gs = sum(grow.values()) or 1
+        for c in flex:
+            t.setColumnWidth(c, hmin[c] + (int(extra * grow[c] / gs) if c in grow else 0))
+        # 余りは最後の列へ
+        used = sum(t.columnWidth(c) for c in range(n))
+        if used < total:
+            t.setColumnWidth(n - 1, t.columnWidth(n - 1) + total - used)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.table.isVisible():
+            QtCore.QTimer.singleShot(0, self._fit_columns)
+
     def _on_search_prog(self, gen, where, done, total):
         if gen == self._search_gen and getattr(self, "_wait", None):
             self._wait.set_progress(where=where, done=done, total=total)
@@ -14985,6 +15047,7 @@ class PastDataDialog(QtWidgets.QDialog):
         self._csv_rows = {}
         self._start_facts(gen, records)
         self.table.setTextElideMode(QtCore.Qt.ElideRight)
+        self._fit_columns()
         self.table.setVisible(bool(records))
         self.lbl_empty.setVisible(not records)
         self.lbl_empty.setText("見つかりませんでした。" if self._search_gen else "まだありません。")
@@ -15031,14 +15094,22 @@ class PastDataDialog(QtWidgets.QDialog):
             self.lbl_detail.setVisible(False)
             return
         rec = self._records[row]
-        lines = []
+        pairs = []
         if rec.get("条件"):
-            lines.append(f"ファイルの条件: {rec['条件']}")
+            pairs.append(("ファイルの条件", rec["条件"]))
         for k, v in past_conditions.facts(rec, (self._csv_rows or {}).get(row) or []):
-            lines.append(f"{k}: {v}")
-        if not lines:
-            lines.append("この件は、ファイルからも機番の末尾からも、分かる条件がありません。")
-        self.lbl_detail.setText(f"{rec.get('機番', '')}（{rec.get('モード', '')}）\n" + "\n".join(lines))
+            pairs.append((k, v))
+        if not pairs:
+            pairs.append(("", "この件は、ファイルからも機番の末尾からも、分かる条件がありません。"))
+        from html import escape as _e
+        half = (len(pairs) + 1) // 2                        # 2列に分けて、縦に長くならないように（選んだ1件）
+        cols = [pairs[:half], pairs[half:]]
+        def cell(kv):
+            return (f"<b style='color:#1f3f96'>{_e(kv[0])}</b>　{_e(str(kv[1]))}" if kv[0] else _e(str(kv[1])))
+        rows = "".join("<tr>" + "".join(f"<td style='padding:1px 14px 1px 0' valign='top'>{cell(c[i]) if i < len(c) else ''}</td>" for c in cols) + "</tr>"
+                       for i in range(half))
+        self.lbl_detail.setTextFormat(QtCore.Qt.RichText)
+        self.lbl_detail.setText(f"<b>{_e(rec.get('機番', ''))}（{_e(rec.get('モード', ''))}）</b><table>{rows}</table>")
         self.lbl_detail.setVisible(True)
 
     @classmethod
@@ -15110,9 +15181,18 @@ class AnalysisDialog(QtWidgets.QDialog):
         tabs = QtWidgets.QTabWidget()
         tabs.addTab(self._build_compare_tab(), "横断比較")
         tabs.addTab(self._build_single_tab(), "1件詳細")
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.addWidget(tabs)
-
+        _head, _root = tool_look.skin(self, "分析", "保存先の過去データを比べる／いまの測定を詳しく見る")
+        _lay = tool_look.body_box(_root)
+        _card = tool_look.Card()
+        _card.body.setContentsMargins(8, 6, 8, 6)
+        _card.body.addWidget(tabs)
+        _lay.addWidget(_card, 1)
+        _foot = tool_look.Foot()
+        _b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
+        _b_close.clicked.connect(self.accept)
+        _foot.right(_b_close)
+        _root.addWidget(_foot)
+        tool_look.squeeze_table(self.cmp_table)
         self.reload_compare()
         self.load_single()
 
@@ -15136,6 +15216,8 @@ class AnalysisDialog(QtWidgets.QDialog):
                     item.setForeground(QtGui.QBrush(QtGui.QColor("red")))
                 table.setItem(i, j, item)
         table.resizeColumnsToContents()
+        if getattr(table, "_tl_squeezed", False):
+            tool_look.fit_columns(table)
 
     @staticmethod
     def _fill_kv_table(table, rows):
@@ -15231,13 +15313,13 @@ class AnalysisDialog(QtWidgets.QDialog):
         self.cmp_table = QtWidgets.QTableWidget(0, 0)
         self.cmp_table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
         self.cmp_table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
-        v.addWidget(self.cmp_table, 3)
+        v.addWidget(self.cmp_table, 2)
 
         self.cmp_plot = pg.PlotWidget()
         self.cmp_plot.showGrid(x=True, y=True, alpha=0.3)
         self.cmp_plot.setLabel("left", "値", units='"')
         self.cmp_plot.getAxis("left").enableAutoSIPrefix(False)
-        v.addWidget(self.cmp_plot, 2)
+        v.addWidget(self.cmp_plot, 3)
         return w
 
     def reload_compare(self, *args):

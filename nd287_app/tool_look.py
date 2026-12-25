@@ -88,6 +88,10 @@ def icon_label(name, size=18, color=BAND):
 # ----------------------------------------------------------------------------- 窓の共通の見た目（QSS）
 SKIN = f"""
 QDialog#tl {{ background: {GROUND}; }}
+QListWidget#tlNav {{ background: #ffffff; border: 1px solid {LINE}; border-radius: 10px; padding: 6px; outline: 0; }}
+QListWidget#tlNav::item {{ padding: 8px 12px; border-radius: 7px; color: {S["text"]}; }}
+QListWidget#tlNav::item:selected {{ background: {BAND}; color: #ffffff; font-weight: 700; }}
+QListWidget#tlNav::item:hover:!selected {{ background: {SOFT}; }}
 QDialog#tl QStackedWidget {{ background: transparent; }}
 QFrame#tlHead, QFrame#tlFoot {{ background: {TOP}; border: none; border-radius: 0px; }}
 QFrame#tlHead QLabel, QFrame#tlFoot QLabel {{ background: transparent; color: #ffffff; }}
@@ -122,6 +126,7 @@ QFrame#tlCard QHeaderView::section {{ background: {SOFT}; color: {BAND}; font-we
 QFrame#tlCard QTabBar::tab {{ background: {SOFT}; color: #64748b; padding: 3px 16px; margin-right: 4px; border: 1px solid #c3cfe6;
     border-top-left-radius: 8px; border-top-right-radius: 8px; }}
 QFrame#tlCard QTabBar::tab:selected {{ background: #ffffff; color: {BAND}; font-weight: 700; border-bottom: 2px solid {BAND}; }}
+QFrame#tlCard QTabWidget>QWidget>QWidget {{ background: #ffffff; }}
 QFrame#tlCard QTabWidget::pane {{ border: none; top: -1px; background: #ffffff; }}
 QFrame#tlCard QTableCornerButton::section {{ background: {SOFT}; border: none; }}
 QFrame#tlCard QListWidget {{ border: none; background: #ffffff; }}
@@ -784,3 +789,87 @@ def uncardify_pages(stack, done):
         stack.insertWidget(i, gb)
         gb.show()
         card.deleteLater()
+
+
+def tabs_as_list(tabs, width=190):
+    """QTabWidget の上の札をやめて、左に縦の一覧を置く（札の名前・順・数・currentIndex はそのまま）。返す: QHBoxLayout。"""
+    tabs.tabBar().hide()
+    nav = QtWidgets.QListWidget()
+    nav.setObjectName("tlNav")
+    nav.setFixedWidth(width)
+    nav.setFocusPolicy(QtCore.Qt.NoFocus)
+    nav.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    for i in range(tabs.count()):
+        nav.addItem(tabs.tabText(i))
+    nav.setCurrentRow(tabs.currentIndex())
+    nav.currentRowChanged.connect(lambda r: tabs.setCurrentIndex(r) if r >= 0 else None)
+    tabs.currentChanged.connect(lambda i: nav.setCurrentRow(i))
+    tabs.nav = nav
+    tabs.setDocumentMode(True)
+    tabs.setStyleSheet("QTabWidget::pane{border:none;background:#ffffff;} QTabWidget>QWidget>QWidget{background:#ffffff;} QTabWidget QStackedWidget{background:#ffffff;}")
+    lay = QtWidgets.QHBoxLayout()
+    lay.setSpacing(10)
+    lay.addWidget(nav)
+    lay.addWidget(tabs, 1)
+    return lay
+
+
+class _SqueezeFilter(QtCore.QObject):
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Resize:
+            QtCore.QTimer.singleShot(0, lambda t=obj.parent(): fit_columns(t))
+        return False
+
+
+def squeeze_table(table):
+    """列が多い表を、横に動かさず枠の幅へ入れる（見出しは空白で2〜3行に折り、表の字は2つだけ小さく。13px 以上）。
+    表を埋め直したあとに fit_columns(table) を呼ぶ。枠の幅が変わると自動で割り付け直す。"""
+    f = QtGui.QFont(table.font())
+    if f.pointSizeF() >= 10 and not getattr(table, "_tl_squeezed", False):
+        f.setPointSizeF(max(10.0, f.pointSizeF() - 2))
+        table.setFont(f)
+        table.horizontalHeader().setFont(f)
+    table._tl_squeezed = True
+    table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    table.horizontalHeader().setStyleSheet("QHeaderView::section{padding:3px 3px;}")
+    table.verticalHeader().setVisible(False)
+    table.viewport().installEventFilter(_SqueezeFilter(table.viewport()))
+
+
+def fit_columns(table, wrap=True):
+    n = table.columnCount()
+    if n == 0:
+        return
+    hh = table.horizontalHeader()
+    if wrap:
+        for c in range(n):
+            it = table.horizontalHeaderItem(c)
+            if it is not None and " " in it.text():
+                it.setText(it.text().replace(" ", "\n"))
+    for c in range(n):
+        hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
+    table.resizeColumnsToContents()
+    hb = QtGui.QFont(hh.font())
+    hb.setBold(True)
+    hm = QtGui.QFontMetrics(hb)
+    mins = []
+    for c in range(n):
+        it = table.horizontalHeaderItem(c)
+        lines = (it.text() if it else "").split("\n")
+        mins.append(max(max(hm.horizontalAdvance(x) for x in lines) + 8, min(table.columnWidth(c), 96)))
+    total = max(200, table.viewport().width() - 2)
+    nat = [max(table.columnWidth(c), mins[c]) for c in range(n)]
+    if sum(nat) > total:
+        # 見出しが入る最小幅を守って、余裕のある列から詰める
+        extra = [nat[c] - mins[c] for c in range(n)]
+        need = sum(nat) - total
+        se = sum(extra) or 1
+        nat = [nat[c] - int(extra[c] * min(1.0, need / se)) for c in range(n)]
+        if sum(nat) > total:                                   # それでも入らない時だけ、全部を同じ割合で詰める
+            k = total / sum(nat)
+            nat = [max(36, int(w * k)) for w in nat]
+    for c in range(n):
+        table.setColumnWidth(c, nat[c])
+    used = sum(nat)
+    if used < total:
+        table.setColumnWidth(n - 1, nat[n - 1] + total - used)

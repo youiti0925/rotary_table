@@ -152,7 +152,7 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         self.lst.blockSignals(True)
         self.lst.clear()
         for f in quick_send.favs(self.settings):
-            self.lst.addItem(f["name"] + ("　［パラ＋プログラムだけ］" if f.get("mode") == MODE_PARAMS else "　［制御装置つき］"))
+            self.lst.addItem(f["name"])                  # 種類は右の「種類」に出る（左は幅が狭く切れるので名前だけ）
         self.lst.blockSignals(False)
         self._cur = -1
         if self.lst.count():

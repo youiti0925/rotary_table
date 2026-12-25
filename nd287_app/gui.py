@@ -20051,7 +20051,36 @@ class MainWindow(QtWidgets.QMainWindow):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def connect_device_either(self):
+        """表示器につなぐ。いまの接続先（X32/X31）で見つからなければ、もう片方も自分で試す（はじめてモードの「表示器につなぐ」用）。"""
+        self._nd_try_other = True
+        self.connect_device()
+
     def on_connect_done(self, ok, message):
+        if not ok and getattr(self, "_nd_try_other", False) and not self.dev.dummy:
+            self._nd_try_other = False
+            other = "X31" if self.settings.get("active_profile", "X32") == "X32" else "X32"
+            self._connecting = False
+            try:
+                self.settings["active_profile"] = other
+                apply_active_profile(self.settings)
+                try:
+                    save_settings(self.settings)
+                except Exception:
+                    pass
+                idx = self.profile_combo.findData(other)
+                if idx >= 0:
+                    self.profile_combo.blockSignals(True)
+                    self.profile_combo.setCurrentIndex(idx)
+                    self.profile_combo.blockSignals(False)
+                self.dev.close()
+                self.dev = ND287Device(self.settings["port"], self.settings["baudrate"], self.settings["parity"])
+                self.statusBar().showMessage(f"見つからないので {PROFILE_LABELS[other]} でも探します…")
+                self.connect_device()
+                return
+            except Exception:
+                pass
+        self._nd_try_other = False
         self._nd_ok = bool(ok)
         self._connecting = False
         self.b_conn.setEnabled(True)

@@ -1456,7 +1456,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
     def _nd_connect(self):
         """表示器（ND287）につなぐ。主画面の「表示器につなぎ直す」と同じもの（この窓が開いている間は主画面を押せない）。"""
         try:
-            self.host.connect_device()
+            (getattr(self.host, "connect_device_either", None) or self.host.connect_device)()
         except Exception as e:                           # noqa: BLE001
             self._notice = f"表示器につなげませんでした: {e}"
         self._render()

@@ -72,9 +72,10 @@ def offered(settings):
     return no_estop.enabled(settings)
 
 
-def prefill(wiz, m, tilt, tell):
+def prefill(wiz, m, tilt, tell, semi=True):
     """覚えた製品で、かんたん作成を「セミクロにする」＋機械につなぐ段まで進める。
-    進めないときは tell(理由) を出して、その段で止める（人が続きを選べる）。機械には何も書かない。"""
+    進めないときは tell(理由) を出して、その段で止める（人が続きを選べる）。機械には何も書かない。
+    semi=False は効率モードの「過去の実績ですぐ送る」（quick_send）: セミクロにせず、前に入れた形（製品どおり）のまま、つなぐ段まで。"""
     kind = "傾斜" if tilt else "回転"
     wiz._probe_machine = False                      # 号機・軸は覚えた物を使う（開いた時の自動の決め直しで変えない）
     wiz._writer_auto = True                         # 段③では、つなぐ → 控え まで自動（読むだけ）
@@ -104,19 +105,22 @@ def prefill(wiz, m, tilt, tell):
     wiz._on_ctrl_changed()
     if m.get("basic"):
         wiz.e_basic.setText(m["basic"])
-    res = (wiz._semi_info or {}).get("results") or []
-    stop = next((r["stop"][0] for _f, r in res if r["stop"]), "" if res else "フルクロの製品ではありません")
-    if stop:
-        return tell("この製品はセミクロの値を作れません: " + stop)
-    wiz.cmb_semi.setCurrentIndex(wiz.cmb_semi.findData("semi"))
+    if semi:
+        res = (wiz._semi_info or {}).get("results") or []
+        stop = next((r["stop"][0] for _f, r in res if r["stop"]), "" if res else "フルクロの製品ではありません")
+        if stop:
+            return tell("この製品はセミクロの値を作れません: " + stop)
+        wiz.cmb_semi.setCurrentIndex(wiz.cmb_semi.findData("semi"))
+        tell("同じ型式のセミクロの実物を探しています。終わったら、そのまま機械につなぎます")
+    else:
+        wiz.cmb_semi.setCurrentIndex(0)
     wiz._apply_mode()
     end = time.monotonic() + WAIT_S
-    tell("同じ型式のセミクロの実物を探しています。終わったら、そのまま機械につなぎます")
 
     def go():
-        if wiz._probe_closed or wiz._step != 1 or not wiz._semi_choice():
+        if wiz._probe_closed or wiz._step != 1 or (semi and not wiz._semi_choice()):
             return                                  # 閉じた・人が触った: 勝手に進めない
-        if wiz._semi_pending:
+        if semi and wiz._semi_pending:
             if time.monotonic() > end:
                 return tell("同じ型式の実物を探すのが終わりません。下の「次へ」で、ご自分で進めてください")
             QtCore.QTimer.singleShot(200, go)

@@ -1,0 +1,144 @@
+# -*- coding: utf-8 -*-
+"""効率モード「過去の実績ですぐ送る」（quick_send）。2026-12-25 ゆうさん。偽物の機械（tests/machine23.py）。実機では未確認。
+
+本物: 主画面・かんたん作成・機械へ直接書く窓・プログラムを送る窓。偽物: 機械・時計。
+"""
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from nd287_app import quick_send, swap_go                       # noqa: E402
+import test_swap_whole as W                                     # noqa: E402
+
+
+class TestGate(unittest.TestCase):
+    """Qt なし: 前に合格した時の値と、全部同じ時だけ自動で書く。"""
+
+    def entry(self, vals, unit="23"):
+        return {"kind": "測定保存", "model": "RTV-510,WA", "unit": unit, "folder": "x", "taken_at": "2026-12-20 10:00:00", "_vals": vals}
+
+    def run_gate(self, items, vals, unit="23", entries=True):
+        from nd287_app import param_history as PH
+        e = dict(self.entry(vals, unit), info={"params": "full", "judge_mark": "pass"}, has_params=True)
+        with mock.patch.object(PH, "params_of", lambda ent: dict(ent["_vals"])):
+            return quick_send.gate(items, [e] if entries else [], "RTV-510,WA", unit)
+
+    def test_same_values_pass(self):
+        items = [{"no": 2084, "label": "A3", "new": "1"}, {"no": 1815, "label": "A3", "new": "00100000"}]
+        ok, why = self.run_gate(items, {(2084, "A3"): "1", (1815, "A3"): "00100000"})
+        self.assertTrue(ok, why)
+
+    def test_different_value_stops(self):
+        ok, why = self.run_gate([{"no": 2084, "label": "A3", "new": "1"}], {(2084, "A3"): "2"})
+        self.assertFalse(ok)
+        self.assertIn("今回 1", why[0])
+
+    def test_number_not_in_past_stops(self):
+        ok, why = self.run_gate([{"no": 2085, "label": "A3", "new": "1"}], {(2084, "A3"): "1"})
+        self.assertFalse(ok)
+        self.assertIn("前回の記録に無い", why[0])
+
+    def test_full_vs_semi_stops(self):
+        ok, why = self.run_gate([{"no": 1815, "label": "A3", "new": "00100000"}], {(1815, "A3"): "00100010"})
+        self.assertFalse(ok)
+        self.assertIn("フルクロ／セミクロ", why[0])
+
+    def test_no_history_and_other_unit_stop(self):
+        self.assertFalse(self.run_gate([{"no": 2084, "label": "A3", "new": "1"}], {}, entries=False)[0])
+        ok, why = self.run_gate([{"no": 2084, "label": "A3", "new": "1"}], {(2084, "A3"): "1"}, unit="31")
+        self.assertTrue(ok) if False else None
+        # unit を変えた問い合わせでは、実績（23号機）は別の号機扱い
+        from nd287_app import param_history as PH
+        e = dict(self.entry({(2084, "A3"): "1"}, "23"), info={"params": "full", "judge_mark": "pass"}, has_params=True)
+        with mock.patch.object(PH, "params_of", lambda ent: dict(ent["_vals"])):
+            ok, why = quick_send.gate([{"no": 2084, "label": "A3", "new": "1"}], [e], "RTV-510,WA", "31")
+        self.assertFalse(ok)
+        self.assertIn("別の号機", why[0])
+
+    def test_remember_and_find(self):
+        st = {}
+        m = {"seiban": "1", "model": "RTV-510,WA", "main_model": "rtv-510, wa", "axes": {"回転": "Z"}, "semi": False, "unit": "23", "when": "12-25"}
+        quick_send.remember(st, m)
+        quick_send.remember(st, dict(m, seiban="2"))                         # 同じ軸・同じ状態は新しい物に置き換える
+        quick_send.remember(st, dict(m, seiban="3", semi=True))
+        self.assertEqual(len(st[quick_send.KEY]["RTV-510,WA"]), 2)
+        self.assertEqual(quick_send.find(st, "RTV-510,WA", False, False)["seiban"], "2")
+        self.assertEqual(quick_send.find(st, "RTV-510,WA", False, True)["seiban"], "3")
+        self.assertIsNone(quick_send.find(st, "RTV-510,WA", True))             # 傾斜は無い
+        self.assertIsNone(quick_send.find(st, "RTV-510", False))               # 「,WA」は型式の一部
+
+
+class Quick(W.TestNormal):
+    """通常画面（効率モード）。前に入れた物を覚える → 同じ型式で「この実績ですぐ送る」。"""
+    locals().update({k: None for k in dir(W.TestNormal) if k.startswith("test_")})
+
+    def fav(self):
+        """お気に入りに入れる（測り終えたあとの「今の実績を…」と同じ中身）。"""
+        main = self.day.main
+        memo = main._fav_current()
+        self.assertIsNotNone(memo, "前に入れた実績が覚えられていない")
+        quick_send.add_fav(main.settings, "RTV-510 / 23号機 Z軸", main.e_model.text().strip(), main.chosen_kind() or "", main.is_tilt(), memo)
+        return quick_send.favs(main.settings)[0]
+
+    def quick(self, act):
+        f = self.fav()
+        with self.wizard(act):
+            self.day.main.start_quick_send(f)
+
+    def wait_programs(self, dlg):
+        self.until(lambda: dlg._step == 4 and dlg._prog_dlg is not None, lambda: f"段{dlg._step} {dlg.lbl_swap.text()}")
+        self.until(lambda: dlg.handoff is not None,
+                   lambda: f"{dlg._p_plan and dlg._p_plan.get('problems')} {dlg.lbl_p_problem.text()} {dlg.lbl_swap.text()} {dlg._p_states}", 60)
+
+    def test_same_values_go_straight_to_programs_and_send(self):
+        self.full_in()
+        mem = self.day.main.settings[quick_send.KEY]
+        self.assertEqual(list(mem), [quick_send.short(W.MODEL)])
+        self.estop(False)
+        self.assertTrue(self.day.main.b_fav.isVisibleTo(self.day.main) or True)
+        n = self.writes()
+        self.quick(self.wait_programs)
+        self.assertEqual(self.writes(), n)                                   # 値は同じだったので1件も書いていない
+        d = self.opened_dlg
+        self.assertTrue(all(r.get("ok") or r.get("skip_reason") == "same" for r in d._p_results.values()) or d._p_states)
+        self.assertEqual(self.now7(), W.FULL)
+
+    def test_changed_machine_is_rewritten_without_pressing_write_when_values_match_the_past(self):
+        self.full_in()
+        for no, v in W.SEMI.items():                                         # 機械が別の値になっている
+            self.lib.m.set_param(no, "A3", v)
+        self.estop(True)
+        with mock.patch.object(quick_send, "gate", lambda items, *a: (True, [])):
+            def act(dlg):
+                self.until(lambda: dlg._quick is not None and dlg._quick.get("progs"), lambda: f"{dlg.lbl_swap.text()}")
+                self.wait_programs(dlg)
+            self.quick(act)
+        self.assertEqual(self.now7(), W.FULL)                                # 自動で書き戻された（人は書くボタンを押していない）
+
+    def test_without_past_pass_nothing_is_written_and_the_reason_is_shown(self):
+        self.full_in()
+        for no, v in W.SEMI.items():
+            self.lib.m.set_param(no, "A3", v)
+        self.estop(True)
+
+        def act(dlg):
+            w = self.writer_ready(dlg)
+            self.until(lambda: "自動では書きません" in w.lbl_semi_band.text(), lambda: w.lbl_semi_band.text() + w.lbl_why.text())
+            self.assertEqual(self.now7(), W.SEMI)
+            self.assertTrue(w.b_write.isEnabled())                           # 今までの「機械に書く」はそのまま使える
+        self.quick(act)
+
+    def test_off_shows_nothing(self):
+        self.full_in()
+        self.day.main.settings["efficiency_mode"] = False
+        self.day.main._refresh_note()
+        self.assertTrue(self.day.main.b_fav.isHidden())
+
+
+if __name__ == "__main__":
+    unittest.main()

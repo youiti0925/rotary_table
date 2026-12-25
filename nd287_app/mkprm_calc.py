@@ -27,6 +27,9 @@ class Unknown(Exception):
 
 def _base(name):
     s = str(name or "").strip()
+    for pre, tag in (("回転軸", "回転"), ("傾斜軸", "傾斜")):       # 実物の項目名は「回転軸総減速比」の形（12-25 会社PCで確認）
+        if s.startswith(pre) and len(s) > len(pre):
+            return s[len(pre):], tag
     for suf in ("(回転)", "(傾斜)", "（回転）", "（傾斜）"):
         if s.endswith(suf):
             return s[: -len(suf)], suf[1:3]

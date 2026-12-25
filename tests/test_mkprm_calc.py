@@ -58,6 +58,14 @@ class T(unittest.TestCase):
         v, _ = mc.compute(mc.spec_from_rows(rows), "フル")
         self.assertEqual((v[2022], v[2018]), ("111", "*******1"))
 
+    def test_real_item_names(self):
+        """実物の csv は「回転軸総減速比」「傾斜軸総減速比」の形（12-25 会社PCで確認）。"""
+        rows = [r for r in ROWS if not r[0].startswith("総減速比")] + [("回転軸総減速比", "1/180"), ("傾斜軸総減速比", "1/90")]
+        self.assertEqual(mc.spec_from_rows(rows, "回転")["総減速比"], "1/180")
+        self.assertEqual(mc.spec_from_rows(rows, "傾斜")["総減速比"], "1/90")
+        r, _ = run(rows, "セミ", SEMI)
+        self.assertTrue(all(v[0] == "一致" for v in r.values()))
+
     def test_tilt_pick(self):
         rows = [("ﾓｰﾀ回転方向", "CCW"), ("ﾓｰﾀ回転方向", "CW")]
         self.assertEqual(mc.spec_from_rows(rows, "回転")["ﾓｰﾀ回転方向"], "CCW")

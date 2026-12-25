@@ -11,6 +11,7 @@ csv がフルで .prm がセミの伝票は「本命」: セミの値の一致�
 """
 import argparse
 import os
+import re
 import sys
 from collections import Counter, defaultdict
 
@@ -44,9 +45,11 @@ def main(argv=None):
     unk_why = Counter()
     n_pair = 0
     for name in sorted(os.listdir(a.csv_dir)):
-        if not name.lower().endswith(".csv") or not name.startswith("26H50"):
+        if not name.lower().endswith(".csv"):
             continue
-        seiban = name[5:-4]
+        stem = name[:-4]
+        m = re.match(r"^\d\dH\d\d(.+)$", stem)          # 26H50<伝票>。ほかの年・印の csv も読む
+        seiban = m.group(1) if m else stem[-8:]
         p = os.path.join(a.data_dir, f"R{seiban}.prm")
         if not os.path.isfile(p):
             continue

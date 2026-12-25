@@ -839,6 +839,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                         self._measure_pick(bool(pre["measure_tilt"]))
                         if pre.get("connect_both"):             # 「両方つなぐ（2軸）」を選んでいた: もどっても残す（2026-12-13 写真 No.018）
                             self._connect_pick(True)
+                    if self.env.get("rz_skip") and self.products:
+                        self._rz_skip_pages()
+                        return
                     # 「測り方を決める」からもどった: 選びは残っているので、同じ頁を2回通らせない（種類の頁へもどる）
                     if (self.env.get("from_cond") and getattr(self, "_how_touched", False) and self.page == "order" and self.products
                             and not (self.two_axis() and self.measure_tilt is None) and not self._semi_busy):
@@ -2295,6 +2298,19 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             elif self.semi[i]:
                 self._lab(f"セミクロに変換して書きます（根拠: {o['basis']}）。客先へ出すものではありません", GREY)
 
+    def _rz_skip_pages(self):
+        """連続測定の2回目: 1回目に答えた 伝票番号・何で回すか は聞き直さない（頁を飛ばす。「ひとつ前」で戻れる）。
+        同じ型式のフル/セミの組を探している最中は、終わってから飛ばす。"""
+        if self._semi_busy:
+            self._rz_skip_pending = True
+            return
+        self._rz_skip_pending = False
+        if self.page == "order" and not (self.two_axis() and self.measure_tilt is None):
+            self._how_touched = True
+            self._how_choose(getattr(self, "_how_pre", "unit"))
+            if self.page == "kind" and self.b_main.isEnabled():      # 測り方（種類）は、連続測定の予定で決まっている
+                self._main()
+
     def _set_semi(self, i, on):
         if i >= len(self.semi) or self.semi[i] == on:
             return
@@ -2317,6 +2333,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     self.planner.set_pairs(i, hit)
                 self._refresh_semi()
                 self._render()
+                if getattr(self, "_rz_skip_pending", False):
+                    self._rz_skip_pages()
             self._spawn(work, done)
             return
         self._refresh_semi()

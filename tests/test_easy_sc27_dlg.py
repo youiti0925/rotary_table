@@ -1,5 +1,6 @@
 """はじめてモード（EasyModeDialog 全体）・RTV-223,SC・27号機・50015080（会社の .prm はフルの値）。
 フルだけ（続けて測らない・分割＋再現性）→ 閉じる → セミ・モーターだけ、の2本を、最初の頁から保存まで。偽の機械。"""
+import os
 import sys
 import time
 import unittest
@@ -23,6 +24,9 @@ class DayDlg(D.Day27):
         import kinds_fixture as KF
         x2 = self.work / "kinds_dlg.xlsx"
         KF.make(x2, extra=KF.SC_ROWS)
+        bd = Path(self.settings["param_basic_dir"])               # 本物の 27号機の BASIC（セミの値のまま。2026-12-25 ゆうさんの共有）
+        for f in bd.glob("F27BASIC*"):
+            f.write_bytes((Path(__file__).resolve().parent / "fixtures" / "F27BASIC_real.PRM").read_bytes())
         main = self.day.main
         main.settings["kind_conditions_xlsx"] = str(x2)
         main.reload_kind_table()
@@ -66,6 +70,11 @@ class DayDlg(D.Day27):
             pages.append(F.STEPS[dlg.i]["id"])
             if pages[-1] == "machine_in":
                 break
+        return self.drive(dlg, kind, label, pages)
+
+    def drive(self, dlg, kind, label, pages):
+        main = self.day.main
+        F = self.F
         w = dlg._wiz
         w.factory = lambda s: self.day.machine
         w.sync = True
@@ -108,6 +117,106 @@ class DayDlg(D.Day27):
         self.one_stage(w, label)
         self.finish(w, label, kind)
         return dlg, w
+
+    def test_semi_only_machine_now_full(self):
+        """本物の27号機の今のX軸（12-25 09:13 の控え＝フルの値）と本物の BASIC で、セミだけ。書く一覧に7件全部（2000 も）。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        try:
+            self.run_stage("セミ・モーター", "セミ")
+            lst = [x[3] for x in self.log if x[0] == "セミ 書く頁"][0]
+            self.assertEqual(sorted(n for n, _a in lst), [1815, 1821, 2000, 2024, 2084, 2085, 2209])
+            m = [x[2] for x in self.log if x[0] == "セミ 書いたあと"][0]
+            self.assertEqual((m[1005], m[1815], m[1821], m[2000], m[2018], m[2022], m[2024], m[2084], m[2085], m[2209]),
+                             ("11000010", "00100000", "2000", "00000010", "00000000", "-111", "12500", "1", "500", "00000000"))
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:500])
+
+    def test_once_second_stage_skips(self):
+        """フルのあと続けてセミ（今回だけ・切替の用意が無い道）: 2回目は 何で回すか・伝票番号・種類 を聞き直さず号機の頁から。
+        セミの書く7件・分割＋再現性まで通す。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        main = self.day.main
+        try:
+            dlg = self.open_dialog("フル・スケール付き")
+            dlg._rz_once_pick("セミ・モーター")
+            pages = []
+            for _ in range(6):
+                dlg._next()
+                QtWidgets.QApplication.processEvents()
+                pages.append(self.F.STEPS[dlg.i]["id"])
+                if pages[-1] == "machine_in":
+                    break
+            _d, w = self.drive(dlg, "フル・スケール付き", "フル", pages)
+            self.estop(True)
+            w.finished.emit(1)
+            QtWidgets.QApplication.processEvents()
+            dlg._rz_switch = lambda *a, **k: None          # 切替の用意が無い道
+            dlg._rz_advance()
+            QtWidgets.QApplication.processEvents()
+            w2 = dlg._wiz
+            self.assertIsNot(w2, w)
+            w2.factory = lambda s: self.day.machine
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 10 and w2.page in ("how", "order", "kind") :
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.05)
+            self.log.append(("2回目 最初の頁", w2.page, "検出器", w2.semi, "種類", main.chosen_kind()))
+            self.assertEqual(w2.page, "unit", "2回目に 何で回すか・伝票番号・種類 を聞き直した")
+            self.assertEqual(w2.semi, [True])
+            w2.sync = True
+            w2.env["axis_gate_ask"] = lambda g: True
+            ND.TestPanel.pick(self, w2, "27")
+            w2._main()
+            w2._read()
+            w2._main()
+            for k, r in enumerate(list(w2.rows)):
+                if not r["axis"]:
+                    w2._apply_axis(k, D.AX)
+            w2._render()
+            self.one_stage(w2, "セミ2回目")
+            self.finish(w2, "セミ2回目", "セミ・モーター")
+            lst = [x[3] for x in self.log if x[0] == "セミ2回目 書く頁"][0]
+            self.assertEqual(sorted(n for n, _a in lst), [1815, 1821, 2000, 2024, 2084, 2085, 2209])
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:400])
+
+    def test_real_state_with_alarms(self):
+        """27号機と同じ状態: X軸はフルの値が入り済み・SW0100/DS0300/DS0306・非常停止。最初の頁から順に押して、止まる所を見る。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        self.lib.m.alarms = [(100, 0, 0, "PARAMETER WRITE ENABLE"), (300, 10, 1, "APC ALARM: NEED REF RETURN"),
+                             (306, 10, 1, "APC ALARM: BATTERY VOLTAGE 0")]
+        kind = os.environ.get("DLG_KIND", "フル・スケール付き")
+        if os.environ.get("DLG_UNKNOWN_UNIT"):                     # 台帳・マスタに当てはまらない機械（号機は「分からない」）
+            self.lib.m.version = b"99.0"
+            self.lib.m.cnc_id = [0x1, 0x2, 0x3, 0x4]
+        try:
+            _d, w = self.run_stage(kind, "実状態")
+            self.log.append(("実状態 最後の頁の文", w.page, w.lbl_title.text(), w.lbl_text.text()[:200], getattr(w, "lbl_prog", None) and w.lbl_prog.text()[:300],
+                             [b.text() for b in (w.b_main, w.b_prev)], w.b_main.isEnabled(),
+                             [l.text()[:160] for l in w.findChildren(QtWidgets.QLabel) if l.isVisible() and ("アラーム" in l.text() or "書けません" in l.text() or "送れません" in l.text())]))
+        except Exception as e:
+            import traceback
+            self.log.append(("止まった", repr(e)[:300], traceback.format_exc()[-600:]))
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:700])
 
     def test_full_then_semi_dialog(self):
         from unittest import mock

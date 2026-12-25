@@ -13,7 +13,7 @@ from . import easy_art, easy_flow, easy_switch as ES, sent_programs
 from . import renzoku as RZ
 from .easy_flow import STEPS, INDEX
 
-RZ_CTX_RESET = dict(rz_once={}, rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False, rz_seiban="",
+RZ_CTX_RESET = dict(rz_once={}, rz_how="", rz_planned=False, rz_unit=1, rz_pos=0, rz_skip_write=False, rz_return_mode=False, rz_return_done=False, rz_seiban="",
                     rz_return_answered=False, rz_first=None, rz_first_user=False, rz_semi=False, rz_choice=None,
                     rz_machine=None, rz_machine_note="", rz_prev_model="", rz_center=False, rz_center_done=False, rz_center_back=False, rz_ctrl="one")
 SWITCH_TEXT = "書く → 電源の入れ直し → 原点 → プログラムを送る"

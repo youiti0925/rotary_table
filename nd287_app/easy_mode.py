@@ -4744,6 +4744,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                         env = dict(env, mode_tilt=bool(self.host.is_tilt()))
                 except Exception:
                     pass
+            if (self.rz is not None and self.rz.pos > 0 and not env.get("preset") and self.ctx.get("rz_seiban")
+                    and not self.ctx.get("rz_return_mode")):
+                # 連続測定の2回目: 1回目に答えた 伝票番号・何で回すか は聞き直さない（頁を飛ばす。「ひとつ前」で戻れる）
+                env = dict(env, preset={"query": str(self.ctx["rz_seiban"]), "how": self.ctx.get("rz_how") or "unit"}, rz_skip=True)
             if self.ctx.get("choice_pref"):                  # 再現性を続けて測る: 再現性のプログラムを作る
                 env = dict(env, choice_pref=self.ctx.pop("choice_pref"))
             elif not env.get("choice_pref"):
@@ -4928,6 +4932,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self._rz_after_wizard(res)
         if res.get("seiban"):
             self.ctx["rz_seiban"] = str(res["seiban"])
+        if res.get("how_choice"):
+            self.ctx["rz_how"] = str(res["how_choice"])
         if res.get("unit"):
             self.ctx["unit"] = res["unit"]
         self.ctx["connect_both"] = bool(res.get("connect_both"))   # 続けて再現性・もう片方を測るとき、同じつなぎ方で始める

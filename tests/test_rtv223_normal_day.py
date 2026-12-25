@@ -654,6 +654,9 @@ class TestSC27(TestSC):
         bd = Path(self.day.main.settings["param_basic_dir"])
         for f in list(bd.glob("F23BASIC*")):
             _sh.copy(f, bd / f.name.replace("23", "27"))
+        if os.environ.get("REAL_F27BASIC", "1") == "1":              # 本物の 27号機の BASIC（セミの値のまま）。既定で使う
+            for f in bd.glob("F27BASIC*"):
+                f.write_bytes((Path(__file__).resolve().parent / "fixtures" / "F27BASIC_real.PRM").read_bytes())
         for f in bd.glob("F27BASIC*"):                              # 実機の BASIC には 1013・1260 がある（偽物の BASIC に足す）
             t = f.read_text(encoding="latin-1")
             if getattr(self, "BASIC_EXTRA", True) and "N01013" not in t and t.rfind("%") >= 0:
@@ -683,6 +686,10 @@ class TestSC27(TestSC):
                 self.lib.m.params[(no, f"A{i + 1}")] = v
         for no, v in X.items():
             self.lib.m.set_param(no, "A1", v)
+        if getattr(self, "MACHINE_NOW_FULL", False):               # 本物の27号機の今のX軸（12-25 09:13 の控え。フルの値）
+            for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                          2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+                self.lib.m.set_param(no, "A1", v)
         for no, vs in ((2020, "289 289 319"), (2165, "45 45 85"), (1815, "00000000 00000000 00000000"), (2000, "00000010 00001010 00011010"),
                        (1420, "18000.0 18000.0 1000.0"), (1425, "255.0 255.0 23.0"), (1821, "6000 6000 5000"), (2022, "-111 -111 111"),
                        (2024, "12500 12500 69"), (2084, "3 3 1"), (2085, "500 500 200"), (2209, "00000000 00000000 01000000")):
@@ -1228,6 +1235,7 @@ class TestSCFull27(TestSC27):
 class TestSCFullPrm27(TestSCFull27):
     """本物の R50015080.prm（フルの35行。1013='00000000・1260='360.000・1820=2 の行を含む）。27号機の BASIC には 1013 等が無い場合。"""
     BASIC_EXTRA = False
+    MACHINE_NOW_FULL = True                                   # 本物の27号機は今フルの値（12-25 09:13 の控え）。セミの一覧に7件（2000も）
 
     def test_real_full_prm_to_semi(self):
         rows = self.PB_ROWS + [("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]

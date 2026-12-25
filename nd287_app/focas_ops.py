@@ -490,6 +490,80 @@ def ignored_codes(settings, unit):
     return tuple(dict.fromkeys(out))
 
 
+# ----- プログラムを送る窓の「この機械では許す」（2026-12-25。11-25 ゆうさん「出るけど無視するアラームを登録できる」）-----
+# 許せるのは、位置を覚える電池のアラームと、送るプログラムで動かす軸（製品の軸）の DS0300（原点を決め直して）だけ。
+# 覚える先は settings の alarm_ignore の「CNC:＜機械ごとの番号＞」。その機械だけに効く。パラメータを書く点検には使わない。
+PROGRAM_BATTERY_ALARMS = ("DS0306", "DS0307", "DS0308")
+PROGRAM_ORIGIN_ALARM = "DS0300"
+
+
+def machine_key(cnc_id):
+    return f"CNC:{cnc_id}" if cnc_id else ""
+
+
+def alarm_axis_letter(a, axis_names):
+    try:
+        n = int((a or {}).get("axis") or 0)
+    except (TypeError, ValueError):
+        return ""
+    names = list(axis_names or [])
+    return str(names[n - 1]).strip().upper()[:1] if 1 <= n <= len(names) else ""
+
+
+def _program_marks(settings, cnc_id):
+    d = (settings or {}).get("alarm_ignore") or {}
+    return [str(c).strip().upper() for c in (d.get(machine_key(cnc_id)) or [])] if cnc_id else []
+
+
+def program_allowed_codes(settings, cnc_id, alarms, axis_names):
+    """プログラムを送る点検で許すアラーム。初めの物（SW0100）＋ この機械で人が許した物。
+    DS0300 は、いま出ている DS0300 が全部「許した軸」のときだけ許す（ほかの軸の DS0300 が混ざれば止める）。"""
+    out = list(DEFAULT_ALLOWED_ALARMS)
+    marks = _program_marks(settings, cnc_id)
+    out += [c for c in PROGRAM_BATTERY_ALARMS if c in marks and c not in out]
+    ok_axes = {m.split("@", 1)[1] for m in marks if m.startswith(PROGRAM_ORIGIN_ALARM + "@")}
+    origin = [a for a in (alarms or []) if str(a.get("code") or "").upper() == PROGRAM_ORIGIN_ALARM]
+    if origin and all(alarm_axis_letter(a, axis_names) in ok_axes for a in origin):
+        out.append(PROGRAM_ORIGIN_ALARM)
+    return tuple(out)
+
+
+def program_allow_candidates(settings, cnc_id, alarms, axis_names, program_axes):
+    """いま送るのを止めているアラームのうち、「この機械では許す」で許せる物の印（"DS0306"・"DS0300@X"）。
+    DS0300 は、送るプログラムで動かす軸の分だけ。許せない物が残る時も、許せる分は返す。"""
+    if not cnc_id:
+        return []
+    allowed = program_allowed_codes(settings, cnc_id, alarms, axis_names)
+    used = {str(x).strip().upper()[:1] for x in (program_axes or [])}
+    out = []
+    for a in alarms or []:
+        code = str(a.get("code") or "").upper()
+        if code in allowed:
+            continue
+        if code in PROGRAM_BATTERY_ALARMS:
+            mark = code
+        elif code == PROGRAM_ORIGIN_ALARM and alarm_axis_letter(a, axis_names) in used:
+            mark = f"{code}@{alarm_axis_letter(a, axis_names)}"
+        else:
+            continue
+        if mark not in out:
+            out.append(mark)
+    return out
+
+
+def program_allow_add(settings, cnc_id, marks):
+    """許した印を、その機械の分として settings に足す（保存は呼ぶ側）。"""
+    key = machine_key(cnc_id)
+    if not key:
+        return []
+    d = dict((settings or {}).get("alarm_ignore") or {})
+    cur = [str(c).strip().upper() for c in d.get(key) or []]
+    cur += [m for m in marks if m not in cur]
+    d[key] = cur
+    settings["alarm_ignore"] = d
+    return cur
+
+
 def allowed_codes(settings, ignore_unit=None):
     """書込の点検で許すアラーム。ignore_unit を渡したときだけ、無視するアラーム（ignored_codes）も足す（既定は足さない）。"""
     base = tuple((settings or {}).get("focas_allowed_alarms") or DEFAULT_ALLOWED_ALARMS)

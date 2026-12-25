@@ -43,7 +43,9 @@ PORTS_PS = (
     "$o=foreach($x in $a){ $ip=@(Get-NetIPAddress -InterfaceIndex $x.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue"
     " | ForEach-Object { $_.IPAddress + '/' + $_.PrefixLength });"
     " $d=(Get-NetIPInterface -InterfaceIndex $x.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp;"
-    " [pscustomobject]@{alias=$x.Name; desc=$x.InterfaceDescription; up=($x.Status -eq 'Up'); ips=$ip; dhcp=[string]$d} };"
+    " $g=@(Get-NetRoute -InterfaceIndex $x.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue"
+    " | ForEach-Object { [string]$_.NextHop });"
+    " [pscustomobject]@{alias=$x.Name; desc=$x.InterfaceDescription; up=($x.Status -eq 'Up'); ips=$ip; dhcp=[string]$d; gw=$g} };"
     "ConvertTo-Json -Compress -Depth 3 @($o)"
 )
 
@@ -63,8 +65,12 @@ def lan_ports(run=None):
         ips = d.get("ips") or []
         if isinstance(ips, str):
             ips = [ips]
+        gw = d.get("gw") or []
+        if isinstance(gw, str):
+            gw = [gw]
         out.append({"alias": str(d.get("alias") or ""), "desc": str(d.get("desc") or ""), "up": bool(d.get("up")),
-                    "ips": [str(i) for i in ips if i], "dhcp": str(d.get("dhcp") or "")})
+                    "ips": [str(i) for i in ips if i], "dhcp": str(d.get("dhcp") or ""),
+                    "gw": [str(g) for g in gw if g and str(g) != "0.0.0.0"]})
     return [p for p in out if p["alias"]]
 
 
@@ -86,6 +92,23 @@ def pc_ip_for(machine_ip):
     return ""
 
 
+def in_use_elsewhere(p):
+    """その口が、会社の線（共有サーバー・インターネット）に使われているか。使われている口の住所は変えない。
+    見分け: 外へ出る道（デフォルトゲートウェイ）がある、または、自動でもらった本物の住所（169.254 以外）がある。
+    （2026-12-25: 会社の線だけがつながっていると、会社の口が「住所を入れる」の候補になっていた）"""
+    if p.get("gw"):
+        return True
+    if str(p.get("dhcp") or "").strip().lower() in ("enabled", "1", "true"):
+        for ip in p.get("ips") or []:
+            try:
+                a = ipaddress.ip_address(str(ip).split("/")[0])
+            except ValueError:
+                continue
+            if a.version == 4 and not a.is_link_local and not a.is_loopback:
+                return True
+    return False
+
+
 def plan_fix(ports, machine_ip):
     """直す口と入れる住所。{"alias","ip","mask","why"} か None（直すものが無い・決められない）。
     ・ほかの口がもう機械と同じ網の住所を持っていれば None（住所は合っている。電源か線を見る）。
@@ -96,7 +119,7 @@ def plan_fix(ports, machine_ip):
         return None
     if any(_in_net(ip, net) for p in ports for ip in p["ips"]):
         return None
-    cands = [p for p in ports if p["up"] and not any(_in_net(ip, net) for ip in p["ips"])]
+    cands = [p for p in ports if p["up"] and not any(_in_net(ip, net) for ip in p["ips"]) and not in_use_elsewhere(p)]
     if len(cands) != 1:
         return None
     p = cands[0]
@@ -163,6 +186,12 @@ def _lan_ip(ip):
     except ValueError:
         return False
     return a.version == 4 and not a.is_loopback and not a.is_link_local and not a.is_unspecified
+
+
+def suggest_for(host, settings, run=None, registry_path=None):
+    """つなぐ帯に入っている IP（host）に向けて、いまの PC で直すもの。host が LAN の住所でなければ、いつもの見込みの住所で。読むだけ。"""
+    ip = str(host or "").strip()
+    return plan_fix(lan_ports(run), ip if _lan_ip(ip) else machine_ip(settings, registry_path))
 
 
 def suggest(settings, run=None, registry_path=None):

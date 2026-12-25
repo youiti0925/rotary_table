@@ -52,6 +52,18 @@ class TestPlan(unittest.TestCase):
         ps = FakePS([eth(["169.254.1.1/16"]), eth([], alias="USB LAN")])
         self.assertIsNone(L.plan_fix(L.lan_ports(ps), "192.168.1.1"))
 
+    def test_company_port_is_never_a_candidate(self):
+        """会社の線（共有サーバーにつながる口）の住所は変えない（2026-12-25）。"""
+        company = dict(eth(["10.20.30.40/24"], alias="会社"), gw=["10.20.30.1"])
+        self.assertIsNone(L.plan_fix(L.lan_ports(FakePS([company])), "192.168.1.1"))                 # 会社の線だけ: 出さない
+        lease = eth(["172.16.5.9/24"], alias="会社")                                                  # 外へ出る道が読めなくても、自動でもらった本物の住所があれば会社の線
+        self.assertIsNone(L.plan_fix(L.lan_ports(FakePS([lease])), "192.168.1.1"))
+        both = [company, eth(["169.254.3.3/16"], alias="USB LAN")]
+        f = L.plan_fix(L.lan_ports(FakePS(both)), "192.168.1.1")                                     # 会社＋機械の線: 機械の線の方に決まる
+        self.assertEqual(f["alias"], "USB LAN")
+        static_old = dict(eth(["192.168.0.5/24"], alias="USB LAN"), dhcp="Disabled")                 # 前の機械用の手入れの住所は、今までどおり直す
+        self.assertEqual(L.plan_fix(L.lan_ports(FakePS([static_old])), "192.168.1.1")["alias"], "USB LAN")
+
     def test_pc_ip(self):
         self.assertEqual(L.pc_ip_for("192.168.1.1"), "192.168.1.2")
         self.assertEqual(L.pc_ip_for("192.168.1.2"), "192.168.1.3")

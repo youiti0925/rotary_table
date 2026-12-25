@@ -296,7 +296,10 @@ def stage3():
     except Exception as e:
         say(f"登録の用意: {type(e).__name__}: {e}")
     from nd287_app import nc_param as _ncp
-    (td / "log.csv").write_text(",".join(_ncp.LOG_HEADER) + "\n", encoding="utf-8")
+    for _i in range(3):                                    # アプリ自身の書き方（cp932）で本物の作成ログを作る
+        _ncp.append_log(str(td / "log.csv"), {"日時": f"2026-12-25 1{_i}:30", "型式": "RT-283,F", "種別": "傾斜", "モード": "かんたん", "モーター": "αiF8",
+                                              "制御": "31i", "軸": "Z", "Seiban": f"5001498{_i}", "使用BASIC": "F23BASIC.dat",
+                                              "出力ファイル": f"R5001498{_i}.prm", "反映": "機械へ書込", "件数": "2"})
     def _hist_root():
         r = td / "hist"
         if not r.exists():                            # 測定を保存した履歴を2件つくる（偽の機械から全パラメータを読む）

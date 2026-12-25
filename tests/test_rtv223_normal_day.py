@@ -125,6 +125,7 @@ class TestNormalProductMotor(Whole):
         self.until(lambda: dlg._writer._connected and not dlg._writer._busy, "つなぐ")
         dlg._writer.b_backup.click()
         w = self.writer_ready(dlg)
+        self.log.append(("号機の欄", w.cmb_unit.currentData(), [w.cmb_unit.itemText(i) for i in range(w.cmb_unit.count())]))
         self.log.append(("スクロールの位置", [(type(a).__name__, a.verticalScrollBar().value(), a.verticalScrollBar().maximum(), a.height()) for a in dlg.findChildren(QtWidgets.QScrollArea)],
                          "帯の位置と高さ", w.lbl_target.geometry().getRect(), w.lbl_target.sizeHint().height(), w.lbl_target.heightForWidth(w.lbl_target.width())))
         self.shot(dlg, "書く画面_1段目" if not semi else "書く画面_セミ")
@@ -699,3 +700,18 @@ class TestSC27(TestSC):
         finally:
             for x in self.log:
                 print("LOG", str(x)[:900])
+
+
+def _only(cls, keep):
+    """SC の組は、SA の通し（フル→セミ等）を引き継がない。ここで持つ試験だけ残す。"""
+    for n in dir(cls):
+        if n.startswith("test_") and n not in keep:
+            setattr(cls, n, None)
+
+
+_only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
+_only(TestSC27, {"test_semi_only_write"})
+
+
+if __name__ == "__main__":
+    unittest.main()

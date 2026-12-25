@@ -147,8 +147,9 @@ def unit_candidates(ident, controllers):
     axes = ident.get("axes")
     out = []
     for c in controllers or []:
-        m = re.match(r"^\s*(\d+)i\s*-?\s*([A-Za-z]*)", str(c.cnc))
-        if not m or m.group(1) != typ:
+        # 制御装置マスタの「Oi-MD」は 0 が英字の O で書かれている（27・28号機ほか）。同じ 0i として見る
+        m = re.match(r"^\s*([0-9Oo]+)i\s*-?\s*([A-Za-z]*)", str(c.cnc))
+        if not m or m.group(1).replace("O", "0").replace("o", "0") != typ:
             continue
         if mt and m.group(2) and mt.upper() not in m.group(2).upper():
             continue

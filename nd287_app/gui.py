@@ -11415,11 +11415,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._p_filling = True
         try:
             kinds = [f["kind"] for f in self._selected_files()]
-            plan = WP.make_plan(dict(self.settings, **self._quick_prog) if self._quick_prog else self.settings,
+            plan = WP.make_plan(self.settings,
                                 self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
-                                cond_over=self._quick_cond or None)
+                                cond_over=self._quick_cond or None, overrides=self._quick_prog or None)
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
                 # 2軸で両方を書いたとき: どちらのプログラムかを黙って回転にしない（2026-12-12 利用者・設計 B3/E5）
                 plan = dict(plan, programs=[], need_tilt=True,

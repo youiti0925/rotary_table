@@ -512,7 +512,7 @@ def apply_cond_over(div, rep, tilt, over):
 
 
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None, axes=None, cond_over=None):
+              kind="", scale="", kind_table=None, axes=None, cond_over=None, overrides=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
 
     tilt    … None なら製品の種別（kinds）から自動。True/False は人が選び直したとき。
@@ -560,6 +560,8 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     if not choice:
         plan["problems"].append(why)
         return plan
+    if overrides:                                         # お気に入りの上書き（fanuc_* の設定キー）。登録・設定より後に重ねる＝いちばん強い
+        settings = dict(settings, **overrides)
     use_sub = bool(settings.get("fanuc_use_subprogram", True))
     try:
         slots = assign_numbers(choice, int(settings.get("fanuc_main_number", 7900)),

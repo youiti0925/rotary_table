@@ -10778,6 +10778,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.txt_p_code.setMaximumHeight(160)
         self.txt_p_code.setVisible(False)
         lay.addWidget(self.txt_p_code)
+        self.lbl_p_moved = QtWidgets.QLabel("")           # 機械の番号と重なって、アプリが空いている番号に変えた時の1行
+        self.lbl_p_moved.setWordWrap(True)
+        self.lbl_p_moved.setStyleSheet("color:#92400e; font-weight:bold;")
+        self.lbl_p_moved.setVisible(False)
+        lay.addWidget(self.lbl_p_moved)
         self.chk_p_numbers = QtWidgets.QCheckBox("番号を変える（ふつうは変えません）")
         self.chk_p_numbers.toggled.connect(self._p_numbers_toggled)
         lay.addWidget(self.chk_p_numbers)
@@ -10948,6 +10953,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._p_masters = {}
         self._p_tilt, self._p_choice = None, None
         self._p_results, self._p_states = {}, {}
+        self._p_moved, self._p_move_tries = {}, 0
+        self.lbl_p_moved.setVisible(False)
         self.lbl_p_done.setVisible(False)
         self.handoff = None
         self._now_timer.start()
@@ -11148,8 +11155,44 @@ class ParamWizardDialog(QtWidgets.QDialog):
             cell.setForeground(QtGui.QBrush(QtGui.QColor(color)))
         self.tbl_p.resizeColumnsToContents()
 
+    def _p_avoid_taken(self):
+        """機械に、同じ番号で別のプログラム（手で作った物など。消さない）が入っている: 空いている番号をアプリが選んで表に入れる。
+        人に番号を選ばせない・押せない「入れ替える」で回らせない（2026-12-25 ゆうさん「ループするよ」）。本体の呼び先（M98）は、
+        サブの番号から作り直すので、そろって変わる。変えたら True（機械の中は、変えた番号で確かめ直す）。"""
+        taken = [(role, sp) for role, sp in self._p_spins if self._p_states.get(sp.value()) == "differs"]
+        if not taken or self._p_move_tries >= 60:
+            return False
+        self._p_move_tries += 1
+        used = {sp.value() for _r, sp in self._p_spins}
+        self._p_filling = True
+        try:
+            if not self.chk_p_numbers.isChecked():
+                self.chk_p_numbers.setChecked(True)              # 「番号を変える」に入れる（人が後から直せる）
+            for role, sp in taken:
+                old, n = sp.value(), sp.value() + 1
+                while n in used or WP.PROTECTED[0] <= n <= WP.PROTECTED[1]:
+                    n += 1
+                if n > WP.MAX_NUMBER:
+                    return False
+                used.add(n)
+                self._p_moved[role] = (self._p_moved.get(role, (old, 0))[0], n)
+                sp.setEnabled(True)
+                sp.setValue(n)
+        finally:
+            self._p_filling = False
+        self.lbl_p_moved.setText("機械に同じ番号で別のプログラムが入っていたので、番号を変えました（機械のものは消しません）: "
+                                 + "・".join(f"O{a:04d} → O{b:04d}" for a, b in self._p_moved.values()))
+        self.lbl_p_moved.setVisible(True)
+        self._p_results = {}
+        self._p_refresh(rebuild_table=False)                     # 変えた番号で作り直し、機械の中を確かめ直す
+        return True
+
     def _p_on_inspected(self, states):
         self._p_states = dict(states)
+        if self._p_avoid_taken():
+            if self._prog_dlg is not None:                      # いまの確かめが片づいてから、変えた番号で確かめ直す
+                QtCore.QTimer.singleShot(0, self._prog_dlg.start_inspect)
+            return
         for (_s, ck), (_r, sp) in zip(self._p_over, self._p_spins):
             st = self._p_states.get(sp.value())
             if st == "app_old":                 # 前にアプリが作った古いもの → 入れ替える（見えるようにチェック）

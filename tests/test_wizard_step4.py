@@ -109,6 +109,18 @@ class Step4Base(WizardBase):
             self.app.processEvents()
             time.sleep(0.01)
 
+    def moved(self, w):
+        """機械の番号と重なった所を、アプリが空いている番号に変え終わるまで待つ（2026-12-25: 手で作った物は消さず、番号をよける）。"""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 20:
+            self.app.processEvents()
+            if not w._prog_dlg._busy and w._p_states and "differs" not in w._p_states.values():
+                self.app.processEvents()
+                if not w._prog_dlg._busy:
+                    return
+            time.sleep(0.01)
+        self.fail(f"空いている番号に変わりません: {w._p_states}")
+
     def results(self, w):
         return [w.tbl_p.item(i, 3).text() for i in range(w.tbl_p.rowCount())]
 
@@ -183,14 +195,16 @@ class TestStep4Send(Step4Base):
         self.assertIn("O0100", w.txt_p_code.toPlainText())
         self.assertNotIn(";", w.txt_p_code.toPlainText())
 
-    def test_one_choice_with_existing_sub_holds_the_whole_set(self):
-        w = self.step4()                                             # 機械には別の中身の O1000 がある
-        self.assertEqual(self.numbers(w), [100, 1000])
-        self.assertIn("別のプログラム", self.results(w)[1])       # 手で作ったものなど（消さない）
+    def test_one_choice_with_existing_sub_moves_to_a_free_number(self):
+        w = self.step4()                                             # 機械には別の中身の O1000 がある（手で作った物。消さない）
+        self.moved(w)
+        self.assertEqual(self.numbers(w), [100, 1001])               # サブは空いている番号へ（2026-12-25。前は止まって回り続けた）
+        old = self.client.machine.programs[FOLDER + "O1000"]
         self.send(w)
-        self.assertNotIn(FOLDER + "O100", self.client.machine.programs)   # 片方だけは送らない
-        self.assertEqual(self.client.lib.called("cnc_dwnstart4"), 0)
-        self.assertIn("もうあります", self.results(w)[1])
+        self.assertEqual(self.results(w), ["OK", "OK"])
+        self.assertIn(FOLDER + "O1001", self.client.machine.programs)
+        self.assertEqual(self.client.machine.programs[FOLDER + "O1000"], old)   # 機械の物はそのまま
+        self.assertEqual(getattr(self.client.machine, "deleted_programs", []), [])
 
     def test_old_app_programs_can_be_cleaned_up(self):
         """2026-12-05 利用者: 送る窓から、前にアプリが作った古い測定プログラムを片付けられる（選んで確かめたものだけ）。"""
@@ -246,39 +260,35 @@ class TestStep4Send(Step4Base):
         self.assertIn("RTV-510", rows)
         self.assertIn("100", rows)
 
-    def test_repeat_only_main_and_sub_after_replacing(self):
+    def test_repeat_only_main_and_sub_on_a_free_number(self):
         w = self.step4()
         self.choose(w, "repeat")
-        self.assertEqual(self.numbers(w), [100, 1000])
-        w._p_over[1][1].setChecked(True)                             # 機械の O1000（別の中身）を入れ替える
+        self.moved(w)
+        self.assertEqual(self.numbers(w), [100, 1001])               # 機械の O1000（別の中身）は入れ替えず、番号をよける
         self.send(w)
         self.assertEqual(self.results(w), ["OK", "OK"])
-        self.assertEqual(self.client.machine.deleted_programs, [FOLDER + "O1000"])
+        self.assertEqual(getattr(self.client.machine, "deleted_programs", []), [])
 
-    def test_two_programs_skip_the_ones_already_there(self):
+    def test_two_programs_with_taken_sub_all_go_in(self):
         w = self.step4()
         self.choose(w, "two")
-        self.assertEqual(self.numbers(w), [100, 101, 1000])
+        self.moved(w)
+        self.assertEqual(self.numbers(w), [100, 101, 1001])
         self.send(w)
-        r = self.results(w)
-        self.assertEqual(r[0], "OK")                                 # 分割用は送れた
-        self.assertIn("入れ替えていません", r[2])                     # O1000 は中身が違うので飛ばした
-        self.assertIn("送っていません", r[1])                         # 再現性の本体も、サブと組なので送らない
-        self.assertIn(FOLDER + "O100", self.client.machine.programs)
-        self.assertNotIn(FOLDER + "O101", self.client.machine.programs)
-        self.assertFalse(w.lbl_p_done.isVisibleTo(w))                # 全部は終わっていない
-        # もう一度送っても、O100 はもう入っている（同じ中身）ので書かない
+        self.assertEqual(self.results(w), ["OK", "OK", "OK"])        # サブの番号をよけたので、3本とも入る
+        self.assertTrue(w.lbl_p_done.isVisibleTo(w))
+        # もう一度送っても、もう入っている（同じ中身）ので書かない
         n = self.client.lib.called("cnc_dwnstart4")
         w._prog_dlg.start_inspect()
         self.finish(w)
-        self.assertIn("もう入っています", self.results(w)[0] if "もう入っています" in self.results(w)[0] else "もう入っています")
         self.send(w)
         self.assertEqual(self.client.lib.called("cnc_dwnstart4"), n)
 
     def test_all_four_choices_counts(self):
         w = self.step4()
-        for key, nums in (("one", [100, 1000]), ("two", [100, 101, 1000]), ("division", [100]),
-                          ("repeat", [100, 1000])):
+        self.moved(w)                                                # 機械の O1000 は別の物: サブは O1001 へよける
+        for key, nums in (("one", [100, 1001]), ("two", [100, 101, 1001]), ("division", [100]),
+                          ("repeat", [100, 1001])):
             self.choose(w, key)
             self.assertEqual(self.numbers(w), nums, key)
 

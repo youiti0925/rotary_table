@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import unittest
+from PySide6 import QtWidgets
 from pathlib import Path
 from unittest import mock
 
@@ -206,6 +207,26 @@ class Day27(ND.Day):
             self.decide(q, "50015080")
             self.one_stage(q, "セミ")
             self.finish(q, "セミ", "セミ・モーター")
+        finally:
+            for x in self.log:
+                print("LOGH", str(x)[:700])
+
+    def test_real_full_prm_semi(self):
+        """会社の R50015080.prm がフルの値（50013490 と同じ35行相当。1013・1260・1820を含む）に作り直された日:
+        はじめてモードで 50015080 のまま、セミ・モーターを選ぶと、セミの値を計算して書く。"""
+        rows = PB_ROWS + [("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]
+        d = Path(self.settings["param_product_dir"])
+        (d / "R50015080.prm").write_text(prm("RTV-223,SC", "50015080", rows), encoding="cp932")
+        try:
+            p = self.panel()
+            self.decide(p, "50015080", kind="フル・スケール付き")
+            self.log.append(("位置を読む検出器の選び（製品の頁）", [(o["kind"], o["full"], o["stop"]) for o in p.semi_opts], p.semi))
+            p._set_semi(0, True)                                              # 「セミクロにする（社内用）」
+            for _ in range(200):
+                QtWidgets.QApplication.processEvents()
+            self.log.append(("セミクロにするを選んだ", p.semi, [(o["stop"], o.get("basis")) for o in p.semi_opts]))
+            self.one_stage(p, "セミ")
+            self.finish(p, "セミ", "セミ・モーター")
         finally:
             for x in self.log:
                 print("LOGH", str(x)[:700])

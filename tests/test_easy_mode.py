@@ -602,6 +602,24 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.sid(dlg), "home")
         dlg.close()
 
+    def test_nd_not_connected_shows_connect_button_on_start1(self):
+        """表示器（ND287）につながっていない時は、起動の頁に「つなぐ」ボタンと赤い理由を出す。つながれば消える。"""
+        dlg, host, poller = self.make(S(aut=1))
+        state = {"ok": False}
+        base = host.easy_ctx
+        host.easy_ctx = lambda: dict(base(), nd_ok=state["ok"], nd_dummy=False)
+        host.connect_device = lambda: (host.calls.append("nd_connect"), state.update(ok=True))
+        dlg.i = [x["id"] for x in F.STEPS].index("start1")
+        dlg._render()
+        dlg._tick()
+        self.assertTrue(dlg.b_nd.isVisible())
+        self.assertIn("表示器", dlg.lbl_watch.text())
+        dlg.b_nd.click()
+        self.assertIn("nd_connect", host.calls)
+        dlg._tick()
+        self.assertFalse(dlg.b_nd.isVisible())
+        dlg.close()
+
     def test_meter_choice_shows_renishaw_pages_in_measure_flow(self):
         """「測る」でレニショーを選ぶと、レニショーの頁が出て、分割測定機の頁は出ない。"""
         ids = lambda meter: [s["id"] for s in F.STEPS if "measure" in s["fl"] and F.needed(s["id"], F.OFFLINE, dict(meter=meter, tilt=True))]

@@ -234,6 +234,7 @@ python tests/run_tests.py focas            # 名前に focas を含むファイ�
 - 取り込み（`poll_serial`）は、前の点からの動きが待っている動きと 0.05° より違えば赤い帯（`order_box`）で止めて聞く。窓は出さない。
   0.05° より細かい刻みの CW/CCW の取り違えは分からない。**実機は未確認。**
 - 再現性のグラフは今までのソフトと同じ: 横=測った順の通し番号、CW ○・CCW ×（`rep_scatter_xy`・`rep_axis`）。印刷は画面のグラフを写すので同じになる。
+  描く部品は `rep_graph.py` の1つだけ（通常画面もはじめてモードの `easy_measure_ui.LiveGraph` もこれを呼ぶ。2026-12-25: はじめてモードだけ横=角度のまま残っていた。`tests/test_easy_rep_graph_20261225.py`）。
 
 ### 作業の案内（2026-11-24 利用者「初心者ができるアプリに。手順書ではなくアプリが案内する」。`flow_guide.py`＝Qt なし）
 - **測定の画面（最初の画面）の上の帯**（`MainWindow._build_flow_bar`・`flow_guide.main_flow`）: ①機械の準備 → ②測定の準備 → ③測る → ④結果を見る → ⑤保存する。

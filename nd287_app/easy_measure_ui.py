@@ -68,6 +68,11 @@ def _label(text="", name="txt", wrap=True):
     return lb
 
 
+def _legend_marks(pairs):
+    """印そのものに色を付ける凡例（再現性: ○ CW・× CCW。四角は付けない）。"""
+    return "　".join(f'<span style="color:{c}; font-weight:bold;">{n.split(" ", 1)[0]}</span> {n.split(" ", 1)[1]}' for n, c in pairs)
+
+
 def _legend(pairs):
     return "　".join(f'<span style="color:{c};">■</span> {n}' for n, c in pairs)
 
@@ -81,7 +86,8 @@ def _host_tilt(host):
 
 
 class LiveGraph(QtWidgets.QWidget):
-    """測定の画面と同じ値を描くグラフ（横: 指令角度、縦: ずれ[秒]）。分割はホイールとウォーム、再現性は止める角度ごとの点。"""
+    """測定の画面と同じ値を描くグラフ（縦: ずれ[秒]）。分割はホイールとウォーム（横: 指令角度）。
+    再現性は通常画面と同じ部品（rep_graph）: 横=測った順の通し番号、CW ○・CCW ×、上に角度、区切りの点線。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -131,14 +137,21 @@ class LiveGraph(QtWidgets.QWidget):
             c = EL.SERIES_COLOR[key]
             self.curves[key] = self.plots[key.split("_")[0]].plot(
                 [], [], pen=pg.mkPen(c, width=2), symbol="o", symbolSize=5, symbolBrush=c, symbolPen=None)
-        for key, sym in (("cw", "o"), ("ccw", "t")):
-            c = EL.SERIES_COLOR[key]
-            self.curves["rep_" + key] = self.plots["rep"].plot([], [], pen=None, symbol=sym, symbolSize=8, symbolBrush=c, symbolPen=None)
+        from . import rep_graph as RG
+        self.RG = RG
+        for key in ("cw", "ccw"):                           # 通常画面と同じ印（CW=○・CCW=×）
+            self.curves["rep_" + key] = self.plots["rep"].plot([], [], **RG.rep_curve_style(key, size=9))
+        tfont = QtGui.QFont(self.font())
+        tfont.setPixelSize(11)
+        ta = self.plots["rep"].getAxis("top")               # 上の角度の字（下の番号と同じ大きさ・色）
+        ta.setStyle(tickFont=tfont)
+        ta.setPen(pg.mkPen("#9AA6B2"))
+        ta.setTextPen(pg.mkPen(INK))
         self.now_dot = {n: p.plot([], [], pen=None, symbol="o", symbolSize=15, symbolBrush=(240, 164, 0, 230),
                                   symbolPen=pg.mkPen(INK, width=2)) for n, p in self.plots.items()}
         self.legends["wheel"].setText(_legend([("時計回り（CW）", EL.SERIES_COLOR["wheel_cw"]), ("反時計回り（CCW）", EL.SERIES_COLOR["wheel_ccw"])]))
         self.legends["worm"].setText(_legend([("CW", EL.SERIES_COLOR["worm_cw"]), ("CCW", EL.SERIES_COLOR["worm_ccw"])]))
-        self.legends["rep"].setText(_legend([("● CW から止めた", EL.SERIES_COLOR["cw"]), ("▼ CCW から止めた", EL.SERIES_COLOR["ccw"])]))
+        self.legends["rep"].setText(_legend_marks([("○ CW から止めた", EL.SERIES_COLOR["cw"]), ("× CCW から止めた", EL.SERIES_COLOR["ccw"])]))
         self._range_key = None
         self.points = 0             # いま描いている点の数（試験が見る）
 
@@ -152,15 +165,17 @@ class LiveGraph(QtWidgets.QWidget):
             devs = {}
         div, rep = EL.parts(seq) if (live and seq is not None) else (None, None)
         rep_pts = {"cw": ([], []), "ccw": ([], [])}
+        r_data, r_points, r_per = {}, None, None
         try:
-            data, points = getattr(host, "rep_data", None) or {}, getattr(host, "rep_points", None) or []
-            if kind in ("repeat", "combined") and data:
-                for (dirn, i), vals in list(data.items()):
-                    for v in vals:
-                        rep_pts[dirn][0].append(points[i])
-                        rep_pts[dirn][1].append(EL.dev_sec(points[i], v))
+            if kind in ("repeat", "combined"):
+                r_data = dict(getattr(host, "rep_data", None) or {})
+                r_points = getattr(host, "rep_points", None)
+                # 測っている途中は、1か所の回数（予定）で横の位置を決める（点が増えても、前の点が横へ動かない）
+                r_per = int(getattr(rep, "repeats", 0) or 0) or None
+                if r_data and r_points is not None:
+                    rep_pts = self.RG.rep_scatter_xy(r_points, r_data, per=r_per)
         except Exception:
-            pass
+            rep_pts = {"cw": ([], []), "ccw": ([], [])}
         n = 0
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             t, d = devs.get(key, ([], []))
@@ -169,6 +184,10 @@ class LiveGraph(QtWidgets.QWidget):
         for key in ("cw", "ccw"):
             self.curves["rep_" + key].setData(rep_pts[key][0], rep_pts[key][1])
             n += len(rep_pts[key][0])
+        try:                                                # 横=回数の番号、上=角度、区切りの点線（通常画面と同じ）
+            self.RG.rep_axis(self.plots["rep"], r_points, r_data, per=r_per)
+        except Exception:
+            pass
         self.points = n
         has_rep = bool(rep_pts["cw"][0] or rep_pts["ccw"][0]) or (rep is not None and div is None)
         show_div = kind != "repeat"
@@ -186,14 +205,15 @@ class LiveGraph(QtWidgets.QWidget):
         self.legends["wheel"].setText(_legend(
             [("CW の向き", EL.SERIES_COLOR["wheel_cw"]), ("CCW の向き", EL.SERIES_COLOR["wheel_ccw"])] if tilt else
             [("時計回り（CW）", EL.SERIES_COLOR["wheel_cw"]), ("反時計回り（CCW）", EL.SERIES_COLOR["wheel_ccw"])]))
-        self.legends["rep"].setText(_legend(
-            [("● CW", EL.SERIES_COLOR["cw"]), ("▼ CCW", EL.SERIES_COLOR["ccw"])] if many else
-            [("● CW から止めた", EL.SERIES_COLOR["cw"]), ("▼ CCW から止めた", EL.SERIES_COLOR["ccw"])]))
+        self.legends["rep"].setText(_legend_marks(
+            [("○ CW", EL.SERIES_COLOR["cw"]), ("× CCW", EL.SERIES_COLOR["ccw"])] if many else
+            [("○ CW から止めた", EL.SERIES_COLOR["cw"]), ("× CCW から止めた", EL.SERIES_COLOR["ccw"])]))
         # 横の幅: 測っているあいだは、はじめから測る範囲にしておく（線が右へ伸びていくのが見える）
         rk = (id(seq), kind, live)
         if rk != self._range_key:
             self._range_key = rk
-            for name, prefix in (("wheel", "wheel"), ("worm", "worm"), ("rep", "rep")):
+            self.plots["rep"].getViewBox().enableAutoRange(x=False, y=True)      # 再現の横の幅は rep_axis が決める（1〜全部の回数）
+            for name, prefix in (("wheel", "wheel"), ("worm", "worm")):
                 vb = self.plots[name].getViewBox()
                 r = EL.x_range(seq, prefix) if (live and seq is not None) else None
                 if r:
@@ -213,7 +233,32 @@ class LiveGraph(QtWidgets.QWidget):
                 if name != "rep":
                     t, d = devs.get(v["key"], ([], []))
                     y = float(d[-1]) if d else y          # 画面のグラフと同じ値（補正後の表示なら補正後）
-                self.now_dot[name].setData([v["target"]], [y])
+                x = v["target"]
+                if name == "rep":                          # 再現は横が回数: いま入った点の番号
+                    try:
+                        dirn, block = rep.steps[rep.idx - 1][:2]
+                        got = len(r_data.get((dirn, block), []))
+                        x = block * (r_per or self.RG.rep_per_block(r_data)) + got
+                    except Exception:
+                        x = None
+                if x is not None:
+                    self.now_dot[name].setData([x], [y])
+        self.rep_shown = not self.boxes["rep"].isHidden()
+        self.div_shown = not self.boxes["wheel"].isHidden() or not self.boxes["worm"].isHidden()
+
+    def help_text(self, live=True):
+        """グラフの読み方の1〜2行（出ているグラフに合わせる。再現は横が回数）。"""
+        rep = getattr(self, "rep_shown", False)
+        div = getattr(self, "div_shown", True)
+        tail = "黄色い丸が、いま入った点です。" if live else ""
+        if rep and not div:
+            return ("横が測った順の回数（上の数字は止めた角度、点線が位置の区切り）、縦がずれ（秒＝1度の 3600 分の1）。"
+                    "○ が CW から、× が CCW から止めた点です。同じ位置の点が上下にそろっているほど、毎回同じ所に止まっています。" + tail)
+        if rep:
+            return ("分割は横が角度、再現性は横が測った順の回数（上の数字は止めた角度）。縦はどちらも、ずれ（秒）です。"
+                    "0 の線に近いほど、指令どおりに止まっています。" + tail)
+        return ("横が角度、縦がずれ（秒＝1度の 3600 分の1）。0 の線に近いほど、指令どおりに止まっています。" + tail if live
+                else "横が角度、縦がずれ（秒）。線が上下に広いほど、ずれが大きいです。")
 
 
 class _SeriesRow(QtWidgets.QWidget):
@@ -418,6 +463,7 @@ class MeasureView(QtWidgets.QWidget):
         self.bar_alarm.setVisible(bool(stall))
         try:
             self.graph.refresh(host, live=True)
+            self.lbl_ghelp.setText(self.graph.help_text(True))
         except Exception:
             pass
         self.lbl_interim.setText(interim_html(host))
@@ -487,7 +533,8 @@ class SummaryView(QtWidgets.QWidget):
         mid.setSpacing(12)
         gcard, gv = _card()
         gv.addWidget(_label("測ったグラフ", "mid", wrap=False))
-        gv.addWidget(_label("横が角度、縦がずれ（秒）。線が上下に広いほど、ずれが大きいです。", "small"))
+        self.lbl_ghelp = _label("横が角度、縦がずれ（秒）。線が上下に広いほど、ずれが大きいです。", "small")
+        gv.addWidget(self.lbl_ghelp)
         self.graph = LiveGraph()
         gv.addWidget(self.graph, 1)
         mid.addWidget(gcard, 5)
@@ -622,6 +669,7 @@ class SummaryView(QtWidgets.QWidget):
             self._fill(m)
         try:
             self.graph.refresh(host, live=False)
+            self.lbl_ghelp.setText(self.graph.help_text(False))
         except Exception:
             pass
 

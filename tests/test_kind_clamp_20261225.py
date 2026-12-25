@@ -190,6 +190,92 @@ class Dialog(unittest.TestCase):
         d2.close(); d2.deleteLater()
         app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
+    def dlg(self, settings=None, clamp=None):
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6 import QtWidgets
+        import nd287_app.gui as G
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        params = dict(rotary=True, include_division=True, wheel_pitch=10.0, wheel_start=0.0, wheel_end=360.0,
+                      worm_pitch=5.0, worm_range=360.0, worm_start=0.0, blocks=[0.0, 90.0, 180.0, 270.0], repeats=7,
+                      machine="RTH-522")
+        d = G.ProgramDialog(None, dict(settings or {"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M10",
+                                                    "fanuc_unclamp_mcode": "M11"}), params, clamp=clamp)
+        d.focas_panel.cmb_unit.addItem("号機23", "23")
+        d.focas_panel.cmb_unit.addItem("号機35", "35")
+        return d
+
+    def pick(self, d, axis=None, unit=None):
+        if unit is not None:
+            d.focas_panel.cmb_unit.setCurrentIndex(d.focas_panel.cmb_unit.findData(unit))
+        if axis is not None:
+            d.e_axis.setCurrentText(axis)
+
+    def test_normal_screen_window_fills_by_unit_and_axis(self):
+        d = self.dlg()
+        self.assertTrue(d.c_clamp.isChecked())
+        self.assertEqual(d.e_clamp_m.text(), "")                                   # 設定の M10 は使わない
+        self.assertTrue(d._clamp_block)
+        self.assertIn("未登録", d.lbl_clamp_note.text())
+        self.assertNotIn("M80", d.preview.toPlainText())                         # プログラムは作らない（M10 を入れて作らない）
+        self.pick(d, "Y", "23")
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M41", "M23"))
+        self.assertIn("未確認", d.lbl_clamp_note.text())
+        self.assertIn("M41\nG04X1.\nM80\nM23\n", d.preview.toPlainText().replace("\r", ""))
+        self.pick(d, "A", "23")                                                   # 軸を選び直すと番号も付け直す
+        self.assertTrue(d._clamp_block)                                           # A軸は23号機の表に無い
+        self.pick(d, "B")
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M44", "M17"))
+        self.pick(d, "Y", "35")                                                   # 35号機は不明
+        self.assertTrue(d._clamp_block)
+
+    def test_shots_normal_window(self):
+        import os
+        out = os.environ.get("CLAMP_SHOTS")
+        if not out:
+            self.skipTest("CLAMP_SHOTS なし")
+        from PySide6 import QtWidgets
+        import nd287_app.gui as G
+        d = self.dlg()
+        app = QtWidgets.QApplication.instance()
+        for pt in (7, 12):
+            G.apply_font(app, pt)
+            self.pick(d, "Y", "23")
+            d.resize(1280, 672)
+            d.show()
+            for _ in range(60):
+                app.processEvents()
+            d.grab().save(str(Path(out) / f"通常画面_測定プログラムを作る窓_クランプ_Y軸_23号機_字{pt}.png"))
+
+    def test_normal_screen_window_blocks_send_and_keeps_typed_value(self):
+        from unittest import mock
+        from PySide6 import QtWidgets
+        d = self.dlg()
+        self.pick(d, "X", "23")
+        self.assertTrue(d._clamp_block)
+        with mock.patch.object(QtWidgets.QMessageBox, "warning") as w, mock.patch.object(d, "_send_by_focas") as sf:
+            d.do_send()
+            self.assertTrue(w.called)
+            sf.assert_not_called()
+        d.e_clamp_m.setText("M21")
+        d.e_clamp_m.textEdited.emit("M21")
+        d.e_unclamp_m.setText("M40")
+        d.e_unclamp_m.textEdited.emit("M40")
+        self.assertFalse(d._clamp_block)
+        self.assertIn("M21\nG04X1.\nM80\nM40\n", d.preview.toPlainText().replace("\r", ""))
+        self.pick(d, "Y")                                                          # 軸を選び直したら、入れた値より表を優先して付け直す
+        self.assertEqual(d.e_clamp_m.text(), "M41")
+
+    def test_normal_screen_registry_numbers_win_and_learned_value(self):
+        d = self.dlg(clamp={"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M50", "fanuc_unclamp_mcode": "M51"})
+        self.pick(d, "X", "23")
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M50", "M51"))
+        d2 = self.dlg(settings={"fanuc_clamp_enabled": True, "clamp_mcodes_learned": {"23|X": ["M21", "M40"]}})
+        self.pick(d2, "X", "23")
+        self.assertEqual((d2.e_clamp_m.text(), d2.e_unclamp_m.text()), ("M21", "M40"))
+        d2._on_clamp_sent({"items": [{"written": True, "match": True}]})
+        self.assertEqual(d2.settings["clamp_mcodes_learned"]["23|X"], ["M21", "M40"])
+
 
 if __name__ == "__main__":
     unittest.main()

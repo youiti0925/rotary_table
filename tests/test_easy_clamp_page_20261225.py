@@ -106,6 +106,22 @@ class ClampPage(D.Day27):
             w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_M未登録_字{pt}.png"))
             self.log.append(("shot", pt, p.box_clamp.geometry().getRect(), p.box_clamp.isVisible()))
         self.assertTrue(p.box_clamp.chk.isChecked())
+        # Y軸・23号機（控えの表に M41/M23 がある）: 自動で入る場面
+        p.unit = "23"
+        for r in p.rows:
+            r["axis"] = "Y"
+        p._prog_axis = "Y"
+        p._prog_clamp_over = None
+        p._prog_reset()
+        p._prog_make_plan()
+        p._render()
+        self.assertEqual((p.box_clamp.e_c.text(), p.box_clamp.e_u.text()), ("M41", "M23"), p.prog_plan.get("axis"))
+        for pt in (7, 12):
+            G.apply_font(app, pt)
+            w.resize(1280, 672)
+            for _ in range(60):
+                app.processEvents()
+            w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_Y軸_M41_M23_字{pt}.png"))
 
 
 if __name__ == "__main__":

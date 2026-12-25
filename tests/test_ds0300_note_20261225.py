@@ -12,7 +12,8 @@ class Ds0300Note(unittest.TestCase):
     def test_check_program_send_returns_alarms(self):
         from nd287_app import focas_ops, fanuc
         c = DirectClient({"alarms": [[300, 10, 1, "APC ALARM: NEED ZRN"]]})
-        r = focas_ops.check_program_send(c, b"%\nO7900\nM30\n%\n", fanuc.DEFAULT_EOB, folder="x", cnc_id="", backup_info=None,
+        c.connect()
+        r = focas_ops.check_program_send(c, fanuc.nc_bytes("%\nO7900\nM30\n%\n"), fanuc.DEFAULT_EOB, folder="//CNC_MEM/USER/PATH1/", cnc_id="", backup_info=None,
                                          allowed=("SW0100", "DS0300@1"))
         self.assertEqual([a["code"] for a in r["alarms"]], ["DS0300"])
 

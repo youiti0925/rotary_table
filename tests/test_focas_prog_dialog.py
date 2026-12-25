@@ -224,39 +224,70 @@ class TestDialog(Base):
 
 
 class TestProgramDialogEntry(Base):
-    def test_focas_choice_opens_the_dialog_with_nc_bytes(self):
+    def _dlg(self, settings=None):
         import nd287_app.gui as G
-        from PySide6 import QtWidgets
-        from nd287_app import fanuc
-        seen = []
+        d = G.ProgramDialog(None, settings if settings is not None else self.settings, {})
+        self.dialogs.append(d)
+        return d
 
-        class Spy(G.FocasProgramSendDialog):
-            def exec(self):
-                seen.append(self)
-                return 0
-        orig = G.FocasProgramSendDialog
-        G.FocasProgramSendDialog = Spy
-        try:
-            d = G.ProgramDialog(None, self.settings, {})
-            self.dialogs.append(d)
-            i = d.cmb_send.findData("focas")
-            self.assertGreaterEqual(i, 0)
-            self.assertGreaterEqual(d.cmb_send.findData("folder"), 0)     # 既存の送り方は残る
-            self.assertEqual(d.cmb_send.findData("ftp"), -1)              # FTP は隠したまま
-            d.cmb_send.setCurrentIndex(i)
-            self.assertEqual(d.send_stack.currentIndex(), 2)
-            d.regenerate()
-            d.do_send()
-            self.assertEqual(len(seen), 1)
-            self.assertEqual(seen[0]._nc, fanuc.nc_bytes(d.preview.toPlainText(), d._eob()))
-            seen[0].close()
-        finally:
-            G.FocasProgramSendDialog = orig
-            for f in ("settings.json", "settings.json.bak"):
-                try:
-                    os.remove(f)
-                except OSError:
-                    pass
+    def test_connect_band_is_inside_the_window(self):
+        """2026-12-25 ゆうさん「制御装置につなぐ所がこの画面に無い」: FOCAS のときは、つなぐ帯が窓の中に最初からある。"""
+        d = self._dlg()
+        self.assertGreaterEqual(d.cmb_send.findData("folder"), 0)     # 既存の送り方は残る
+        self.assertEqual(d.cmb_send.findData("ftp"), -1)              # FTP は隠したまま
+        d.show()
+        d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
+        self.assertTrue(d.focas_box.isVisible())
+        p = d.focas_panel
+        self.assertTrue(p.e_host.isVisible() and p.b_connect.isVisible() and p.lbl_state.isVisible())
+        self.assertEqual(d.b_send.text(), "送る")
+        self.assertFalse(p.b_write.isVisible())                        # 窓下の「送る」と同じ働きなので二重にしない
+        d.cmb_send.setCurrentIndex(d.cmb_send.findData("folder"))
+        self.assertFalse(d.focas_box.isVisible())
+
+    def test_send_hands_nc_bytes_to_panel_and_connects(self):
+        from nd287_app import fanuc
+        d = self._dlg()
+        calls = []
+        d.focas_panel.connect_machine = lambda: calls.append("connect")
+        d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
+        d.regenerate()
+        d.do_send()
+        self.assertEqual(d.focas_panel._nc, fanuc.nc_bytes(d.preview.toPlainText(), d._eob()))
+        self.assertEqual(calls, ["connect"])                           # つながっていなければ、まずつなぐ
+        self.assertTrue(d.focas_panel._check_after_backup)             # 控えが済んだら続けて確認へ（二度押させない）
+
+    def test_empty_folder_defaults_to_focas_box(self):
+        d = self._dlg(dict(self.settings, nc_send_method="folder", nc_send_folder=""))
+        self.assertEqual(d.cmb_send.currentData(), "focas")
+
+    def test_differs_is_not_overwritten_unless_ticked(self):
+        d = self._dlg()
+        d.show()
+        d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
+        d._on_inspected({7900: "differs", 7910: "new"})
+        self.assertTrue(d.c_replace.isVisible())
+        self.assertEqual(d.focas_panel._overwrite_fn(), ())            # 印が無ければ入れ替えない
+        d.c_replace.setChecked(True)
+        self.assertEqual(list(d.focas_panel._overwrite_fn()), [7900])
+        d._on_inspected({7900: "same"})
+        self.assertFalse(d.c_replace.isVisible())
+
+    def test_send_now_never_writes_by_itself(self):
+        """つながっていて控えも済んでいても、send_now は確認の窓の手前（読むだけの点検）までしか進めない。"""
+        d = self._dlg()
+        d.show()
+        d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
+        p = d.focas_panel
+        started = []
+        p.start_check = lambda: started.append(1)
+        p._connected = True
+        p._backup = ("x", {"complete": True})
+        p._programs = [{"number": 7900}]
+        p._refresh_enabled()
+        p.lbl_estop.setVisible(True)                                   # 非常停止など: 進まない
+        p.send_now()
+        self.assertEqual(started, [])
 
 
 class TestJobsDoNotCrossWires(Base):

@@ -1545,7 +1545,7 @@ class ProgramDialog(QtWidgets.QDialog):
         _row2.addWidget(g_inc, 1)
         lv.addLayout(_row2)
         self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())     # 折りたたみ。送る時は下の［機械へ送信］
-        self.send_fold.summary.setText("送り方・送り先。下の［機械へ送信］で送ります")
+        self.send_fold.summary.setText("送り方・送り先。下の［送る］で送ります")
         lv.addWidget(self.send_fold)
         lv.addStretch(1)
         self.left_scroll = QtWidgets.QScrollArea()
@@ -1569,6 +1569,31 @@ class ProgramDialog(QtWidgets.QDialog):
         self.preview.setStyleSheet("font-family: monospace; font-size: 12px;")
         self.preview.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
         rv.addWidget(self.preview, 1)
+        # 送り方が「機械へ直接（FOCAS）」のときだけ、つなぐ帯（IP・つなぐ・状態）をこの窓の中に最初から出す。
+        # 部品は送信窓（FocasProgramSendDialog）そのもの。つなぐ・控え・確認・読み戻しは同じ物で、止める条件も同じ。
+        self.focas_box = QtWidgets.QGroupBox("機械につなぐ（FOCAS）")
+        _fb = QtWidgets.QVBoxLayout(self.focas_box)
+        _fb.setContentsMargins(6, 6, 6, 6)
+        # wizard=True＝かんたん作成の段④と同じ作り: 確認の窓なし・「送る」を押したことが承認・同じ番号が違う中身で
+        # 機械にあれば書かずに止める（入れ替えは下の印を付けたときだけ）
+        self.focas_panel = FocasProgramSendDialog(
+            self, settings, b"", fanuc.DEFAULT_EOB, machine=self.params.get("machine") or "", auto=True,
+            wizard=True, connect_first=True)
+        self.focas_panel.setWindowFlags(QtCore.Qt.Widget)
+        unwrap_scrollable(self.focas_panel)
+        self.focas_panel.b_write.setVisible(False)        # 窓下の「送る」が同じ働き（二度押させない）
+        self.focas_panel.b_cleanup.setVisible(False)
+        self.c_replace = QtWidgets.QCheckBox("")
+        self.c_replace.setVisible(False)
+        self.c_replace.setToolTip("入れ替える前の機械の中身は、控えに残っています")
+        self._differs = []
+        self.focas_panel.set_job(b"", fanuc.DEFAULT_EOB,
+                                 overwrite_fn=lambda: self._differs if self.c_replace.isChecked() else (),
+                                 inspect=False)
+        self.focas_panel.inspected.connect(self._on_inspected)
+        self.focas_panel.box_write.setTitle("控えと結果")
+        _fb.addWidget(self.focas_panel)
+        _fb.addWidget(self.c_replace)
 
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         self.split.addWidget(self.left_scroll)
@@ -1577,6 +1602,7 @@ class ProgramDialog(QtWidgets.QDialog):
         self.split.setStretchFactor(1, 1)
         self.split.setSizes([380, 660])
         root.addWidget(self.split, 1)
+        root.addWidget(self.focas_box)        # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
 
         buttons = QtWidgets.QHBoxLayout()
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
@@ -1585,7 +1611,7 @@ class ProgramDialog(QtWidgets.QDialog):
         self.b_edit.setToolTip("プレビューを手で編集できるようにします"
                                "（編集中は、設定を変えても上書きしません。保存されるのは編集後の内容です）")
         b_save = QtWidgets.QPushButton("保存(.NC)")
-        self.b_send = QtWidgets.QPushButton("機械へ送信")
+        self.b_send = QtWidgets.QPushButton("送る")
         self.b_send.setToolTip("作ったプログラムをLAN経由で機械へ送ります（カードは要りません）")
         b_sendhelp = QtWidgets.QPushButton("送信の使い方")
         b_close = QtWidgets.QPushButton("閉じる")
@@ -1622,7 +1648,40 @@ class ProgramDialog(QtWidgets.QDialog):
             w.toggled.connect(self.refresh)
         self.cmb_eob.currentIndexChanged.connect(self._check)
         self.preview.textChanged.connect(self._check)
+        self.cmb_send.currentIndexChanged.connect(self._sync_focas_box)
+        self.preview.textChanged.connect(self._push_job)
+        self._sync_focas_box()
         self.refresh()
+
+    def _sync_focas_box(self):
+        """送り方が FOCAS のときだけ、つなぐ帯を出す。"""
+        self.focas_box.setVisible(self.cmb_send.currentData() == "focas")
+
+    def _push_job(self):
+        """プレビューの中身を送信部品へ渡しておく（機械には触らない）。"""
+        self._differs = []
+        self.c_replace.setChecked(False)
+        self.c_replace.setVisible(False)
+        self.focas_panel.set_job(fanuc.nc_bytes(self.preview.toPlainText(), self._eob()), self._eob(),
+                                 overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
+
+    def _on_inspected(self, states):
+        """機械の中を読んだ結果。同じ番号が違う中身で入っていれば、入れ替える印を出す（既定は入れ替えない）。"""
+        self._differs = sorted(int(n) for n, st in (states or {}).items() if st in ("differs", "unknown"))
+        if self._differs:
+            names = "・".join(f"O{n}" for n in self._differs)
+            self.c_replace.setText(f"機械の {names} は中身が違うので、このままでは送りません。"
+                                   "入れ替えて送るなら印を付けて「送る」（今の中身は控えに残ります）")
+            self.c_replace.setChecked(False)
+            self.c_replace.setVisible(True)
+        else:
+            self.c_replace.setVisible(False)
+
+    def done(self, r):
+        panel = getattr(self, "focas_panel", None)
+        if panel is not None:
+            panel._shutdown()
+        super().done(r)
 
     def _fit_to_screen(self):
         """画面からはみ出さない大きさで開く（下のボタンが押せなくなるのを防ぐ）。"""
@@ -1809,7 +1868,7 @@ class ProgramDialog(QtWidgets.QDialog):
         # ページ2: 機械へ直接（FOCAS）
         zpage = QtWidgets.QLabel(
             "FOCAS（PC から機械を直接読み書きする FANUC の仕組み）で、機械のメモリへ直接書きます。"
-            "「機械へ送信」を押すと、機械につなぐ画面が開きます。書く前に控えを取り、確認の窓で承認したときだけ書きます。")
+            "「送る」を押すと、機械につないで控えを取り、続けて送ります（機械に書くのは「送る」を押したときだけ）。")
         zpage.setWordWrap(True)
         zpage.setTextFormat(QtCore.Qt.PlainText)           # 折り返しの長い文は、横幅の最小値を大きくしやすい
         zpage.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
@@ -1880,9 +1939,9 @@ class ProgramDialog(QtWidgets.QDialog):
         """機械へ直接（FOCAS）。書く中身は fanuc.nc_bytes の出力のまま。書くかどうかは次の窓で人が決める。"""
         eob = self._eob()
         data = fanuc.nc_bytes(self.preview.toPlainText(), eob)
-        dlg = FocasProgramSendDialog(self, self.settings, data, eob,
-                                     machine=self.params.get("machine") or "", auto=True)
-        dlg.exec()
+        self.focas_box.setVisible(True)
+        self.focas_panel.set_job(data, eob, overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
+        self.focas_panel.send_now()
 
     SEND_HELP = (
         "測定プログラムを機械へ渡す（LAN または メモリカード）\n"
@@ -3369,6 +3428,7 @@ class FocasDialog(QtWidgets.QDialog):
         self._show_writable()
 
     def _backup_failed(self, err):
+        self._check_after_backup = False
         self.bar.setFormat("止まりました")
         self.lbl_check.setText(f"控えは途中で止まりました: {err}")
         self.lbl_check.setStyleSheet("color:#b91c1c;")
@@ -5559,7 +5619,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     inspected = QtCore.Signal(object)     # 機械の中を読んで確かめた {番号: new/same/differs/unknown}
 
     def __init__(self, parent, settings, nc, eob, *, machine="", client_factory=None, auto=False,
-                 wizard=False, auto_connect=False):
+                 wizard=False, auto_connect=False, connect_first=False):
         """wizard=True はかんたん作成の段④の中に入れる形。人が押すのは「送る」1回だけ（確認の窓は出さない）。
         同じ番号が機械にあれば書かずに飛ばし（「もうあります」）、上書きは set_job の overwrite_fn が
         返した番号だけ。auto_connect=True は、画面が出たとき自動でつなぐ（つないだら控えも自動）。"""
@@ -5587,6 +5647,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._controllers = []
         self._on_ok = None
         self._on_err = None
+        self._check_after_backup = False   # 「機械へ送信」を押した時につながっていなければ、つながって控えが済んだら続けて確認へ
         self._result = None
         self._detached = None              # 操作盤で取り外し中の軸（None=読めていない）
         self.setWindowTitle("測定プログラムを機械へ直接書く（FOCAS）")
@@ -5660,6 +5721,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         v.addWidget(self.lbl_status)
 
         box2 = QtWidgets.QGroupBox("確認して書く")
+        self.box_write = box2
         f2 = QtWidgets.QVBoxLayout(box2)
         self.lbl_backup = QtWidgets.QLabel("控え: まだ取っていません（つなぐと自動で取ります。機械は読むだけです）")
         self.lbl_backup.setWordWrap(True)
@@ -5695,8 +5757,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         _bh.addWidget(_b_close)
         v.addWidget(bbx)
         if self._wizard:                    # かんたん作成の中: 「送る」を先頭に出す（下に隠れて見つからなかった）・窓の「閉じる」は二重なので出さない
-            v.removeWidget(box2)
-            v.insertWidget(0, box2)
+            if not connect_first:           # connect_first=True（測定プログラム作成の窓）は、つなぐ帯が先
+                v.removeWidget(box2)
+                v.insertWidget(0, box2)
             bbx.setVisible(False)
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)   # 画面の中に入れるときは、入れる側が外す（unwrap_scrollable）
@@ -5897,6 +5960,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.bar.setFormat(f"{note}  %v / %m")
 
     def _handle_error(self, err):
+        self._check_after_backup = False
         red = "color:#b91c1c; font-weight:bold;"
         if isinstance(err, focas_ops.WriteRefused):
             self.txt_result.setPlainText("書きませんでした。\n・" + "\n・".join(err.reasons))
@@ -6111,10 +6175,13 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.bar.setValue(1)
         self.bar.setFormat("終わりました")
         self._backup = (res.folder, dict(res.info, complete=bool(res.complete)))
+        go, self._check_after_backup = self._check_after_backup, False
         if res.complete:
             self.lbl_backup.setText(f"控え: 取りました（{res.folder}）")
             self.lbl_backup.setStyleSheet("color:#166534;")
             QtCore.QTimer.singleShot(0, self.start_inspect)
+            if go:
+                QtCore.QTimer.singleShot(0, self.send_now)
         else:
             self.lbl_backup.setText("控えの点検で問題が見つかりました（控えは不完全です。この控えでは書けません）:<br>・"
                                     + "<br>・".join(res.problems[:8]))
@@ -6158,6 +6225,24 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         box.setDefaultButton(b_no)
         box.exec()
         return box.clickedButton() is b_ok
+
+    def send_now(self):
+        """測定プログラム作成の窓の「機械へ送信」から呼ぶ。つながっていなければつなぎ、控えが済んだら
+        続けて確認（読むだけの点検→確認の窓）へ進む。書くのは確認の窓で人が承認したときだけ（弱めていない）。"""
+        if self._busy or self._closed:
+            return
+        if not self._connected:
+            self._check_after_backup = True
+            self.connect_machine()
+            return
+        if self.lbl_estop.isVisible():
+            return                                   # 赤い帯が理由を出している（非常停止・運転中・許していないアラーム）
+        if self._backup is None:
+            self._check_after_backup = True
+            self.take_backup()
+            return
+        if self.b_write.isEnabled():
+            self.start_check()
 
     def start_check(self):
         """書く前の点検（読むだけ）→ 確認の窓 → 人が承認したときだけ書く。"""

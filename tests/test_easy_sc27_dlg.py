@@ -66,6 +66,11 @@ class DayDlg(D.Day27):
             pages.append(F.STEPS[dlg.i]["id"])
             if pages[-1] == "machine_in":
                 break
+        return self.drive(dlg, kind, label, pages)
+
+    def drive(self, dlg, kind, label, pages):
+        main = self.day.main
+        F = self.F
         w = dlg._wiz
         w.factory = lambda s: self.day.machine
         w.sync = True

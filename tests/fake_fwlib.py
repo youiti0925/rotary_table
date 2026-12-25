@@ -573,7 +573,7 @@ class FakeFwlib:
           pwe_required   True なら、アラームに SW0100（種類0・番号100）が無いとき戻り値 7
           write_ignore   [番号…] 戻り値 0 を返すが値は変えない（書けたふりをする機械）
           write_store    {番号: 値の文字} 書いた値と違う値が入る
-          write_alarms   {番号: [[番号, 種類, 軸, 文言]…]} その番号を書くとアラームが増える（PW0000 など）
+          write_alarms   {番号: [[番号, 種類, 軸, 文言]…]} その番号を書くとアラームが増える（PW0000 など）。write_alarms_if_changed=True なら値が変わった時だけ
           write_side     {番号: [[番号, ラベル, 値の文字]…]} その番号を書くと別の番号も変わる
           write_rc_at    {N: 戻り値} N 回目の書込はその戻り値（書き込まない）
         """
@@ -611,6 +611,7 @@ class FakeFwlib:
             prm, dec = struct.unpack("<ii", d)
             n = str(abs(prm)).rjust(dec + 1, "0") if dec else str(abs(prm))
             text = ("-" if prm < 0 else "") + (f"{n[:-dec]}.{n[-dec:]}" if dec else n)
+        _before = self.m.params.get((no, lab))
         self.m.writes.append((no, lab, text))
         if no in (sc.get("write_ignore") or []):
             return 0
@@ -621,8 +622,8 @@ class FakeFwlib:
                 for n2, l2, v2 in side:
                     self.m.set_param(int(n2), l2, v2)
         for k, al in (sc.get("write_alarms") or {}).items():
-            if int(k) == no:
-                self.m.alarms += [tuple(a) for a in al]
+            if int(k) == no and not (sc.get("write_alarms_if_changed") and str(_before) == str(store.get(no, text))):
+                self.m.alarms += [tuple(a) for a in al]      # write_alarms_if_changed=True なら、値が変わった書込だけ（同じ値の書き試しでは出ない形）
         return 0
 
     # --- ピッチ誤差補正データ（FOCAS の説明書どおりの形。実機では未確認）----------------------------

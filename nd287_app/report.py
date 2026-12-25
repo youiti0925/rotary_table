@@ -6,6 +6,8 @@
 """
 
 import csv
+import os
+import re
 from pathlib import Path
 
 from .analysis import repeatability_summary, summarize
@@ -257,6 +259,29 @@ def _csv_floats(line, count=None):
     return vals[:count] if count else vals
 
 
+def _deg(v):
+    """DDMMSS パックの整数 → 度の文字（例 300000→30）。読めなければ None。"""
+    try:
+        from .bs_format import unpack_dms
+        return unpack_dms(int(round(float(v))))
+    except Exception:       # noqa: BLE001
+        return None
+
+
+def _g(v):
+    return "" if v is None else f"{v:g}"
+
+
+def serial_tail(stem):
+    """機番（ファイル名の幹）から、先頭の数字の後ろの文字（末尾）を取り出す。表の意味づけはしない（文字そのまま）。"""
+    m = re.match(r"^\d*(.*)$", str(stem or ""))
+    return (m.group(1) if m else "").strip()
+
+
+def _cond_text(parts):
+    return " ／ ".join(p for p in parts if p)
+
+
 def record_from_bs(path):
     """.BS（回転分割）の**ヘッダだけ**読んでレコードを作る（データ行は読まない＝高速）。
 
@@ -288,10 +313,20 @@ def record_from_bs(path):
         metrics["総合BL MAX"] = spec_max
         metrics["総合BL 平均"] = (spec_min + spec_max) / 2.0
         metrics["総合BL 差"] = spec_max - spec_min
+    intervals = _csv_floats(lines[2], 4)
+    steps = _csv_floats(lines[3], 4)
+    parts = []
+    for i, lab in ((0, "ホイール"), (1, "ウォーム")):
+        if i < len(points) and points[i] and i < len(intervals) and intervals[i]:
+            main = _deg(intervals[i])
+            n = int(steps[i]) if i < len(steps) and steps[i] else 1
+            if main is not None:
+                parts.append(f"{lab} 範囲{_g(main * points[i])}° 刻み{_g(main / max(n, 1))}°（{int(points[i] * max(n, 1))}点）")
     return {
         "パス": str(path), "ファイル": Path(path).name,
         "日付": meta[0].strip() if meta else "", "型式": model,
-        "機番": Path(path).stem,
+        "機番": Path(path).stem, "末尾": serial_tail(Path(path).stem),
+        "条件": _cond_text(parts),
         "名前": meta[1].strip() if len(meta) > 1 else "",
         "モード": "回転分割",
         "測定温度": _to_float(meta[2]) if len(meta) > 2 else None,
@@ -331,20 +366,122 @@ def record_from_ks(path):
         metrics["総合BL MAX"] = mx
         metrics["総合BL 平均"] = (mn + mx) / 2.0
         metrics["総合BL 差"] = mx - mn
+    starts = _csv_floats(lines[2])
+    ends = _csv_floats(lines[3])
+    ivs = _csv_floats(lines[4])
+    counts = _csv_floats(lines[13], 2)
+    parts = []
+    for i, lab in ((0, "ホイール"), (1, "ウォーム")):
+        if i < len(starts) and i < len(ends) and i < len(ivs) and ivs[i] and None not in (starts[i], ends[i]):
+            a, b, st = _deg(starts[i]), _deg(ends[i]), _deg(ivs[i])
+            if None not in (a, b, st):
+                n = f"（{int(counts[i])}点）" if i < len(counts) and counts[i] else ""
+                parts.append(f"{lab} {_g(a)}〜{_g(b)}° 刻み{_g(st)}°{n}")
+    if len(starts) > 2 and len(ends) > 2 and starts[2] is not None and ends[2] is not None:
+        a, b = _deg(starts[2]), _deg(ends[2])
+        if a is not None and b is not None and (a or b):
+            parts.append(f"評価範囲 {_g(a)}〜{_g(b)}°")
     return {
         "パス": str(path), "ファイル": Path(path).name,
         "日付": meta[0].strip() if meta else "", "型式": model,
-        "機番": Path(path).stem,
+        "機番": Path(path).stem, "末尾": serial_tail(Path(path).stem),
+        "条件": _cond_text(parts),
         "名前": meta[1].strip() if len(meta) > 1 else "",
         "モード": "傾斜分割", "測定温度": None, "判定": "", "metrics": metrics,
     }
 
 
-def search_inspection(root, model="", machine="", limit=None, progress=None):
-    """.BS/.KS の検査表フォルダを型式・機番で検索してレコード列を返す（新しい順）。
+def record_from_rs(path):
+    """.RS（回転再現性）/ .RSK（傾斜再現性）の**ヘッダだけ**読んでレコードを作る（データ行は読まない）。
+
+    ファイルに入っているのは 箇所数・回数・総合再現性・総合バックラッシ・ブロックごとの範囲だけ。
+    指令角度は入っていないので、条件に角度は出さない（推測しない）。
+    """
+    head = _head_lines(path, 3)
+    if len(head) < 3:
+        raise ValueError("not a .RS header")
+    mc = (head[0] or "").split(",")
+    meta = (head[1] or "").split(",")
+    nb = (head[2] or "").split(",")
+    nblocks = int(float(nb[0]))
+    repeats = int(float(nb[1])) if len(nb) > 1 and nb[1].strip() else 0
+    lines = _head_lines(path, 4 + nblocks)
+    total = _csv_floats(lines[3], 3)
+    metrics = {}
+    if total and total[0] is not None:
+        metrics["再現性総合"] = total[0]
+    if len(total) > 2 and total[1] is not None and total[2] is not None:
+        metrics["再現 総合BL MIN"] = total[1]
+        metrics["再現 総合BL MAX"] = total[2]
+    cws, ccws = [], []
+    for ln in lines[4:4 + nblocks]:
+        f = _csv_floats(ln, 4)
+        if len(f) >= 3 and f[1] is not None and f[2] is not None:
+            cws.append(f[1])
+            ccws.append(f[2])
+    if cws:
+        metrics["再現性CW"] = max(cws)
+        metrics["再現性CCW"] = max(ccws)
+    tilt = Path(path).suffix.lower() == ".rsk"
+    stem = Path(path).stem
+    return {
+        "パス": str(path), "ファイル": Path(path).name,
+        "日付": meta[0].strip() if meta else "", "型式": (mc[0] if mc else "").strip(),
+        "機番": stem, "末尾": serial_tail(stem),
+        "条件": f"{nblocks}か所 × {repeats}回（角度はファイルに無し）",
+        "名前": meta[1].strip() if len(meta) > 1 else "",
+        "モード": "傾斜再現性" if tilt else "回転再現性",
+        "測定温度": None, "判定": "", "metrics": metrics,
+    }
+
+
+_EXT_SPLIT = (".bs", ".ks")
+_EXT_REPEAT = (".rs", ".rsk")
+
+
+def _walk_files(folder, recursive, exts):
+    """folder 以下を**1回だけ**歩いて、拡張子が exts のファイルを返す（大文字小文字は区別しない）。
+    共有サーバーでは歩く回数がそのまま遅さになるので、拡張子ごとに歩き直さない。"""
+    out = []
+    stack = [str(folder)]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            if recursive:
+                                stack.append(e.path)
+                        elif e.name.lower().endswith(exts):
+                            out.append(Path(e.path))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return out
+
+
+_MODE_ORDER = {"回転分割": 0, "傾斜分割": 0, "回転再現性": 1, "傾斜再現性": 1}
+
+
+def group_by_machine(records):
+    """同じ機番の分割と再現が並ぶように並べ替える（機番の中では 分割 → 再現。機番の順は元の新しい順のまま）。"""
+    first = {}
+    for i, r in enumerate(records):
+        first.setdefault(r.get("機番", ""), i)
+    return sorted(
+        enumerate(records),
+        key=lambda ir: (first[ir[1].get("機番", "")], _MODE_ORDER.get(ir[1].get("モード"), 0), ir[0]))
+
+
+def search_inspection(root, model="", machine="", limit=None, progress=None, include_repeat=False):
+    """.BS/.KS（include_repeat=True なら .RS/.RSK も）の検査表フォルダを型式・機番で検索してレコード列を返す（新しい順）。
 
     型式があるときは**その頭文字フォルダ（例 RWE）だけ**を走査する（全体を歩かない＝
     ネットワーク共有でも軽い）。各ファイルはヘッダだけ読む。limit で早期打切り。
+    include_repeat=True のときは、見つけた機番と同じ機番の再現/分割が上限の外にあれば足し（上限を超えて数える）、
+    同じ機番が隣り合うように並べる。
     """
     root = Path(root)
     records = []
@@ -354,20 +491,16 @@ def search_inspection(root, model="", machine="", limit=None, progress=None):
     machine_s = (machine or "").strip()
     series = model_u.split("-")[0] if model_u else ""   # 例 RWE-200 → RWE
     has_number = any(c.isdigit() for c in model_u)
+    exts = _EXT_SPLIT + (_EXT_REPEAT if include_repeat else ())
 
     paths = []
     seen = set()
 
     def collect(folder, recursive):
-        globber = folder.rglob if recursive else folder.glob
-        for pattern in ("*.[bB][sS]", "*.[kK][sS]"):
-            try:
-                for p in globber(pattern):
-                    if p not in seen:
-                        seen.add(p)
-                        paths.append(p)
-            except Exception:
-                pass
+        for p in _walk_files(folder, recursive, exts):
+            if p not in seen:
+                seen.add(p)
+                paths.append(p)
 
     def say(where, done=0, total=0):
         if progress:
@@ -376,7 +509,7 @@ def search_inspection(root, model="", machine="", limit=None, progress=None):
             except Exception:       # noqa: BLE001
                 pass
 
-    say("保存先のフォルダから .BS/.KS を集めています")
+    say("保存先のフォルダから " + ("検査表（.BS/.KS/.RS/.RSK）" if include_repeat else ".BS/.KS") + " を集めています")
     folders = []
     if series and root.is_dir():
         try:
@@ -397,20 +530,42 @@ def search_inspection(root, model="", machine="", limit=None, progress=None):
         paths.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     except Exception:
         pass
+
+    def read(p):
+        sfx = p.suffix.lower()
+        rec = (record_from_bs(p) if sfx == ".bs" else record_from_ks(p) if sfx == ".ks"
+               else record_from_rs(p))
+        if model_u and has_number and model_u not in (rec["型式"] or "").upper() \
+                and series not in p.parent.name.upper():
+            return None
+        return rec
+
+    done_paths = set()
     for i, p in enumerate(paths):
         if i % 5 == 0:
             say(f"{len(paths):,} 件の見出しを読んでいます", i, len(paths))
+        done_paths.add(p)
         try:
-            rec = (record_from_bs(p) if p.suffix.lower() == ".bs"
-                   else record_from_ks(p))
+            rec = read(p)
         except Exception:
             continue
-        if model_u and has_number and model_u not in (rec["型式"] or "").upper() \
-                and series not in p.parent.name.upper():
+        if rec is None:
             continue
         records.append(rec)
         if limit and len(records) >= limit:
             break
+    if include_repeat:
+        stems = {r["機番"] for r in records}
+        for p in paths:
+            if p in done_paths or p.stem not in stems:
+                continue
+            try:
+                rec = read(p)
+            except Exception:
+                continue
+            if rec is not None:
+                records.append(rec)
+        records = [r for _i, r in group_by_machine(records)]
     return records
 
 

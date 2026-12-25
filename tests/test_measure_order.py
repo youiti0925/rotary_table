@@ -186,7 +186,7 @@ class TestRemeasureOnScreen(unittest.TestCase):
         orig = self.G.ProgramDialog
 
         class Spy:
-            def __init__(self, parent, settings, params, host=None):
+            def __init__(self, parent, settings, params, host=None, clamp=None):
                 got.update(params)
 
             def exec(self):

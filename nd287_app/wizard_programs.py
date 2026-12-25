@@ -167,6 +167,19 @@ def _plain_rec(kind_table, model, tilt):
     return rec
 
 
+def clamp_overlay(settings, kind_table, model, tilt, kind="", scale=""):
+    """登録の条件（クランプの有無・M番号・ドゥエル）を設定に重ねる。(重ねた設定, 画面用の1行 or "", 知らせる文 or "")。
+    条件の行が決まらない（登録が無い）ときは何も重ねない。条件が決まったのにクランプの欄が空なら、クランプなしにする。"""
+    from . import kind_conditions as K
+    use, krec, _kname = _kind_rec(kind_table, model, tilt, kind, scale)
+    rec = krec if use else _plain_rec(kind_table, model, tilt)
+    if rec is None:
+        return settings, "", ""
+    over, note = K.clamp_settings(rec)
+    s2 = dict(settings or {}, **over)
+    return s2, K.clamp_text(s2), note
+
+
 def repeat_conditions(masters, model, tilt, kind="", scale="", kind_table=None):
     """型式の再現性の条件。{"blocks":[角度…], "repeats":回数, "source":説明} か None。
 
@@ -464,8 +477,9 @@ def _div_range(div):
 
 
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None, axes=None):
+              kind="", scale="", kind_table=None, axes=None, overrides=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
+    overrides … 設定に最後に重ねる値（効率モードのお気に入りの上書き）。優先順位: お気に入り > 登録の条件（クランプ）> 設定。
 
     tilt    … None なら製品の種別（kinds）から自動。True/False は人が選び直したとき。
     choice  … None なら自動（前回の選び方 settings["wizard_prog_choice"]）。
@@ -487,6 +501,13 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     elif axes is not None:                                # 軸を渡す画面なのに空: 設定の残り（Z）に落とさず止める（2026-12-05 洗い出し）
         axis_problem = ("動かす軸が決まっていません。パラメータを書く先の軸を決めるか、動かす軸を選んでください"
                         "（設定に残った軸では作りません）")
+    settings, clamp_line, clamp_note = clamp_overlay(settings, kind_table, model, tilt, kind, scale)
+    if overrides:
+        settings = dict(settings, **overrides)
+        clamp_line = ""
+        if "fanuc_clamp_enabled" in overrides:
+            from . import kind_conditions as K
+            clamp_line = K.clamp_text(settings)
     div = division_conditions(masters, model, tilt, kind, scale, kind_table)
     rep = repeat_conditions(masters, model, tilt, kind, scale, kind_table)
     if div and div.get("error"):                          # 種類の条件が決まらない: 作らない・理由を出す（10° に落とさない）
@@ -524,6 +545,11 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     plan["slots"] = slots
     problems, notes = check_numbers(slots)
     plan["notes"] = notes
+    plan["clamp"] = clamp_line
+    if clamp_line and settings.get("fanuc_clamp_enabled"):
+        notes.append(clamp_line)
+    if clamp_note:
+        notes.append(clamp_note)
     if settings.get("fanuc_division_subs"):               # 手で打つ形: 分割のサブ（再現性サブの次から4本）が本体の番号とぶつからないか
         base = int(settings.get("fanuc_rep_sub_number", 7910))
         taken = {s["number"]: s["label"] for s in slots}

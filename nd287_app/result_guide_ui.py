@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 
 import pyqtgraph as pg
+from . import pg_axis_fix  # noqa: F401  軸に倍率(x0.001)を付けない
 from PySide6 import QtCore, QtGui, QtWidgets
 from . import thread_relay
 

@@ -7,6 +7,7 @@
 再現のグラフを足す時は、ここの rep_scatter_xy・rep_curve_style・rep_axis を使う（別の形を作らない）。
 """
 import pyqtgraph as pg
+from . import pg_axis_fix  # noqa: F401  軸に倍率(x0.001)を付けない
 from PySide6 import QtCore, QtGui
 
 from .analysis import rep_unwrap

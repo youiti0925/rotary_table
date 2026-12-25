@@ -11,6 +11,7 @@
 """
 
 import csv
+from pathlib import Path
 from fractions import Fraction
 
 from . import semi_convert
@@ -39,7 +40,7 @@ def _base(name):
 def read_rows(path):
     """csv（Shift-JIS・2列・1行1項目）→ [(名前, 値)]。読めなければ Unknown。"""
     try:
-        text = open(path, "rb").read().decode("cp932", errors="replace")
+        text = Path(path).read_bytes().decode("cp932", errors="replace")
     except OSError as e:
         raise Unknown(f"csv が読めません（{e.__class__.__name__}）")
     rows = []

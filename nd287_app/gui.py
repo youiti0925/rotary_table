@@ -139,6 +139,7 @@ from . import prm_format
 from . import fanuc_param
 from . import fanuc_pcorr, meldas_pcorr, pcorr_print, pcorr_sheet
 from . import param_build
+from . import mkprm_calc, semi_convert as _semi_conv
 from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find, no_estop
 from . import sent_cleanup_ui, sent_programs
@@ -8287,6 +8288,39 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._start_semi_ref(res)
         self._set_semi_visible(True, True)
 
+    def _derive_full(self, f, ptext):
+        """製品データがセミクロの .prm なのにフルクロを選んだ時、伝票の csv から MKPRM と同じ式でフルクロの値を出す。
+        会社のファイルは読むだけ（csv は .prm の隣の csv フォルダ）。戻り値 None＝対象外、dict＝mkprm_calc.derive の答え
+        （ok でなければ理由つき・値は作らない）。会社の .prm の側の計算が本物と全部合った時だけ ok になる。"""
+        if not (self._normal and self._wkind == "フル・スケール付き"):
+            return None
+        if f.get("source") in ("db", "custom") or not f.get("path") or f["meta"].get("system", "FANUC") != "FANUC":
+            return None
+        try:
+            p = Path(f["path"])
+            seiban = p.stem[1:]
+            hits = sorted((p.parent.parent / "csv").glob(f"??H??{seiban}.csv"))
+            if not hits:
+                return {"ok": False, "have": "", "reason": "伝票の csv が見つかりません", "values": {}}
+            spec = mkprm_calc.spec_from_rows(mkprm_calc.read_rows(hits[0]), f["kind"] if f["kind"] in ("回転", "傾斜") else "回転")
+            pv = {}
+            for num, v, _jp, _en in prm_format.iter_params(prm_format.parse_prm(ptext)):
+                try:
+                    pv.setdefault(int(str(num).strip().lstrip("Nn")), v)
+                except ValueError:
+                    pass
+            d = mkprm_calc.derive(spec, pv)
+        except Exception as e:                              # 読めない時は値を作らない
+            return {"ok": False, "have": "", "reason": f"csv から計算できません（{e.__class__.__name__}）", "values": {}}
+        return d if d.get("have") == "セミ" else None
+
+    def _apply_derived_full(self, vals, d):
+        """vals（製品の変更値）に、フルクロの計算値を重ねる。戻り値は (新しい vals, 変えた番号の一覧)。"""
+        ed = _semi_conv._Edit(vals)
+        for n, v in d["values"].items():
+            ed.set_text(n, v, "csv から MKPRM と同じ式で計算（フルクロ）")
+        return ed.new, ed.changes
+
     def _show_no_full_note(self):
         """「フルクロ」を選んだのに、選んだ製品データがセミクロの値（1815 がセミ）の時、その一文を一覧の文に出す。
         窓・確認は足さない。書く内容は変えない（2026-12-25 伝票 50015080 のままフルを選ぶと、セミの値が書かれ C 付きで保存された）。"""
@@ -8305,8 +8339,23 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 modes.append(f)
         if not modes:
             return
+        notes = []
+        for f in modes:
+            try:
+                d = self._derive_full(f, Path(f["path"]).read_text(encoding="cp932", errors="replace"))
+            except Exception:
+                d = None
+            notes.append((f, d))
+        if notes and all(d and d.get("ok") for f, d in notes):
+            self.lbl_semi.setText("この伝票の製品データはセミクロの値ですが、フルクロの値を伝票の csv から計算して書きます"
+                                  "（会社の .prm と同じ側の計算が全部合ったので使えます）。")
+            self.lbl_semi.setStyleSheet("color:#166534;")
+            self.lbl_semi.setVisible(True)
+            return
+        why = "／".join(sorted({d["reason"] for f, d in notes if d and d.get("reason")}))
         self.lbl_semi.setText("⚠ この製品データには、フルクロの値がありません（1815 がセミクロです）。このまま書くと機械はセミクロの値になります。"
-                              "フルクロの値で測る時は、フルクロの前例の伝票番号を入れてください。")
+                              "フルクロの値で測る時は、フルクロの前例の伝票番号を入れてください。"
+                              + (f"（csv から計算できなかった理由: {why}）" if why else ""))
         self.lbl_semi.setStyleSheet("color:#b91c1c; font-weight:bold;")
         self.lbl_semi.setVisible(True)
 
@@ -10221,6 +10270,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
                     QtWidgets.QMessageBox.warning(self, title, f"製品データを読めません:\n{e}")
                     return None
                 vals = param_build.product_change_values(raw, ptext)
+                _dv = self._derive_full(f, ptext) if vals else None
+                if _dv and _dv.get("ok"):                   # セミクロの .prm でフルクロを選んだ: csv から計算したフルクロの値へ
+                    vals, _chg = self._apply_derived_full(vals, _dv)
             if not vals:
                 QtWidgets.QMessageBox.warning(
                     self, title,

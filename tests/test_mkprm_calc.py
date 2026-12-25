@@ -92,6 +92,15 @@ class T(unittest.TestCase):
         self.assertFalse(d["ok"])
         self.assertEqual(d["values"], {})
 
+    def test_old_csv_units_from_prm(self):
+        rows = [r for r in ROWS if not r[0].startswith("最小")]
+        prm = {**SEMI, 1013: "'00000000", 1820: "2"}
+        d = mc.derive(mc.spec_from_rows(rows), prm)
+        self.assertTrue(d["ok"], d)
+        self.assertEqual(d["values"][1821], "45000")
+        d = mc.derive(mc.spec_from_rows(rows), SEMI)      # .prm にも単位が無ければ作らない
+        self.assertFalse(d["ok"])
+
     def test_derive_unreadable_mode(self):
         d = mc.derive(mc.spec_from_rows(ROWS), {})
         self.assertFalse(d["ok"])

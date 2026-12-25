@@ -179,6 +179,21 @@ def _prm_mode(prm_values):
     return fanuc_param.closed_loop_mode(prm_values.get(1815, ""), 1, 1)
 
 
+def fill_units_from_prm(spec, prm_values):
+    """古い csv は最小設定単位・最小検出単位が空。その時だけ、会社の .prm の 1013（設定単位）と 1820（CMR）から補う
+    （検出単位 ＝ 設定単位 ÷ (CMR÷2)）。csv に値があればそのまま使う。読めなければ補わない（→ 分からない）。"""
+    spec = dict(spec)
+    if _num(spec, "最小設定単位") is not None and _num(spec, "最小検出単位") is not None:
+        return spec
+    u, _why = semi_convert._unit(prm_values.get(1013))
+    cmr = semi_convert.to_number(prm_values.get(1820))
+    if u is None or cmr is None or cmr <= 0:
+        return spec
+    spec["最小設定単位"] = str(float(u))
+    spec["最小検出単位"] = str(float(u / (cmr / 2)))
+    return spec
+
+
 def derive(spec, prm_values):
     """会社の .prm（片方だけ在る）を土台に、もう片方（フル⇔セミ）の値を出す。
 
@@ -190,6 +205,7 @@ def derive(spec, prm_values):
     if mode not in ("フル", "セミ"):
         out["reason"] = "会社の .prm の 1815 から、フルかセミか読めません"
         return out
+    spec = fill_units_from_prm(spec, prm_values)
     vals, unk = compute(spec, mode)
     res = compare(vals, unk, prm_values)
     bad = [n for n, (r, _a, _b) in res.items() if r != "一致"]

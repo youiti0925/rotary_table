@@ -57,6 +57,31 @@ class TestSecondUnit(T.PanelFlow):
         self.assertEqual(self.now7(), SEMI_OFF, self.now7())
         self.assertEqual(self.machine(1815)[2], "0")                            # #5 は 0 のまま
 
+    def test_same_machine_second_unit_after_1352_record_and_hand_zeroed_bit5(self):
+        """1台目は 1352（原点ON相当）でフル→セミまで済み、記録のセミ側は 1815=00100000。人が #5 を 0 にした機械（1815=00000000）から、
+        同じ27号機・同じ軸・同じ伝票の2台目（機番だけ違う）をフルから書いて、セミへ切り替える。"""
+        on = mock.patch.object(_MP, "origin_pick", "on", create=True)             # 1352 の動き
+        on.start()
+        self.first_full()
+        p = self.switch_panel("semi")
+        p._main()
+        self.write_and_read(p)
+        self.assertEqual(self.machine(1815), "00100000")
+        old = {int(k): v for k, v in self.record()["values"]["semi"].items()}
+        self.assertEqual(old[1815], "00100000")                                   # 記録のセミ側は #5=1
+        on.stop()
+        self.lib.m.set_param(1815, "A3", "00000000")                              # 人が #5 を 0 にした
+        self.off()                                                                # 新しい版の初め: 原点OFF
+        self.full_from_start()                                                    # 2台目: フルを書く
+        self.assertEqual(self.machine(1815), "00000010", self.now7())             # #5 は 0 のまま
+        self.assertEqual(self.now7(), FULL_OFF)
+        p2 = self.switch_panel("semi")                                            # 古い記録が残っていても
+        p2._main()
+        self.assertEqual(p2.page, "write", p2._sw_error)
+        self.write_and_read(p2)
+        self.assertEqual(self.now7(), SEMI_OFF, self.now7())
+        self.assertEqual(self.machine(1815)[2], "0")
+
 
 if __name__ == "__main__":
     unittest.main()

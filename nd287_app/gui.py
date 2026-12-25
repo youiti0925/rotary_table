@@ -10904,8 +10904,14 @@ class ParamWizardDialog(QtWidgets.QDialog):
             g = d.guide_state()
         except Exception:
             return
+        if self._quick is not None and self._step == 4:
+            return                                    # お気に入りで段④へ進んだ後: 書く窓の古い帯（「書けません」の赤）を出し直さない
         head = {"do": "▶ 次にやること: ", "wait": "… ", "stop": "■ 止まっています: ", "done": "✓ "}[g["kind"]]
-        self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
+        if (self._quick is not None and not self._quick.get("progs") and d._wplan is not None and not d._wplan["items"]
+                and not d._busy and not d._stage1 and d._connected):
+            self._set_now("… 書くパラメータはありません（機械の値と同じです）。測定プログラムへ進みます", "wait")
+        else:
+            self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
         if (self._quick is not None and not self._quick.get("progs") and d._wplan is not None and not d._wplan["items"]
                 and not d._busy and not d._stage1 and d._connected):
             QtCore.QTimer.singleShot(0, self._quick_to_programs)      # 書くものが無い（もう同じ値）: 非常停止の有無に関係なく、そのままプログラムへ

@@ -88,3 +88,19 @@ class TestSendDispatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EffectiveSendMethodTest(unittest.TestCase):
+    def test_empty_folder_defaults_to_focas(self):
+        from nd287_app import ncsend
+        self.assertEqual(ncsend.effective_send_method({"nc_send_method": "folder", "nc_send_folder": ""}), "focas")
+        self.assertEqual(ncsend.effective_send_method({}), "focas")
+
+    def test_keeps_folder_when_set(self):
+        from nd287_app import ncsend
+        self.assertEqual(ncsend.effective_send_method({"nc_send_method": "folder", "nc_send_folder": r"\\m\nc"}), "folder")
+
+    def test_keeps_other_methods(self):
+        from nd287_app import ncsend
+        self.assertEqual(ncsend.effective_send_method({"nc_send_method": "ftp"}), "ftp")
+        self.assertEqual(ncsend.effective_send_method({"nc_send_method": "focas"}), "focas")

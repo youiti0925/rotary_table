@@ -1462,7 +1462,11 @@ class ProgramDialog(QtWidgets.QDialog):
         if settings.get("show_ftp", False):
             self.cmb_send.addItem("FTP（機械のIPへ）", "ftp")
         self.cmb_send.addItem("機械へ直接（FOCAS）", "focas")
-        si = self.cmb_send.findData(str(settings.get("nc_send_method", "folder")))
+        from . import ncsend as _ncsend
+        si = self.cmb_send.findData(_ncsend.effective_send_method(settings))
+        if si < 0:   # 隠しているFTPなど選べない方式はフォルダ扱い（フォルダが空なら FOCAS）
+            si = self.cmb_send.findData(_ncsend.effective_send_method(
+                dict(settings, nc_send_method="folder")))
         self.cmb_send.setCurrentIndex(si if si >= 0 else 0)
         self.e_send_folder = QtWidgets.QLineEdit(str(settings.get("nc_send_folder", "")))
         self.e_send_folder.setPlaceholderText(r"LAN共有 \\192.168.0.10\nc / カード E:\ など")

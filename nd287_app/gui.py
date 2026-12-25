@@ -11268,6 +11268,13 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 return [(f.get("kind") or "", str(a or "").strip().upper()[:1]) for f, a in zip(sel, asg) if a]
         return []
 
+    def _p_unit_now(self):
+        """いま選んでいる号機（クランプのM番号を号機・軸で引く）。分からなければ None。"""
+        try:
+            return (self._prog_dlg.cmb_unit.currentData() if self._prog_dlg is not None else None) or None
+        except Exception:
+            return None
+
     def _p_clamp_edited(self, vals):
         self._p_clamp_over = dict(vals)
         self._p_results = {}
@@ -11292,7 +11299,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
                                 scale=str(getattr(self._p_host(), "measure_scale", "") or ""),
-                                overrides=self._p_clamp_over)
+                                overrides=self._p_clamp_over, unit=self._p_unit_now())
             if plan.get("clamp_cfg") is not None and self._p_clamp_over is None:
                 self.box_p_clamp.set_values(plan["clamp_cfg"])        # 登録の条件から自動で入った値（人が変えたら、その値のまま）
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
@@ -11378,7 +11385,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
 
     def _p_nc(self):
         plan = self._p_plan
-        if not plan or not plan["programs"] or plan["problems"]:
+        if not plan or not plan["programs"] or plan["problems"] or plan.get("clamp_block"):     # M番号が未登録なら送れない（欄の横に理由）
             return b""
         progs = []
         for p in plan["programs"]:
@@ -11471,6 +11478,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self._p_results[it["number"]] = it
         self._p_show_results()
         plan = self._p_plan or {}
+        try:                                      # クランプ付きが読み戻しまで合って送れたら、その号機・軸のM番号として覚える
+            cfg, items = plan.get("clamp_cfg") or {}, res.get("items", [])
+            if (cfg.get("fanuc_clamp_enabled") and not plan.get("clamp_block") and items
+                    and all(it.get("written") and it.get("match") is True for it in items)):
+                from . import clamp_mcodes as CM
+                if CM.remember(self.settings, self._p_unit_now(), plan.get("axis"), cfg["fanuc_clamp_mcode"], cfg["fanuc_unclamp_mcode"]):
+                    save_settings(self.settings)
+        except Exception:
+            pass
         if plan.get("programs"):                  # 送ったもの（番号・日時・号機・型式）を記録に残す
             try:
                 unit = self._prog_dlg.cmb_unit.currentData() if self._prog_dlg is not None else ""

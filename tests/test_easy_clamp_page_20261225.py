@@ -66,6 +66,21 @@ class ClampPage(D.Day27):
         self.assertTrue(p.box_clamp.chk.isChecked())
         self.assertIn("M12\nG04X1.\nM80\nM13\nG04X0.5\n", self.sent_text(p))
 
+    def test_x_axis_without_number_shows_one_line_and_cannot_send(self):
+        self.register(**{"クランプ": "○"})                                          # 登録にM番号なし・27号機のX軸は表に無い
+        p = self.to_prog_page()
+        self.assertTrue(p.box_clamp.chk.isChecked())
+        self.assertIn("未登録", p.box_clamp.lbl_note.text())
+        self.assertEqual((p.box_clamp.e_c.text(), p.box_clamp.e_u.text()), ("", ""))
+        self.assertTrue(p.prog_plan["clamp_block"])
+        p._prog_do_send()
+        self.assertFalse(p.prog_sent)
+        # 番号を入れると送れて、送れた値が覚えられる
+        p._prog_clamp_edited(dict(p.box_clamp.values(), fanuc_clamp_mcode="M21", fanuc_unclamp_mcode="M40"))
+        self.assertFalse(p.prog_plan["clamp_block"])
+        self.assertIn("M21\nG04X1.\nM80\nM40\n", self.sent_text(p))
+        self.assertEqual(p.settings.get("clamp_mcodes_learned"), {"27|X": ["M21", "M40"]})
+
     def test_clamp_off_condition_has_no_clamp(self):
         self.register()
         p = self.to_prog_page()
@@ -78,7 +93,7 @@ class ClampPage(D.Day27):
             self.skipTest("CLAMP_SHOTS なし")
         import nd287_app.gui as G
         from PySide6 import QtWidgets
-        self.register(**{"クランプ": "○", "クランプM": "10", "アンクランプM": "11", "クランプ後ドゥエル": "1", "アンクランプ後ドゥエル": "1"})
+        self.register(**{"クランプ": "○", "クランプ後ドゥエル": "1", "アンクランプ後ドゥエル": "1"})     # M番号なし（27号機のX軸は表に無い）
         p = self.to_prog_page()
         app = QtWidgets.QApplication.instance()
         w = p.window()
@@ -88,7 +103,7 @@ class ClampPage(D.Day27):
             w.show()
             for _ in range(60):
                 app.processEvents()
-            w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_字{pt}.png"))
+            w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_M未登録_字{pt}.png"))
             self.log.append(("shot", pt, p.box_clamp.geometry().getRect(), p.box_clamp.isVisible()))
         self.assertTrue(p.box_clamp.chk.isChecked())
 

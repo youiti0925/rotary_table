@@ -167,8 +167,19 @@ def _plain_rec(kind_table, model, tilt):
     return rec
 
 
-_CLAMP_DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "M10", "fanuc_unclamp_mcode": "M11",
+_CLAMP_DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "", "fanuc_unclamp_mcode": "",
                    "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0}
+
+
+def clamp_registry(kind_table, model, tilt, kind="", scale=""):
+    """登録の条件のクランプ（設定のキーの辞書）, 画面用の1行, 知らせる文。条件の行が決まらなければ ({}, "", "")。"""
+    from . import kind_conditions as K
+    use, krec, _kname = _kind_rec(kind_table, model, tilt, kind, scale)
+    rec = krec if use else _plain_rec(kind_table, model, tilt)
+    if rec is None:
+        return {}, "", ""
+    over, note = K.clamp_settings(rec)
+    return over, K.clamp_text(dict(over)), note
 
 
 def clamp_overlay(settings, kind_table, model, tilt, kind="", scale=""):
@@ -481,7 +492,7 @@ def _div_range(div):
 
 
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None, axes=None, overrides=None):
+              kind="", scale="", kind_table=None, axes=None, overrides=None, unit=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
     overrides … 設定に最後に重ねる値（効率モードのお気に入りの上書き）。優先順位: お気に入り > 登録の条件（クランプ）> 設定。
 
@@ -505,13 +516,26 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     elif axes is not None:                                # 軸を渡す画面なのに空: 設定の残り（Z）に落とさず止める（2026-12-05 洗い出し）
         axis_problem = ("動かす軸が決まっていません。パラメータを書く先の軸を決めるか、動かす軸を選んでください"
                         "（設定に残った軸では作りません）")
-    settings, clamp_line, clamp_note = clamp_overlay(settings, kind_table, model, tilt, kind, scale)
+    reg_over, clamp_line, clamp_note = clamp_registry(kind_table, model, tilt, kind, scale)
+    settings = dict(settings, **{k: v for k, v in reg_over.items() if k != "fanuc_clamp_mcode" and k != "fanuc_unclamp_mcode"})
     if overrides:
-        settings = dict(settings, **overrides)
-        clamp_line = ""
-        if "fanuc_clamp_enabled" in overrides:
-            from . import kind_conditions as K
-            clamp_line = K.clamp_text(settings)
+        settings = dict(settings, **{k: v for k, v in overrides.items() if k not in ("fanuc_clamp_mcode", "fanuc_unclamp_mcode")})
+    # M番号は号機・軸ごと（clamp_mcodes）。設定に残っていた M10/M11 は使わない
+    from . import clamp_mcodes as CM
+    clamp_c = clamp_u = clamp_src = clamp_block = ""
+    if settings.get("fanuc_clamp_enabled"):
+        clamp_c, clamp_u, clamp_src = CM.resolve(unit, settings.get("fanuc_axis"), overrides=overrides, registry=reg_over,
+                                                  settings=settings)
+        if clamp_c and clamp_u:
+            settings = dict(settings, fanuc_clamp_mcode=clamp_c, fanuc_unclamp_mcode=clamp_u)
+        else:
+            clamp_block = CM.missing_text(settings.get("fanuc_axis"), unit)
+            settings = dict(settings, fanuc_clamp_enabled=False)         # 見せるだけ（送れない）。M10・M11 は入れない
+    if settings.get("fanuc_clamp_enabled") or clamp_block:
+        from . import kind_conditions as K
+        clamp_line = K.clamp_text(dict(settings, fanuc_clamp_enabled=True))
+    else:
+        clamp_line = "クランプ: なし"
     div = division_conditions(masters, model, tilt, kind, scale, kind_table)
     rep = repeat_conditions(masters, model, tilt, kind, scale, kind_table)
     if div and div.get("error"):                          # 種類の条件が決まらない: 作らない・理由を出す（10° に落とさない）
@@ -530,7 +554,10 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
                 programs=[], problems=[], notes=[], div_source=(div or {}).get("source", ""),
                 rep_source=(rep or {}).get("source", ""), axis=str(settings.get("fanuc_axis", "Z")),
                 div_range=_div_range(div),
-                clamp_cfg={k: settings.get(k, d) for k, d in _CLAMP_DEFAULTS.items()})
+                clamp_cfg=dict({k: settings.get(k, d) for k, d in _CLAMP_DEFAULTS.items()},
+                               fanuc_clamp_enabled=bool(settings.get("fanuc_clamp_enabled") or clamp_block),
+                               fanuc_clamp_mcode=clamp_c, fanuc_unclamp_mcode=clamp_u, _source=clamp_src, _block=clamp_block),
+                clamp_block=clamp_block)
     if axis_problem:
         plan["problems"].append(axis_problem)
         return plan

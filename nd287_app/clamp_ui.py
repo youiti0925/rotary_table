@@ -6,12 +6,12 @@
 from PySide6 import QtCore, QtWidgets
 
 KEYS = ("fanuc_clamp_enabled", "fanuc_clamp_mcode", "fanuc_unclamp_mcode", "fanuc_clamp_dwell_sec", "fanuc_unclamp_dwell_sec")
-DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "M10", "fanuc_unclamp_mcode": "M11",
+DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "", "fanuc_unclamp_mcode": "",
             "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0}
 
 
 def normalize_m(text, default):
-    """入れた字 → 'M10'。空・読めない字は default。"""
+    """入れた字 → 'M41'。空・読めない字は default（M番号は号機・軸ごと。M10 などを黙って入れない）。"""
     t = "".join(str(text or "").upper().split())
     if t.isdigit():
         t = "M" + t
@@ -49,6 +49,9 @@ class ClampBox(QtWidgets.QGroupBox):
         lay.addWidget(self.e_u, 2, 1)
         lay.addWidget(QtWidgets.QLabel("のあと待つ"), 2, 2)
         lay.addWidget(self.s_u, 2, 3)
+        self.lbl_note = QtWidgets.QLabel("")              # 欄の横の一行: 番号の出どころ／未登録（窓は出さない）
+        self.lbl_note.setWordWrap(True)
+        lay.addWidget(self.lbl_note, 3, 0, 1, 6)
         lay.setColumnStretch(5, 1)
         self.set_values(cfg or DEFAULTS)
         self.chk.toggled.connect(self._changed)
@@ -68,8 +71,16 @@ class ClampBox(QtWidgets.QGroupBox):
         self.s_u.setValue(float(c["fanuc_unclamp_dwell_sec"]))
         for w in (self.chk, self.e_c, self.e_u, self.s_c, self.s_u):
             w.blockSignals(False)
-        for e in (self.e_c, self.e_u):
-            e.setEnabled(True)
+        src, block = str(c.get("_source") or ""), str(c.get("_block") or "")
+        if block:
+            self.lbl_note.setText("⚠ " + block)
+            self.lbl_note.setStyleSheet("color:#b91c1c; font-weight:bold; font-size:15px;")
+        else:
+            self.lbl_note.setText(src)
+            self.lbl_note.setStyleSheet("color:#92400e; font-size:14px;")
+        self.lbl_note.setVisible(bool(src or block))
+        self.e_c.setPlaceholderText("未登録" if not c["fanuc_clamp_mcode"] else "")
+        self.e_u.setPlaceholderText("未登録" if not c["fanuc_unclamp_mcode"] else "")
 
     def values(self):
         return {"fanuc_clamp_enabled": self.chk.isChecked(),

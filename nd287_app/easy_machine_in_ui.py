@@ -4391,7 +4391,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
                                          kind=kind, scale=scale, kind_table=table,
-                                         axes=self._prog_axes(), overrides=getattr(self, "_prog_clamp_over", None))
+                                         axes=self._prog_axes(), overrides=getattr(self, "_prog_clamp_over", None), unit=self.unit)
             if (self.env.get("choice_auto") and not self._prog_choice and self.prog_plan.get("has_repeat")
                     and self.prog_plan.get("choice") == "division" and "one" in (self.prog_plan.get("allowed") or [])):
                 # 登録に再現性があるのに、分割だけで始まっていた（2026-12-25 ゆうさん）: 最初は「分割＋再現」。人が選び直した物は変えない
@@ -4400,7 +4400,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                                              tilt=self._prog_tilt, choice="one",
                                              masters_dict=self._masters(),
                                              kind=kind, scale=scale, kind_table=table,
-                                             axes=self._prog_axes(), overrides=getattr(self, "_prog_clamp_over", None))
+                                             axes=self._prog_axes(), overrides=getattr(self, "_prog_clamp_over", None), unit=self.unit)
         except Exception as e:
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}
@@ -4541,6 +4541,22 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._prog_reset()
         self._prog_make_plan()
         self._render()
+
+    def _clamp_learn(self, plan, res):
+        """クランプ付きが全部読み戻しまで合って送れたら、その号機・軸のM番号として覚える（次から自動で入る）。"""
+        try:
+            cfg = (plan or {}).get("clamp_cfg") or {}
+            items = res.get("items") or []
+            if (not cfg.get("fanuc_clamp_enabled") or (plan or {}).get("clamp_block") or not items
+                    or not all(it.get("written") and it.get("match") is True for it in items)):
+                return
+            from . import clamp_mcodes as CM
+            if CM.remember(self.settings, self.unit, plan.get("axis"), cfg["fanuc_clamp_mcode"], cfg["fanuc_unclamp_mcode"]):
+                cb = self.env.get("save_settings")
+                if cb:
+                    cb()
+        except Exception:
+            pass
 
     def _prog_clamp_edited(self, vals):
         self._prog_clamp_over = dict(vals)
@@ -4741,6 +4757,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             why = (list(rd["chk"]["reasons"]) if rd is not None else ["機械の中身を、まだ読めていません"]) + (list(plan["problems"]) if plan else [])
             self._msg("いまは送れません: " + "／".join(why or ["もう一度確かめてください"]), RED)
             return
+        if plan.get("clamp_block"):                     # クランプのM番号が未登録: M10・M11 を黙って入れて送らない
+            self._msg("送っていません: " + plan["clamp_block"], RED)
+            return
         msg = self._prog_range_message()
         if msg:                                        # 機械の今の範囲（1320/1321）に、測る範囲が入らない（書いた・書かないに関係なく見る）
             self._msg(msg + "。前の画面（決まったこと）で範囲を「範囲なしにする」にして書き直してください。送っていません。", RED)
@@ -4788,6 +4807,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self._render()
                 return
             self.prog_results = {it["number"]: it for it in res["items"]}
+            self._clamp_learn(plan, res)
             self.prog_select = res.get("select")
             self._alert_full(None, res)
             self._prog_log(res)

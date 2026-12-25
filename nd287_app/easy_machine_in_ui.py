@@ -1175,7 +1175,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if tuple((res.get("chk") or {}).get("reasons") or ()) != before:
                 self.prog_rd = res
                 self._render()
-        allowed = M.prog_allowed(self._msettings(), self.unit) + tuple(getattr(self, "_own_apc", ()))
+        allowed = M.prog_allowed(self._msettings(), self.unit) + self._own_allowed()
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
                                                                     allowed=allowed)), done)
 
@@ -3497,6 +3497,17 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if render:
             self.b_main.setEnabled(True)
 
+    def _own_allowed(self):
+        """プログラムを送る点検で止めない DS0300（この回に 1815 を書いた軸）。この画面の覚えと、アプリ全体の覚え（画面を作り直しても残る）。"""
+        cnc = (self.job or {}).get("cnc_id") or (getattr(self, "rd", None) or {}).get("cnc_id") or ""
+        out = tuple(getattr(self, "_own_apc", ())) + tuple(focas_ops.own_apc_for(cnc))
+        try:                                    # 原点確立OFF: 測る軸の DS0300 は、1815 を書いたかに関わらず（機械が既に用意した値で、書く一覧に無くても）止めない
+            if self._origin_now()[0] == "off":
+                out += tuple(f"{focas_ops.APC_ALARM}@{M.AXES.index(r['axis']) + 1}" for r in (self.rows or []) if r.get("axis") in M.AXES)
+        except Exception:                        # noqa: BLE001
+            pass
+        return out
+
     def _origin_box(self, mode, why):
         """書く頁の「原点確立」ON/OFF（新しい頁は足さない）。OFF=決め直さない: 1005 の #0(ZRN) を 1 にして書き、原点復帰なしで自動運転できる。"""
         ck = QtWidgets.QCheckBox("原点確立する（書いたあと、原点復帰で原点を決め直します）")
@@ -4115,8 +4126,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if res["state"] == "done":
                 r = res["res"]
                 self.power_needed = self.power_needed or r.power_cycle
-                self._own_apc = M.own_apc_allowed(self.job) if r.ref_return else ()
-                focas_ops.remember_own_apc(self.job.get("cnc_id"), self.job["items"], r.ref_return)      # 続けて書く点検でも使う（原点OFFの時だけ）      # この書込で出た DS0300 は、プログラムを送る時も止めない
+                self._own_apc = M.own_apc_allowed(self.job)         # 1815 を書いた軸の DS0300 は、出た時期（書いた直後・電源の入れ直しのあと）に関わらず、プログラムを送る時も止めない
+                focas_ops.remember_own_apc(self.job.get("cnc_id"), self.job["items"], True)      # 画面が作り直されても、続けて書く・送る点検で使う
                 if r.ref_return and not self.ref_axes and (self.switch or self._origin_now()[0] == "on"):
                     self.ref_axes = [""]
                 self._go(self._after_write())
@@ -4574,7 +4585,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._prog_error = ""
         self._render()
         st = self._msettings()
-        allowed = M.prog_allowed(st, self.unit) + tuple(getattr(self, "_own_apc", ()))
+        allowed = M.prog_allowed(st, self.unit) + self._own_allowed()
 
         def done(res):
             self._busy = False
@@ -4612,7 +4623,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.prog_rd = res
             self._render()
             self._alert_full(((res or {}).get("chk") or {}).get("reasons") if isinstance(res, dict) else None)
-        allowed = M.prog_allowed(self._msettings(), self.unit) + tuple(getattr(self, "_own_apc", ()))
+        allowed = M.prog_allowed(self._msettings(), self.unit) + self._own_allowed()
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
                                                                     allowed=allowed)), done,
                     limit=300, what="機械の中を読み直している")
@@ -4776,7 +4787,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             sent_programs.record(self.settings, res, cnc_id=rd["cnc_id"], folder=rd["folder"], unit=self.unit,
                                  machine=(self.env.get("serial_fn") or (lambda: ""))(), host=host, port=port)
             self._render()
-        allowed = M.prog_allowed(self._msettings(), self.unit) + tuple(getattr(self, "_own_apc", ()))
+        allowed = M.prog_allowed(self._msettings(), self.unit) + self._own_allowed()
         self._spawn(self._prog_client_work(lambda c: M.prog_send(
             c, self.settings, plan, rd, host=host, port=port, unit=self.unit, overwrite_numbers=ow, allowed=allowed,
             progress=lambda i, t, n: self.progress_sig.emit(f"{i}/{t} {n}"))), done,

@@ -35,6 +35,44 @@ class TestPrepare(unittest.TestCase):
         self.assertEqual({str(x[0]): x[3] for x in r["rows"]}.get("1005"), "11000001")   # 機械が元から ZRN=1 なら、書く差は無い
 
 
+class TestApc(unittest.TestCase):
+    def test_off_also_writes_1815_bit5_as_0_and_on_keeps_it(self):
+        from nd287_app import param_build as P
+        def v(o):
+            r = P.prepare(_basic(), None, axis=None, axis_values={1: {"1815": "'00100010"}}, origin=o)
+            return {str(x[0]): x[3] for x in r["rows"]}["1815"]
+        self.assertEqual(v("off"), "00000010")        # #5(APC)=0: 原点確立しない（DS0300 を出さない）
+        self.assertEqual(v("on"), "00100010")
+
+    def test_readback_accepts_a_human_changed_bit5_only_when_off(self):
+        from nd287_app import easy_machine_in as M
+        it = {"no": 1815, "new": "00100000"}
+        self.assertTrue(M.apz_tolerant_same(it, "00000000", off=True))      # 書くと #5 が 1 に戻る版: 人が機械で 0 にした
+        self.assertFalse(M.apz_tolerant_same(it, "00000000"))
+        self.assertFalse(M.apz_tolerant_same(it, "00000010", off=True))     # #1 が違えば合っていない
+        self.assertFalse(M.apz_tolerant_same(it, "00100000", off=False))
+
+
+class TestOwnAllowed(unittest.TestCase):
+    def test_off_allows_ds0300_on_the_measured_axis_even_without_a_1815_row_and_on_does_not(self):
+        from nd287_app import focas_ops
+        from nd287_app.easy_machine_in_ui import MachineInPanel as P
+        focas_ops.OWN_APC.clear()
+
+        class Stub:
+            job, rd, _own_apc = None, None, ()
+            rows = [{"axis": "X"}]
+            _own_allowed = P._own_allowed
+
+            def __init__(self, mode):
+                self.mode = mode
+
+            def _origin_now(self):
+                return self.mode, ""
+        self.assertEqual(Stub("off")._own_allowed(), ("DS0300@1",))
+        self.assertEqual(Stub("on")._own_allowed(), ())
+
+
 class TestDialog(WriteDialogBase):
     VALUES = {"1005": "'******10"}
 

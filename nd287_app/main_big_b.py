@@ -240,12 +240,11 @@ class _Outside(QtCore.QObject):
                 return False
         except RuntimeError:        # 窓の後片付け中に板が先に消えている（例外を出すと後片付けが暴走する）
             return False
-        if ev.type() == QtCore.QEvent.KeyPress and ev.key() == QtCore.Qt.Key_Escape:
+        if ev.type() == QtCore.QEvent.KeyPress and ev.key() == QtCore.Qt.Key_Escape and QtWidgets.QApplication.activePopupWidget() is None:
             close_panel(w)
             return False
-        if ev.type() == QtCore.QEvent.MouseButtonPress and isinstance(obj, QtWidgets.QWidget) and obj.window() is w:
-            if not (obj is p or p.isAncestorOf(obj)) and not (obj is w._b_open or w._b_open.isAncestorOf(obj)):
-                close_panel(w)
+        # 板の外を押しても閉じない（中の欄を押した押下が親へ伝わり「外」と数えられて消えていた: 12-25）。
+        # 閉じるのは「閉じる」・「大きく開く」をもう一度・Esc だけ。
         return False
 
 
@@ -276,6 +275,14 @@ def open_panel(win):
     h = min(p.sizeHint().height(), page.height() - 8)
     p.setGeometry(x, 4, w, h)
     p.raise_()
+
+
+def toggle_panel(win):
+    p = getattr(win, "_b_panel", None)
+    if p is not None and p.isVisible():
+        close_panel(win)
+    else:
+        open_panel(win)
 
 
 def close_panel(win):
@@ -507,7 +514,7 @@ def _on(win):
     h2.addStretch(1)
     win._b_open = QtWidgets.QPushButton("大きく開く")
     win._b_open.setFixedHeight(26)
-    win._b_open.clicked.connect(lambda: open_panel(win))
+    win._b_open.clicked.connect(lambda: toggle_panel(win))
     h2.addWidget(win._b_open)
     # 種類の切り替えと、モード
     ig = win.info_group.layout()

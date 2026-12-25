@@ -232,7 +232,7 @@ class SwitchMixin:
         if has and not own and step == "write":
             raise M.EasyError("DS0300（原点を決め直して）が出ています。この切替で出たという記録が無いので、書きません。"
                               "原点を決め直すか、今までの画面で確かめてください")
-        t = ES.targets_now(bk, rec, to)
+        t = ES.targets_now(bk, rec, to, off=(self._origin_now()[0] == "off"))
         job = ES.build_job(bk, t, self.settings, axis_no=n, seiban=self.seiban, unit=self.unit, axis=rec["axis"],
                            host=res["host"], port=res["port"], to_stage=to, already=(step == "readback"))
         wrote = rec.get("write_state") in ("writing", "stopped", "done") and rec.get("to_stage") == to
@@ -481,7 +481,7 @@ class SwitchMixin:
 
     def _sw_items(self, ctx, semi):
         """製品データから作った値（今の機械の姿との違い）。戻り値 (items, 変換の結果)。"""
-        plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[semi], soft="skip")
+        plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[semi], soft="skip", origin=self._origin_now()[0])
         report = list(self.planner.last_semi)
         kw = {"keep_motor": True} if any(r["motor"] == "temp" for r in ctx["rows"]) else {}
         plan = plan_fn(ctx["raw"], zero_scope="product", axis=None, **kw)
@@ -500,7 +500,7 @@ class SwitchMixin:
         n, cnc = ctx["n"], ctx["job"]["cnc_id"]
         vals, missing = {}, []
         try:
-            plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[False], soft="skip")
+            plan_fn = self.planner.build(ctx["seiban"], ctx["unit"], ctx["rows"], semi=[False], soft="skip", origin=self._origin_now()[0])
             kw = {"keep_motor": True} if any(r["motor"] == "temp" for r in ctx["rows"]) else {}
             text = plan_fn(ctx["raw"], zero_scope="product", axis=None, **kw)["newtext"]
             for no in nums:

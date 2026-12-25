@@ -322,7 +322,7 @@ def _adjacent_spec_of(win):
     """隣接誤差の規格[秒]（型式の精度規格があればその値。無ければ統一規格）。窓が無い・読めない時は None＝統一規格。
     2026-12-21 家PCの試し: 型式の隣接規格8秒でも、隣接最大の印が統一規格(10秒)で色を決めていた。"""
     try:
-        return win.adjacent_limit()
+        return win.adjacent_limit_for_judge()
     except Exception:
         return None
 
@@ -1354,10 +1354,11 @@ class PartialRemeasureDialog(QtWidgets.QDialog):
 class ProgramDialog(QtWidgets.QDialog):
     """FANUC測定プログラム生成ダイアログ（設定→プレビュー→保存）"""
 
-    def __init__(self, parent, settings, params):
+    def __init__(self, parent, settings, params, host=None):
         super().__init__(parent)
         self.settings = settings
         self.params = params  # 測定条件（rotary, wheel_pitch, blocks 等）
+        self._host = host     # 主画面。窓の中で測定条件を変えたら、主画面の同じ欄も同じ値にする（取り込みとプログラムが食い違わないように）
         self.setWindowTitle("FANUC測定プログラム作成")
         root = QtWidgets.QVBoxLayout(self)
 
@@ -1482,7 +1483,11 @@ class ProgramDialog(QtWidgets.QDialog):
         if settings.get("show_ftp", False):
             self.cmb_send.addItem("FTP（機械のIPへ）", "ftp")
         self.cmb_send.addItem("機械へ直接（FOCAS）", "focas")
-        si = self.cmb_send.findData(str(settings.get("nc_send_method", "folder")))
+        from . import ncsend as _ncsend
+        si = self.cmb_send.findData(_ncsend.effective_send_method(settings))
+        if si < 0:   # 隠しているFTPなど選べない方式はフォルダ扱い（フォルダが空なら FOCAS）
+            si = self.cmb_send.findData(_ncsend.effective_send_method(
+                dict(settings, nc_send_method="folder")))
         self.cmb_send.setCurrentIndex(si if si >= 0 else 0)
         self.e_send_folder = QtWidgets.QLineEdit(str(settings.get("nc_send_folder", "")))
         self.e_send_folder.setPlaceholderText(r"LAN共有 \\192.168.0.10\nc / カード E:\ など")
@@ -1555,13 +1560,15 @@ class ProgramDialog(QtWidgets.QDialog):
         left = QtWidgets.QWidget()
         lv = QtWidgets.QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
+        if self._host is not None:
+            lv.addWidget(self._build_conditions_group())
         lv.addWidget(g_move)
         _row2 = QtWidgets.QHBoxLayout()               # 番号・形式 と 含める物 を横に並べて高さを詰める
         _row2.addWidget(g_no, 0)
         _row2.addWidget(g_inc, 1)
         lv.addLayout(_row2)
         self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())     # 折りたたみ。送る時は下の［機械へ送信］
-        self.send_fold.summary.setText("送り方・送り先。下の［機械へ送信］で送ります")
+        self.send_fold.summary.setText("送り方・送り先。下の［制御装置へ送る］で送ります")
         lv.addWidget(self.send_fold)
         lv.addStretch(1)
         self.left_scroll = QtWidgets.QScrollArea()
@@ -1585,6 +1592,31 @@ class ProgramDialog(QtWidgets.QDialog):
         self.preview.setStyleSheet("font-family: monospace; font-size: 12px;")
         self.preview.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
         rv.addWidget(self.preview, 1)
+        # 送り方が「機械へ直接（FOCAS）」のときだけ、つなぐ帯（IP・つなぐ・状態）をこの窓の中に最初から出す。
+        # 部品は送信窓（FocasProgramSendDialog）そのもの。つなぐ・控え・確認・読み戻しは同じ物で、止める条件も同じ。
+        self.focas_box = QtWidgets.QGroupBox("機械につなぐ（FOCAS）")
+        _fb = QtWidgets.QVBoxLayout(self.focas_box)
+        _fb.setContentsMargins(6, 6, 6, 6)
+        # wizard=True＝かんたん作成の段④と同じ作り: 確認の窓なし・「送る」を押したことが承認・同じ番号が違う中身で
+        # 機械にあれば書かずに止める（入れ替えは下の印を付けたときだけ）
+        self.focas_panel = FocasProgramSendDialog(
+            self, settings, b"", fanuc.DEFAULT_EOB, machine=self.params.get("machine") or "", auto=True,
+            wizard=True, connect_first=True)
+        self.focas_panel.setWindowFlags(QtCore.Qt.Widget)
+        unwrap_scrollable(self.focas_panel)
+        self.focas_panel.b_write.setVisible(False)        # 窓下の「送る」が同じ働き（二度押させない）
+        self.focas_panel.b_cleanup.setVisible(False)
+        self.c_replace = QtWidgets.QCheckBox("")
+        self.c_replace.setVisible(False)
+        self.c_replace.setToolTip("入れ替える前の機械の中身は、控えに残っています")
+        self._differs = []
+        self.focas_panel.set_job(b"", fanuc.DEFAULT_EOB,
+                                 overwrite_fn=lambda: self._differs if self.c_replace.isChecked() else (),
+                                 inspect=False)
+        self.focas_panel.inspected.connect(self._on_inspected)
+        self.focas_panel.box_write.setTitle("控えと結果")
+        _fb.addWidget(self.focas_panel)
+        _fb.addWidget(self.c_replace)
 
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         self.split.addWidget(self.left_scroll)
@@ -1593,6 +1625,17 @@ class ProgramDialog(QtWidgets.QDialog):
         self.split.setStretchFactor(1, 1)
         self.split.setSizes([380, 660])
         root.addWidget(self.split, 1)
+        # 字が大きい時に窓の高さが画面を超えないよう、スクロールの中に入れて高さに上限を付ける
+        self.focas_scroll = QtWidgets.QScrollArea()
+        self.focas_scroll.setWidgetResizable(True)
+        self.focas_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.focas_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.focas_scroll.setWidget(self.focas_box)
+        _scr = self.screen() or QtWidgets.QApplication.primaryScreen()
+        _avail_h = _scr.availableGeometry().height() if _scr else 700
+        self.focas_scroll.setMaximumHeight(max(160, int(_avail_h * 0.40)))
+        self.focas_scroll.setMinimumHeight(0)
+        root.addWidget(self.focas_scroll)     # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
 
         buttons = QtWidgets.QHBoxLayout()
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
@@ -1601,8 +1644,8 @@ class ProgramDialog(QtWidgets.QDialog):
         self.b_edit.setToolTip("プレビューを手で編集できるようにします"
                                "（編集中は、設定を変えても上書きしません。保存されるのは編集後の内容です）")
         b_save = QtWidgets.QPushButton("保存(.NC)")
-        self.b_send = QtWidgets.QPushButton("機械へ送信")
-        self.b_send.setToolTip("作ったプログラムをLAN経由で機械へ送ります（カードは要りません）")
+        self.b_send = QtWidgets.QPushButton("制御装置へ送る")
+        self.b_send.setToolTip("この画面の条件でプログラムを作り、つないで・控えを取って・送って・読み戻すまで、1回で進みます（確認の窓はありません）")
         b_sendhelp = QtWidgets.QPushButton("送信の使い方")
         b_close = QtWidgets.QPushButton("閉じる")
         b_refresh.clicked.connect(self.regenerate)
@@ -1638,7 +1681,93 @@ class ProgramDialog(QtWidgets.QDialog):
             w.toggled.connect(self.refresh)
         self.cmb_eob.currentIndexChanged.connect(self._check)
         self.preview.textChanged.connect(self._check)
+        self.cmb_send.currentIndexChanged.connect(self._sync_focas_box)
+        self.preview.textChanged.connect(self._push_job)
+        self._sync_focas_box()
         self.refresh()
+
+    def _sync_focas_box(self):
+        """送り方が FOCAS のときだけ、つなぐ帯を出す。"""
+        self.focas_scroll.setVisible(self.cmb_send.currentData() == "focas")
+
+    def _build_conditions_group(self):
+        """測定条件（主画面と同じ値）。ここで変えると主画面の欄も変わり、プログラムも作り直す。"""
+        h = self._host
+        g = QtWidgets.QGroupBox("測定条件（主画面と同じ値）")
+        f = QtWidgets.QFormLayout(g)
+        f.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldsStayAtSizeHint)
+        self._cond = []                       # (この窓の欄, 主画面の欄)
+
+        def add(label, host_w, make):
+            w = make()
+            w.setRange(host_w.minimum(), host_w.maximum())
+            if hasattr(host_w, "decimals"):
+                w.setDecimals(host_w.decimals())
+            w.setSuffix(host_w.suffix())
+            w.setValue(host_w.value())
+            w.setMinimumWidth(w.fontMetrics().horizontalAdvance("000.0000 °/pt") + 30)
+            f.addRow(label, w)
+            w.valueChanged.connect(self._cond_changed)
+            self._cond.append((w, host_w))
+            return w
+        dbl, intr = QtWidgets.QDoubleSpinBox, QtWidgets.QSpinBox
+        if self.params.get("include_division", True):
+            add("ホイール刻み", h.e_wheel, dbl)
+            if h.is_tilt():
+                add("ホイール開始", h.e_wstart, dbl)
+                add("ホイール終了", h.e_wend, dbl)
+            add("ウォーム刻み", h.e_worm, dbl)
+            add("ウォーム範囲", h.e_range, dbl)
+        if self.params.get("include_repeat"):
+            if not self.params.get("include_division", True):
+                add("ウォーム刻み", h.e_worm, dbl)
+                add("ウォーム範囲", h.e_range, dbl)
+            add("再現の箇所", h.e_blocks, intr)
+            add("再現の回数", h.e_repeats, intr)
+        if not self._cond:
+            g.setVisible(False)
+        return g
+
+    def _cond_changed(self):
+        """条件を変えた: 主画面の同じ欄を同じ値にして、プログラムを作り直す。"""
+        for w, hw in self._cond:
+            if hw.value() != w.value():
+                hw.setValue(w.value())
+        try:
+            fresh = self._host.current_program_params()
+        except Exception:
+            return
+        for k in ("wheel_pitch", "wheel_start", "wheel_end", "worm_pitch", "worm_range", "worm_start",
+                  "blocks", "repeats"):
+            if k in fresh:
+                self.params[k] = fresh[k]
+        self.refresh()
+
+    def _push_job(self):
+        """プレビューの中身を送信部品へ渡しておく（機械には触らない）。"""
+        self._differs = []
+        self.c_replace.setChecked(False)
+        self.c_replace.setVisible(False)
+        self.focas_panel.set_job(fanuc.nc_bytes(self.preview.toPlainText(), self._eob()), self._eob(),
+                                 overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
+
+    def _on_inspected(self, states):
+        """機械の中を読んだ結果。同じ番号が違う中身で入っていれば、入れ替える印を出す（既定は入れ替えない）。"""
+        self._differs = sorted(int(n) for n, st in (states or {}).items() if st in ("differs", "unknown"))
+        if self._differs:
+            names = "・".join(f"O{n}" for n in self._differs)
+            self.c_replace.setText(f"機械の {names} は中身が違うので、このままでは送りません。"
+                                   "入れ替えて送るなら印を付けて「送る」（今の中身は控えに残ります）")
+            self.c_replace.setChecked(False)
+            self.c_replace.setVisible(True)
+        else:
+            self.c_replace.setVisible(False)
+
+    def done(self, r):
+        panel = getattr(self, "focas_panel", None)
+        if panel is not None:
+            panel._shutdown()
+        super().done(r)
 
     def _fit_to_screen(self):
         """画面からはみ出さない大きさで開く（下のボタンが押せなくなるのを防ぐ）。"""
@@ -1825,7 +1954,7 @@ class ProgramDialog(QtWidgets.QDialog):
         # ページ2: 機械へ直接（FOCAS）
         zpage = QtWidgets.QLabel(
             "FOCAS（PC から機械を直接読み書きする FANUC の仕組み）で、機械のメモリへ直接書きます。"
-            "「機械へ送信」を押すと、機械につなぐ画面が開きます。書く前に控えを取り、確認の窓で承認したときだけ書きます。")
+            "「制御装置へ送る」を押すと、機械につないで控えを取り、続けて送ります（機械に書くのは「送る」を押したときだけ）。")
         zpage.setWordWrap(True)
         zpage.setTextFormat(QtCore.Qt.PlainText)           # 折り返しの長い文は、横幅の最小値を大きくしやすい
         zpage.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
@@ -1896,9 +2025,9 @@ class ProgramDialog(QtWidgets.QDialog):
         """機械へ直接（FOCAS）。書く中身は fanuc.nc_bytes の出力のまま。書くかどうかは次の窓で人が決める。"""
         eob = self._eob()
         data = fanuc.nc_bytes(self.preview.toPlainText(), eob)
-        dlg = FocasProgramSendDialog(self, self.settings, data, eob,
-                                     machine=self.params.get("machine") or "", auto=True)
-        dlg.exec()
+        self.focas_scroll.setVisible(True)
+        self.focas_panel.set_job(data, eob, overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
+        self.focas_panel.send_now()
 
     SEND_HELP = (
         "測定プログラムを機械へ渡す（LAN または メモリカード）\n"
@@ -5609,7 +5738,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     inspected = QtCore.Signal(object)     # 機械の中を読んで確かめた {番号: new/same/differs/unknown}
 
     def __init__(self, parent, settings, nc, eob, *, machine="", client_factory=None, auto=False,
-                 wizard=False, auto_connect=False):
+                 wizard=False, auto_connect=False, connect_first=False):
         """wizard=True はかんたん作成の段④の中に入れる形。人が押すのは「送る」1回だけ（確認の窓は出さない）。
         同じ番号が機械にあれば書かずに飛ばし（「もうあります」）、上書きは set_job の overwrite_fn が
         返した番号だけ。auto_connect=True は、画面が出たとき自動でつなぐ（つないだら控えも自動）。"""
@@ -5637,6 +5766,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._controllers = []
         self._on_ok = None
         self._on_err = None
+        self._check_after_backup = False   # 「機械へ送信」を押した時につながっていなければ、つながって控えが済んだら続けて確認へ
         self._result = None
         self._detached = None              # 操作盤で取り外し中の軸（None=読めていない）
         self.setWindowTitle("測定プログラムを機械へ直接書く（FOCAS）")
@@ -5710,6 +5840,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         v.addWidget(self.lbl_status)
 
         box2 = QtWidgets.QGroupBox("確認して書く")
+        self.box_write = box2
         f2 = QtWidgets.QVBoxLayout(box2)
         self.lbl_backup = QtWidgets.QLabel("控え: まだ取っていません（つなぐと自動で取ります。機械は読むだけです）")
         self.lbl_backup.setWordWrap(True)
@@ -5745,8 +5876,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         _bh.addWidget(_b_close)
         v.addWidget(bbx)
         if self._wizard:                    # かんたん作成の中: 「送る」を先頭に出す（下に隠れて見つからなかった）・窓の「閉じる」は二重なので出さない
-            v.removeWidget(box2)
-            v.insertWidget(0, box2)
+            if not connect_first:           # connect_first=True（測定プログラム作成の窓）は、つなぐ帯が先
+                v.removeWidget(box2)
+                v.insertWidget(0, box2)
             bbx.setVisible(False)
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)   # 画面の中に入れるときは、入れる側が外す（unwrap_scrollable）
@@ -5947,6 +6079,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.bar.setFormat(f"{note}  %v / %m")
 
     def _handle_error(self, err):
+        self._check_after_backup = False
         red = "color:#b91c1c; font-weight:bold;"
         if isinstance(err, focas_ops.WriteRefused):
             self.txt_result.setPlainText("書きませんでした。\n・" + "\n・".join(err.reasons))
@@ -6161,10 +6294,13 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.bar.setValue(1)
         self.bar.setFormat("終わりました")
         self._backup = (res.folder, dict(res.info, complete=bool(res.complete)))
+        go, self._check_after_backup = self._check_after_backup, False
         if res.complete:
             self.lbl_backup.setText(f"控え: 取りました（{res.folder}）")
             self.lbl_backup.setStyleSheet("color:#166534;")
             QtCore.QTimer.singleShot(0, self.start_inspect)
+            if go:
+                QtCore.QTimer.singleShot(0, lambda: self.send_now(retry=True))
         else:
             self.lbl_backup.setText("控えの点検で問題が見つかりました（控えは不完全です。この控えでは書けません）:<br>・"
                                     + "<br>・".join(res.problems[:8]))
@@ -6173,6 +6309,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._refresh_enabled()
 
     def _backup_failed(self, err):
+        self._check_after_backup = False
         self.bar.setFormat("止まりました")
         self.lbl_backup.setText(f"控えは途中で止まりました: {err}")
         self.lbl_backup.setStyleSheet("color:#b91c1c;")
@@ -6208,6 +6345,31 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         box.setDefaultButton(b_no)
         box.exec()
         return box.clickedButton() is b_ok
+
+    def send_now(self, _checked=False, retry=False):
+        """測定プログラム作成の窓の「機械へ送信」から呼ぶ。つながっていなければつなぎ、控えが済んだら
+        続けて確認（読むだけの点検→確認の窓）へ進む。書くのは確認の窓で人が承認したときだけ（弱めていない）。"""
+        if self._closed:
+            return
+        if self._busy:
+            if retry:                      # 控えのあとの機械の中の確認が終わるのを待つ（押し直しはさせない）
+                QtCore.QTimer.singleShot(150, lambda: self.send_now(retry=True))
+            return
+        if not self._connected:
+            self._check_after_backup = True
+            self.connect_machine()
+            return
+        if self.lbl_estop.isVisible():
+            return                                   # 赤い帯が理由を出している（非常停止・運転中・許していないアラーム）
+        if self._backup is None:
+            self._check_after_backup = True
+            self.take_backup()
+            return
+        if not self._programs:
+            self.txt_result.setPlainText("送れません: " + (self._split_err or "送るプログラムが読み取れません（上のプレビューを確かめてください）"))
+            return
+        if self.b_write.isEnabled():
+            self.start_check()
 
     def start_check(self):
         """書く前の点検（読むだけ）→ 確認の窓 → 人が承認したときだけ書く。"""
@@ -10838,7 +11000,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 self.power_cycled = True
             self.ref_needed = bool(w is not None and w._result is not None and w._result.ref_return)
             if w is not None and w._result is not None:      # プログラムを送る窓が、この書込で出た DS0300 を止めないように覚える
-                focas_ops.remember_own_apc((w._ident or {}).get("cnc_id"), w._result.items, w._result.ref_return)
+                focas_ops.remember_own_apc((w._ident or {}).get("cnc_id"), w._result.items, True)
         except Exception:
             pass
         self._apply_mode()
@@ -17608,12 +17770,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage("連続測定のセミクロの測り終わりです。検査アプリには、フルクロの測り終わりを送ります")
             return
         rows = self.collect_result_rows()
-        judgement = overall_judgement(rows, self.adjacent_limit())
+        judgement = overall_judgement(rows, self.adjacent_limit_for_judge())
         rnd = int(getattr(self, "_link_round", 0) or 0)   # 何回目の測り終わりか（0=1回目・測り直しは1,2…。自動でも手でも数える）
         # 値（画面の結果の表と同じ行）も送る。製品検査はその工程の検査記録に入れる（2026-12-20 「結果を検査アプリへ」）
         values = [[str(a), str(b)] for a, b in (rows or [])]
         self.push_event(self.active_work_id, "done", judgement=judgement,
-                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows, self.adjacent_limit()))
+                        machine=self.e_machine.text().strip(), round=rnd, values=values, ng=ng_items(rows, self.adjacent_limit_for_judge()))
         wid_done = self.active_work_id
         # グラフの画像は、描き直しが済んでから送る（製品検査の「工程詳細」に出す）
         QtCore.QTimer.singleShot(300, lambda w=wid_done, r=rnd: self._push_link_graph(w, r))
@@ -18583,7 +18745,7 @@ class MainWindow(QtWidgets.QMainWindow):
         fm = self.cond_group.fontMetrics()      # 左の列の枠は基準+1の字
         em = fm.horizontalAdvance("あ")
         adv = fm.horizontalAdvance
-        big = QtWidgets.QApplication.instance().font().pointSize() >= main_big.BIG_PT     # 10pt以下は今までの寸法のまま
+        big = main_big.is_big_pt(QtWidgets.QApplication.instance().font().pointSize())     # 10pt以下は今までの寸法のまま
         em = em if big else 0
         e = self.e_machine
         e.setMinimumWidth(min(160, adv("266492CRYK") + 18 + em // 2))
@@ -18602,7 +18764,7 @@ class MainWindow(QtWidgets.QMainWindow):
             sp.setMinimumWidth(0)
             sp.setMaximumWidth(16777215)
         need = 90
-        if QtWidgets.QApplication.instance().font().pointSize() >= main_big.BIG_PT:     # 10pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
+        if main_big.is_big_pt(QtWidgets.QApplication.instance().font().pointSize()):     # 10pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
             need = max([sp.minimumSizeHint().width() + em // 2 for sp in spins] + [90])
         # 傾斜の「角度」は1行に2つ並ぶ。単位が ° だけで短いので、その分だけ詰める
         self._spin_w = (need, need)
@@ -18620,7 +18782,7 @@ class MainWindow(QtWidgets.QMainWindow):
         base = QtWidgets.QApplication.instance().font().pointSizeF()
         if hasattr(self, "lbl_axis_caution"):
             _f = self.lbl_axis_caution.font()
-            _f.setPointSizeF(base * (1.35 if base < main_big.BIG_PT else 1.15))      # 赤い警告の見出し: 字が大きいとき3行に折れて上下が切れた
+            _f.setPointSizeF(base * (1.35 if not main_big.is_big_pt(base) else 1.15))      # 赤い警告の見出し: 字が大きいとき3行に折れて上下が切れた
             _f.setBold(True)
             self.lbl_axis_caution.setFont(_f)
             self.lbl_axis_caution.updateGeometry()
@@ -19484,7 +19646,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for _sp in (self.e_range, self.e_start):         # 1行に2つ並べる時だけ詰める（単位が ° だけで短い）。別の行の時は、ほかの欄と同じ幅
             _sw = getattr(self, "_spin_w", (88, 92))[0]
             _h = _sp.minimumSizeHint().width() + 4        # 字の大きさで要る幅（字が大きいと 68〜76 では切れる）
-            if QtWidgets.QApplication.instance().font().pointSize() < main_big.BIG_PT:
+            if not main_big.is_big_pt(QtWidgets.QApplication.instance().font().pointSize()):
                 _h = 0                                   # 10pt以下は今までの 68〜76
             lo, hi = (_sw, _sw) if narrow else (max(68, _h), max(76, _h + 4))
             _sp.setMinimumWidth(lo)
@@ -20010,7 +20172,7 @@ class MainWindow(QtWidgets.QMainWindow):
         summary, _ = summarize(self.data, self.applied_blcorr)
         for key in ("wheel_cw", "wheel_ccw", "worm_cw", "worm_ccw"):
             s = summary.get(key)
-            if s and s["adjacent"] > self.adjacent_limit():
+            if s and s["adjacent"] > self.adjacent_limit_for_judge():
                 return False
         return True
 
@@ -22511,18 +22673,52 @@ class MainWindow(QtWidgets.QMainWindow):
             tilt = bool(self.is_tilt())
         except Exception:
             tilt = False
-        return accuracy_spec.lookup(cache[1], self.e_model.text(), tilt)
+        return accuracy_spec.lookup(cache[1], self.e_model.text(), tilt, self._spec_scale())
+
+    def _spec_scale(self):
+        """精度規格の条件に使う種類: フル・スケール付き→"フル"、セミ・モーター／セミ・駆動装置→"セミ"、決まっていない→""。"""
+        try:
+            kind = self.chosen_kind() or ""
+        except Exception:
+            return ""
+        if kind == "フル・スケール付き":
+            return "フル"
+        return "セミ" if kind.startswith("セミ") else ""
+
+    def spec_none_for_kind(self):
+        """RTV-223 のフルクロ（規格書の規格は「スケール無し」だけ）の時 True。ほかの型式は今までどおり統一規格（ゆうさんが言った型式だけ）。
+        この時は実測値（規格なし）として、合否・赤・NG件数を出さない。統一規格の隣接10秒も当てない。"""
+        scale = self._spec_scale()
+        if scale != "フル" or not accuracy_spec.full_no_judge(self.e_model.text()):
+            return False
+        self.accuracy_spec()                       # 読み込み済みの表（_acc_spec_cache）を新しくする
+        cache = getattr(self, "_acc_spec_cache", None)
+        if not cache:
+            return False
+        try:
+            tilt = bool(self.is_tilt())
+        except Exception:
+            tilt = False
+        return accuracy_spec.scale_excluded(cache[1], self.e_model.text(), tilt, scale)
 
     def adjacent_limit(self):
-        """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。"""
+        """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。
+        規格書に今の種類の規格が無い時は None（規格なし）。"""
+        if self.spec_none_for_kind():
+            return None
         return accuracy_spec.adjacent_limit(self.accuracy_spec(), ADJACENT_SPEC)
+
+    def adjacent_limit_for_judge(self):
+        """合否の比べ用。規格なしの時は上限なし（inf）にして、NG・赤が出ないようにする。"""
+        v = self.adjacent_limit()
+        return float("inf") if v is None else v
 
     def _spec_limit(self, grp, kind):
         """規格の上限[秒]。単一は統一規格（参考）、隣接は型式の精度規格か統一規格、傾きは合否判定.csv。
         精度PPはホイールだけ、型式の精度規格（割出精度／傾斜角精度）があればその値。無ければ None。
         """
         if kind == "single":
-            return SINGLE_SPEC
+            return None if self.spec_none_for_kind() else SINGLE_SPEC
         if kind == "adjacent":
             return self.adjacent_limit()
         if kind == "pp":
@@ -22632,7 +22828,7 @@ class MainWindow(QtWidgets.QMainWindow):
             groups.append((glabel, slope_limit, specs, series, self._spec_limit(grp, "pp")))
 
         # 指標の並び: 0=精度PP, 1=単一, 2=隣接, 3=傾き。規格の上限（傾きはグループ毎）
-        fixed_limit = {0: None, 1: ("ref", SINGLE_SPEC), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
+        fixed_limit = {0: None, 1: (None if self.spec_none_for_kind() else ("ref", SINGLE_SPEC)), 2: self.adjacent_limit(), 3: None}   # 単一は参考（NG にしない）。隣接は型式の精度規格があればその値
 
         def build(idx_a, idx_b, extra=None):
             rows = []
@@ -23034,7 +23230,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _side_w_max(self):
         """左の列の幅の上限。字が大きいと中身が330に入らず横に切れるので、字（全角30字ぶん）か窓の38%まで広げる。7ptは今まで通り330。"""
         em = self.cond_group.fontMetrics().horizontalAdvance("あ") if hasattr(self, "cond_group") else 10
-        if QtWidgets.QApplication.instance().font().pointSize() < main_big.BIG_PT:
+        if not main_big.is_big_pt(QtWidgets.QApplication.instance().font().pointSize()):
             return self.SIDE_W_MAX                  # 10pt以下は今までの330のまま
         return max(self.SIDE_W_MAX, min(int(self.width() * 0.38), 30 * em))
 
@@ -23595,7 +23791,7 @@ class MainWindow(QtWidgets.QMainWindow):
             comment=self.e_comment.text().strip(),
             plot_png=plot_png,
             saved_files=saved_files,
-            adjacent_limit=self.adjacent_limit(),
+            adjacent_limit=self.adjacent_limit_for_judge(),
         )
         document.update(self._link_extras())     # 受注伝票番号・号機・回転/傾斜・測定の種類・どの台か（あるものだけ）
         doc_id = (f"{sanitize_filename(machine_no)}_"
@@ -24399,8 +24595,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         PitchCorrectionDialog(self).exec()
 
-    def show_program_dialog(self):
-        """現在の測定条件からFANUC測定プログラムを作成するダイアログを開く"""
+    def current_program_params(self):
+        """主画面の今の測定条件を、測定プログラム作成の窓に渡す形で返す（窓の中で条件を変えたときも、これで主画面の値から作り直す）。"""
         if self.is_repeat():
             rotary = not self.is_tilt()
             wheel_start, wheel_end = (
@@ -24437,7 +24633,11 @@ class MainWindow(QtWidgets.QMainWindow):
         # 2026-12-05 利用者: アプリが作ったと一目でわかるよう ND287 で始める（片付けの目印にもなる）
         params["title"] = " ".join(x for x in ("ND287", model, MODE_TAGS.get(self.current_mode(), "")) if x)
         params["machine"] = self.e_machine.text().strip()
-        ProgramDialog(self, self.settings, params).exec()
+        return params
+
+    def show_program_dialog(self):
+        """現在の測定条件からFANUC測定プログラムを作成するダイアログを開く"""
+        ProgramDialog(self, self.settings, self.current_program_params(), host=self).exec()
 
     def _which_for_wizard(self):
         """主画面で型式を入れて測り方を決めていれば、その軸（回転だけ／傾斜だけ）。型式が空なら聞く（""）。"""
@@ -25033,6 +25233,7 @@ def run(device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
 
     app = QtWidgets.QApplication(sys.argv)
     install_japanese_standard_buttons(app)
+    main_big.FORCE_BIG = True      # 主画面の形は文字の大きさで分けない（設定の文字が小さくても新しい形。2026-12-25）
     apply_font(app, settings.get("ui_font_pt", DEFAULT_FONT_PT))
     apply_theme(app, settings.get("ui_theme", DEFAULT_THEME))
     focas_ops.set_estop_mode(settings.get("param_write_estop", "estop_only"))      # 設定を効かせる（以前は読んでいなかった）

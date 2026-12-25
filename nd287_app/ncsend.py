@@ -114,6 +114,17 @@ def _ftp_chdir(ftp: FTP, remote_dir: str):
                     f"FTPの送信先フォルダへ移動できません（{remote_dir}）: {exc}")
 
 
+def effective_send_method(settings: dict) -> str:
+    """窓に出す送信方式の初めの値。フォルダが空なら「フォルダ」と覚えていても FOCAS にする
+    （送り先フォルダが無いまま「送信フォルダがない」で失敗するのを防ぐ）。
+    フォルダを入れてある人・ftp/focas を選んである人の設定は変えない。"""
+    settings = settings or {}
+    method = str(settings.get("nc_send_method") or "folder").lower()
+    if method == "folder" and not str(settings.get("nc_send_folder") or "").strip():
+        return "focas"
+    return method
+
+
 def send(text: str, settings: dict, *, machine: str = "",
          main_number=None) -> str:
     """settings の方式（nc_send_method）に従って送信。送信先の表記を返す。"""

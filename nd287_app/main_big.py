@@ -7,12 +7,18 @@
 apply(win) は何度呼んでもよい（字を変えるたびに呼ぶ）。10pt以下に戻すと元の配置・文に戻す。"""
 from PySide6 import QtCore, QtGui, QtWidgets
 
-BIG_PT = 0      # 主画面は文字の大きさで形を分けない（2026-12-25: 設定の文字が7だと古い形で開いた）。0=どの大きさでも新しい形
+BIG_PT = 11
+FORCE_BIG = False    # True なら文字の大きさに関わらず新しい形（gui.run() が本番の窓を作る前に立てる。2026-12-25: 設定の文字が7だと古い形で開いた。試験は立てない＝古い形の試験も残す）
+
+
+def is_big_pt(pt):
+    """この大きさの字で、新しい形（札3つ・大きく開く）にするか。"""
+    return bool(FORCE_BIG or pt >= BIG_PT)
 
 
 def is_big(win=None):
     app = QtWidgets.QApplication.instance()
-    return bool(app and app.font().pointSize() >= BIG_PT)
+    return bool(app and is_big_pt(app.font().pointSize()))
 
 
 def apply(win):

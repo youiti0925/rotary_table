@@ -784,6 +784,8 @@ def ready_reasons(client, job, settings, ignore_unit, extra_allowed=()):
         return ["別の機械につながっています（機械ごとの番号が、控えを取ったときと違います）"]
     st = client.call("status")
     al = client.call("alarms")["alarms"]
+    if job.get("origin") == "off":      # 原点確立 OFF: このアプリがこの回に 1815 を書いて出た、同じ軸の DS0300 だけは、続けて書く時も止めない
+        extra_allowed = tuple(extra_allowed) + tuple(focas_ops.own_apc_for(ident.get("cnc_id")))
     w = focas_ops.writable_state(st, al, allowed_alarms=tuple(focas_ops.allowed_codes(settings, ignore_unit)) + tuple(extra_allowed),
                                  backup_info=job["backup_info"], cnc_id=ident.get("cnc_id"), pwe_by_alarm=False,
                                  mode=focas_ops.easy_estop_mode())
@@ -808,6 +810,14 @@ def trial_targets(job):
 
 
 def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
+    focas_ops.USE_OWN_APC = job.get("origin") == "off"
+    try:
+        return _run_trial(client, settings, job, ignore_unit=ignore_unit, save=save, log_path=log_path)
+    finally:
+        focas_ops.USE_OWN_APC = False
+
+
+def _run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
     """書き試し（人が押したときだけ）。今と同じ値を書いて読み戻す。戻り値 {"state","text","reasons"}:
     ok / protected（機械が断った）/ not_ready / failed。"""
     reasons = ready_reasons(client, job, settings, ignore_unit)
@@ -847,6 +857,14 @@ def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
 
 
 def run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None, cancel=None):
+    focas_ops.USE_OWN_APC = job.get("origin") == "off"
+    try:
+        return _run_write(client, settings, job, ignore_unit=ignore_unit, on_item=on_item, log_path=log_path, cancel=cancel)
+    finally:
+        focas_ops.USE_OWN_APC = False
+
+
+def _run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None, cancel=None):
     """本番の書込（人が「書く」を押したときだけ）。戻り値 {"state","text","res"}:
     done / protected / stopped / not_ready。power_cycle・ref_return は res から。"""
     own = (focas_ops.POWER_ALARM,) if job.get("trial_own_power") else ()      # 自分の書き試しが出した PW0000 では止めない（電源は書いたあとに入れ直す）

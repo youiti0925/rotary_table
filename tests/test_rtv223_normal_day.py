@@ -827,6 +827,13 @@ class TestSC27(TestSC):
         import kinds_fixture as KF
         from nd287_app import easy_mode, easy_flow as F
         main = self.day.main
+        rows = [("1005", "'******10"), ("1006", "'**0*****"), ("1420", "'4000.000"), ("1425", "'183.000"), ("1815", "'00100010"),
+                ("1821", "45000"), ("2000", "'***1***0"), ("2018", "'*******0"), ("2020", "279"), ("2022", "-111"), ("2023", "8192"),
+                ("2024", "69"), ("2084", "9"), ("2085", "25"), ("2209", "'*1******"), ("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,SC\nSeiban=50015080\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in rows))
+        (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")            # 会社の R50015080.prm がフルの値になった日
         x2 = self.work / "kinds_dlg.xlsx"
         KF.make(x2, extra=KF.SC_ROWS)
         main.settings["kind_conditions_xlsx"] = str(x2)
@@ -872,14 +879,21 @@ class TestSC27(TestSC):
                 pages.append(w.page)
                 w.e_seiban.setText("50015080")
                 w._search()
-                QtWidgets.QApplication.processEvents()
+                import time as _t
+                t0 = _t.monotonic()
+                while _t.monotonic() - t0 < 20 and not w.products:
+                    QtWidgets.QApplication.processEvents()
+                    _t.sleep(0.05)
                 pages.append(w.page)
+                out.append(("伝票の頁（探したあと）", w.page, "次へ", w.b_main.isEnabled(), "製品", [(p_.get("kind"), p_.get("cap"), p_.get("voltage")) for p_ in w.products],
+                            "semi_busy", w._semi_busy, "2軸", w.two_axis(), "検出器", [(o["full"], o["stop"]) for o in w.semi_opts]))
+                w0 = id(w)
                 for _ in range(4):
                     if w.page in ("unit", "connect"):
                         break
                     w._main()
                     QtWidgets.QApplication.processEvents()
-                    pages.append(w.page)
+                    pages.append((w.page, "同じ窓か", id(dlg._wiz) == w0, F.STEPS[dlg.i]["id"]))
                 out.append(("伝票を入れてからの頁の順", pages))
         finally:
             for x in out:

@@ -2926,7 +2926,11 @@ class FocasDialog(QtWidgets.QDialog):
         fit_to_screen(self, 860, 520)
         v = QtWidgets.QVBoxLayout(self)
 
-        lead = QtWidgets.QLabel("<b>読むだけ</b>で、機械には何も書きません。上でつないで、左の ① → ② → ③ の順に進めます。")
+        _can_send = hasattr(parent, "current_program_params")      # 主画面から開いたときは、測定プログラムを送れる
+        lead = QtWidgets.QLabel(
+            "上でつないで、左の「制御装置へ送る」を押すと、主画面の条件のプログラムを送ります（機械に書くのはこの時だけ。ほかは<b>読むだけ</b>です）。"
+            if _can_send else
+            "<b>読むだけ</b>で、機械には何も書きません。上でつないで、左の ① → ② → ③ の順に進めます。")
         lead.setToolTip("FOCAS（フォーカス）は、PC から機械（制御装置）をネットワークで直接読む FANUC の仕組みです。"
                         "社内LAN・機械と1対1の配線での利用を想定しています。")
         lead.setWordWrap(True)

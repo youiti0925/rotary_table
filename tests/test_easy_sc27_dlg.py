@@ -23,6 +23,9 @@ class DayDlg(D.Day27):
         import kinds_fixture as KF
         x2 = self.work / "kinds_dlg.xlsx"
         KF.make(x2, extra=KF.SC_ROWS)
+        bd = Path(self.settings["param_basic_dir"])               # 本物の 27号機の BASIC（セミの値のまま。2026-12-25 ゆうさんの共有）
+        for f in bd.glob("F27BASIC*"):
+            f.write_bytes((Path(__file__).resolve().parent / "fixtures" / "F27BASIC_real.PRM").read_bytes())
         main = self.day.main
         main.settings["kind_conditions_xlsx"] = str(x2)
         main.reload_kind_table()

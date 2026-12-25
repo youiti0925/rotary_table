@@ -82,6 +82,8 @@ class Day27(ND.Day):
         bd = Path(self.settings["param_basic_dir"])
         for f in list(bd.glob("F23BASIC*")):
             shutil.copy(f, bd / f.name.replace("23", "27"))
+        for f in bd.glob("F27BASIC*"):                            # 本物の 27号機の BASIC（セミの値のまま）
+            f.write_bytes((Path(__file__).resolve().parent / "fixtures" / "F27BASIC_real.PRM").read_bytes())
         main = self.day.main                                      # 表に SC の2行（SA と同じ条件）を足した写し
         import kinds_fixture as KF
         x2 = self.work / "kinds.xlsx"

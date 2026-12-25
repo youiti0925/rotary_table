@@ -654,6 +654,9 @@ class TestSC27(TestSC):
         bd = Path(self.day.main.settings["param_basic_dir"])
         for f in list(bd.glob("F23BASIC*")):
             _sh.copy(f, bd / f.name.replace("23", "27"))
+        if os.environ.get("REAL_F27BASIC", "1") == "1":              # 本物の 27号機の BASIC（セミの値のまま）。既定で使う
+            for f in bd.glob("F27BASIC*"):
+                f.write_bytes((Path(__file__).resolve().parent / "fixtures" / "F27BASIC_real.PRM").read_bytes())
         for f in bd.glob("F27BASIC*"):                              # 実機の BASIC には 1013・1260 がある（偽物の BASIC に足す）
             t = f.read_text(encoding="latin-1")
             if getattr(self, "BASIC_EXTRA", True) and "N01013" not in t and t.rfind("%") >= 0:

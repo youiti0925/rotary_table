@@ -893,14 +893,27 @@ def installer_exe(settings):
     return exe if build and exe.is_file() else d / "app" / "nd287_bunkatsu.exe"
 
 
-def launch_update(settings, pid=None):
-    """共有の配布セットの exe で入れ直す（このアプリが閉じるのを待ってから入れ、入れたら起動し直す）。"""
+def update_command(settings, pid=None):
+    """「入れ直す」で動かす物: (コマンド, 作業フォルダ, フラグ)。
+    共有に インストール.bat があれば、それを黒い窓で動かす（押した直後から「入れています・順番・終わりました」が日本語で見える。
+    2026-12-25 US2788: 押すと窓が閉じ、共有から本体を読む数分のあいだ何も出ず、ループして見えた）。無ければ今までどおり exe を直接動かす。"""
     exe = installer_exe(settings)
     if not exe.is_file():
         raise FileNotFoundError(str(exe))
-    args = [str(exe), "--install", "--wait-pid", str(pid or os.getpid()), "--start"]
+    pid = pid or os.getpid()
+    bat = root_of(settings) / DIST_DIR / BUNDLE_NAME / "インストール.bat"
+    if sys.platform == "win32" and bat.is_file():
+        cmd = f'cmd.exe /c ""{bat}" --wait-pid {pid} --start"'      # 外側の引用符で全体を囲む（cmd /c の決まり）
+        return cmd, os.environ.get("TEMP") or os.environ.get("TMP") or None, 0x00000010   # CREATE_NEW_CONSOLE
+    args = [str(exe), "--install", "--wait-pid", str(pid), "--start"]
     flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
-    return subprocess.Popen(args, cwd=str(exe.parent), creationflags=flags, close_fds=True, env=child_env())
+    return args, str(exe.parent), flags
+
+
+def launch_update(settings, pid=None):
+    """共有の配布セットで入れ直す（このアプリが閉じるのを待ってから入れ、入れたら起動し直す）。"""
+    cmd, cwd, flags = update_command(settings, pid)
+    return subprocess.Popen(cmd, cwd=cwd, creationflags=flags, close_fds=True, env=child_env())
 
 
 def child_env():

@@ -53,7 +53,7 @@ class TestInstallerFiles(unittest.TestCase):
         self.assertNotIn("chcp", "\n".join(l for l in data.split("\r\n") if not l.startswith("rem")))   # コードページは変えない
         # 動きを決める行は英数字だけ（日本語は echo の文だけ）
         for line in data.split("\r\n"):
-            if not line.strip().startswith(("echo", "rem")) and line.strip():
+            if not line.strip().startswith(("echo", "rem")) and " echo " not in line and line.strip():
                 if "DEST=" in line or "type " in line or "DEST%" in line:
                     continue                                                       # アプリの場所の名前に日本語が入る
                 line.encode("ascii")

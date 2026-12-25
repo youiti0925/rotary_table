@@ -55,7 +55,10 @@ echo ==================================================
 echo.
 if exist "%DEST%\install_last.txt" type "%DEST%\install_last.txt"
 echo.
-echo デスクトップの「ND287分割測定」のアイコンから開いてください。
+set "OPEN="
+for %%a in (%*) do if "%%a"=="--start" set "OPEN=1"
+if defined OPEN echo アプリを開き直します。
+if not defined OPEN echo デスクトップの「ND287分割測定」のアイコンから開いてください。
 echo この窓は15秒後に自動で閉じます。
 timeout /t 15 >nul
 exit /b 0

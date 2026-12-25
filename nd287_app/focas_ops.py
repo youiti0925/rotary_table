@@ -169,7 +169,8 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
             else:
                 reasons += list(noestop)
     codes = [a.get("code") for a in (alarms or [])]
-    others = [a for a in (alarms or []) if a.get("code") not in allowed_alarms]
+    others = [a for a in (alarms or [])
+              if a.get("code") not in allowed_alarms and f"{a.get('code')}@{a.get('axis')}" not in allowed_alarms]   # "DS0300@1" は、その軸のだけ許す
     if others:
         reasons.append("許していないアラームが出ています: "
                        + "、".join(f"{a.get('code')} {a.get('text')}" for a in others))
@@ -575,6 +576,27 @@ def allowed_codes(settings, ignore_unit=None):
 # パラメータを書いた結果の「電源を入れ直して」。書く前から出ていても続けて書ける。
 # DS0300（原点を決め直して）は書く前からあれば今までどおり止める（原点が無いまま書き進めない）
 PARAM_WAIT_ALARMS = ("PW0000",)
+
+# この回の書込で 1815 を書いて出た DS0300（原点が決まっていない）。{CNC ID: ("DS0300@軸番号", …)}。
+# プログラムを送る点検で、その軸の DS0300 だけは止めない（ほかの軸・書く前からのは今までどおり止める。2026-12-25 ゆうさんの決まり: 原点の決め直しは任意）
+OWN_APC = {}
+
+
+def remember_own_apc(cnc_id, items, ref_return):
+    """書込の結果を覚える。ref_return（この書込で DS0300 が出た）のときだけ、1815 を書いた軸を許す。"""
+    if not cnc_id:
+        return
+    out = []
+    if ref_return:
+        for it in items or []:
+            m = re.fullmatch(r"A(\d+)", str(it.get("label") or ""))
+            if int(it.get("no") or 0) == 1815 and m:
+                out.append(f"{APC_ALARM}@{int(m.group(1))}")
+    OWN_APC[str(cnc_id)] = tuple(dict.fromkeys(out))
+
+
+def own_apc_for(cnc_id):
+    return OWN_APC.get(str(cnc_id), ()) if cnc_id else ()
 
 
 def param_allowed_codes(settings, ignore_unit=None):

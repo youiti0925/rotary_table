@@ -127,6 +127,31 @@ class TestDialog(Base):
         self.assertIn("読み戻しも一致", d.txt_result.toPlainText())
         self.assertIn("完全に一致", d.txt_result.toPlainText())
 
+    def test_own_ds0300_on_written_axis_does_not_stop_program_send(self):
+        """この回のパラメータ書込で 1815 を書いて出た X 軸の DS0300 は、プログラムを送る窓で止めない。ほかの軸・覚えていない時は今までどおり止める。"""
+        from nd287_app import focas_ops
+        al = {"alarms": [[100, 0, 0, "PARAMETER ENABLE SWITCH ON"], [300, 10, 1, "APC ALARM: NEED REF RETURN"]]}
+        cid = "3C7B5D01-49C1F435-5E28C389-6592C486"
+        focas_ops.OWN_APC.clear()
+        d = self.dialog(nc(555), al)
+        self.go(d)
+        d.b_write.click()
+        self.wait(d); self.wait(d)
+        self.assertEqual(len(d.confirms), 0)                                    # 覚えていないので、止まる（今までどおり）
+        focas_ops.remember_own_apc(cid, [{"no": 1815, "label": "A1"}], True)
+        self.addCleanup(focas_ops.OWN_APC.clear)
+        d2 = self.dialog(nc(555), al)
+        self.go(d2)
+        d2.b_write.click()
+        self.wait(d2); self.wait(d2)
+        self.assertEqual(len(d2.confirms), 1)                                   # X 軸(1)の DS0300 は止めない
+        focas_ops.remember_own_apc(cid, [{"no": 1815, "label": "A2"}], True)     # Y 軸で書いた覚え → X 軸の DS0300 は許さない
+        d3 = self.dialog(nc(555), al)
+        self.go(d3)
+        d3.b_write.click()
+        self.wait(d3); self.wait(d3)
+        self.assertEqual(len(d3.confirms), 0)
+
     def test_declined_writes_nothing(self):
         d = self.dialog(nc(555), answer=False)
         self.go(d)

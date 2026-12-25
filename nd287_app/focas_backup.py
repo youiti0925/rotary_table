@@ -182,11 +182,11 @@ class BackupResult:
 
 
 def take_backup(client, root, settings, *, purpose="手動", unit="", host="", port=None,
-                controllers=None, cancel=None, progress=None, now=None, only_programs=None, dumps=None):
+                controllers=None, cancel=None, progress=None, now=None, only_programs=None, dumps=None, with_types=False):
     """機械から控えを取って root の下に保存する。
 
     only_programs（番号の集まり）を渡すと、プログラムは一覧を全部読んだうえで、その番号の中身だけを読む。
-    dumps（"param" など）を渡すと、その種類だけを読む（型情報も読まない）。測定プログラムを送る前の
+    dumps（"param" など）を渡すと、その種類だけを読む（型情報も読まない。with_types=True なら型情報は読む）。測定プログラムを送る前の
     2回目の控え用（2026-12-12 利用者「いいよ」: 全部の控えは書く前の1回目で取る。2回目は上書きする番号と一覧だけ）。
 
     読むだけ（書込の命令は呼ばない）。戻り値は BackupResult。
@@ -243,7 +243,7 @@ def take_backup(client, root, settings, *, purpose="手動", unit="", host="", p
     try:
         info["program_info"] = client.call("prog_info")
         tick("プログラムの登録数")
-        pinfo = client.call("param_info") if dumps is None else {"types": []}
+        pinfo = client.call("param_info") if (dumps is None or with_types) else {"types": []}
         types = pinfo["types"]
         if pinfo.get("complete") is False:
             problems.append(

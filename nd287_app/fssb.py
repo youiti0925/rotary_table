@@ -128,3 +128,49 @@ def read_back(client, job):
                     "want": f"口 {port}", "now": f"口 {now}" if now else "割り当て無し",
                     "note": "" if ok else f"FSSB画面の軸設定で、{axis}軸の M1 を {port} にして［SETTING］、電源を入れ直してください"})
     return out
+
+
+def semi_leftover(raw, newtext, axes=None):
+    """書いたあとセミクロになる軸のうち、機械に別置の口（FSSB の M1）が割り当てたまま残っている軸の文字 [("X", 口)]。
+    社内のセミの BASIC は全軸 M1=0。アプリは FSSB の番号を書かないので、人が FSSB 画面で 0 に戻す（案内の1行を出すだけ。止めない）。
+    axes: 調べる軸番号（1〜）の集まり。None なら全軸。"""
+    kind = style(raw)
+    if not kind:
+        return []
+    out = []
+    for n in range(1, 9):
+        if axes is not None and n not in axes:
+            continue
+        new1815 = fanuc_param.value_on_axis(newtext, ES.LOOP_NO, n) if newtext else None
+        if ES.loop_of(new1815) != "semi":
+            continue
+        port = current(raw, kind, n)
+        if port:
+            out.append((M.AXES[n - 1], port))
+    return out
+
+
+def m1_line(leftover):
+    """案内の1行。"""
+    return "・".join(f"{a}軸" for a, _p in leftover) + "：FSSBの軸設定で、" + \
+        "・".join(f"{a}軸" for a, _p in leftover) + "の M1 を 0 にして［SETTING］。そのあと電源を入れ直します（セミクロでは別置の口を使いません）"
+
+
+def readback_left(client, job, newtext_axes=None):
+    """電源を入れ直したあと、M1 が残っている軸を読む（読むだけ）。戻り値は [("X", 口)]。"""
+    raw = raw_of(job)
+    kind = style(raw)
+    if not kind:
+        return []
+    left = semi_leftover(raw, job.get("newtext"), newtext_axes)
+    out = []
+
+    def read(no, n):
+        return client.call("param_read", {"no": no, "label": f"A{n}"}).get("value")
+
+    for a, _p in left:
+        n = M.AXES.index(a) + 1
+        now = _port(kind, read, n)
+        if now:
+            out.append((a, now))
+    return out

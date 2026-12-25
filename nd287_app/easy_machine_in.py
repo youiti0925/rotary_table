@@ -638,9 +638,8 @@ def write_needs(items):
     lines = []
     if power:
         lines.append("書いたあと、電源の入れ直しが要ります")
-    if refs:
-        names = "・".join(f"{a}軸" if a else "その軸" for a in refs)
-        lines.append(f"{names}の原点の決め直し（レファレンス点復帰）が要ります")
+    # 原点の決め直しは「要ります」と言わない（2026-12-18 利用者: 原点確立は必須でない・任意、基本は決め直さない。2026-12-25 同じ決まりにそろえた）。
+    # 決め直す軸は ref_axes に残す（決め直したい人だけの入口・通常画面の知らせ用）
     return {"power_cycle": power, "ref_axes": refs, "lines": lines}
 
 
@@ -685,7 +684,7 @@ def app_numbers(settings):
     return sorted(out)
 
 
-def backup_step(client, settings, *, unit, host, port, controllers_list=None, progress=None, root=None):
+def backup_step(client, settings, *, unit, host, port, controllers_list=None, progress=None, root=None, extra_dumps=()):
     """読むだけ。つなぐ → 控え。戻り値 {"ident","res","raw","types","folder"}（失敗は EasyError）。"""
     client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
                             "families": dict(settings.get("focas_families") or {})})
@@ -693,11 +692,13 @@ def backup_step(client, settings, *, unit, host, port, controllers_list=None, pr
     if not ident.get("cnc_id"):
         raise EasyError("機械ごとの番号（CNC ID）が読めないので、この機械には書きません")
     root = root or focas_backup.resolve_root({"focas_backup_dir": settings.get("focas_backup_dir", "")})
+    # 控えは パラメータ全部＋上書きするプログラム（このアプリの番号）だけ。ピッチ・マクロ・工具補正・ワーク原点・PMC は取らない（2026-12-25 利用者「そんなにいるが」。
+    # 書く物に入る種類は extra_dumps で足す。全部の控えは、FOCAS の控えの画面で人が取る）。
     # パラメータは全部・プログラムは一覧と、このアプリが使う番号の中身だけ（2026-12-12 利用者「控えってこんなにたくさんとる必要あるの？」。
     # アプリが書き換えるのはパラメータと測定プログラムだけ。全部のプログラムの控えは、FOCAS の控えの画面で取れる）
     res = focas_backup.take_backup(client, root, settings, purpose="書込前", unit=str(unit or ""), host=host,
                                    port=port, controllers=controllers_list, progress=progress,
-                                   only_programs=app_numbers(settings))
+                                   only_programs=app_numbers(settings), dumps=("param",) + tuple(extra_dumps), with_types=True)
     if not res.complete:
         raise EasyError("控えが不完全です（この控えでは書けません）: " + "／".join(res.problems[:3]))
     from pathlib import Path
@@ -880,6 +881,15 @@ def check_readback(client, job):
     if job.get("fssb_want"):                      # FSSB 画面で人が入れた口の番号（アプリは書いていない。読むだけ）
         from . import fssb
         out += fssb.read_back(client, job)
+    if job.get("newtext") and job.get("axes"):    # セミクロに替えたのに別置の口(M1)が残っている軸: 知らせるだけ（止めない）
+        try:
+            from . import fssb
+            axes = {AXES.index(a) + 1 for a in job["axes"] if a in AXES}
+            for a, port in fssb.readback_left(client, job, axes):
+                out.append({"no": 1936, "label": f"A{AXES.index(a) + 1}", "m1": a, "ok": True, "want": "", "now": f"口 {port}",
+                            "note": fssb.m1_line([(a, port)])})
+        except Exception:
+            pass
     return out
 
 
@@ -949,6 +959,18 @@ def prog_labels(plan):
 
 def prog_folder(settings):
     return str(settings.get("focas_prog_folder") or focas_ops.DEFAULT_PROG_FOLDER)
+
+
+def own_apc_allowed(job):
+    """この書込で 1815 を書いた軸の、DS0300（原点が決まっていない）は、プログラムを送るときも止めない（自分の書込で出た物）。
+    戻り値は writable_state が読む形 "DS0300@軸番号"（ほかの軸・書く前からの DS0300 は今までどおり止める）。"""
+    out = []
+    for it in (job or {}).get("items") or []:
+        if int(it.get("no") or 0) == ORIGIN_NO:
+            m = re.fullmatch(r"A(\d+)", str(it.get("label") or ""))
+            if m:
+                out.append(f"{focas_ops.APC_ALARM}@{int(m.group(1))}")
+    return tuple(dict.fromkeys(out))
 
 
 def prog_allowed(settings, unit):

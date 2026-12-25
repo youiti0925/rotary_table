@@ -70,7 +70,7 @@ class TestStrict(unittest.TestCase):
         dev = nd287.device_from_settings(dict(port="auto", baudrate=4800, parity="E", bytesize=8, stopbits=1))
         dev.open()
         self.assertEqual(dev.port, "COM2")
-        self.assertEqual(dev.adopted, (7, "E", 2))
+        self.assertEqual(dev.adopted, (7, "E", 2, 4800))
         self.assertAlmostEqual(dev.read_angle(), 12.3456, places=4)       # つなぐ→読める
 
     def test_exact_setting_is_used_as_is(self):
@@ -79,11 +79,35 @@ class TestStrict(unittest.TestCase):
         self.assertIsNone(dev.adopted)
         self.assertAlmostEqual(dev.read_angle(), 12.3456, places=4)
 
-    def test_wrong_baud_still_fails_with_reason(self):
+    def test_wrong_baud_is_searched_too_and_progress_is_reported(self):
         dev = nd287.device_from_settings(dict(port="auto", baudrate=9600, parity="E", bytesize=8, stopbits=1))
-        with self.assertRaises(RuntimeError) as c:
-            dev.open()
-        self.assertIn("ND287が見つかりません", str(c.exception))
+        said = []
+        dev.progress = said.append
+        dev.open()
+        self.assertEqual(dev.adopted, (7, "E", 2, 4800))
+        self.assertTrue(any("4800 bps" in t and "7ビット" in t for t in said))
+        self.assertAlmostEqual(dev.read_angle(), 12.3456, places=4)
+
+    def test_nothing_connected_fails_with_reason_and_cancel_stops(self):
+        with mock.patch.object(StrictSerial, "WANT", (7, "E", 2, 777)):
+            dev = nd287.device_from_settings(dict(port="auto", baudrate=4800, parity="E", bytesize=8, stopbits=1))
+            n = []
+            def prog(t):
+                n.append(t)
+                if len(n) == 3:
+                    dev.cancel_search()
+            dev.progress = prog
+            with self.assertRaises(RuntimeError) as c:
+                dev.open()
+            self.assertIn("止めました", str(c.exception))
+            self.assertEqual(len(n), 3)
+
+    def test_search_order_puts_common_formats_first(self):
+        o = nd287.search_order((4800, 8, "E", 1))
+        self.assertNotIn((4800, 8, "E", 1), o)
+        self.assertEqual(o[0], (4800, 7, "E", 2))
+        self.assertLess(o.index((9600, 8, "E", 1)), o.index((9600, 7, "O", 1)))
+        self.assertEqual(len(o), len(set(o)))
 
     def test_settings_roundtrip_has_new_keys(self):
         from nd287_app import settings as S
@@ -111,7 +135,7 @@ class TestStrict(unittest.TestCase):
             while time.time() < end and (w._connecting or not w._nd_ok):
                 app.processEvents(); time.sleep(0.05)
             self.assertTrue(w._nd_ok)
-            self.assertEqual((w.settings["bytesize"], w.settings["parity"], w.settings["stopbits"]), (7, "E", 2))
+            self.assertEqual((w.settings["bytesize"], w.settings["parity"], w.settings["stopbits"], w.settings["baudrate"]), (7, "E", 2, 4800))
             self.assertEqual(w.settings["profiles"][w.settings["active_profile"]]["stopbits"], 2)
             self.assertAlmostEqual(w.dev.read_angle(), 12.3456, places=4)
             w.close()

@@ -438,6 +438,15 @@ class TestDialogsFitOnSmallScreen(unittest.TestCase):
         import nd287_app.gui as G
         self.assertEqual(self._check(lambda s: G.BasicOriginDialog(None, [], "x", None)), [])
 
+    def test_favorite_edit_dialog(self):
+        from nd287_app import quick_send
+        from nd287_app.quick_fav_ui import FavoriteEditDialog
+
+        def make(s):
+            quick_send.add_fav(s, "a", "RTV-510", "", False, {"axes": {"回転": "Z"}})
+            return FavoriteEditDialog(None, s, lambda: None)
+        self.assertEqual(self._check(make), [])
+
     def test_param_db_dialog(self):
         import nd287_app.gui as G
         self.assertEqual(self._check(

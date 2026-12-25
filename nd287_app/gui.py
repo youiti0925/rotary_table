@@ -143,6 +143,7 @@ from . import ftpserver
 from . import focas_backup, focas_client, focas_ops, focas_find, no_estop
 from . import sent_cleanup_ui, sent_programs
 from . import swap_go
+from . import quick_send
 from . import wizard_steps as W
 from . import flow_guide
 from . import main_top, main_big, main_big_b, main_big_look
@@ -1207,6 +1208,25 @@ def drop_param_numbers(values, numbers):
         elif not _is_number_in(k, nums):
             out[k] = v
     return out
+
+
+def override_param_numbers(values, over):
+    """drop_param_numbers の逆: 値の辞書の中にある指定の番号だけ、値を差し替える（番号→新しい値。無い番号は足さない）。
+    戻り値 (差し替えた辞書, 差し替えた件数)。お気に入りの「値を変える」（quick_send）で使う。"""
+    want = {str(int(n)): str(v) for n, v in (over or {}).items()}
+    hit = [0]
+
+    def one(k, v):
+        num = str(fanuc_param._split_common_key(k)[0]).strip()
+        for w in (num, num.lstrip("0")):
+            if w in want:
+                hit[0] += 1
+                return want[w]
+        return v
+    out = {}
+    for k, v in (values or {}).items():
+        out[k] = {kk: one(kk, vv) for kk, vv in v.items()} if isinstance(v, dict) else one(k, v)
+    return out, hit[0]
 
 
 def _merged_values(axis_values, common=None):
@@ -3722,6 +3742,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.settings = settings
         self._expect_cnc = str(expect_cnc or "")  # フルクロを入れた機械（CNC ID）。違う機械なら書けない（swap_go）
+        self._quick = None                        # 効率モード「過去の実績ですぐ送る」（quick_send）: {"model","unit","fired","gate"}。None なら今までどおり
         # 元に戻すだけの窓（測り終えたあと、書く前の値に戻す。2026-12-12 利用者）。書く内容は作らない
         self._undo_only = bool(undo_only)
         self._eff = no_estop.enabled(settings) and not self._undo_only      # 効率モード: 非常停止なしで書く（通った番号だけ）
@@ -5195,6 +5216,39 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_resolve.setEnabled(idle and unknown)
         self.b_continue.setVisible(self._stage1_done)
         self.b_continue.setEnabled(idle and self._stage1_done)
+        if self._quick is not None and not self._quick.get("fired") and idle and self._wplan is not None and not self._undo_only:
+            QtCore.QTimer.singleShot(0, self._quick_maybe_write)
+
+    def _quick_say(self, text):
+        """効率モードの1行（セミクロの帯と同じ場所）。人の操作を増やさない。"""
+        self.lbl_semi_band.setText(text)
+        self.lbl_semi_band.setVisible(bool(text))
+
+    def _quick_maybe_write(self):
+        """過去の実績ですぐ送る: 同じ号機で前に合格した時の値と全部同じなら、一覧を見せたまま、そのまま書く。
+        1つでも違う・実績が無い・書けない理由がある時は書かず、理由を1行で出して、今までの「機械に書く」に渡す。"""
+        q = self._quick
+        if q is None or q.get("fired") or self._busy or self._closed or self._wplan is None or self._undo_only:
+            return
+        if self._stage1:
+            return self._quick_say("2段階（モーター番号を変える）の書込なので、自動では書きません。一覧を見て「機械に書く」を押してください")
+        ok, reasons = self._writable()
+        if not ok:
+            return self._quick_say("今は書けません（直ったら、自動で続けます）: " + " ／ ".join(reasons[:3]))
+        key = id(self._wplan)
+        if q.get("gate_for") != key:
+            from . import param_history as PH, quick_send
+            try:
+                q["gate"] = quick_send.gate(self._wplan["items"], PH.list_entries(self.settings), q.get("model"), q.get("unit"))
+            except Exception as e:                                 # noqa: BLE001 見る所が壊れていたら、自動では書かない
+                q["gate"] = (False, [f"前に合格した時の値を読めませんでした（{type(e).__name__}）"])
+            q["gate_for"] = key
+        g_ok, g_reasons = q["gate"]
+        if not g_ok:
+            return self._quick_say("自動では書きません。一覧を見て「機械に書く」を押してください: " + " ／ ".join(g_reasons[:3]))
+        q["fired"] = True
+        self._quick_say(f"前に合格した時と同じ値です。このまま {len(self._wplan['items'])} 件を書きます（控えは取り済み）")
+        self.start_write()
 
     # --- 書く ---------------------------------------------------------------------------
 
@@ -8075,6 +8129,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._step = 1
         self._expect_cnc = ""            # この機械（CNC ID）にだけ書く（swap_go がフルクロを入れた機械を入れる）
         self.machine_job = None          # 機械に入れ終えた物の控え（swap_go.memo）
+        self._quick = None               # 効率モード「過去の実績ですぐ送る」（quick_send）: {"model","unit","tilt","memo",...}。None なら今までどおり
+        self._quick_timer = None
+        self._quick_skip = ()            # お気に入りで「送らない」と決めたパラメータ番号
+        self._quick_over = {}            # お気に入りで「値を変える」番号→値
+        self._quick_cond = {}            # お気に入りの中だけで変えた測定条件（刻み・範囲・再現の箇所と回数）。登録は書き換えない
+        self._quick_prog = {}            # お気に入りで変えたプログラムの動かし方（fanuc_preswing 等。設定には書かない）
         self._params_ok = False          # 段③でパラメータを書き終えて、読み戻しも合った
         self._mode = "full" if str(settings.get("wizard_mode", "simple")) == "full" else "simple"
         self._update_guide()
@@ -10711,6 +10771,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
                               if g["per_meta"][a][0]["kind"] in tk else v) for a, v in axis_values.items()}
             if axis is not None and len(av) == 1:          # 機械の 2020 から決めた軸に付け替える（1軸のときだけ）
                 av = {int(axis): next(iter(av.values()))}
+            if getattr(self, "_quick_skip", None):         # お気に入りの「送らない番号」: 製品の値から外す（機械の今の値のまま）
+                av = drop_param_numbers(av, self._quick_skip)
+            if getattr(self, "_quick_over", None):         # お気に入りの「値を変える」: 製品データにある番号だけ差し替える
+                av, _n = override_param_numbers(av, self._quick_over)
             return self._plan(foc_raw, axis_values=av, seiban=seiban, master_path="",
                               focas_base=True, zero_scope=zero_scope)
 
@@ -10982,6 +11046,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._params_ok = False
         self._params_same = False
         d.write_finished.connect(self._on_writer_finished)
+        if self._quick is not None:                 # 過去の実績ですぐ送る: 書く窓に「同じ号機・型式で前に合格した値か」を見させる
+            d._quick = {"model": self._quick["model"], "unit": self._quick["unit"]}
         d.lbl_lead.setText("書くもの: " + (d._subtitle or "—"))   # 上の帯が案内するので、ここは何を書くかだけ
         d.show()
         self._writer = d
@@ -11021,13 +11087,24 @@ class ParamWizardDialog(QtWidgets.QDialog):
             g = d.guide_state()
         except Exception:
             return
+        if self._quick is not None and self._step == 4:
+            return                                    # お気に入りで段④へ進んだ後: 書く窓の古い帯（「書けません」の赤）を出し直さない
         head = {"do": "▶ 次にやること: ", "wait": "… ", "stop": "■ 止まっています: ", "done": "✓ "}[g["kind"]]
-        self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
+        if (self._quick is not None and not self._quick.get("progs") and d._wplan is not None and not d._wplan["items"]
+                and not d._busy and not d._stage1 and d._connected):
+            self._set_now("… 書くパラメータはありません（機械の値と同じです）。測定プログラムへ進みます", "wait")
+        else:
+            self._set_now(head + g["text"] + self._lan_hint(d), g["kind"])
+        if (self._quick is not None and not self._quick.get("progs") and d._wplan is not None and not d._wplan["items"]
+                and not d._busy and not d._stage1 and d._connected):
+            QtCore.QTimer.singleShot(0, self._quick_to_programs)      # 書くものが無い（もう同じ値）: 非常停止の有無に関係なく、そのままプログラムへ
         same = bool(g["next"]) and not self._params_ok
         if same != self._params_same:
             self._params_same = same
             if same:
                 self._keep_machine_job()
+                if self._quick is not None:         # もう同じ値が入っている: 書くものが無いので、そのままプログラムへ
+                    QtCore.QTimer.singleShot(0, self._quick_to_programs)
             self._apply_mode()
 
     def _tick_now_prog(self):
@@ -11117,6 +11194,67 @@ class ParamWizardDialog(QtWidgets.QDialog):
         except Exception:
             pass
         self._apply_mode()
+        if ok and self._quick is not None:
+            QtCore.QTimer.singleShot(0, self._quick_to_programs)
+
+    # ----- 効率モード: 過去の実績ですぐ送る（quick_send）。書いたら続けてプログラムまで進める -----
+    def _quick_note(self, text):
+        self.lbl_swap.setText(text or "")
+        self.lbl_swap.setVisible(bool(text))
+
+    def _quick_to_programs(self):
+        q = self._quick
+        if q is None or q.get("progs") or self._step != 3 or self._probe_closed:
+            return
+        q["progs"] = True
+        w = self._writer
+        cycle = bool(w is not None and w._result is not None and w._result.power_cycle)
+        if cycle:
+            self._quick_note("機械の電源を入れ直してください。入れ直したら、自動でプログラムを送ります")
+        self._on_prog()
+        self._quick_arm()
+
+    def _quick_arm(self):
+        if self._quick_timer is None:
+            self._quick_timer = QtCore.QTimer(self)
+            self._quick_timer.setInterval(3000)
+            self._quick_timer.timeout.connect(self._quick_tick)
+        self._quick_timer.start()
+        QtCore.QTimer.singleShot(0, self._quick_tick)
+
+    def _quick_tick(self):
+        """段④: つながったら機械の中を確かめ、書けるなら「送る」を自動で1回押す。切れていれば（電源の入れ直し）つなぎ直す。"""
+        q, d = self._quick, self._prog_dlg
+        if q is None or q.get("sent") or self._step != 4 or d is None or d._closed:
+            if self._quick_timer is not None:
+                self._quick_timer.stop()
+            return
+        if d._busy:
+            return
+        if not d._connected:
+            d._auto_connect_now()
+            return
+        plan = self._p_plan or {}
+        if plan.get("problems") or not plan.get("programs"):
+            return self._quick_note("プログラムを自動では送れません。下の赤い字を見て、足りない所を入れてください")
+        nums = [n for p in plan["programs"] for n in p["numbers"]]
+        if d._backup is None:
+            return
+        if not all(n in self._p_states for n in nums):
+            if not self._p_states:
+                d.start_inspect()
+            return
+        if all(self._p_states.get(n) == "same" for n in nums):
+            q["sent"] = True
+            self._quick_timer.stop()
+            return self._quick_note("")
+        if d.b_write.isEnabled():
+            q["sent"] = True
+            self._quick_timer.stop()
+            self._quick_note("")
+            d.start_check()
+        else:
+            self._quick_note("プログラムを送れる状態になるのを待っています（非常停止・アラームの赤い字があれば、直ると自動で送ります）")
 
     def reject(self):
         if self._writer is not None and not self._close_writer():
@@ -11368,6 +11506,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         except Exception:
             self._p_masters = {}
         self._p_tilt, self._p_choice = None, None
+        if self._quick is not None:                 # 前に測った軸・分け方のまま（人に聞き直さない）
+            self._p_tilt = self._quick.get("tilt")
+            self._p_choice = (self._quick.get("memo") or {}).get("prog_choice") or None
         self._p_results, self._p_states = {}, {}
         self._p_moved, self._p_move_tries = {}, 0
         self.lbl_p_moved.setVisible(False)
@@ -11457,10 +11598,12 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._p_filling = True
         try:
             kinds = [f["kind"] for f in self._selected_files()]
-            plan = WP.make_plan(self.settings, self._p_masters or {}, self._p_model(), kinds,
+            plan = WP.make_plan(self.settings,
+                                self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
-                                scale=str(getattr(self._p_host(), "measure_scale", "") or ""))
+                                scale=str(getattr(self._p_host(), "measure_scale", "") or ""),
+                                cond_over=self._quick_cond or None, overrides=self._quick_prog or None)
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
                 # 2軸で両方を書いたとき: どちらのプログラムかを黙って回転にしない（2026-12-12 利用者・設計 B3/E5）
                 plan = dict(plan, programs=[], need_tilt=True,
@@ -11659,6 +11802,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.b_measure.setVisible(self._mode == "simple" and self._step == 4 and self.handoff is not None)
         if plan.get("choice"):
             self.settings["wizard_prog_choice"] = plan["choice"]
+            if done and self.machine_job is not None:
+                self.machine_job["prog_choice"] = plan["choice"]      # 次に「過去の実績ですぐ送る」時の分け方
             try:
                 save_settings(self.settings)
             except Exception:
@@ -16787,6 +16932,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_to_machine = QtWidgets.QPushButton("機械に入れる")
         self.b_to_machine.setToolTip("受注伝票番号から、製品に合わせた設定と測定プログラムを機械へ入れます")
         self.b_to_machine.clicked.connect(self.show_param_dialog)
+        self.b_fav = QtWidgets.QToolButton()                 # 効率モード: お気に入りから1回で送る（quick_send）。切のときは出さない
+        self.b_fav.setText("★ お気に入り ▾")
+        self.b_fav.setToolTip("よく使う「型式・モーター・号機と軸・フル/セミ・測り方」を1つにしたもの。押すと、機械へ送るところまで続けて進みます")
+        self.b_fav.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.menu_fav = QtWidgets.QMenu(self.b_fav)
+        self.menu_fav.aboutToShow.connect(self._fav_menu_fill)
+        self.b_fav.setMenu(self.menu_fav)
+        self.b_fav.setVisible(quick_send.offered(self.settings))
         self.b_restore = QtWidgets.QPushButton("元に戻す")
         self.b_restore.setToolTip("測り終えたら押します: 機械に書いたパラメータを、書く前の値（控え）に戻します。"
                                   "つないで控えを取り、一覧を見て確かめてから戻します。")
@@ -16889,7 +17042,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ("測る", (self.b_start, self.b_auto, self.b_partial)),
                 ("結果を残す", (self.b_save, self.b_print, self.b_pdf)),
                 ("データを見る", (self.b_read, b_load, self.b_past, self.b_raw, self.b_analysis)),
-                ("機械", (self.b_to_machine, self.b_restore, self.b_alarm)),
+                ("機械", (self.b_fav, self.b_to_machine, self.b_restore, self.b_alarm)),
                 ("", (self.b_tools,)))):
             if n:
                 lh.addWidget(main_top.separator())
@@ -19065,6 +19218,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return [(k, self._reg_snap[k], now.get(k)) for k in self._reg_snap if abs(float(now.get(k)) - float(self._reg_snap[k])) > 1e-9]
 
     def _refresh_note(self):
+        if hasattr(self, "b_fav"):
+            self.b_fav.setVisible(quick_send.offered(self.settings))
         if not hasattr(self, "band_note"):
             return
         try:
@@ -21759,6 +21914,22 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mode_combo.setCurrentText(first)
             notes.append(f"測り方を「{first}」にしました")
         self.on_model_entered()
+        ca = h.get("cond_applied") or {}
+        if ca:                                  # お気に入りで変えた条件: 送ったプログラムと同じ値を主画面へ（食い違うと取り込みが合わない）
+            for key, w_ in (("wheel_pitch", self.e_wheel), ("worm_pitch", self.e_worm), ("worm_range", self.e_range)):
+                if key in ca:
+                    w_.setValue(float(ca[key]))
+            if self.is_tilt():
+                for key, w_ in (("wheel_start", self.e_wstart), ("wheel_end", self.e_wend)):
+                    if key in ca:
+                        w_.setValue(float(ca[key]))
+            if ca.get("rep_blocks"):
+                bl = ca["rep_blocks"]
+                self.e_blocks.setValue(len(bl))
+                self.e_rstart.setValue(float(bl[0]))
+                self.e_rend.setValue(float(bl[-1]))
+                self.e_repeats.setValue(int(ca["repeats"]))
+            notes.append("お気に入りで変えた測定条件を主画面にも入れました（型式の登録は変えていません）")
         if notes:
             self.statusBar().showMessage("機械に入れたものに合わせて、" + "・".join(notes) + "（違えば直せます）", 15000)
         self._refresh_flow()
@@ -24729,7 +24900,84 @@ class MainWindow(QtWidgets.QMainWindow):
                             "buttons": [("CARTO で測る", self.show_carto_run)] if run is not None else []}
         self._refresh_note()
 
-    def show_param_dialog(self, swap=None, swap_why="", swap_tilt=False):
+    def start_quick_send(self, fav):
+        """効率モード: お気に入り1つを押すだけで、型式・測り方を入れ、機械につなぐ → 控え → 書く → プログラムを送る まで続けて進める（quick_send）。
+        新しい書き方は無い（かんたん作成の部品を、お気に入りに入れた製品・号機・軸・モーターで自動で進めるだけ）。測るのは「測定へ進む」から。"""
+        run = getattr(self, "_carto_run", None)
+        if self.is_capturing() or (run is not None and run.b_stop.isEnabled()):
+            QtWidgets.QMessageBox.information(self, "お気に入りで送る", "測っている間は送れません。測り終わってから押してください。")
+            return
+        self.e_model.setText(fav["model"])
+        if fav.get("kind"):
+            try:
+                self.set_measure_kind(fav["kind"])
+            except Exception:
+                pass
+        self.show_param_dialog(None, "", bool(fav.get("tilt")), quick=(fav["memo"], bool(fav.get("tilt")), fav))
+
+    def _fav_menu_fill(self):
+        """★お気に入りの中身（開くたびに作り直す）。お気に入り＝型式・モーター・号機と軸・フル/セミ・測り方を1つにしたもの。"""
+        m = self.menu_fav
+        m.clear()
+        favs = quick_send.favs(self.settings)
+        for f in favs:
+            act = m.addAction(f["name"] + ("　［パラ＋プログラムだけ］" if f.get("mode") == quick_send.MODE_PARAMS else ""))
+            act.setToolTip(quick_send.describe(f["memo"]))
+            act.triggered.connect(lambda _c=False, ff=f: self.start_quick_send(ff))
+        if not favs:
+            m.addAction("（まだありません。測り終えたあと、下の「今の実績を…」で入れます）").setEnabled(False)
+        m.addSeparator()
+        cur = self._fav_current()
+        for text, mode in (("今の実績をお気に入りに入れる（制御装置つき）…", quick_send.MODE_UNIT),
+                           ("今の実績をお気に入りに入れる（パラメータ＋プログラムだけ）…", quick_send.MODE_PARAMS)):
+            add = m.addAction(text)
+            add.setEnabled(cur is not None)
+            add.triggered.connect(lambda _c=False, mm=mode: self._fav_add(mm))
+        edit = m.addAction("お気に入りを変える・複製…")
+        edit.setEnabled(bool(favs))
+        edit.triggered.connect(self._fav_edit)
+
+    def _fav_current(self):
+        """いまの型式・軸で、最後に機械へ入れた物の控え。無ければ None。"""
+        model = self.e_model.text().strip()
+        tilt = self.is_tilt()
+        memo = quick_send.find(self.settings, model, tilt, self._quick_semi()) if model else None
+        return memo
+
+    def _fav_edit(self):
+        from .quick_fav_ui import FavoriteEditDialog
+        FavoriteEditDialog(self, self.settings, lambda: save_settings(self.settings)).exec()
+
+    def _fav_add(self, mode=quick_send.MODE_UNIT):
+        memo = self._fav_current()
+        if memo is None:
+            return
+        model = self.e_model.text().strip()
+        axes = "・".join(f"{k}{v}軸" for k, v in (memo.get("axes") or {}).items())
+        default = (f"{model} / {memo.get('unit')}号機 {axes} / {'セミ' if memo.get('semi') else 'フル'}" if mode == quick_send.MODE_UNIT
+                   else f"{model} / {axes} / {'セミ' if memo.get('semi') else 'フル'} / パラ＋プログラムだけ")
+        name, ok = QtWidgets.QInputDialog.getText(self, "お気に入りに入れる", "名前（そのままでもかまいません）:", text=default)
+        if not ok or not name.strip():
+            return
+        quick_send.add_fav(self.settings, name.strip(), model, self.chosen_kind() or "", self.is_tilt(), memo, mode=mode)
+        try:
+            save_settings(self.settings)
+        except Exception:
+            pass
+
+    def _fav_remove(self, k):
+        quick_send.remove_fav(self.settings, k)
+        try:
+            save_settings(self.settings)
+        except Exception:
+            pass
+
+    def _quick_semi(self):
+        """測る種類から、前の実績のセミ／フルを決める（決まらなければ None＝新しい方）。"""
+        ck = self.chosen_kind() or ""
+        return True if ck.startswith("セミ") else (False if ck.startswith("フル") else None)
+
+    def show_param_dialog(self, swap=None, swap_why="", swap_tilt=False, quick=None):
         """受注番号から かんたん作成（ガイド付き）。詳細は中の「詳細設定…」から。
         swap: フルクロのあとの入れ替え（swap_go の控え）。使えないときは swap_why に理由があり、ふつうに開く。"""
         swap = swap if isinstance(swap, dict) else None         # ボタンの信号の引数（bool）は使わない
@@ -24742,8 +24990,23 @@ class MainWindow(QtWidgets.QMainWindow):
             dlg.show_swap_note(swap_why and swap_why + "。伝票番号から選んで、「位置を読む検出器」で『セミクロにする』を選んでください")
         if swap:
             swap_go.prefill(dlg, swap, swap_tilt, dlg.show_swap_note)
+        if quick:
+            qmemo, qtilt, qfav = quick
+            opts = dict((qfav or {}).get("opts") or {})
+            free = (qfav or {}).get("mode") == quick_send.MODE_PARAMS
+            qmemo = dict(qmemo, **({"prog_choice": opts["prog_choice"]} if opts.get("prog_choice") else {}))
+            dlg.setWindowTitle("お気に入りで送る")
+            dlg._quick = {"model": self.e_model.text().strip(), "unit": ("" if free else str(qmemo.get("unit") or "")),
+                          "tilt": bool(qtilt), "memo": qmemo, "free": free}
+            dlg._quick_skip = tuple(int(n) for n in opts.get("skip") or ())
+            dlg._quick_over = {int(k): v for k, v in (opts.get("over") or {}).items()}
+            dlg._quick_prog = dict(opts.get("prog") or {})
+            dlg._quick_cond = dict(opts.get("cond") or {})
+            swap_go.prefill(dlg, qmemo, qtilt, dlg.show_swap_note, semi=bool(qmemo.get("semi")), free=free)
         dlg.exec()
         if dlg.machine_job:
+            dlg.machine_job["main_model"] = self.e_model.text().strip()          # 次に型式を入れた時に「過去にデータがあります」と言うための札
+            quick_send.remember(self.settings, dlg.machine_job)
             self.settings[swap_go.KEY] = dlg.machine_job
             try:
                 save_settings(self.settings)

@@ -140,7 +140,10 @@ def handoff(masters, model, plan):
                  {"mode": MODE_FOR["repeat"][tilt], "programs": [mains[1]]}]
     elif choice in MODE_FOR and mains:
         steps = [{"mode": MODE_FOR[choice][tilt], "programs": [mains[0]]}]
-    return {"model": master_model(masters, model, tilt), "steps": steps}
+    out = {"model": master_model(masters, model, tilt), "steps": steps}
+    if plan.get("cond_applied"):
+        out["cond_applied"] = dict(plan["cond_applied"])     # お気に入りで変えた条件（主画面の同じ欄へ入れる。取り込みとプログラムを合わせる）
+    return out
 
 
 def _kind_rec(kind_table, model, tilt, kind, scale):
@@ -374,8 +377,9 @@ def _generate(div, rep, cfg, *, tilt, include_division, include_repeat, title):
             div["cond"], cfg, rotary=True, repeats=repeats, blocks=blocks, title=title,
             include_division=include_division)
     p = (div or {}).get("params") or {}
+    order = batch_build.cond_order(div["order_from"]) if (div or {}).get("order_from") and not tilt else None
     return fanuc.generate(
-        cfg, rotary=not tilt, title=title,
+        cfg, rotary=not tilt, title=title, order=order,
         wheel_pitch=p.get("wheel_pitch") or 10.0, wheel_start=p.get("wheel_start", 0.0),
         wheel_end=p.get("wheel_end", 360.0), worm_pitch=0.0 if p.get("no_worm") else (p.get("worm_pitch") or 0.0),
         worm_range=p.get("worm_range") or 0.0, worm_start=p.get("worm_start", 0.0),
@@ -476,8 +480,52 @@ def _div_range(div):
         return None
 
 
+COND_OVER_KEYS = ("wheel_pitch", "wheel_start", "wheel_end", "worm_pitch", "worm_range", "rep_n", "repeats", "rep_start", "rep_end")
+
+
+def apply_cond_over(div, rep, tilt, over):
+    """お気に入りの中だけで変えた測定条件を、登録の条件（div・rep）に重ねる。登録（マスタ・画面）は書き換えない。
+    over は COND_OVER_KEYS の一部。無い欄は登録のまま。戻り値 (div, rep, 変えた所の一行)。"""
+    over = {k: v for k, v in (over or {}).items() if k in COND_OVER_KEYS and v is not None}
+    if not over:
+        return div, rep, ""
+    notes = []
+    dkeys = [k for k in ("wheel_pitch", "wheel_start", "wheel_end", "worm_pitch", "worm_range") if k in over]
+    if dkeys and div and div.get("params") is not None:
+        p = dict(div["params"])
+        for k in dkeys:
+            p[k] = float(over[k])
+        if "worm_pitch" in over and float(over["worm_pitch"]) > 0:
+            p.pop("no_worm", None)
+        div = dict(div, params=p, order_from=div.get("cond"), cond=None)
+        notes.append("分割: " + "・".join(f"{n}={over[k]:g}" for k, n in (
+            ("wheel_pitch", "刻み"), ("wheel_start", "始め"), ("wheel_end", "終わり"),
+            ("worm_pitch", "ウォーム刻み"), ("worm_range", "ウォーム範囲")) if k in over))
+    rkeys = [k for k in ("rep_n", "repeats", "rep_start", "rep_end") if k in over]
+    if rkeys:
+        old = rep or {}
+        ob = list(old.get("blocks") or [])
+        n = int(over.get("rep_n", len(ob) or 0))
+        reps = int(over.get("repeats", old.get("repeats") or 0))
+        if n >= 1 and reps >= 1:
+            if "rep_start" in over or "rep_end" in over:
+                a = float(over.get("rep_start", ob[0] if ob else 0.0))
+                b = float(over.get("rep_end", ob[-1] if ob else 360.0))
+            elif ob and tilt:
+                a, b = min(ob), max(ob)
+            else:
+                a, b = (ob[0] if ob else 0.0), 360.0
+            if tilt or "rep_start" in over or "rep_end" in over:
+                blocks = tilt_blocks(a, b, n)
+            else:                                          # 回転: 1周を等分（360° は 0° と同じ点なので入れない）
+                blocks = [a + (b - a) * i / n for i in range(n)]
+            rep = {"blocks": blocks, "repeats": reps, "source": f"お気に入りで変えた再現性（{n}箇所×{reps}回）"}
+            notes.append(f"再現: {n}箇所×{reps}回")
+    return div, rep, "、".join(notes)
+
+
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None, axes=None, overrides=None):
+              kind="", scale="", kind_table=None, axes=None, cond_over=None, overrides=None):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
     overrides … 設定に最後に重ねる値（効率モードのお気に入りの上書き）。優先順位: お気に入り > 登録の条件（クランプ）> 設定。
 
@@ -515,6 +563,7 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
                     has_repeat=rep is not None, allowed=[], choice="", why=div["error"], slots=[],
                     programs=[], problems=[div["error"]], notes=[], div_source="",
                     rep_source=(rep or {}).get("source", ""))
+    div, rep, over_note = apply_cond_over(div, rep, tilt, cond_over)
     allowed, auto_choice, why = default_choice(
         div is not None, rep is not None, str(settings.get("wizard_prog_choice", "") or ""))
     if choice in allowed:
@@ -550,6 +599,12 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
         notes.append(clamp_line)
     if clamp_note:
         notes.append(clamp_note)
+    if over_note:
+        dp = (div or {}).get("params") or {}
+        plan["cond_applied"] = {
+            **{k: float(dp[k]) for k in ("wheel_pitch", "wheel_start", "wheel_end", "worm_pitch", "worm_range") if k in dp and k in (cond_over or {})},
+            **({"rep_blocks": list(rep["blocks"]), "repeats": int(rep["repeats"])} if rep and any(k in (cond_over or {}) for k in ("rep_n", "repeats", "rep_start", "rep_end")) else {})}
+        notes.append("お気に入りで変えた条件: " + over_note + "（型式の登録は書き換えていません）")
     if settings.get("fanuc_division_subs"):               # 手で打つ形: 分割のサブ（再現性サブの次から4本）が本体の番号とぶつからないか
         base = int(settings.get("fanuc_rep_sub_number", 7910))
         taken = {s["number"]: s["label"] for s in slots}

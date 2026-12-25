@@ -713,7 +713,11 @@ def run(settings, out, say, pump, inside, Poller):
                 F.snap()                                       # 「書けるか確かめる」のボタンは無い（7e9ad2e）。「書く」を押すと、アプリが確かめてから続けて書く
                 if os.environ.get("FLOWS_ESTOP") == "estop_only":          # アプリの既定: 人が非常停止を押して書く
                     F.poller.set(emergency=1)
-                    F.tick(2)
+                    for _k in range(30):                          # 機械の見張りが非常停止を読んで、「書く」が押せるようになるまで待つ
+                        F.tick(1)
+                        pump(5)
+                        if p.b_main.isEnabled():
+                            break
                     F.did("（人が非常停止を押した）")
                 t = p.b_main.text()
                 p.b_main.click()

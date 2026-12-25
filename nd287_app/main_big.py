@@ -7,7 +7,7 @@
 apply(win) は何度呼んでもよい（字を変えるたびに呼ぶ）。10pt以下に戻すと元の配置・文に戻す。"""
 from PySide6 import QtCore, QtGui, QtWidgets
 
-BIG_PT = 11
+BIG_PT = 0      # 主画面は文字の大きさで形を分けない（2026-12-25: 設定の文字が7だと古い形で開いた）。0=どの大きさでも新しい形
 
 
 def is_big(win=None):

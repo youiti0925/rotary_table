@@ -418,7 +418,11 @@ class SettingsDialog(QtWidgets.QDialog):
         self.e_font = QtWidgets.QSpinBox()
         self.e_font.setRange(5, 22)
         self.e_font.setSuffix(" pt")
-        self.e_font.setValue(int(settings.get("ui_font_pt", DEFAULT_FONT_PT)))
+        try:
+            _fv = int(settings.get("ui_font_pt", DEFAULT_FONT_PT))
+        except (TypeError, ValueError):
+            _fv = DEFAULT_FONT_PT
+        self.e_font.setValue(_fv)
         self.e_font.setToolTip("画面全体の文字サイズです。OKを押すとすぐ変わります")
         self.c_comp_bl = QtWidgets.QCheckBox("ホイール/ウォーム単品のバックラッシも表示")
         self.c_comp_bl.setChecked(bool(settings.get("show_component_backlash", False)))
@@ -18369,7 +18373,7 @@ class MainWindow(QtWidgets.QMainWindow):
         fm = self.cond_group.fontMetrics()      # 左の列の枠は基準+1の字
         em = fm.horizontalAdvance("あ")
         adv = fm.horizontalAdvance
-        big = QtWidgets.QApplication.instance().font().pointSize() >= 11     # 10pt以下は今までの寸法のまま
+        big = QtWidgets.QApplication.instance().font().pointSize() >= main_big.BIG_PT     # 10pt以下は今までの寸法のまま
         em = em if big else 0
         e = self.e_machine
         e.setMinimumWidth(min(160, adv("266492CRYK") + 18 + em // 2))
@@ -18388,7 +18392,7 @@ class MainWindow(QtWidgets.QMainWindow):
             sp.setMinimumWidth(0)
             sp.setMaximumWidth(16777215)
         need = 90
-        if QtWidgets.QApplication.instance().font().pointSize() >= 11:     # 10pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
+        if QtWidgets.QApplication.instance().font().pointSize() >= main_big.BIG_PT:     # 10pt以下は今までの幅のまま（字が大きいときだけ、字で測った幅に広げる）
             need = max([sp.minimumSizeHint().width() + em // 2 for sp in spins] + [90])
         # 傾斜の「角度」は1行に2つ並ぶ。単位が ° だけで短いので、その分だけ詰める
         self._spin_w = (need, need)
@@ -18406,7 +18410,7 @@ class MainWindow(QtWidgets.QMainWindow):
         base = QtWidgets.QApplication.instance().font().pointSizeF()
         if hasattr(self, "lbl_axis_caution"):
             _f = self.lbl_axis_caution.font()
-            _f.setPointSizeF(base * (1.35 if base < 11 else 1.15))      # 赤い警告の見出し: 字が大きいとき3行に折れて上下が切れた
+            _f.setPointSizeF(base * (1.35 if base < main_big.BIG_PT else 1.15))      # 赤い警告の見出し: 字が大きいとき3行に折れて上下が切れた
             _f.setBold(True)
             self.lbl_axis_caution.setFont(_f)
             self.lbl_axis_caution.updateGeometry()
@@ -19268,7 +19272,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for _sp in (self.e_range, self.e_start):         # 1行に2つ並べる時だけ詰める（単位が ° だけで短い）。別の行の時は、ほかの欄と同じ幅
             _sw = getattr(self, "_spin_w", (88, 92))[0]
             _h = _sp.minimumSizeHint().width() + 4        # 字の大きさで要る幅（字が大きいと 68〜76 では切れる）
-            if QtWidgets.QApplication.instance().font().pointSize() < 11:
+            if QtWidgets.QApplication.instance().font().pointSize() < main_big.BIG_PT:
                 _h = 0                                   # 10pt以下は今までの 68〜76
             lo, hi = (_sw, _sw) if narrow else (max(68, _h), max(76, _h + 4))
             _sp.setMinimumWidth(lo)
@@ -22815,7 +22819,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _side_w_max(self):
         """左の列の幅の上限。字が大きいと中身が330に入らず横に切れるので、字（全角30字ぶん）か窓の38%まで広げる。7ptは今まで通り330。"""
         em = self.cond_group.fontMetrics().horizontalAdvance("あ") if hasattr(self, "cond_group") else 10
-        if QtWidgets.QApplication.instance().font().pointSize() < 11:
+        if QtWidgets.QApplication.instance().font().pointSize() < main_big.BIG_PT:
             return self.SIDE_W_MAX                  # 10pt以下は今までの330のまま
         return max(self.SIDE_W_MAX, min(int(self.width() * 0.38), 30 * em))
 

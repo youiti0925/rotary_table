@@ -46,9 +46,11 @@ class TestInstallerFiles(unittest.TestCase):
         # 2026-12-25 ゆうさん: 共有から押すと「UNC パスはサポートされません」だけで黒い窓のまま。何をしているか日本語で出す。
         raw = (REPO / "installer" / "インストール.bat").read_bytes()
         self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))                       # BOM があると最初の行が壊れる
-        data = raw.decode("utf-8")
+        with self.assertRaises(UnicodeDecodeError):
+            raw.decode("utf-8")                                                    # UTF-8 ではない（Shift_JIS で保存）
+        data = raw.decode("cp932")                                                 # 日本語の Windows の cmd が読む形（UTF-8 は chcp 65001 で崩れた）
         self.assertNotIn("\n", data.replace("\r\n", ""))                         # 改行は全部 CRLF
-        self.assertIn("chcp 65001", data)
+        self.assertNotIn("chcp", "\n".join(l for l in data.split("\r\n") if not l.startswith("rem")))   # コードページは変えない
         # 動きを決める行は英数字だけ（日本語は echo の文だけ）
         for line in data.split("\r\n"):
             if not line.strip().startswith(("echo", "rem")) and line.strip():

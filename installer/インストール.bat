@@ -1,62 +1,61 @@
 @echo off
-chcp 65001 >nul
 rem ND287 install - double-click this file on each PC.
 rem The app exe installs itself (no PowerShell: company security software blocks it).
 rem On the shared server each version is in app_<version>\ (version.txt says which one).
 rem A copy on a USB stick has app\ instead.
 rem Opened from a shared folder, cmd prints a harmless "UNC" warning first; cls removes it.
-rem No jumps or labels here: with chcp 65001 and a UTF-8 file, cmd read the wrong place after a jump (seen 2026-12-25).
+rem Saved as Shift_JIS (CP932) on purpose: with chcp 65001 and a UTF-8 file, cmd broke Japanese lines (seen 2026-12-25 on the work PC). No jumps or labels.
 cls
 echo ==================================================
-echo   ND287 åˆ†å‰²æ¸¬å®šã‚¢ãƒ—ãƒª  ã‚¤ãƒ³ã‚¹ãƒˆãƒ¼ãƒ«
+echo   ND287 •ªŠ„‘ª’èƒAƒvƒŠ  ƒCƒ“ƒXƒg[ƒ‹
 echo ==================================================
 echo.
 set "EXE=%~dp0app\nd287_bunkatsu.exe"
 set "V="
 if exist "%~dp0version.txt" for /f "usebackq tokens=1" %%v in ("%~dp0version.txt") do if not defined V set "V=%%v"
 if defined V if exist "%~dp0app_%V%\nd287_bunkatsu.exe" set "EXE=%~dp0app_%V%\nd287_bunkatsu.exe"
-set "DEST=%LOCALAPPDATA%\ND287åˆ†å‰²æ¸¬å®š"
+set "DEST=%LOCALAPPDATA%\ND287•ªŠ„‘ª’è"
 if not exist "%EXE%" (
-    echo   æ­¢ã¾ã‚Šã¾ã—ãŸã€‚
-    echo   ç†ç”±: ã‚¢ãƒ—ãƒªã®æœ¬ä½“ã‚’å…¥ã‚ŒãŸãƒ•ã‚¡ã‚¤ãƒ«ãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“ã€‚
-    echo   é…å¸ƒã‚»ãƒƒãƒˆã®ãƒ•ã‚©ãƒ«ãƒ€ã‚’ã¾ã‚‹ã”ã¨ã‚³ãƒ”ãƒ¼ã—ã¦ã€ã‚‚ã†ä¸€åº¦æŠ¼ã—ã¦ãã ã•ã„ã€‚
+    echo   Ž~‚Ü‚è‚Ü‚µ‚½B
+    echo   ——R: ƒAƒvƒŠ‚Ì–{‘Ì‚ð“ü‚ê‚½ƒtƒ@ƒCƒ‹‚ªŒ©‚Â‚©‚è‚Ü‚¹‚ñB
+    echo   ”z•zƒZƒbƒg‚ÌƒtƒHƒ‹ƒ_‚ð‚Ü‚é‚²‚ÆƒRƒs[‚µ‚ÄA‚à‚¤ˆê“x‰Ÿ‚µ‚Ä‚­‚¾‚³‚¢B
     echo.
     pause
     exit /b 1
 )
 if exist "%DEST%\install_last.txt" del "%DEST%\install_last.txt" >nul 2>&1
-echo ã‚¢ãƒ—ãƒªã‚’å…¥ã‚Œã¦ã„ã¾ã™ã€‚ã“ã®çª“ã¯é–‰ã˜ãªã„ã§ã€ãã®ã¾ã¾å¾…ã£ã¦ãã ã•ã„ã€‚
-echo é–‹å§‹ã—ãŸæ™‚åˆ»: %time:~0,8%
+echo ƒAƒvƒŠ‚ð“ü‚ê‚Ä‚¢‚Ü‚·B‚±‚Ì‘‹‚Í•Â‚¶‚È‚¢‚ÅA‚»‚Ì‚Ü‚Ü‘Ò‚Á‚Ä‚­‚¾‚³‚¢B
+echo ŠJŽn‚µ‚½Žž: %time:~0,8%
 echo.
-echo   ã‚„ã£ã¦ã„ã‚‹äº‹ï¼ˆé †ç•ªï¼‰
-echo     1. å…±æœ‰ã‚µãƒ¼ãƒãƒ¼ã‹ã‚‰ã‚¢ãƒ—ãƒªã®æœ¬ä½“ã‚’èª­ã¿è¾¼ã‚€ã€‚ã“ã“ãŒä¸€ç•ªé•·ãã€1ã€œ3åˆ†ã‹ã‹ã‚‹ã“ã¨ãŒã‚ã‚Šã¾ã™
-echo     2. ã“ã®PCã®è¨­å®šãƒ»æ¸¬å®šãƒ‡ãƒ¼ã‚¿ãƒ»ãƒžã‚¹ã‚¿ã‚’å®ˆã£ãŸã¾ã¾ã€ã‚¢ãƒ—ãƒªã®ãƒ•ã‚¡ã‚¤ãƒ«ã‚’å†™ã™
-echo     3. å†™ã—ãŸãƒ•ã‚¡ã‚¤ãƒ«ãŒæ­£ã—ã„ã‹ç¢ºã‹ã‚ã‚‹
-echo     4. ãƒ‡ã‚¹ã‚¯ãƒˆãƒƒãƒ—ã¨ã‚¹ã‚¿ãƒ¼ãƒˆãƒ¡ãƒ‹ãƒ¥ãƒ¼ã«ã€ŒND287åˆ†å‰²æ¸¬å®šã€ã®ã‚¢ã‚¤ã‚³ãƒ³ã‚’ä½œã‚‹
+echo   ‚â‚Á‚Ä‚¢‚éŽ–i‡”Ôj
+echo     1. ‹¤—LƒT[ƒo[‚©‚çƒAƒvƒŠ‚Ì–{‘Ì‚ð“Ç‚Ýž‚ÞB‚±‚±‚ªˆê”Ô’·‚­A1`3•ª‚©‚©‚é‚±‚Æ‚ª‚ ‚è‚Ü‚·
+echo     2. ‚±‚ÌPC‚ÌÝ’èE‘ª’èƒf[ƒ^Eƒ}ƒXƒ^‚ðŽç‚Á‚½‚Ü‚ÜAƒAƒvƒŠ‚Ìƒtƒ@ƒCƒ‹‚ðŽÊ‚·
+echo     3. ŽÊ‚µ‚½ƒtƒ@ƒCƒ‹‚ª³‚µ‚¢‚©Šm‚©‚ß‚é
+echo     4. ƒfƒXƒNƒgƒbƒv‚ÆƒXƒ^[ƒgƒƒjƒ…[‚ÉuND287•ªŠ„‘ª’èv‚ÌƒAƒCƒRƒ“‚ðì‚é
 echo.
-echo   é€”ä¸­ã§çª“ã«ä½•ã‚‚å‡ºãªãã¦ã‚‚ã€æ­¢ã¾ã£ã¦ã„ã¾ã›ã‚“ã€‚çµ‚ã‚ã‚‹ã¨ã€ã“ã“ã«ã€Œçµ‚ã‚ã‚Šã¾ã—ãŸã€ã¨å‡ºã¾ã™ã€‚
+echo   “r’†‚Å‘‹‚É‰½‚ào‚È‚­‚Ä‚àAŽ~‚Ü‚Á‚Ä‚¢‚Ü‚¹‚ñBI‚í‚é‚ÆA‚±‚±‚ÉuI‚í‚è‚Ü‚µ‚½v‚Æo‚Ü‚·B
 echo.
 start "" /wait "%EXE%" --install --quiet %*
 if errorlevel 1 (
     echo ==================================================
-    echo   æ­¢ã¾ã‚Šã¾ã—ãŸã€‚ã¾ã å…¥ã£ã¦ã„ã¾ã›ã‚“ã€‚å‰ã®ã‚¢ãƒ—ãƒªã¯ãã®ã¾ã¾ã§ã™ã€‚
+    echo   Ž~‚Ü‚è‚Ü‚µ‚½B‚Ü‚¾“ü‚Á‚Ä‚¢‚Ü‚¹‚ñB‘O‚ÌƒAƒvƒŠ‚Í‚»‚Ì‚Ü‚Ü‚Å‚·B
     echo ==================================================
     echo.
     if exist "%DEST%\install_last.txt" type "%DEST%\install_last.txt"
     echo.
-    echo è©³ã—ã„è¨˜éŒ²: %DEST%\install.log
-    echo ã“ã®çª“ã®å†™çœŸã‚’æ’®ã£ã¦ã€é€£çµ¡ã—ã¦ãã ã•ã„ã€‚
+    echo Ú‚µ‚¢‹L˜^: %DEST%\install.log
+    echo ‚±‚Ì‘‹‚ÌŽÊ^‚ðŽB‚Á‚ÄA˜A—‚µ‚Ä‚­‚¾‚³‚¢B
     echo.
     pause
     exit /b 1
 )
 echo ==================================================
-echo   çµ‚ã‚ã‚Šã¾ã—ãŸã€‚
+echo   I‚í‚è‚Ü‚µ‚½B
 echo ==================================================
 echo.
 if exist "%DEST%\install_last.txt" type "%DEST%\install_last.txt"
 echo.
-echo ãƒ‡ã‚¹ã‚¯ãƒˆãƒƒãƒ—ã®ã€ŒND287åˆ†å‰²æ¸¬å®šã€ã®ã‚¢ã‚¤ã‚³ãƒ³ã‹ã‚‰é–‹ã„ã¦ãã ã•ã„ã€‚
-echo ã“ã®çª“ã¯15ç§’å¾Œã«è‡ªå‹•ã§é–‰ã˜ã¾ã™ã€‚
+echo ƒfƒXƒNƒgƒbƒv‚ÌuND287•ªŠ„‘ª’èv‚ÌƒAƒCƒRƒ“‚©‚çŠJ‚¢‚Ä‚­‚¾‚³‚¢B
+echo ‚±‚Ì‘‹‚Í15•bŒã‚ÉŽ©“®‚Å•Â‚¶‚Ü‚·B
 timeout /t 15 >nul
 exit /b 0

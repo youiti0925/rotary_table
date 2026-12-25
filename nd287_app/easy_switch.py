@@ -95,7 +95,7 @@ def apc_only_diff(a, b):
     return all(a[i] == b[i] for i in range(8) if i not in skip)
 
 
-def targets_now(bk, rec, to_stage):
+def targets_now(bk, rec, to_stage, off=False):
     """targets に、機械の今の 1815 を合わせる: 切替前と違うのが #5（APC）だけなら、機械の今の値を「元の値」にする
     （#1 のフル／セミは切替前のまま。別の番号・別のビットが違う時は、今までどおり check_from が止める）。"""
     t = targets(rec, to_stage)
@@ -105,6 +105,8 @@ def targets_now(bk, rec, to_stage):
         if now is not None and not same(LOOP_NO, now, v["from"]) and not same(LOOP_NO, now, v["to"]) \
                 and apc_only_diff(now, v["from"]):
             t[LOOP_NO] = {"from": str(now), "to": v["to"]}
+    if off and LOOP_NO in t:        # 原点確立OFF: 古い記録（#5=1 で用意した物）でも、書く 1815 は #5=0 にする
+        t[LOOP_NO] = dict(t[LOOP_NO], to=fanuc_param.set_bit_value(str(t[LOOP_NO]["to"]), 5, False))
     return t
 
 
@@ -251,7 +253,7 @@ def check_from(bk, rec, to_stage):
     bad = []
     for no, v in t.items():
         now = fanuc_param.value_on_axis(bk["raw"], no, int(rec["axis_no"]))
-        if same(no, now, v["to"]):
+        if same(no, now, v["to"]) or (no == LOOP_NO and apc_only_diff(now, v["to"])):
             n_to += 1
         elif same(no, now, v["from"]) or (no == LOOP_NO and apc_only_diff(now, v["from"])):
             n_from += 1

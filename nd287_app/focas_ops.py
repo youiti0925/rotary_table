@@ -756,7 +756,7 @@ def servo_init_reasons(client, items, *, dd_once=False, read=None):
         except C.FocasError as e:
             if e.detail.get("rc") == 3 and not any(int(i["no"]) in (DGPR_NO, MOTOR_NO) for i in its):
                 continue                                 # この機械（この軸）に 2000 が無い
-            out.append(f"{lab} の初期化のビット（2000 の #1）が読めません。電源の入れ直しが済んだか分からないので書きません")
+            out.append(f"{lab} の初期化のビット（2000 の #1）が読めません。電源の入れ直しが済んだか分からないので書きません（読めなかった理由: {e}）")
             continue
         zero = _dgpr_zero(now)
         if zero is None:

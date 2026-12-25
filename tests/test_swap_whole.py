@@ -34,6 +34,18 @@ class Whole(ESW.PanelFlow):
     locals().update({k: None for k in dir(ESW.PanelFlow) if k.startswith("test_")})
 
     def setUp(self):
+        from unittest import mock as _mk
+        from nd287_app.easy_machine_in_ui import MachineInPanel as _MP
+        _p = _mk.patch.object(_MP, "origin_pick", "on", create=True)      # この試験は、製品の値どおりに書く道（原点確立ON）を見る。OFF は test_origin_onoff・test_easy_sc27_dlg
+        _p.start()
+        self.addCleanup(_p.stop)
+        import nd287_app.gui as _G
+        _q = _mk.patch.object(_G.FocasWriteDialog, "_origin_mode", lambda self: ("on", ""))     # 通常画面の書く窓も、製品の値どおり（ON）
+        _q.start()
+        self.addCleanup(_q.stop)
+        _r = _mk.patch.object(_G, "origin_mode_of", lambda owner: "on")
+        _r.start()
+        self.addCleanup(_r.stop)
         super().setUp()
         O.set_estop_mode("estop_only")                                   # 会社PCの設定のまま
         (self.work / "day").mkdir()

@@ -30,6 +30,11 @@ def tearDownModule():
 class SwitchBase(SemiBase):
     def setUp(self):
         super().setUp()
+        from unittest import mock as _mk
+        from nd287_app.easy_machine_in_ui import MachineInPanel as _MP
+        _p = _mk.patch.object(_MP, "origin_pick", "on", create=True)      # この試験は、製品の値どおりに書く道（原点確立ON）を見る。OFF は test_origin_onoff・test_easy_sc27_dlg
+        _p.start()
+        self.addCleanup(_p.stop)
         m = self.lib.m
         lines = m.param_dat.decode("latin-1").split("\n")
         have = {int(x[1:x.index("Q")]) for x in lines if x.startswith("N") and "Q" in x}

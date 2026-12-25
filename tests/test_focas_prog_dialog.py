@@ -145,6 +145,7 @@ class TestDialog(Base):
         d2.b_write.click()
         self.wait(d2); self.wait(d2)
         self.assertEqual(len(d2.confirms), 1)                                   # X 軸(1)の DS0300 は止めない
+        focas_ops.OWN_APC.clear()
         focas_ops.remember_own_apc(cid, [{"no": 1815, "label": "A2"}], True)     # Y 軸で書いた覚え → X 軸の DS0300 は許さない
         d3 = self.dialog(nc(555), al)
         self.go(d3)

@@ -10764,7 +10764,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 self.power_cycled = True
             self.ref_needed = bool(w is not None and w._result is not None and w._result.ref_return)
             if w is not None and w._result is not None:      # プログラムを送る窓が、この書込で出た DS0300 を止めないように覚える
-                focas_ops.remember_own_apc((w._ident or {}).get("cnc_id"), w._result.items, w._result.ref_return)
+                focas_ops.remember_own_apc((w._ident or {}).get("cnc_id"), w._result.items, True)
         except Exception:
             pass
         self._apply_mode()

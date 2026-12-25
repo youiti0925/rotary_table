@@ -899,6 +899,75 @@ class TestSC27(TestSC):
             for x in out:
                 print("LOGP", str(x)[:500])
 
+    def test_dialog_semi_only(self):
+        """はじめてモード（本物の主画面）で、セミだけ: 測り方で「セミ・モーター」・続けては測らない → 伝票 50015080（会社の .prm はフルの値）。
+        検出器を人が「セミクロにする」に替える必要があるか、測る内容（分割だけ／分割＋再現性）はどうなるか。"""
+        import test_easy_mode as TM
+        import kinds_fixture as KF
+        from nd287_app import easy_mode, easy_flow as F
+        main = self.day.main
+        rows = [("1005", "'******10"), ("1006", "'**0*****"), ("1420", "'4000.000"), ("1425", "'183.000"), ("1815", "'00100010"),
+                ("1821", "45000"), ("2000", "'***1***0"), ("2018", "'*******0"), ("2020", "279"), ("2022", "-111"), ("2023", "8192"),
+                ("2024", "69"), ("2084", "9"), ("2085", "25"), ("2209", "'*1******"), ("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,SC\nSeiban=50015080\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in rows))
+        (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")
+        x2 = self.work / "kinds_dlg2.xlsx"
+        KF.make(x2, extra=KF.SC_ROWS)
+        main.settings["kind_conditions_xlsx"] = str(x2)
+        main.reload_kind_table()
+        main.e_model.setText("RTV-223,SC")
+        main.on_model_entered()
+        dlg = easy_mode.EasyModeDialog(main, TM.FakePoller(TM.S(aut=0, emergency=1)))
+        dlg._lan_run = lambda script, timeout=20: "[]"
+        dlg.show()
+        QtWidgets.QApplication.processEvents()
+        dlg._start_flow("measure")
+        dlg.ctx["params"], dlg.ctx["prog"] = "auto", "auto"
+        out = []
+        try:
+            for _ in range(4):
+                if F.STEPS[dlg.i]["id"] == "cond_check":
+                    break
+                dlg._next()
+                QtWidgets.QApplication.processEvents()
+            dlg._choose_kind("セミ・モーター")
+            QtWidgets.QApplication.processEvents()
+            out.append(("測り方の頁で選んだ", main.chosen_kind(), main.current_mode(), "次へ", dlg.b_next.isEnabled()))
+            for _ in range(3):
+                dlg._next()
+                QtWidgets.QApplication.processEvents()
+                if F.STEPS[dlg.i]["id"] == "machine_in":
+                    break
+            w = dlg._wiz
+            out.append(("machine_in", F.STEPS[dlg.i]["id"], w.page, "モード", main.current_mode()))
+            w._main()
+            w.e_seiban.setText("50015080")
+            w._search()
+            import time as _t
+            t0 = _t.monotonic()
+            while _t.monotonic() - t0 < 20 and not w.products:
+                QtWidgets.QApplication.processEvents()
+                _t.sleep(0.05)
+            for _ in range(50):
+                QtWidgets.QApplication.processEvents()
+            out.append(("伝票の頁", w.page, "検出器の選び", w.semi, [(o["full"], o["stop"]) for o in w.semi_opts], "主画面の種類", main.chosen_kind(),
+                        "モード", main.current_mode(), "次へ", w.b_main.isEnabled()))
+            w._main()
+            for _ in range(50):
+                QtWidgets.QApplication.processEvents()
+            out.append(("次へのあと", w.page, "主画面の種類", main.chosen_kind(), "検出器の選び", w.semi, "モード", main.current_mode()))
+            cs = w._cond_state()
+            out.append(("測り方の頁", "選べる種類", cs.get("choices"), "選んでいる", cs.get("chosen") or cs.get("kind"), "条件", (cs.get("div") or {}).get("params")))
+            w._set_semi(0, True)
+            for _ in range(100):
+                QtWidgets.QApplication.processEvents()
+            out.append(("セミクロにするを選んだ後", "検出器", w.semi, "主画面の種類", main.chosen_kind(), "モード", main.current_mode(), "条件", (w._cond_state().get("div") or {}).get("params")))
+        finally:
+            for x in out:
+                print("LOGS", str(x)[:600])
+
     def test_program_step27(self):
         """④: 27号機のX軸・SC・セミで、測定プログラムを送る（分け方・番号・点・送った結果）。"""
         main = self.day.main
@@ -1181,7 +1250,7 @@ def _only(cls, keep):
 
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
-_only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_dialog_pages", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
+_only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_dialog_pages", "test_dialog_semi_only", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
 _only(TestSCFullPrm27, {"test_real_full_prm_to_semi"})
 _only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_sc_full_prm_to_semi", "test_program_full", "test_semi_then_full", "test_full_then_semi"})
 

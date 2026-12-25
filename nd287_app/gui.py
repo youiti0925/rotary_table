@@ -4173,9 +4173,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self._set_state("つながりました。ただし、機械ごとの番号（CNC ID）が読めないので、この機械には書きません"
                             "（どの機械か確かめられないため。読むだけはできます）",
                             "color:#b91c1c; font-weight:bold;")
-        elif want_backup and not self._busy and self._backup is None and not self.lbl_estop.isVisible() \
-                and not self._unit_mismatch():
-            QtCore.QTimer.singleShot(0, self.take_backup)      # 読むだけ。号機の食い違い・非常停止のときは取らない
+        elif want_backup and not self._busy and self._backup is None and not self._unit_mismatch():
+            QtCore.QTimer.singleShot(0, self.take_backup)      # 読むだけ。号機の食い違いのときは取らない（非常停止・アラームの赤い帯が出ていても取る: 取らないと、書く物が0件かが分からない。2026-12-25）
 
     def disconnect_machine(self):
         client = self.client
@@ -10628,6 +10627,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             done_text=(self.lbl_p_done.text() if self.handoff is not None else ""),
             mismatch=bool(WP.mismatched_numbers(results)),
             differs=sum(1 for n in nums if self._p_states.get(n) == "differs" and n not in self._p_results),
+            skipped=(self.handoff is None and any(WP.row_status(self._p_results.get(n))[1] == "skip" for n in nums)),
             sent_bad=any(WP.row_status(self._p_results.get(n))[1] == "bad" for n in nums))
         head = {"do": "▶ 次にやること: ", "wait": "… ", "stop": "■ 止まっています: ", "done": ""}[g["kind"]]
         self._set_now(head + g["text"], g["kind"])

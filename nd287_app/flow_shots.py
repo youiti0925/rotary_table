@@ -25,6 +25,7 @@ class Stuck(Exception):
 
 
 def run(settings, out, say, pump, inside, Poller):
+    import time
     from PySide6 import QtCore, QtGui, QtWidgets
     import shiboken6
     from . import easy_flow, easy_mode, nd287
@@ -142,6 +143,33 @@ def run(settings, out, say, pump, inside, Poller):
         def resume(self): self._paused.clear()
         def stop(self): pass
 
+    from .easy_machine import MachinePoller as _MP
+
+    class RealPoller(_MP):
+        """道の表（FLOWS_REAL_POLLER=1）: 偽でなく、本物の見張りの糸を動かす。相手は偽の機械（FakeFwlib）。
+        set(...) は偽の機械の操作盤・アラームを変える（見張りの糸が読む）。"""
+
+        def __init__(self, st, lib):
+            super().__init__(st, lambda s_: DirectClient(lib=lib), port_open=lambda ip, port=8193, timeout=0.3: True, interval=0.2)
+            self.lib = lib
+            self.alarm_list = ()
+            self.vanish_after = 0
+            self.online = True
+
+        def set(self, **k):
+            k.pop("detached", None)
+            k.pop("backlash", None)
+            k.pop("online", None)
+            m = self.lib.m
+            for a in ("aut", "run", "emergency", "alarm"):
+                if a in k:
+                    m.status[a] = k[a]
+            if "alarm_list" in k:
+                self.alarm_list = k["alarm_list"]
+            m.alarms = [(int(a["code"][2:]), 0, 1, a["text"]) for a in self.alarm_list] if self.alarm_list else []
+            if self.alarm_list:
+                m.status["alarm"] = 1
+
     class Flow:
         """1つの流れ。頁ごとに、写真・番号・何の頁か・何を押したかを覚える。"""
 
@@ -187,6 +215,9 @@ def run(settings, out, say, pump, inside, Poller):
             if not os.environ.get("FLOWS_NO_LEDGER"):               # 道の表: 号機が「分からない」状態（台帳に無い機械）
                 focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
             O.set_estop_mode("released_only")
+            if os.environ.get("FLOWS_REAL_POLLER"):
+                self.poller = RealPoller(st, self.lib)
+                self.poller.start()
             self.d = easy_mode.EasyModeDialog(w, self.poller)
             d = self.d
             d._timer.stop()                              # 時計は自分で進める（勝手に頁が進まないように）
@@ -208,6 +239,12 @@ def run(settings, out, say, pump, inside, Poller):
                 texts = [x.text() for x in m.findChildren(QtWidgets.QLabel) if x.text()]
                 yes = next((b for b in m.findChildren(QtWidgets.QPushButton) if b.text().startswith("はい")), None)
                 self.snap(wd=m, tag="_窓", name="確かめの窓: " + (texts[0].splitlines()[0] if texts else m.windowTitle()))
+                ow = next((b for b in m.findChildren(QtWidgets.QPushButton) if b.text().startswith("上書きする")), None)
+                if ow is not None and yes is None:        # 同じ名前が既にある: 人は「上書きする」を押す（記録する）
+                    self.did(f"窓の「上書きする」を押した（{texts[0].splitlines()[0] if texts else ''}）")
+                    say(f"　（上書きの窓: {' | '.join(texts)[:300]}）")
+                    ow.click()
+                    return
                 if yes is not None:
                     self.did(f"窓の「はい」を押した（{texts[0].splitlines()[0] if texts else ''}）")
                     say(f"　（窓の全文: {' | '.join(texts)[:400]}）")
@@ -319,6 +356,8 @@ def run(settings, out, say, pump, inside, Poller):
             return card
 
         def tick(self, n=4):
+            if os.environ.get("FLOWS_REAL_POLLER"):
+                time.sleep(0.45)                       # 本物の見張りの糸が1回りして、画面に届くまで
             for _ in range(n):
                 self.d._tick()
                 pump(4)
@@ -1021,9 +1060,16 @@ def run(settings, out, say, pump, inside, Poller):
         if _al:
             F.poller.alarm_list = ({"code": _al[0], "text": _al[1], "type": 0, "no": int(_al[0][2:]), "axis": 1},)
             F.poller.vanish_after = 8 if mstate == "vanish" else 0
-            F.poller.set()
+            F.poller.set(alarm_list=F.poller.alarm_list)
         if mstate == "estop":
             F.poller.set(emergency=1)
+        if mstate:
+            F.tick(4)
+            try:
+                _txt = [F.d.b_alarm.text(), (F.d.st or {}).get("online"), (F.d.st or {}).get("emergency"), [a.get("code") for a in ((F.d.st or {}).get("alarms") or [])]]
+            except Exception as _e:                             # noqa: BLE001
+                _txt = ["読めない", repr(_e)]
+            say(f"　（機械の状態 {mstate}: 画面のアラーム札/つながり/非常停止/アラーム = {_txt}）")
         try:
             walk_front(F)
             p = panel(F)

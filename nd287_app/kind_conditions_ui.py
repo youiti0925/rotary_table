@@ -218,6 +218,7 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.lst.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.lst.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.lst.setWordWrap(False)
+        self.lst.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)       # 4列を枠の幅に割り付ける（横の棒は出さない）
         self.lst.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOn)      # 縦の棒の出入りで、列の幅が変わらないように
         hh = self.lst.horizontalHeader()
         hh.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
@@ -288,15 +289,16 @@ class KindConditionDialog(QtWidgets.QDialog):
         self._card_kind = tool_look.Card("種類ごとの条件", "空欄の種類は保存しません")
         self._card_kind.body.setContentsMargins(6, 6, 6, 6)
         self._card_kind.body.addWidget(self.tabs, 1)
+        from . import window_parts as _WP
         mid = QtWidgets.QHBoxLayout()
         mid.setSpacing(8)
         _lw = QtWidgets.QWidget()
         _lw.setLayout(left)
+        _WP.plain(_lw)                                                      # 左の列の後ろに灰色の面を出さない
         _lw.setFixedWidth(440)                                                # 左の列は 440（絵の幅）
         mid.addWidget(_lw)
         mid.addWidget(self._card_kind, 1)
         lay.addLayout(mid, 1)
-        from . import window_parts as _WP
         self.lbl_msg = _WP.AutoHideLabel("")                      # 青い地の上に出す知らせ（空の間は場所を取らない）
         self.lbl_msg.setWordWrap(True)
         self.lbl_msg.setStyleSheet("color:#ffffff;background:transparent;")
@@ -403,7 +405,7 @@ class KindConditionDialog(QtWidgets.QDialog):
             for c in range(len(LIST_HEADS) - 1):
                 texts = [LIST_HEADS[c]] + [(g["model"], g["variant"] or STANDARD, "回転/傾斜",
                                            "／".join(KIND_SHORT[k] for k in g["kinds"]))[c] for g in self._reg]
-                lst.setColumnWidth(c, min((150, 96, 78, 160)[c], max(hbm.horizontalAdvance(LIST_HEADS[c]), max(fm.horizontalAdvance(t) for t in texts)) + LIST_PAD))      # 左の列は狭いので、長い名前は「…」で省く（行を押すと全部読み込む）
+                lst.setColumnWidth(c, min((92, 92, 80, 160)[c], max(hbm.horizontalAdvance(LIST_HEADS[c]), max(fm.horizontalAdvance(t) for t in texts)) + LIST_PAD))      # 左の列は狭いので、長い名前は「…」で省く（行を押すと全部読み込む）
             self._last_need = max(hbm.horizontalAdvance(LIST_HEADS[-1]), max(fm.horizontalAdvance(g["steps"]) for g in self._reg)) + LIST_PAD
             self._col_fit = True
         self._fit_last()
@@ -412,7 +414,7 @@ class KindConditionDialog(QtWidgets.QDialog):
         lst.clearSelection()
         # 高さ: 探している間は4行ぶん。1つに決まったら（当たりが2行まで）その行ぶんだけにして、下の表を広く見せる
         rh, hd = lst.verticalHeader().defaultSectionSize(), lst.horizontalHeader().sizeHint().height()
-        ex = lst.style().pixelMetric(QtWidgets.QStyle.PM_ScrollBarExtent) + 2     # 下の横の動かし棒ぶん（行が欠けない）
+        ex = 2     # 下の横の動かし棒ぶん（行が欠けない）
         lst.setMinimumHeight(rh + hd + 4 + ex)                              # 低い画面・大きい字では1行ぶんまで縮む（中は縦に動かせる）
         lst.setMaximumHeight(rh * max(1, min(4, len(rows))) + hd + 4 + ex)
         # 行数は見出しに出す（別の行を足すと、字 22pt で窓が低い画面に入らなかった）。当たりが無い時は、表の中に1行で知らせる
@@ -441,7 +443,7 @@ class KindConditionDialog(QtWidgets.QDialog):
         """最後の列（主な刻み）: 残りの幅いっぱい。中身が入らない狭さなら、中身の幅にして横へ動かせるようにする（字を切らない）。"""
         lst, n = self.lst, len(LIST_HEADS) - 1
         rest = lst.viewport().width() - sum(lst.columnWidth(c) for c in range(n))
-        lst.setColumnWidth(n, max(getattr(self, "_last_need", 60), rest))
+        lst.setColumnWidth(n, max(60, rest))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

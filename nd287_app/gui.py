@@ -3583,6 +3583,8 @@ class FocasDialog(QtWidgets.QDialog):
         idle = not self._busy and not (self._send_panel is not None and self._send_panel._busy)
         c = self._connected
         self.b_connect.setEnabled(idle and not c)
+        from . import window_parts as _WPc
+        _WPc.connect_now_style(self.b_connect, c)
         self.b_disconnect.setEnabled(idle and c)
         self.b_setup.setEnabled(idle and not c)
         self.e_host.setEnabled(not c)
@@ -5491,6 +5493,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         idle = not self._busy
         c = self._connected
         self.b_connect.setEnabled(idle and not c)
+        from . import window_parts as _WPc
+        _WPc.connect_now_style(self.b_connect, c)
         self.b_disconnect.setEnabled(idle and c)
         self.e_host.setEnabled(not c)
         self.sp_port.setEnabled(not c)

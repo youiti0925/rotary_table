@@ -754,3 +754,12 @@ def japanese_error(e, what="読めませんでした"):
     else:
         why = "中身の形が想定と違います"
     return f"{what}: {why}（くわしい内容は記録に残しました）"
+
+
+def connect_now_style(btn, connected):
+    """つなぐ: つながっていない間は「今押す所」の黄色、つながったら白（黄色は次の主ボタンへ移る）。"""
+    want = "tlplain" if connected else "now"
+    if btn.objectName() != want:
+        btn.setObjectName(want)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)

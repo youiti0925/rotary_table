@@ -88,6 +88,7 @@ def icon_label(name, size=18, color=BAND):
 # ----------------------------------------------------------------------------- 窓の共通の見た目（QSS）
 SKIN = f"""
 QDialog#tl {{ background: {GROUND}; }}
+QDialog#tl QStackedWidget {{ background: transparent; }}
 QFrame#tlHead, QFrame#tlFoot {{ background: {TOP}; border: none; border-radius: 0px; }}
 QFrame#tlHead QLabel, QFrame#tlFoot QLabel {{ background: transparent; color: #ffffff; }}
 QLabel#tlTitle {{ font-weight: 800; color: #ffffff; }}
@@ -108,6 +109,8 @@ QFrame#tlCard QPushButton:hover, QFrame#tlFoot QPushButton:hover {{ background: 
 QFrame#tlCard QPushButton:disabled, QFrame#tlFoot QPushButton:disabled {{
     background: #e6ebf4; border: 1px solid #c5cfdf; color: #64748b; }}
 QFrame#tlCard QPushButton#now, QFrame#tlFoot QPushButton#now {{ background: {YEL}; border: 1px solid #b7791f; color: #1f2937; }}
+QDialog#tl QPushButton#now {{ background: {YEL}; border: 1px solid #b7791f; color: #1f2937; font-weight: 700; border-radius: 8px; padding: 4px 12px; }}
+QDialog#tl QPushButton#now:disabled {{ background: #e6ebf4; border: 1px solid #c5cfdf; color: #64748b; }}
 QFrame#tlCard QPushButton#now:hover, QFrame#tlFoot QPushButton#now:hover {{ background: #f5b014; }}
 QFrame#tlCard QPushButton#now:disabled, QFrame#tlFoot QPushButton#now:disabled {{ background: #e6ebf4; border: 1px solid #c5cfdf; color: #64748b; }}
 QFrame#tlFoot QPushButton#close, QFrame#tlCard QPushButton#close {{ color: {S["text"]}; }}

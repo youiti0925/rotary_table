@@ -232,7 +232,7 @@ class SwitchMixin:
         if has and not own and step == "write":
             raise M.EasyError("DS0300（原点を決め直して）が出ています。この切替で出たという記録が無いので、書きません。"
                               "原点を決め直すか、今までの画面で確かめてください")
-        t = ES.targets(rec, to)
+        t = ES.targets_now(bk, rec, to)
         job = ES.build_job(bk, t, self.settings, axis_no=n, seiban=self.seiban, unit=self.unit, axis=rec["axis"],
                            host=res["host"], port=res["port"], to_stage=to, already=(step == "readback"))
         wrote = rec.get("write_state") in ("writing", "stopped", "done") and rec.get("to_stage") == to

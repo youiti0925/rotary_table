@@ -168,6 +168,42 @@ class TestOwnPowerAlarmFromTrial(TE.TestPanel):
         self.assertTrue(p.b_main.isEnabled())                 # 押し直せる
 
 
+class TestNoTrialWhenKindsKnown(TE.TestPanel):
+    """型が全部確かめ済みなら、同じ値を書く確かめは無い。本番の1件目が確かめを兼ねる。"""
+
+    def first_time_then_reset_machine(self):
+        p = self.panel()
+        self.walk_to_write(p)
+        p._main()                                              # 1回目: 型が未確認なので、確かめ → 本番
+        self.assertEqual(p._outcome["state"], "done")
+        self.assertTrue(self.settings.get("focas_verified_kinds"))
+        for it in p.job["items"]:                              # 機械を元の値に戻す
+            self.lib.m.set_param(it["no"], it["label"], str(it["old"]))
+        self.lib.m.alarms = []
+
+    def test_second_time_writes_only_real_items(self):
+        self.first_time_then_reset_machine()
+        p2 = self.panel()
+        self.walk_to_write(p2)
+        self.assertFalse(p2.job.get("verify_keys"), "型が確かめ済みなのに、まだ確かめを求めている")
+        before = self.lib.called("cnc_wrparam")
+        p2._main()
+        self.assertEqual(p2._outcome["state"], "done", p2._outcome)
+        self.assertEqual(self.lib.called("cnc_wrparam") - before, len(p2.job["items"]))   # 同じ値の確かめの書き込みは無い
+
+    def test_refused_on_first_real_item_changes_nothing(self):
+        self.first_time_then_reset_machine()
+        self.lib.sc["pwe_required"] = True
+        p2 = self.panel()
+        self.walk_to_write(p2)
+        snap = dict(self.lib.m.params)
+        p2._main()
+        self.assertEqual(p2._outcome["state"], "protected", p2._outcome)
+        self.assertIn("『パラメータ書込』を 1 にしてください", p2.lbl_msg.text())
+        self.assertEqual(dict(self.lib.m.params), snap)         # 1件も変わらない
+        self.assertTrue(p2.b_main.isEnabled())
+
+
 class TestPartialWrite(TE.TestPanel):
     """書いている途中で電源を切られた／止まった。次に作る一覧は、機械を読み直した件数になる。"""
 

@@ -3892,6 +3892,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._set_bands([])
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
+        if getattr(self, "_sw_apc_note", ""):
+            self._lab(self._sw_apc_note, AMBER)
         try:                                                 # 特注の表から来た値は、どの表（層）の値かを数えて出す
             smap = getattr(self.planner.w, "_tk_src_map", None) or {}
             cnt = {}

@@ -339,6 +339,28 @@ class TestSwitchFlow(PanelFlow):
         self.assertIn("DS0300", p._sw_error)
         self.assertEqual(self.writes(), w)
 
+    def test_apc_bit_zeroed_by_hand_is_accepted_and_shown(self):
+        """原点を決め直さない道で、人が 1815 の #5（APC）を 0 にした機械でも、切替は止まらない（2026-12-25 27号機 No.315）。"""
+        self.first_full()
+        self.lib.m.set_param(1815, "A3", "00000010")                   # フルの値 00100010 から #5 だけ 0
+        w = self.writes()
+        p = self.switch_panel()
+        p._main()
+        self.assertEqual(p.page, "write", p._sw_error)
+        self.assertEqual(self.writes(), w)
+        self.assertIn("#5（APC）", p._sw_apc_note)
+        self.assertIn("#5（APC）", self.texts(p))
+        self.write_and_read(p, ds0300=True)
+        self.assertEqual(self.now7(), SEMI)
+
+    def test_other_bits_of_1815_still_stop(self):
+        self.first_full()
+        self.lib.m.set_param(1815, "A3", "00100110")                   # #2 も違う
+        p = self.switch_panel()
+        p._main()
+        self.assertEqual(p.page, "switch")
+        self.assertIn("N01815", p._sw_error)
+
     def test_changed_machine_value_writes_nothing(self):
         self.first_full()
         self.lib.m.set_param(2024, "A3", "70")

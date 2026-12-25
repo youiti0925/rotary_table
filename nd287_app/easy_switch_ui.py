@@ -212,6 +212,7 @@ class SwitchMixin:
         self._sw_apply_rec(rec, path)
         n = int(rec["axis_no"])
         checked = ES.check_from(bk, rec, to)
+        self._sw_apc_note = ES.apc_note(bk, rec, to) if checked in ([], ["partial"]) else ""
         step = ES.next_step(checked)
         if step == "stop":
             raise M.EasyError("／".join(checked[:4]))

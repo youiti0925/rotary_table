@@ -86,6 +86,23 @@ def same_but_apz(a, b):
     return bool(a and b) and a[:i] + a[i + 1:] == b[:i] + b[i + 1:]
 
 
+APC_BIT = 5                  # 1815 の #5（APC＝絶対位置検出器）。原点を決め直さない道で、人が 0 にすることがある（2026-12-25 27号機）
+
+
+def same_but_apz_apc(a, b):
+    """8桁のビット列で、bit4（APZ）と bit5（APC）以外が同じ。"""
+    a, b = _bits(a), _bits(b)
+    if not (a and b):
+        return False
+    skip = {7 - M.APZ_BIT, 7 - APC_BIT}
+    return all(x == y for i, (x, y) in enumerate(zip(a, b)) if i not in skip)
+
+
+def apc_differs(a, b):
+    a, b = _bits(a), _bits(b)
+    return bool(a and b) and a[7 - APC_BIT] != b[7 - APC_BIT]
+
+
 def apz_zero(v):
     """APZ（bit4）を 0 にする。このアプリは APZ=1 を書かない。"""
     s = _bits(v)
@@ -233,6 +250,8 @@ def check_from(bk, rec, to_stage):
             n_to += 1
         elif same(no, now, v["from"]):
             n_from += 1
+        elif no == LOOP_NO and same_but_apz_apc(now, v["from"]):      # 違うのは APC（#5）だけ: 人が 0 にした。書くと用意した値（#5=1）に戻る（画面に出す）
+            n_from += 1
         else:
             bad.append(f"N{no:05d} が、用意したときと違います（機械 {now}・用意 {v['from']}）")
     if bad:
@@ -240,6 +259,18 @@ def check_from(bk, rec, to_stage):
     if n_to == len(t):
         return ["already"]
     return ["partial"] if n_to else []
+
+
+def apc_note(bk, rec, to_stage):
+    """機械の 1815 が、用意した値と APC（#5）だけ違うとき、画面に出す1行（黙って進めない）。違わなければ ""。"""
+    v = targets(rec, to_stage).get(LOOP_NO)
+    if not v:
+        return ""
+    now = fanuc_param.value_on_axis(bk["raw"], LOOP_NO, int(rec["axis_no"]))
+    if same(LOOP_NO, now, v["from"]) or same(LOOP_NO, now, v["to"]) or not same_but_apz_apc(now, v["from"]) or not apc_differs(now, v["from"]):
+        return ""
+    return (f"N01815 の #5（APC）が、用意したときと違います（機械 {now}・用意 {v['from']}）。人が 0 にした形として進みます。"
+            "書くと、用意した値の #5 に戻り、DS0300 が出ます。")
 
 
 def next_step(checked):

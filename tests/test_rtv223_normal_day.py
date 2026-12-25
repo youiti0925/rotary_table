@@ -686,7 +686,7 @@ class TestSC27(TestSC):
                 self.lib.m.params[(no, f"A{i + 1}")] = v
         for no, v in X.items():
             self.lib.m.set_param(no, "A1", v)
-        if getattr(self, "MACHINE_NOW_FULL", True):               # 本物の27号機の今のX軸（12-25 09:13 の控え。フルの値）
+        if getattr(self, "MACHINE_NOW_FULL", False):               # 本物の27号機の今のX軸（12-25 09:13 の控え。フルの値）
             for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                           2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
                 self.lib.m.set_param(no, "A1", v)
@@ -1235,6 +1235,7 @@ class TestSCFull27(TestSC27):
 class TestSCFullPrm27(TestSCFull27):
     """本物の R50015080.prm（フルの35行。1013='00000000・1260='360.000・1820=2 の行を含む）。27号機の BASIC には 1013 等が無い場合。"""
     BASIC_EXTRA = False
+    MACHINE_NOW_FULL = True                                   # 本物の27号機は今フルの値（12-25 09:13 の控え）。セミの一覧に7件（2000も）
 
     def test_real_full_prm_to_semi(self):
         rows = self.PB_ROWS + [("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]

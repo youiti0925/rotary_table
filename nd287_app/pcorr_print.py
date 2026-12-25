@@ -23,10 +23,10 @@ ROWS_PAGE = 80         # これを超えたら次の頁へ
 
 # ---------- 中身（Qt なし） ----------
 
-def comp_rows(data, interval, unit, params, maker="fanuc"):
+def comp_rows(data, interval, unit, params, maker="fanuc", old=None):
     """補正表の行: angle, cw, ccw, abs(0°基準), diff(前の点との差), pno(補正点番号), acw, accw。
     番号・補正量・差は、機械用のパラメータ（fanuc_pcorr／meldas_pcorr）と同じ値。"""
-    table = compensation_table(data, interval, unit)
+    table = compensation_table(data, interval, unit, old=old)
     if not table:
         return [], {}
     after = apply_compensation(data, table)
@@ -48,17 +48,17 @@ def comp_rows(data, interval, unit, params, maker="fanuc"):
 
 
 def page_data(data, interval, unit, *, model="", machine="", date="", tilt=False, params=None, maker="fanuc",
-              spec=None, repeat=None, repeats=0, customer=True, badge=False):
+              spec=None, repeat=None, repeats=0, customer=True, badge=False, old=None):
     """描く中身。params=機械用のパラメータ（無ければ番号は初めの値で作る）。spec=accuracy_spec の {項目: 行}。
     badge: 判定の札を刷るか（CW・CCW それぞれで見る。2026-12-22 ゆうさん「客先の紙に「合格」の札を刷らない」）。"""
-    table = compensation_table(data, interval, unit)
+    table = compensation_table(data, interval, unit, old=old)
     if not table:
         return None
     if params is None:
         kw = dict(interval_deg=interval, detect_unit_deg=unit, rotary=not tilt)
         params = (meldas_pcorr.build_pitch_params(table, **kw) if maker == "meldas" else
                   fanuc_pcorr.build_pitch_params(table, start_no=0, **kw))
-    rows, after = comp_rows(data, interval, unit, params, maker)
+    rows, after = comp_rows(data, interval, unit, params, maker, old=old)
     before = zeroed_wheel_series(data)
     t = before["wheel_cw"][0]
     step = t[1] - t[0] if len(t) > 1 else interval
@@ -83,7 +83,7 @@ def page_data(data, interval, unit, *, model="", machine="", date="", tilt=False
                 rows=rows, before=before, after=after, metrics=met, limit=lim, rep_limit=rlim,
                 repeat=repeat if repeat and repeat.get("overall") is not None else None, repeats=repeats,
                 source=next((x["source"] for x in (lim, rlim) if x and x["source"]), ""),
-                maker=maker, config=cfg, customer=bool(customer), badge=bool(badge))
+                maker=maker, config=cfg, customer=bool(customer), badge=bool(badge), with_old=bool(old))
 
 
 _FANUC_NAMES = {3620: "基準位置の補正点番号", 3621: "負側端の補正点番号", 3622: "正側端の補正点番号",
@@ -413,7 +413,8 @@ def _table_page(g, d, page, pages):
         _table_block(g, d, rows, first + 1, 12, [16, 18, 22, 22, 27, 24, 22, 22], rh, pt, False)
         x, w = 214, 71
     _side_notes(g, d, x, w)
-    _footer(g, "補正後（見込み）は、測定値に補正量を加えて計算した値です（補正点の間は直線補間）。補正を入れて測り直した値ではありません。")
+    _footer(g, "補正後（見込み）は、測定値に補正量を加えて計算した値です（補正点の間は直線補間）。補正を入れて測り直した値ではありません。"
+               + (" 測る前に機械へ入っていた補正を含めた、全体の補正量です。" if d.get("with_old") else ""))
 
 
 def _side_notes(g, d, x, w):

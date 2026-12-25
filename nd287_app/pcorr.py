@@ -14,6 +14,18 @@ import numpy as np
 
 from .analysis import deviation_sec, zero_value
 
+DETECT = 0.001      # 検出単位[°]（fanuc_pcorr.DETECT_UNIT_DEG と同じ）
+
+
+def old_units_at(old, angles):
+    """機械に入っている補正（old。{"angles","units","rotary"}）を、angles での値[検出単位]にする。無ければ 0。"""
+    if not old or not old.get("angles"):
+        return [0.0] * len(angles)
+    a = np.asarray(angles, dtype=float)
+    if old.get("rotary"):
+        return list(np.interp(a % 360.0, old["angles"], old["units"], period=360.0))
+    return list(np.interp(a, old["angles"], old["units"]))
+
 
 def _wheel_devs(data, key):
     targets, measured = data.get(key, ([], []))
@@ -49,13 +61,17 @@ def zeroed_wheel_series(data):
     return out
 
 
-def compensation_table(data, interval_deg, unit_deg):
+def compensation_table(data, interval_deg, unit_deg, old=None):
     """補正表の行リストを返す。
 
     行: dict(no, angle, cw, ccw, units, comp_sec)
         units = 補正単位の整数倍で表した補正値。0° の補正は必ず 0（機械は基準点の補正が 0）。
                 CW の偏差（0° が 0）を打ち消す値を1回だけ丸める。CCW にも同じ補正が入る
         comp_sec = units × unit_deg × 3600 [秒]
+
+    old（機械に入っている補正。None=入っていない／分からない。今までと1つも変わらない）: {"angles","units","rotary"}（units は検出単位 0.001°）。
+        測った値には、その補正がかかっている。機械に入れる全体の表は「今の補正 ＋ 測った値から作った補正」（置き換えではない）。
+        units = その全体（機械へ入れる値）、add = 測った値から作った分（補正後の見込みは、測った値にこの add を足して出す）。
 
     補正点は 0° から補正間隔ごと。測った範囲の途中に 0° があるのに 0° の点を測っていなければ、基準が無いので作らない
     （空のリスト。理由は no_table_reason）。0° が範囲の外なら、いちばん近い点を基準にする。
@@ -77,10 +93,22 @@ def compensation_table(data, interval_deg, unit_deg):
             no=len(rows) + 1, angle=float(t), cw=float(d_cw),
             ccw=None if d_ccw is None else float(d_ccw)))
     base = min(rows, key=lambda r: abs(r["angle"]))["cw"]
-    for r in rows:
-        r["units"] = int(round(-((r["cw"] - base) / 3600.0) / unit_deg))
-        if abs(r["angle"] - start) > 1e-6 and abs(abs(r["angle"] - start) - 360.0) < 1e-6:
-            r["units"] = 0              # 1周した点は基準と同じ位置。機械の補正も基準と同じ 0
+    olds = old_units_at(old, [r["angle"] for r in rows]) if old else None
+    if olds is None:                    # 機械に補正が入っていない（記録が無い）: 今までと1つも変わらない
+        for r in rows:
+            r["units"] = int(round(-((r["cw"] - base) / 3600.0) / unit_deg))
+            if abs(r["angle"] - start) > 1e-6 and abs(abs(r["angle"] - start) - 360.0) < 1e-6:
+                r["units"] = 0          # 1周した点は基準と同じ位置。機械の補正も基準と同じ 0
+            r["comp_sec"] = r["units"] * unit_deg * 3600.0
+        return rows
+    for i, r in enumerate(rows):
+        r["add"] = int(round(-((r["cw"] - base) / 3600.0) / unit_deg))
+        wrap = abs(r["angle"] - start) > 1e-6 and abs(abs(r["angle"] - start) - 360.0) < 1e-6
+        if wrap:
+            r["add"] = 0
+        r["add_sec"] = r["add"] * unit_deg * 3600.0
+        r["old_det"] = 0.0 if wrap else float(olds[i])                    # 検出単位。fanuc_pcorr が足して全体にする
+        r["units"] = 0 if wrap else int(round(r["add"] + r["old_det"] * DETECT / unit_deg))
         r["comp_sec"] = r["units"] * unit_deg * 3600.0
     return rows
 
@@ -102,7 +130,7 @@ def apply_compensation(data, table):
     if not table:
         return {}
     comp_t = np.array([row["angle"] for row in table])
-    comp_v = np.array([row["comp_sec"] for row in table])
+    comp_v = np.array([row.get("add_sec", row["comp_sec"]) for row in table])
     out = {}
     t_cw, dev_cw, t_ccw, dev_ccw = _wheel_devs_zeroed(data)
     for key, t, dev in (("wheel_cw", t_cw, dev_cw), ("wheel_ccw", t_ccw, dev_ccw)):

@@ -15456,6 +15456,12 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
         top.addWidget(self.c_default)
         top.addStretch(1)
         layout.addLayout(top)
+        self.lbl_old = QtWidgets.QLabel()                 # 測る前の機械の補正の記録（あるか・読めなかったか・無いか）
+        self.lbl_old.setWordWrap(True)
+        self.lbl_old.setStyleSheet("font-size:12px; color:#8A5A00;")
+        from . import pitch_apply as _PA
+        self.lbl_old.setText(_PA.record_text(getattr(win, "pitch_record", None)))
+        layout.addWidget(self.lbl_old)
         self.sp_interval.valueChanged.connect(self.recompute)
         self.sp_unit.valueChanged.connect(self.recompute)
 
@@ -15504,7 +15510,7 @@ class PitchCorrectionDialog(QtWidgets.QDialog):
     def recompute(self, *args):
         interval = self.sp_interval.value()
         unit = self.sp_unit.value()
-        self._rows = compensation_table(self.win.data or {}, interval, unit)
+        self._rows = compensation_table(self.win.data or {}, interval, unit, old=self.win.pitch_old())
         self._page = self.win.pcorr_page(interval, unit)        # 印刷する中身（窓の表・CSV も同じ値を使う）
         self._fill_table()
         self._draw()
@@ -23038,7 +23044,7 @@ class MainWindow(QtWidgets.QMainWindow):
             devs[key] = (list(targets), dev)
         if self.show_pitch:
             interval, unit = self.pitch_interval_unit()
-            wheel = apply_compensation(data, compensation_table(data, interval, unit))
+            wheel = apply_compensation(data, compensation_table(data, interval, unit, old=self.pitch_old()))
             devs.update({k: v for k, v in wheel.items() if k in devs})
         if self.show_corrected:
             devs = zero_to_cw0(devs)                   # ゼロに戻す（旧アプリの「原点」）
@@ -24799,6 +24805,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_verdict()                  # 「測ると、ここに…が出ます」の一言をすぐ消す（CSVのロードと同じ）
 
     def _show_loaded(self, meta, kind, payload, path, rep=None):
+        self.pitch_record = None            # 読み込んだ過去の結果には、測る前の機械の補正の記録は無い
         """読み込んだ中身（CSV・CARTO で同じ形）を画面に出す"""
         self._rep_range_enable(True)
 
@@ -24915,6 +24922,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.update_web_snapshot(with_png=True)
 
     def load_bs_file(self, path):
+        self.pitch_record = None            # 読み込んだ過去の結果には、測る前の機械の補正の記録は無い
         self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式(.BS)を読み戻す。機番はファイル名から取る"""
         try:
@@ -24994,6 +25002,7 @@ class MainWindow(QtWidgets.QMainWindow):
             )
 
     def load_ks_file(self, path):
+        self.pitch_record = None            # 読み込んだ過去の結果には、測る前の機械の補正の記録は無い
         self._big_ops_seen = False        # ファイルを読んだだけの時は、中止などの行を出さない（字が大きい時）
         """旧形式（傾斜分割 .KS）を読み戻す。機番はファイル名から取る"""
         try:
@@ -25372,7 +25381,12 @@ class MainWindow(QtWidgets.QMainWindow):
             date=self.e_date.date().toString("yyyy-MM-dd"), tilt=self.is_tilt(), params=params,
             maker=maker or ("meldas" if self.settings.get("pcorr_maker") == "meldas" else "fanuc"),
             spec=self.accuracy_spec(), repeat=rep,
-            repeats=max((len(v) for v in self.rep_data.values()), default=0) if rep else 0)
+            repeats=max((len(v) for v in self.rep_data.values()), default=0) if rep else 0, old=self.pitch_old())
+
+    def pitch_old(self):
+        """測る前に機械へ入っていた補正（pitch_record・読むだけで記録したもの）。入っていない・記録が無いときは None（=今までと同じ表）。"""
+        rec = getattr(self, "pitch_record", None)
+        return (rec or {}).get("old")
 
     def choose_pcorr_kind(self, page, parent=None):
         """客先用か社内用かを選ぶ（2026-12-22 ゆうさん「客先だと規格番号とパラメータはいらない」「社内用はのこしておいて」）。

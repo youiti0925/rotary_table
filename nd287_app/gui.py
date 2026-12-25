@@ -7798,6 +7798,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         except Exception:
             pass
         self._update_guide()
+        if hasattr(self, "cmb_semi"):
+            self._refresh_semi()                     # 種類を替えたら、製品データの 1815 との見比べの文も替える
 
     def is_driver(self):
         return self._normal and self._wkind == self.DRIVER_KIND
@@ -8271,6 +8273,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         if not res:
             self._set_semi_visible(False)
             self.lbl_semi.setText("")
+            self._show_no_full_note()
             return
         stops = [(f, r) for f, r in res if r["stop"]]
         item = self.cmb_semi.model().item(1)
@@ -8308,6 +8311,29 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.lbl_semi.setText("根拠: " + " ／ ".join(basis))
         self._start_semi_ref(res)
         self._set_semi_visible(True, True)
+
+    def _show_no_full_note(self):
+        """「フルクロ」を選んだのに、選んだ製品データがセミクロの値（1815 がセミ）の時、その一文を一覧の文に出す。
+        窓・確認は足さない。書く内容は変えない（2026-12-25 伝票 50015080 のままフルを選ぶと、セミの値が書かれ C 付きで保存された）。"""
+        if not (self._normal and self._wkind == "フル・スケール付き"):
+            return
+        raw, axs = self._semi_basic()
+        modes = []
+        for pos, f in enumerate(self._selected_files()):
+            if f["meta"].get("system", "FANUC") != "FANUC":
+                continue
+            ax = axs[pos] if pos < len(axs) else (axs[0] if axs else None)
+            if raw and not ax:
+                ax = 1
+            r = self._semi_convert_file(f, raw, ax)
+            if r is not None and r["mode"] == "セミ":
+                modes.append(f)
+        if not modes:
+            return
+        self.lbl_semi.setText("⚠ この製品データには、フルクロの値がありません（1815 がセミクロです）。このまま書くと機械はセミクロの値になります。"
+                              "フルクロの値で測る時は、フルクロの前例の伝票番号を入れてください。")
+        self.lbl_semi.setStyleSheet("color:#b91c1c; font-weight:bold;")
+        self.lbl_semi.setVisible(True)
 
     def _start_semi_ref(self, res):
         """同じ型式のセミクロ実物を、製品の場所から探す（別スレッド。読むだけ。選んだとき1回だけ）。"""
@@ -17194,11 +17220,35 @@ class MainWindow(QtWidgets.QMainWindow):
             self.kind_table = KR.load_table(self.settings, getattr(self, "masters", None))
         except Exception as e:
             self.kind_table = {"rotary": [], "tilt": [], "plan": [], "problems": [f"種類別の表を読めません: {e}"]}
+        self._kt_key = self._kind_table_key()
         text = self._show_kind_problems()
         if text:
             self.statusBar().showMessage(text, 20000)
         self.refresh_kind_choices()
         self.apply_auto_suffix()
+
+    def _kind_table_key(self):
+        """種類別の表（xlsx）の更新の印（更新時刻・大きさ）。読めなければ None。"""
+        try:
+            st = Path(str((self.kind_table or {}).get("path") or "")).stat()
+            return (st.st_mtime_ns, st.st_size)
+        except Exception:
+            return None
+
+    def fresh_kind_table(self):
+        """種類別の表を返す。開いたあとに、外（共有・別の人・Excel）で表が書き換わっていたら、読み直してから返す。
+        （アプリを開いたまま足した行が、閉じて開き直すまで読まれなかった。2026-12-25）窓・確認は出さない。"""
+        try:
+            key = self._kind_table_key()
+            if key is not None and key != getattr(self, "_kt_key", None) and not getattr(self, "_kt_loading", False):
+                self._kt_loading = True
+                try:
+                    self.reload_kind_table()
+                finally:
+                    self._kt_loading = False
+        except Exception:
+            pass
+        return self.kind_table
 
     # ----- 機番の末尾（社内の表 serial_suffix）。セミ・フルどちらの保存にも付く -----
 
@@ -17890,6 +17940,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """はじめてモードの「測り方」の段へ渡す、測定の種類の状態（tilt を渡すとその軸の分。無ければ今の軸）。
         {"model","kind":選んだ種類 or "","error":決まらない理由 or "","problems":表の問題の文,"tilt":bool,
          "kinds":[{"kind","label","hint","semi"}…]}"""
+        self.fresh_kind_table()
         model = self.e_model.text().strip()
         tilt = self._axis_tilt() if tilt is None else bool(tilt)
         kinds = KR.kinds_for(self.kind_table, model, tilt)
@@ -17922,6 +17973,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """この型式の測る予定。無ければ None。{"stages":[…],"continuous":bool,"problems":[…],"suffix":{工程:末尾}}。
         どの軸（回転・傾斜）にも、予定の種類の測り方が登録されているかと、フルとセミの保存名が同じにならないかも確かめる。"""
         from . import renzoku as RZ
+        self.fresh_kind_table()
         model = self.e_model.text().strip()
         plan = RZ.make_plan(self.kind_table, model, self.is_tilt())
         if plan is None:
@@ -20712,7 +20764,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "now": self.now,                            # 今回なにを測るか（1か所）
                 "plan_fn": self.easy_plan,                  # 製品の頁で、測る中身（点数・条件・規格）を見せる
                 "set_mode_tilt": self.easy_set_mode_tilt,   # 製品の頁で測る軸を選んだ: 主画面の測り方も同じ軸に
-                "kind_table_fn": lambda: self.kind_table,
+                "kind_table_fn": lambda: self.fresh_kind_table(),
                 "register_kind": lambda: (self.show_kind_conditions(self.e_model.text().strip()), self.refresh_kind_choices()),     # 測定条件が無い型式は、その場で登録して先へ進む
                 "register_cond": self.show_condition_editor,
                 "kinds_fn": lambda tilt=None: (self.easy_kind_state(tilt).get("kinds") or [], self.active_kind(tilt)),     # 登録した種類が複数で、決まらないとき、選んでもらう
@@ -20949,15 +21001,28 @@ class MainWindow(QtWidgets.QMainWindow):
         host = getattr(self, "_focas_watch_host", "") or ""
         if not host or not self._kind_expect():
             return
-        gen, settings = self._kc_gen, dict(self.settings)
+        gen, settings, labels = self._kc_gen, dict(self.settings), self._kind_axis_labels()
 
         def work():
-            self._kindcheck_read.emit(gen, self._read_1815_mode(host, settings))
+            self._kindcheck_read.emit(gen, self._read_1815_mode(host, settings, labels))
         threading.Thread(target=work, daemon=True).start()
 
+    def _kind_axis_labels(self):
+        """見比べる軸（"A1"…）。かんたん作成／はじめてモードで機械に入れた軸（測る軸）が分かれば、その軸だけ。
+        分からなければ全部（A1〜A4）。27号機のように、測らない軸が別の値（セミ）の機械でも、測る軸で決める（2026-12-25）。"""
+        try:
+            memo = (self.settings.get(swap_go.KEY) or {})
+            letter = (memo.get("axes") or {}).get("傾斜" if self.is_tilt() else "回転")
+            from . import easy_machine_in as _M
+            if letter and letter in _M.AXES:
+                return [f"A{_M.AXES.index(letter) + 1}"]
+        except Exception:
+            pass
+        return [f"A{i}" for i in range(1, 5)]
+
     @staticmethod
-    def _read_1815_mode(host, settings):
-        """機械の1815を読んで "フル"／"セミ"／""（軸で違う・読めない）。読むだけ。"""
+    def _read_1815_mode(host, settings, labels=None):
+        """機械の1815を読んで "フル"／"セミ"／""（軸で違う・読めない）。読むだけ。labels: 見る軸（無ければ A1〜A4）。"""
         number = int(settings.get("closed_loop_number", "1815") or 1815)
         bit = int(settings.get("closed_loop_bit", 1))
         full = int(settings.get("closed_loop_full", 1))
@@ -20970,7 +21035,7 @@ class MainWindow(QtWidgets.QMainWindow):
             client = focas_client.make_client(settings, log_path=str(app_dir() / "focas_helper.log"))
             client.call("connect", {"host": host, "port": port, "timeout": focas_client.connect_timeout(settings),
                                     "families": dict(settings.get("focas_families") or {})})
-            res = client.call("param_read_many", {"items": [{"no": number, "label": f"A{i}"} for i in range(1, 5)]})
+            res = client.call("param_read_many", {"items": [{"no": number, "label": lb} for lb in (labels or [f"A{i}" for i in range(1, 5)])]})
             modes = {fanuc_param.closed_loop_mode(r.get("value"), bit, full)
                      for r in (res or {}).get("items", []) if r.get("ok")}
             modes.discard("")

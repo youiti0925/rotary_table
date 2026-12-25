@@ -108,6 +108,7 @@ class TestNormalProductMotor(Whole):
         i = next(k for k, (c, _a) in enumerate(dlg._cand) if str(c.unit) == self.UNIT)
         dlg.cmb_ctrl.setCurrentIndex(dlg.cmb_ctrl.findData(i))
         dlg._apply_mode()
+        self.log.append(("書く前の一覧の文", SW.SEIBAN, dlg._wkind, dlg.lbl_semi.text()[:90], dlg.lbl_semi.isVisibleTo(dlg)))
         self.shot(dlg, "制御装置を選んだ" + ("_セミ" if semi else ""))
         if semi:
             dlg.cmb_semi.setCurrentIndex(dlg.cmb_semi.findData("semi"))
@@ -442,8 +443,8 @@ class TestNormalProductMotor(Whole):
                     QtWidgets.QApplication.processEvents()
         click_send()                                   # 1回目: 操作盤で他の軸を取り外していない（偽の機械の初めの形）
         out.append(("他の軸が有効のまま押した時の箱の文", texts[-1:], "結果の欄", d.txt_result.toPlainText()[:80]))
-        self.lib.m.pmc[("G", 124)] = 0xF7                # A軸（4番目）だけ有効、ほかは操作盤で取り外し
-        self.lib.m.pmc[("F", 110)] = 0xF7
+        self.lib.m.pmc[("G", 124)] = getattr(self, "DETACH", 0xF7)      # 測る軸だけ有効、ほかは操作盤で取り外し（23号機は A軸＝0xF7、27号機は X軸＝0xFE）
+        self.lib.m.pmc[("F", 110)] = getattr(self, "DETACH", 0xF7)
         d._detached = None
         click_send()
         out.append(("結果の欄", d.txt_result.toPlainText()))
@@ -632,6 +633,7 @@ class TestSC27(TestSC):
     """50015080 を27号機X軸（実機の控え 12/16: 2020=279・2165=25・1815=00000010）で、セミだけ書く。"""
     UNIT, AX, MACHINE_2020 = "27", "A1", "279"
     MACHINE_NO = "50015080"
+    DETACH = 0xFE
 
     def setUp(self):
         super().setUp()
@@ -642,6 +644,8 @@ class TestSC27(TestSC):
                "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
                '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in rows))
         (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")
+        self.day.main.e_model.setText("RTV-223,SC")                      # 人が主画面に打つ型式（今日の製品）。SC には測定条件の登録が無い
+        self.day.main.on_model_entered()
         import shutil as _sh
         bd = Path(self.day.main.settings["param_basic_dir"])
         for f in list(bd.glob("F23BASIC*")):
@@ -701,6 +705,252 @@ class TestSC27(TestSC):
             for x in self.log:
                 print("LOG", str(x)[:900])
 
+    def test_settings_ok_rereads_table(self):
+        """主画面の「設定」を開いて OK で閉じると、外から足された表の行（SC の2行）を読み直すか。"""
+        import openpyxl
+        import shutil as _sh
+        from nd287_app import gui as G
+        main = self.day.main
+        x2 = self.work / "kinds_ext.xlsx"
+        _sh.copy("/tmp/company_kinds.xlsx", x2)
+        main.settings["kind_conditions_xlsx"] = str(x2)
+        main.reload_kind_table()
+        n0 = len([r for r in main.kind_table["rotary"] if "SC" in str(getattr(r, "model", r))])
+        wb = openpyxl.load_workbook(x2)                                      # アプリを開いたまま、外から2行足す
+        ws = wb["回転"]
+        ws.append(["RTV-223,SC", "セミ・モーター", None, None, 5, 0.5, 5, 0, 4, 7, 0, 270, "外から足した"])
+        ws.append(["RTV-223,SC", "フル・スケール付き", None, None, 10, 0.5, 5, 0, 4, 7, 0, 270, "外から足した"])
+        wb.save(x2)
+        from nd287_app import kind_runtime as KR
+        before = KR.kinds_for(main.kind_table, "RTV-223,SC", False)
+        with mock.patch.object(G.SettingsDialog, "exec", lambda s: QtWidgets.QDialog.Accepted), \
+                mock.patch.object(G, "save_settings", lambda st: None):
+            main.open_settings()
+        after = KR.kinds_for(main.kind_table, "RTV-223,SC", False)
+        print("LOGS 設定OKの前", before, "後", after)
+        self.assertNotIn("セミ・モーター", before)
+        self.assertIn("セミ・モーター", after)
+        self.assertIn("フル・スケール付き", after)
+
+
+    def test_cond_check_blocked(self):
+        """はじめてモード No.005「測り方を確かめる」: フルクロ＋続けてセミ（モーター）＋表に SC の登録なし。「次へ」が押せない条件を並べる。"""
+        import test_easy_mode as TM
+        from nd287_app import easy_mode, easy_flow as F
+        main = self.day.main
+        main.e_model.setText("RTV-223,SC")
+        main.on_model_entered()
+        poller = TM.FakePoller(TM.S(aut=0, emergency=1))
+        dlg = easy_mode.EasyModeDialog(main, poller)
+        dlg._lan_run = lambda script, timeout=20: "[]"
+        dlg.show()
+        QtWidgets.QApplication.processEvents()
+        dlg._start_flow("measure")
+        dlg.ctx["params"], dlg.ctx["prog"] = "auto", "auto"
+        for _ in range(4):
+            if F.STEPS[dlg.i]["id"] == "cond_check":
+                break
+            dlg._next()
+            QtWidgets.QApplication.processEvents()
+        out = []
+
+        def show(label):
+            c = dlg._all_ctx()
+            out.append((label, F.STEPS[dlg.i]["id"], {k: c.get(k) for k in ("cond_missing", "kind_missing", "cond_unreg", "rz_active", "rz_problems", "rz_order")},
+                        "次へ", dlg.b_next.isEnabled(), dlg.b_next.text(), "表示", dlg.b_next.isVisibleTo(dlg),
+                        "lack", dlg._cond_lacking(), "選んだ種類", main.chosen_kind(), "rz_once", dlg.ctx.get("rz_once"),
+                        "done_now", F.done_now("cond_check", dlg.st, c, dlg.track)))
+        try:
+            show("入った所")
+            dlg._choose_kind("フル・スケール付き")                           # 画面の「フルクロ」ボタンと同じ
+            QtWidgets.QApplication.processEvents()
+            show("フルクロを選んだ")
+            btns = [b.text() for b in dlg.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(dlg)]
+            out.append(("フルクロを選んだ直後のボタン", btns))
+            self.assertIn("今回だけ手で入れる（登録しません）", btns)          # 直後に「登録する」「今回だけ」が出る（作り直す）
+            self.assertIn("登録する", btns)
+            dlg._rz_once_pick("セミ・モーター")
+            QtWidgets.QApplication.processEvents()
+            show("続けてセミ（モーター）を選んだ")
+            out.append(("画面の文", [w.text() for w in dlg.findChildren(QtWidgets.QLabel) if w.isVisibleTo(dlg) and w.text()][:30]))
+            out.append(("ボタン", [b.text() for b in dlg.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(dlg)][:30]))
+            dlg._enter(dlg.i)                                              # この頁に入り直す（もどって進む、と同じ）
+            QtWidgets.QApplication.processEvents()
+            show("入り直した")
+            out.append(("入り直したあとのボタン", [b.text() for b in dlg.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(dlg)][:30]))
+            btn = next((b for b in dlg.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(dlg) and "今回だけ" in b.text()), None)
+            if btn is not None:
+                btn.click()
+                QtWidgets.QApplication.processEvents()
+                show("今回だけ手で入れるを押した")
+        finally:
+            for x in out:
+                print("LOGC", str(x)[:1200])
+
+    def test_table_reread_when_changed_outside(self):
+        """アプリを開いたまま、外から表（xlsx）に行を足したら、設定を触らなくても、次に種類を見る時に読み直す。"""
+        import openpyxl
+        import shutil as _sh
+        main = self.day.main
+        x2 = self.work / "kinds_ext2.xlsx"
+        _sh.copy("/tmp/company_kinds.xlsx", x2)
+        main.settings["kind_conditions_xlsx"] = str(x2)
+        main.reload_kind_table()
+        before = [k["kind"] for k in main.easy_kind_state(False)["kinds"]]
+        wb = openpyxl.load_workbook(x2)
+        ws = wb["回転"]
+        ws.append(["RTV-223,SC", "セミ・モーター", None, None, 5, 0.5, 5, 0, 4, 7, 0, 270, "外から足した"])
+        ws.append(["RTV-223,SC", "フル・スケール付き", None, None, 10, 0.5, 5, 0, 4, 7, 0, 270, "外から足した"])
+        wb.save(x2)
+        after = [k["kind"] for k in main.easy_kind_state(False)["kinds"]]
+        print("LOGT 外から足す前", before, "後", after)
+        self.assertNotIn("セミ・モーター", before)
+        self.assertIn("セミ・モーター", after)
+        self.assertIn("フル・スケール付き", after)
+
+
+    def test_program_step27(self):
+        """④: 27号機のX軸・SC・セミで、測定プログラムを送る（分け方・番号・点・送った結果）。"""
+        main = self.day.main
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        out = []
+        import re
+
+        def hook(dlg):
+            self.estop(False)
+            self.power_cycle()
+            out.append(("偽の機械の空き本数", self.lib.m.remaining))
+            self.lib.m.remaining = 33
+            self.until(lambda: not dlg._writer._busy if dlg._writer else True, "書く窓が静まる")
+            dlg._on_prog()
+            self.until(lambda: dlg._prog_dlg is not None, "④の窓")
+            for _ in range(200):
+                QtWidgets.QApplication.processEvents()
+            plan = dlg._p_plan
+            out.append(("分け方", plan.get("choice"), "許される", sorted(plan.get("allowed") or []), "問題", plan.get("problems"), "注意", plan.get("notes")))
+            out.append(("条件の出どころ", plan.get("div_source"), plan.get("rep_source")))
+            for pr in plan.get("programs") or []:
+                t = pr["text"]
+                out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "行数", t.count("\n")))
+                out.append(("先頭", t[:160].replace("\n", " | ")))
+            self.send_programs(dlg, out)
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi")))
+        self.step4_hook = hook
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        self.estop(True)
+        try:
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+                main.show_param_dialog()
+        finally:
+            for x in out:
+                print("LOG4", str(x)[:900])
+
+    def test_program_step27_registered(self):
+        """④: 主画面に SA と同じ条件（5°・ウォーム0.5°×5°・4か所×7回）を入れ、［この型式・種類で登録］してから、27号機のX軸・SC・セミで測定プログラムを送る。"""
+        main = self.day.main
+        import shutil as _sh
+        x = Path(self.day.main.settings["kind_conditions_xlsx"])
+        x2 = self.work / "kinds.xlsx"                                         # 試験の写しだけに登録する（会社の表は触らない）
+        _sh.copy(x, x2)
+        main.settings["kind_conditions_xlsx"] = str(x2)
+        main.reload_kind_table()
+        main.set_measure_kind("セミ・モーター")
+        main.e_wheel.setValue(5.0)
+        main.e_worm.setValue(0.5)
+        main.e_range.setValue(5.0)
+        main.e_blocks.setValue(4)
+        main.e_repeats.setValue(7)
+        self.log = [("登録した", main.register_kind_here(ask=False), main.kind_screen_values())]
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        out = []
+        import re
+
+        def hook(dlg):
+            self.estop(False)
+            self.power_cycle()
+            out.append(("偽の機械の空き本数", self.lib.m.remaining))
+            self.lib.m.remaining = 33
+            self.until(lambda: not dlg._writer._busy if dlg._writer else True, "書く窓が静まる")
+            dlg._on_prog()
+            self.until(lambda: dlg._prog_dlg is not None, "④の窓")
+            for _ in range(200):
+                QtWidgets.QApplication.processEvents()
+            plan = dlg._p_plan
+            out.append(("分け方", plan.get("choice"), "許される", sorted(plan.get("allowed") or []), "問題", plan.get("problems"), "注意", plan.get("notes")))
+            out.append(("条件の出どころ", plan.get("div_source"), plan.get("rep_source")))
+            for pr in plan.get("programs") or []:
+                t = pr["text"]
+                out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "行数", t.count("\n")))
+                out.append(("先頭", t[:160].replace("\n", " | ")))
+            self.send_programs(dlg, out)
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi")))
+        self.step4_hook = hook
+        self.estops, self.power_cycles = 0, 0
+        self.estop(True)
+        try:
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+                main.show_param_dialog()
+        finally:
+            for x in self.log + out:
+                print("LOG4", str(x)[:900])
+
+    def test_program_step27_rows(self):
+        """④: 主画面に SA と同じ条件（5°・ウォーム0.5°×5°・4か所×7回）を入れ、［この型式・種類で登録］してから、27号機のX軸・SC・セミで測定プログラムを送る。"""
+        main = self.day.main
+        import shutil as _sh
+        x = Path(self.day.main.settings["kind_conditions_xlsx"])
+        x2 = self.work / "kinds.xlsx"                                         # 試験の写しだけに登録する（会社の表は触らない）
+        _sh.copy(x, x2)
+        main.settings["kind_conditions_xlsx"] = str(x2)
+        main.reload_kind_table()
+        import openpyxl
+        wb = openpyxl.load_workbook(x2)                                       # 表に SC の2行（SA と同じ条件）を足した写し
+        ws = wb["回転"]
+        ws.append(["RTV-223,SC", "セミ・モーター", None, None, 5, 0.5, 5, 0, 4, 7, 0, 270, "試験用の行（SAと同じ）"])
+        ws.append(["RTV-223,SC", "フル・スケール付き", None, None, 10, 0.5, 5, 0, 4, 7, 0, 270, "試験用の行（SAと同じ）"])
+        wb.save(x2)
+        main.reload_kind_table()
+        main.set_measure_kind("セミ・モーター")
+        self.log = [("表の行を足した", main.kind_screen_values())]
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        out = []
+        import re
+
+        def hook(dlg):
+            self.estop(False)
+            self.power_cycle()
+            out.append(("偽の機械の空き本数", self.lib.m.remaining))
+            self.lib.m.remaining = 33
+            self.until(lambda: not dlg._writer._busy if dlg._writer else True, "書く窓が静まる")
+            dlg._on_prog()
+            self.until(lambda: dlg._prog_dlg is not None, "④の窓")
+            for _ in range(200):
+                QtWidgets.QApplication.processEvents()
+            plan = dlg._p_plan
+            out.append(("分け方", plan.get("choice"), "許される", sorted(plan.get("allowed") or []), "問題", plan.get("problems"), "注意", plan.get("notes")))
+            out.append(("条件の出どころ", plan.get("div_source"), plan.get("rep_source")))
+            for pr in plan.get("programs") or []:
+                t = pr["text"]
+                out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "行数", t.count("\n")))
+                out.append(("先頭", t[:160].replace("\n", " | ")))
+            self.send_programs(dlg, out)
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi")))
+        self.step4_hook = hook
+        self.estops, self.power_cycles = 0, 0
+        self.estop(True)
+        try:
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+                main.show_param_dialog()
+        finally:
+            for x in self.log + out:
+                print("LOG4", str(x)[:900])
+
 
 class TestSCFull27(TestSC27):
     """今日 50015080（セミ・SC）を測り、フルクロは前例 50013490（RTV-223,PB・同じモーター・同じ別置検出器 αA1000S）の値で測る場合。"""
@@ -749,10 +999,32 @@ class TestSCFull27(TestSC27):
             self.dump()
 
     def test_sc_product_as_full(self):
-        """50015080 の製品のまま「フル・スケール付き」「製品どおり」で書くと、何が書かれるか。"""
+        """50015080 の製品のまま「フル・スケール付き」で書くと、何が書かれるか。書く前の文と、書いたあとの赤い字（機械はセミクロの値のまま）。"""
+        import time
+        main = self.day.main
+        main._focas_watch_host = "127.0.0.1"
         try:
             self.phase("50015080", False, "SCのままフル")
-            self.log.append(("警告", self.warns))
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 3:
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.02)
+            self.log.append(("書いたあとの赤い字", main.lbl_kind_warn.isVisibleTo(main), main.lbl_kind_warn.text(), "測る軸", main._kind_axis_labels()))
+        finally:
+            self.dump()
+
+    def test_pb_product_as_semi(self):
+        """逆: フルクロの前例（50013490）で「セミ・モーター」を選んで書く（今までどおり）。書く前の文と、書いたあとの赤い字。"""
+        import time
+        main = self.day.main
+        main._focas_watch_host = "127.0.0.1"
+        try:
+            self.phase("50013490", True, "PBのままセミ")
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 3:
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.02)
+            self.log.append(("書いたあとの赤い字", main.lbl_kind_warn.isVisibleTo(main), main.lbl_kind_warn.text()))
         finally:
             self.dump()
 
@@ -779,8 +1051,8 @@ def _only(cls, keep):
 
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
-_only(TestSC27, {"test_semi_only_write"})
-_only(TestSCFull27, {"test_sc_product_as_full", "test_full_first", "test_semi_then_full", "test_full_then_semi"})
+_only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
+_only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_semi_then_full", "test_full_then_semi"})
 
 
 if __name__ == "__main__":

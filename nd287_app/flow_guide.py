@@ -167,6 +167,15 @@ def writer_guide(*, connected=False, busy_mode="", state_err="", estop="", has_b
         return r("do", "下の『つなぐ』を押してください。機械を探してつなぎます（つなぐだけでは、機械は何も変わりません）。")
     if no_cnc_id:
         return r("stop", "つながりましたが、どの機械かを確かめる番号が読めないので、この機械には書けません。")
+    if plan_ready and not n_items and not rewrite_blocked and not result_state:
+        # 書く物が 0 件: 機械にはもう同じ値が入っている。書かないので、今の機械の状態（非常停止・アラーム）は関係ない。
+        # 前は、アラームが出ていると「今は書けません」が先に出て「続けてプログラムを送る」が出ず、②へ戻るしか無かった
+        # （2026-12-25 27号機: 値は入り済み・DS0300 あり）。号機や軸の食い違いなど、機械の状態でない理由がある時は出さない
+        state_only = ("書くものがありません", "非常停止", "パラメータは非常停止", "運転中", "軸が動いて", "許していないアラーム",
+                      "パラメータ書込が許可されていません")
+        if not [x for x in reasons if x and not x.startswith(state_only)]:
+            return r("done", "機械には、もう同じ値が入っています。書くものはありません。"
+                             "右下の『続けてプログラムを送る』を押してください。", True)
     if estop:
         return r("stop", estop)
     if result_state:
@@ -204,7 +213,7 @@ def writer_guide(*, connected=False, busy_mode="", state_err="", estop="", has_b
 # ------------------------------------------------------------------ かんたん作成 段④
 
 def program_guide(*, connected=False, busy=False, state_text="", estop="", has_backup=False,
-                  problems="", done_text="", mismatch=False, differs=0, sent_bad=False):
+                  problems="", done_text="", mismatch=False, differs=0, sent_bad=False, skipped=False):
     """段④（測定プログラムを送る）の帯。戻り値 {"kind", "text"}。"""
     def r(kind, text):
         return {"kind": kind, "text": text}
@@ -229,8 +238,9 @@ def program_guide(*, connected=False, busy=False, state_text="", estop="", has_b
         return r("stop", "機械に入らなかったプログラムがあります。上の一覧の右端と、下の結果に理由が出ています。")
     if not has_backup:
         return r("wait", "機械の今の中身を、PC に控えています（読むだけ）。待ってください。")
-    if differs:
-        return r("do", f"機械に、同じ番号で中身の違うプログラムが {differs} 本あります（上の一覧）。"
-                       "入れ替えるなら、その行の「入れ替える」にチェックを入れてから『送る』を押します。"
-                       "チェックしない行は、機械のものを残して送りません。")
+    if differs or skipped:
+        # 手で作った物などは消さない（その行の「入れ替える」は押せない）。押せないチェックを勧めて『送る』を押させると、
+        # 「送っていません」→「送るを押す」で回り続けた（2026-12-25 ゆうさん「ループするよ」）。抜ける道（番号を変える）を言う
+        return r("stop", "機械に、同じ番号で別のプログラムが入っているので、送っていません（機械のものは消しません）。"
+                         "下の「番号を変える」にチェックを入れ、上の一覧の番号を、機械に無い番号に変えてから『送る』を押してください。")
     return r("do", "下の『送る』を押すと、上の一覧の測定プログラムを機械に入れます（機械は動きません）。")

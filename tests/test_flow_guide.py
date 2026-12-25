@@ -92,7 +92,10 @@ class TestWriterGuide(unittest.TestCase):
         self.assertEqual((g["kind"], g["next"]), ("done", True))
         g = F.writer_guide(connected=True, has_backup=True, plan_ready=True, n_items=0,
                            reasons=["書くものがありません（機械はすでに同じ値です）", "非常停止です（生の値 1）"])
-        self.assertEqual((g["kind"], g["next"]), ("stop", False))     # ほかの理由があれば進めない
+        self.assertEqual((g["kind"], g["next"]), ("done", True))      # 書かないので、機械の状態（非常停止・アラーム）では止めない（2026-12-25）
+        g = F.writer_guide(connected=True, has_backup=True, plan_ready=True, n_items=0,
+                           reasons=["書くものがありません（機械はすでに同じ値です）", "号機が違います: かんたん作成では 23号機を選びましたが、つないだ機械は 21号機です"])
+        self.assertEqual((g["kind"], g["next"]), ("stop", False))     # 機械の状態でない理由（号機・軸の食い違い）があれば進めない
 
     def test_ready_names_the_button(self):
         g = F.writer_guide(connected=True, has_backup=True, plan_ready=True, n_items=12)
@@ -123,7 +126,11 @@ class TestProgramGuide(unittest.TestCase):
     def test_states(self):
         self.assertEqual(F.program_guide(busy=True)["kind"], "wait")
         self.assertIn("『送る』", F.program_guide(connected=True, has_backup=True)["text"])
-        self.assertIn("入れ替える", F.program_guide(connected=True, has_backup=True, differs=1)["text"])
+        g = F.program_guide(connected=True, has_backup=True, differs=1)       # 押せない「入れ替える」を勧めない。番号を変える道を言う
+        self.assertEqual(g["kind"], "stop")
+        self.assertIn("番号を変える", g["text"])
+        self.assertNotIn("入れ替える", g["text"])
+        self.assertIn("番号を変える", F.program_guide(connected=True, has_backup=True, skipped=True)["text"])
         self.assertEqual(F.program_guide(connected=True, has_backup=True, mismatch=True)["kind"], "stop")
         self.assertEqual(F.program_guide(done_text="入りました")["kind"], "done")
 
@@ -333,3 +340,32 @@ class TestBacklashPageNotAfterRenishaw(unittest.TestCase):
         seq = [s["id"] for s in F.STEPS if F.needed(s["id"], dict(st), {"meter": "carto", "ws_on": True, "handoff": True})]
         self.assertNotIn("ws_backlash", seq)
         self.assertTrue(F.needed("ws_backlash", st, {"ws_on": True}))
+
+
+class TestNothingToWriteWithAlarms(unittest.TestCase):
+    """段③: 書く物が0件なら、非常停止・アラームが出ていても「続けてプログラムを送る」を出す（2026-12-25 27号機）。"""
+
+    def g(self, **kw):
+        from nd287_app import flow_guide as F
+        base = dict(connected=True, has_backup=True, plan_ready=True, n_items=0,
+                    estop="今は書けません。\n許していないアラームが出ています: DS0300",
+                    reasons=["許していないアラームが出ています: DS0300", "書くものがありません（機械はすでに同じ値です）"])
+        base.update(kw)
+        return F.writer_guide(**base)
+
+    def test_zero_items_offers_next_even_with_alarms(self):
+        g = self.g()
+        self.assertEqual((g["kind"], g["next"]), ("done", True))
+        self.assertIn("続けてプログラムを送る", g["text"])
+
+    def test_items_left_still_stops(self):
+        g = self.g(n_items=3, reasons=["許していないアラームが出ています: DS0300"])
+        self.assertEqual((g["kind"], g["next"]), ("stop", False))
+
+    def test_wrong_machine_never_offers_next(self):
+        g = self.g(reasons=["選んだ 35号機と、つないだ機械の軸の容量が違います（…）", "書くものがありません（機械はすでに同じ値です）"])
+        self.assertFalse(g["next"])
+
+    def test_no_backup_yet_still_stops(self):
+        g = self.g(has_backup=False, plan_ready=False)
+        self.assertFalse(g["next"])

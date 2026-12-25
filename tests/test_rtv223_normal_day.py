@@ -821,6 +821,8 @@ class TestSC27(TestSC):
         def hook(dlg):
             self.estop(False)
             self.power_cycle()
+            main.set_measure_kind("セミ・モーター" if semi else "フル・スケール付き")
+            out.append(("④の前の主画面", main.e_model.text(), main.chosen_kind(), main.kind_screen_values()))
             out.append(("偽の機械の空き本数", self.lib.m.remaining))
             self.lib.m.remaining = 33
             self.until(lambda: not dlg._writer._busy if dlg._writer else True, "書く窓が静まる")
@@ -836,7 +838,7 @@ class TestSC27(TestSC):
                 out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "行数", t.count("\n")))
                 out.append(("先頭", t[:160].replace("\n", " | ")))
             self.send_programs(dlg, out)
-            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi")))
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi" if semi else "full")))
         self.step4_hook = hook
         self.log, self.estops, self.power_cycles = [], 0, 0
         self.estop(True)
@@ -892,13 +894,18 @@ class TestSC27(TestSC):
         self.estops, self.power_cycles = 0, 0
         self.estop(True)
         try:
-            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+            if not semi:
+                SW.SEIBAN = "50013490"                                          # フルの値は前例の伝票から
+            with self.wizard(lambda d: self.stage_write(d, semi=semi)):
                 main.show_param_dialog()
         finally:
             for x in self.log + out:
                 print("LOG4", str(x)[:900])
 
     def test_program_step27_rows(self):
+        self._prog_rows(True)
+
+    def _prog_rows(self, semi):
         """④: 主画面に SA と同じ条件（5°・ウォーム0.5°×5°・4か所×7回）を入れ、［この型式・種類で登録］してから、27号機のX軸・SC・セミで測定プログラムを送る。"""
         main = self.day.main
         import shutil as _sh
@@ -914,7 +921,7 @@ class TestSC27(TestSC):
         ws.append(["RTV-223,SC", "フル・スケール付き", None, None, 10, 0.5, 5, 0, 4, 7, 0, 270, "試験用の行（SAと同じ）"])
         wb.save(x2)
         main.reload_kind_table()
-        main.set_measure_kind("セミ・モーター")
+        main.set_measure_kind("セミ・モーター" if semi else "フル・スケール付き")
         self.log = [("表の行を足した", main.kind_screen_values())]
         from nd287_app import focas_helper as H
         ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
@@ -992,6 +999,10 @@ class TestSCFull27(TestSC27):
             print("LOGF", str(x)[:700])
         print("LOGF 非常停止・電源", self.estops, self.power_cycles)
 
+    def test_program_full(self):
+        """フル（50013490の値）を書いたあと、④でプログラムを作る→送る。SCのフルの行（10°・0.5°×5°・4か所×7回）になるか。"""
+        self._prog_rows(False)
+
     def test_full_first(self):
         try:
             self.phase(self.FULL_SEIBAN, False, "フル先")
@@ -1052,7 +1063,7 @@ def _only(cls, keep):
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
 _only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
-_only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_semi_then_full", "test_full_then_semi"})
+_only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_program_full", "test_semi_then_full", "test_full_then_semi"})
 
 
 if __name__ == "__main__":

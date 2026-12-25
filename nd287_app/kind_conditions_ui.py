@@ -4,7 +4,7 @@
 保存先は専用の Excel（kind_conditions.FILE_NAME）。Excel に直接書いても同じファイルとして読める。"""
 from pathlib import Path
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import kind_conditions as K
 from .settings import app_dir
@@ -44,7 +44,10 @@ class _Grid(QtWidgets.QTableWidget):
 
     def fill(self, table, model, tilt, variant=""):
         self.clear_values()
-        rows = [r for r in (table.get("tilt" if tilt else "rotary") or []) if r["型式"].upper() == model.upper()
+        # 型式は、全角・小文字・空白・ハイフンの種類が違っても同じ物として読む（2026-12-25。前は大文字小文字だけそろえていて、
+        # 全角や空白まじりで打つと、登録があっても表が空のままだった）
+        m = K.norm_model(model)
+        rows = [r for r in (table.get("tilt" if tilt else "rotary") or []) if K.norm_model(r["型式"]) == m
                 and r.get(K.VARIANT, "") == variant]
         for rec in rows:
             kind = rec.get("測定の種類", "")
@@ -62,6 +65,61 @@ class _Grid(QtWidgets.QTableWidget):
         return out
 
 
+LIST_HEADS = ["型式", "条件の名前", "回転/傾斜", "登録のある種類", "主な刻み"]
+KIND_SHORT = {"セミ・モーター": "モーター", "セミ・駆動装置": "駆動装置", "フル・スケール付き": "フル"}      # 一覧の中の短い呼び名（セミ・モーター／セミ・駆動装置／フル・スケール付き）
+LIST_PAD = 16
+
+
+def _g(v):
+    t = str(v if v is not None else "").strip()
+    try:
+        return f"{float(t):g}"
+    except ValueError:
+        return t
+
+
+def _steps(rec, tilt):
+    """一覧に出す「主な刻み」の短い文（表の値をそのまま。空の欄は出さない）。"""
+    out = []
+    if tilt:
+        if _g(rec.get("開始角度")) or _g(rec.get("終了角度")):
+            out.append(f"{_g(rec.get('開始角度'))}〜{_g(rec.get('終了角度'))}°")
+        if _g(rec.get("刻み")):
+            out.append(f"{_g(rec.get('刻み'))}°ごと")
+    else:
+        if _g(rec.get("ホイール刻み")):
+            out.append(f"ホイール {_g(rec.get('ホイール刻み'))}°")
+        elif _g(rec.get("歯数")):
+            out.append(f"歯数 {_g(rec.get('歯数'))}")
+    if _g(rec.get("ウォーム刻み")):
+        out.append(f"ウォーム {_g(rec.get('ウォーム刻み'))}°")
+    return "・".join(out)
+
+
+def registered_rows(table):
+    """登録済みの一覧（Qt なし）。型式・条件の名前・回転/傾斜ごとに1行。
+    [{"model","key","variant","tilt","kinds":[…],"steps"}…]。型式の順に並べる。"""
+    groups = {}
+    for tilt, sheet in ((False, "rotary"), (True, "tilt")):
+        for rec in (table or {}).get(sheet) or []:
+            model = str(rec.get("型式") or "").strip()
+            if not model:
+                continue
+            k = (K.norm_model(model), rec.get(K.VARIANT, "") or "", tilt)
+            g = groups.get(k)
+            if g is None:
+                g = groups[k] = {"model": model, "key": k[0], "variant": k[1], "tilt": tilt, "kinds": [], "steps": ""}
+            kind = rec.get("測定の種類", "")
+            if kind and kind not in g["kinds"]:
+                g["kinds"].append(kind)
+            if not g["steps"]:
+                g["steps"] = _steps(rec, tilt)
+    out = sorted(groups.values(), key=lambda g: (g["key"], g["tilt"], g["variant"]))
+    for g in out:
+        g["kinds"] = [x for x in K.KINDS if x in g["kinds"]]
+    return out
+
+
 class KindConditionDialog(QtWidgets.QDialog):
     def __init__(self, parent=None, settings=None, model="", tilt=None):
         super().__init__(parent)
@@ -69,8 +127,7 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.setWindowTitle("測定条件を種類別に登録する")
         lay = QtWidgets.QVBoxLayout(self)
         note = QtWidgets.QLabel(
-            "1つの型式に、セミ・モーター／セミ・駆動装置／フル・スケール付きの条件と、測る予定を、まとめて保存します。"
-            "空欄の種類は保存しません。同じ内容を Excel に直接書いても使えます。")
+            "1つの型式の、種類ごとの条件と測る予定を、まとめて保存します。空欄の種類は保存しません。Excel に直接書いても使えます。")
         note.setWordWrap(True)
         lay.addWidget(note)
         top = QtWidgets.QHBoxLayout()
@@ -79,9 +136,30 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.e_model.editingFinished.connect(self.load_model)
         top.addWidget(self.e_model, 1)
         self.b_load = QtWidgets.QPushButton("登録済みを読み込む")
-        self.b_load.clicked.connect(self.load_model)
+        self.b_load.clicked.connect(self._load_pressed)
         top.addWidget(self.b_load)
         lay.addLayout(top)
+        # 登録済みの一覧と検索（2026-12-25 ゆうさん「登録してあるものを表とか検索とかで見れるとこないってことか」）。
+        # 型式の欄に打つと絞られる・空なら全部。1行押すと下の表に読み込む。別の窓は出さない。
+        self.lst = QtWidgets.QTableWidget(0, len(LIST_HEADS))
+        self.lst.setHorizontalHeaderLabels(LIST_HEADS)
+        self.lst.verticalHeader().setVisible(False)
+        self.lst.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.lst.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.lst.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
+        self.lst.setWordWrap(False)
+        self.lst.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOn)      # 縦の棒の出入りで、列の幅が変わらないように
+        hh = self.lst.horizontalHeader()
+        hh.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
+        hh.setStretchLastSection(False)                 # 最後の列は _fit_last で決める（狭い窓では、切らずに横へ動かせるようにする）
+        rh = self.lst.fontMetrics().height() + 8
+        self.lst.verticalHeader().setDefaultSectionSize(rh)
+        self.lst.setMinimumHeight(rh + hh.sizeHint().height() + 4)
+        self.lst.setMaximumHeight(rh * 4 + hh.sizeHint().height() + 4)
+        self.lst.cellClicked.connect(self._list_clicked)
+        lay.addWidget(self.lst)
+        self._reg, self._reg_key, self._shown = [], None, []
+        self.e_model.textEdited.connect(self._filter_list)
         # 同じ型式・同じ種類の特殊な条件（例: ブレーキ付き・客先指定）。空＝標準（2026-12-12 利用者「別で追加・状況で選ぶ」）
         vrow = QtWidgets.QHBoxLayout()
         vrow.addWidget(QtWidgets.QLabel("条件の名前"))
@@ -144,6 +222,7 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.g_tilt.clear_values()
         if model:
             self.load_model()
+        self._refresh_list()
 
         scr = QtWidgets.QApplication.primaryScreen()               # 開いたときの大きさ（3つの種類の列が全部見える広さ）
         g = scr.availableGeometry() if scr is not None else QtCore.QRect(0, 0, 1024, 768)
@@ -183,6 +262,115 @@ class KindConditionDialog(QtWidgets.QDialog):
             self.lbl_msg.setText(f"「{name}」の条件を入れて「この型式をまとめて保存」を押してください。標準の条件はそのまま残ります。")
         self._load_grids()
 
+    # ----- 登録済みの一覧と検索 -----
+    def _table(self):
+        """種類別の表。ファイルが変わっていなければ、前に読んだ物を使う（約2,300行を打つたびに読み直さない）。"""
+        p = self.path()
+        try:
+            st = p.stat()
+            key = (str(p), st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = (str(p), None, None)
+        if key != self._reg_key or getattr(self, "_tbl", None) is None:
+            self._tbl = K.load(p)
+            self._reg = registered_rows(self._tbl)
+            self._reg_key = key
+            self._col_fit = False
+        return self._tbl
+
+    def _refresh_list(self):
+        self._table()
+        self._filter_list()
+
+    def _filter_list(self, *_):
+        """型式の欄の字で絞る（全角・小文字・空白・ハイフンの違いは無視。型式のどこに入っていても当たる）。空なら全部。"""
+        self._table()
+        q = K.norm_model(self.e_model.text())
+        rows = [g for g in self._reg if q in g["key"]] if q else list(self._reg)
+        self._shown = rows
+        lst = self.lst
+        lst.setUpdatesEnabled(False)
+        lst.setRowCount(len(rows))
+        for i, g in enumerate(rows):
+            cells = (g["model"], g["variant"] or STANDARD, "傾斜" if g["tilt"] else "回転",
+                     "／".join(KIND_SHORT[k] for k in g["kinds"]) or "（種類なし）", g["steps"])
+            for c, t in enumerate(cells):
+                it = lst.item(i, c)
+                if it is None:
+                    lst.setItem(i, c, QtWidgets.QTableWidgetItem(t))
+                else:
+                    it.setText(t)
+        if rows and not self._col_fit:                                # 列の幅は、表を読んだ時に1回だけ決める（中身の一番長い字が入る幅）
+            fm = lst.fontMetrics()
+            hb = QtGui.QFont(lst.horizontalHeader().font())
+            hb.setBold(True)
+            hbm = QtGui.QFontMetrics(hb)
+            for c in range(len(LIST_HEADS) - 1):
+                texts = [LIST_HEADS[c]] + [(g["model"], g["variant"] or STANDARD, "回転/傾斜",
+                                           "／".join(KIND_SHORT[k] for k in g["kinds"]))[c] for g in self._reg]
+                lst.setColumnWidth(c, max(hbm.horizontalAdvance(LIST_HEADS[c]), max(fm.horizontalAdvance(t) for t in texts)) + LIST_PAD)
+            self._last_need = max(hbm.horizontalAdvance(LIST_HEADS[-1]), max(fm.horizontalAdvance(g["steps"]) for g in self._reg)) + LIST_PAD
+            self._col_fit = True
+        self._fit_last()
+        QtCore.QTimer.singleShot(0, self._fit_last)                   # 縦の棒が出たあとの幅で、もう一度
+        lst.setUpdatesEnabled(True)
+        lst.clearSelection()
+        # 高さ: 探している間は4行ぶん。1つに決まったら（当たりが2行まで）その行ぶんだけにして、下の表を広く見せる
+        rh, hd = lst.verticalHeader().defaultSectionSize(), lst.horizontalHeader().sizeHint().height()
+        lst.setMinimumHeight(rh + hd + 4)                              # 低い画面・大きい字では1行ぶんまで縮む（中は縦に動かせる）
+        lst.setMaximumHeight(rh * max(1, min(4, len(rows))) + hd + 4)
+        # 行数は見出しに出す（別の行を足すと、字 22pt で窓が低い画面に入らなかった）。当たりが無い時は、表の中に1行で知らせる
+        total = len(self._reg)
+        lst.clearSpans()
+        self.list_note = ""
+        if not rows:
+            self.list_note = (f"登録済みはまだありません（{self.path().name}）。" if not total
+                              else f"当たる型式はありません（登録済みは全部で {total} 行）。字を消すと全部が出ます。")
+            lst.setRowCount(1)
+            it = QtWidgets.QTableWidgetItem(self.list_note)
+            it.setFlags(QtCore.Qt.NoItemFlags)
+            lst.setItem(0, 0, it)
+            for c in range(1, len(LIST_HEADS)):
+                lst.setItem(0, c, QtWidgets.QTableWidgetItem(""))
+            lst.setSpan(0, 0, 1, len(LIST_HEADS))
+        head = f"型式（{len(rows)} 行）" if not q else f"型式（{len(rows)}／{total} 行）"
+        lst.horizontalHeaderItem(0).setText(head)
+        hf = QtGui.QFont(lst.horizontalHeader().font())
+        hf.setBold(True)
+        lst.setColumnWidth(0, max(lst.columnWidth(0), QtGui.QFontMetrics(hf).horizontalAdvance(head) + LIST_PAD))
+        lst.setToolTip("登録済みの一覧です。型式の欄に字を打つと絞れます（空なら全部）。行を押すと、下の表に読み込みます。")
+
+    def _fit_last(self):
+        """最後の列（主な刻み）: 残りの幅いっぱい。中身が入らない狭さなら、中身の幅にして横へ動かせるようにする（字を切らない）。"""
+        lst, n = self.lst, len(LIST_HEADS) - 1
+        rest = lst.viewport().width() - sum(lst.columnWidth(c) for c in range(n))
+        lst.setColumnWidth(n, max(getattr(self, "_last_need", 60), rest))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QtCore.QTimer.singleShot(0, self._fit_last)
+
+    def _list_clicked(self, row, _col):
+        if not (0 <= row < len(self._shown)):
+            return
+        g = self._shown[row]
+        self.e_model.setText(g["model"])
+        self._fill_variants(self._table(), g["model"], keep=g["variant"])
+        self.load_model()
+        self.tabs.setCurrentIndex(1 if g["tilt"] else 0)
+        self._filter_list()
+        for i, x in enumerate(self._shown):                          # 押した行を選んだままにする
+            if x is g or (x["key"], x["variant"], x["tilt"]) == (g["key"], g["variant"], g["tilt"]):
+                self.lst.selectRow(i)
+                break
+
+    def _load_pressed(self):
+        """「登録済みを読み込む」。型式が空の時は黙らず、一覧に全部を出して、そこから選べると知らせる（前は何も起きなかった）。"""
+        self.load_model()
+        if not self.e_model.text().strip():
+            self.lbl_msg.setText("型式が空です。上の「登録済み」の一覧の行を押すと読み込みます。型式を打つと一覧が絞られます。")
+            self.lst.setFocus()
+
     def _load_grids(self):
         model = self.e_model.text().strip()
         self.g_rot.clear_values()
@@ -201,8 +389,9 @@ class KindConditionDialog(QtWidgets.QDialog):
             for c in cs.values():
                 c.setCurrentIndex(0)
         if not model:
+            self._refresh_list()
             return
-        t = K.load(self.path())
+        t = self._table()
         self._fill_variants(t, model, keep=self.variant())
         self.g_rot.fill(t, model, False, self.variant())
         self.g_tilt.fill(t, model, True, self.variant())
@@ -213,13 +402,19 @@ class KindConditionDialog(QtWidgets.QDialog):
                     cmb.setCurrentIndex(max(cmb.findText(plan.get(key, "")), 0))
         probs = t.get("problems", [])
         msg = (f"この表の気になる箇所 {len(probs)} 件:\n" + "".join(f"・{x}\n" for x in probs)) if probs else ""
+        m = K.norm_model(model)
+        if not any(g["key"] == m for g in self._reg):                 # 登録が無い: 黙って空の表を出さない
+            near, via = K.hit_rows(t, model, False)
+            near = near or K.hit_rows(t, model, True)[0]
+            msg = (f"「{model}」の登録はありません。" + (f"測る時は「{near[0]['型式']}」の登録が使われます。" if near else "")
+                   + "上の一覧で近い型式を探せます。新しく入れて保存もできます。\n" + msg)
         self.lbl_msg.setText(msg.strip())
 
     def _own_plan(self, table, model):
         """傾斜タブに出すのは、傾斜の行そのもの（無ければ空。回転と同じ扱いは読むときだけ）。"""
-        m = model.upper()
+        m = K.norm_model(model)
         for r in table.get("plan") or []:
-            if r["型式"].upper() == m and r.get("回転/傾斜") == "傾斜":
+            if K.norm_model(r["型式"]) == m and r.get("回転/傾斜") == "傾斜":
                 return r
         return None
 
@@ -242,6 +437,7 @@ class KindConditionDialog(QtWidgets.QDialog):
         except Exception as e:                       # 黙らない: 理由を画面に出す
             self.lbl_msg.setText(f"保存できませんでした: {e}")
             return False
+        self._refresh_list()
         self.lbl_msg.setText(f"{model}" + (f"（{self.variant()}）" if self.variant() else "") +
                              f" を保存しました（{n}行）。保存先: {self.path()}（直前の内容は「控え」に残しています）")
         return True

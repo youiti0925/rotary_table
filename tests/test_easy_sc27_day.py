@@ -49,6 +49,11 @@ class Day27(ND.Day):
 
     def setUp(self):
         super().setUp()
+        # 2回目のプログラム送りで出る「プログラムの入れ替え」の確認（既存の窓）。試験は［入れ替える］を押した形にする
+        from nd287_app import easy_machine_in_ui as _U
+        pp = mock.patch.object(_U.MachineInPanel, "_confirm_overwrite", lambda self_, numbers: True)
+        pp.start()
+        self.addCleanup(pp.stop)
         m = self.lib.m
         m.cnc_type, m.mt_type, m.series, m.version = b"0 ", b"M ", b"D4F1", b"21.0"
         m.axes_txt, m.max_axis, m.axis_names = b"4 ", 4, [b"X", b"Y", b"Z", b"A"]

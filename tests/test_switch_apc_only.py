@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nd287_app import easy_switch as ES      # noqa: E402
 
 
-def bk(v1815):
-    raw = f"N01815Q1A1P{v1815}A2P00000000 \nN01821Q1A1P45000A2P0 \n%"
+def bk(v1815, v1821="45000"):
+    raw = f"N01815Q1A1P{v1815}A2P00000000 \nN01821Q1A1P{v1821}A2P0 \n%"
     return {"ident": {"cnc_id": "X"}, "raw": raw}
 
 
@@ -33,8 +33,16 @@ class T(unittest.TestCase):
         self.assertEqual(ES.targets_now(b, REC, "semi")[1815]["from"], "00100010")
 
     def test_other_bits_still_stop(self):
-        for v in ("00000000", "00100011", "00100110"):       # #1 が違う／ほかのビットが違う
+        for v in ("00000011", "00100011", "00100110"):       # #1 が違う／ほかのビットが違う
             self.assertTrue(ES.check_from(bk(v), REC, "semi") not in ([], ["already"], ["partial"]), v)
+
+    def test_off_forces_bit5_zero_on_an_old_record(self):
+        b = bk("00100010")
+        self.assertEqual(ES.targets_now(b, REC, "semi", off=True)[1815]["to"], "00000000")
+        self.assertEqual(ES.targets_now(b, REC, "semi", off=False)[1815]["to"], "00100000")
+
+    def test_already_switched_with_bit5_zero_is_already(self):
+        self.assertEqual(ES.check_from(bk("00000000", "2000"), REC, "semi"), ["already"])
 
     def test_other_machine_still_stops(self):
         b = bk("00000010")

@@ -381,6 +381,19 @@ def run(settings, out, say, pump, inside, Poller):
         def press_next(self):
             d = self.d
             b = d.b_next
+            if (b.isHidden() or not b.isEnabled()) and os.environ.get("FLOWS_RZ") and self.sid == "rz_plan":
+                from PySide6 import QtWidgets as _QW      # 登録の無い型式の続けて測る頁: 人が押す3つのボタンのうち、指定した物を押す
+                want = {"once": "rz_once_cancel"}.get(os.environ["FLOWS_RZ"], "rz_register_" + os.environ["FLOWS_RZ"])
+                bt = next((x for x in d.findChildren(_QW.QPushButton) if x.objectName() == want and not x.isHidden()), None)
+                if bt is not None:
+                    bt.click()
+                    pump(20)
+                    if os.environ["FLOWS_RZ"] == "once" and d.b_next.isEnabled() and not d.b_next.isHidden():
+                        i_before = d.i
+                        d.b_next.click()                  # 1つ前の頁へ戻ったので、もう一度「次へ」で先へ（続けずに1回だけ測る道）
+                        pump(20)
+                        return bt.text(), i_before - 1
+                    return bt.text(), d.i
             if b.isHidden() or not b.isEnabled():
                 raise Stuck(f"「次へ」が押せません（{self.page_name()}／ボタン「{b.text()}」 {'非表示' if b.isHidden() else '押せない状態'}）。画面の知らせ: "
                             f"{(d.lbl_note.text() if hasattr(d, 'lbl_note') else '')}")

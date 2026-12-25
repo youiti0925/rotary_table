@@ -266,6 +266,9 @@ class RenzokuMixin:
             hl.addWidget(ob)
             hl.addStretch(1)
             self.extra.addWidget(hold)
+            regs = [f"「{b.text()}」" for b in hold.findChildren(QtWidgets.QPushButton) if b.objectName().startswith("rz_register_")]
+            hint = ("「次へ」を押せるようにするには、下の" + ("・".join(regs) + "で登録するか、" if regs else "") + "「続けず1回だけ」を押してください。")
+            band.setText(band.text() + "\n" + hint)             # 「次へ」が灰色の理由と、押せば進むボタンを、赤い帯の中に書く（窓・押す回数は増やさない）
         if len(stages) < 2:
             return
         head = QtWidgets.QLabel(RZ.plan_line(stages))

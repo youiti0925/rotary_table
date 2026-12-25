@@ -348,12 +348,13 @@ class Planner:
             return re.sub(r"\^\\s\*\(([\d|]+)\)i", lambda m: "・".join(x + "i" for x in m.group(1).split("|")) + " のみ", n)
         return {"units": units, "assign": assign, "notes": [plain(n) for n in getattr(w, "_used_rule_notes", []) or []]}
 
-    def build(self, seiban, unit, rows, semi=(), soft=None):
+    def build(self, seiban, unit, rows, semi=(), soft=None, origin="off"):
         """決めた軸・モーターで、書く中身 plan_fn を作る。作れなければ PlanError（やさしい一文）。
         semi は製品ごと（products と同じ順）の「セミクロにする」。変換の順番は、かんたん作成の _gather のまま
         （セミクロ変換 → 作成時オプション → 仮モーターなら 2020 を外す → DGPR → prepare）。変換できない製品は、製品の値のまま。"""
         from PySide6 import QtWidgets as W
         w = self.w
+        w.origin_mode = "on" if origin == "on" else "off"          # 原点確立（書く頁の選び）。OFF は 1005 の ZRN を 1 にして書く
         sel = [f for f in w._files if f.get("chk") and f["chk"].isChecked()]
         if len(sel) != len(rows) or not rows:
             raise PlanError("製品の数と、決めた軸の数が合いません")
@@ -3496,12 +3497,44 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if render:
             self.b_main.setEnabled(True)
 
+    def _origin_box(self, mode, why):
+        """書く頁の「原点確立」ON/OFF（新しい頁は足さない）。OFF=決め直さない: 1005 の #0(ZRN) を 1 にして書き、原点復帰なしで自動運転できる。"""
+        ck = QtWidgets.QCheckBox("原点確立する（書いたあと、原点復帰で原点を決め直します）")
+        ck.setChecked(mode == "on")
+        ck.setStyleSheet(f"font-size:{self._fs(13)}px;")
+        ck.toggled.connect(self._origin_toggled)
+        self.extra.addWidget(ck)
+        self.chk_origin = ck
+        if why:
+            self._lab(why, AMBER)
+        elif mode == "off":
+            self._lab("原点確立しない: 1005 の ZRN を 1 にして書くので、原点復帰をしなくても自動運転できます（測り終わって控えから戻せば、1005 も元に戻ります）。", GREY)
+
+    def _origin_toggled(self, on):
+        self.origin_pick = "on" if on else "off"
+        self._make_job()
+
+    def _origin_now(self):
+        """原点確立 ON/OFF と、その理由（1行・ON の時だけ）。人が選んだ物（self.origin_pick）が先。無ければ: DD モーター・ピッチエラー補正を書く時は ON、ほかは OFF。"""
+        pick = getattr(self, "origin_pick", None)
+        dd = bool(self.products) and any(str(p.get("dd") or "") in ("1", "True", "true") for p in self.products)
+        pitch = any(it["no"] in (3620, 3621, 3622, 3623, 3624) for it in ((self.job_full or {}).get("items") or []))
+        if pick in ("on", "off"):
+            return pick, ""
+        if dd:
+            return "on", "DDモーターは、原点を決め直す前提で、初めは ON にしています（根拠は確認中。OFF にもできます）。"
+        if pitch:
+            return "on", "ピッチエラー補正を入れるので、原点復帰が必須です。ON にしています。"
+        return "off", ""
+
     def _make_job(self):
         """書く内容を作る（かんたん作成と同じ中身）。控えを取る所は裏で、一覧は表で作る。"""
         if getattr(self, "_no_data", False):
             return
         try:
-            plan_fn = self.planner.build(self.seiban, self.unit, self.rows, semi=list(self.semi), soft=self.soft)
+            self._origin_planned = self._origin_now()[0]
+            plan_fn = self.planner.build(self.seiban, self.unit, self.rows, semi=list(self.semi), soft=self.soft,
+                                         origin=self._origin_planned)
         except PlanError as e:
             self._job_error = str(e)
             self._render()
@@ -3889,6 +3922,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         job = self.job
         needs = M.write_needs(job["items"])
         self.power_needed, self.ref_axes = needs["power_cycle"], (needs["ref_axes"] if self.switch else [])      # 原点の頁は出さない（決め直しは任意。切替の道だけ、読み戻しのあとで選ぶ）
+        _om, _why = self._origin_now()
+        if _om != getattr(self, "_origin_planned", "off"):        # 書く物を見て ON が決まった（ピッチエラー補正）: ON で作り直す
+            self._make_job()
+            return
+        if _om == "on":                                          # ON のときだけ、原点復帰の頁を出す
+            self.ref_axes = list(needs["ref_axes"]) or [""]
         self._set_bands([])
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
@@ -3918,9 +3957,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(line, AMBER)
         if self.switch and needs["ref_axes"]:
             self._lab("原点のビット（N1815 の APZ）は 0 になります。決め直すかは、読み戻しのあとで選びます（基本は決め直さない）。", AMBER)
+        elif needs["ref_axes"] and _om == "on":
+            self._lab("原点のビット（N1815 の APZ）が変わります。原点確立が ON なので、書いたあとに原点復帰で原点を決め直します。", AMBER)
         elif needs["ref_axes"]:
             self._lab("原点のビット（N1815 の APZ）が変わります。原点は決め直さなくて構いません（原点のアラーム DS0300 が出ても、測定プログラムは送れます）。"
                       "機械が起動を受け付けない時だけ、操作盤の原点復帰で決め直します。", GREY)
+        self._origin_box(_om, _why)
         zl = "" if self.switch else self._zero_lines(job["items"])
         if zl:
             self._lab(zl, GREY)
@@ -4065,7 +4107,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 r = res["res"]
                 self.power_needed = self.power_needed or r.power_cycle
                 self._own_apc = M.own_apc_allowed(self.job) if r.ref_return else ()      # この書込で出た DS0300 は、プログラムを送る時も止めない
-                if r.ref_return and not self.ref_axes and self.switch:
+                if r.ref_return and not self.ref_axes and (self.switch or self._origin_now()[0] == "on"):
                     self.ref_axes = [""]
                 self._go(self._after_write())
                 return

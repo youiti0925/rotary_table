@@ -2059,8 +2059,13 @@ def reference_backup(settings, master_path=None):
     except Exception:
         return "", ""
 
+def origin_mode_of(owner):
+    """機械へ書く時の「原点確立」。"off"（既定・決め直さない: 1005 の ZRN を 1 にして原点復帰なしで自動運転できる）か "on"。"""
+    return "on" if getattr(owner, "origin_mode", "off") == "on" else "off"
+
+
 def plan_prepare(owner, raw, *, values=None, axis=None, axis_values=None, common=None,
-                 seiban="", master_path="", focas_base=False, zero_scope=None):
+                 seiban="", master_path="", focas_base=False, zero_scope=None, origin=None):
     """作成画面の _plan の中身。**作成処理は必ず param_build.prepare を通す**（ここだけが呼ぶ）。
 
     focas_base=True（土台が FOCAS の控え）のとき:
@@ -2079,7 +2084,8 @@ def plan_prepare(owner, raw, *, values=None, axis=None, axis_values=None, common
         raw, values, axis=axis, axis_values=axis_values, common=common,
         seiban=seiban, zero_params=owner._zero_params(),
         soft_limit=owner._soft_limit(), soft_params=owner._soft_params(),
-        eob=param_eob(owner.settings), reference=ref, zero_scope=scope)
+        eob=param_eob(owner.settings), reference=ref, zero_scope=scope,
+        origin=origin if origin is not None else (origin_mode_of(owner) if focas_base else None))
 
 
 def check_basic(parent, settings, master_path):
@@ -3738,6 +3744,19 @@ class FocasWriteDialog(QtWidgets.QDialog):
             "製品でない軸の実測値まで 0 にしたいときだけチェックします")
         self.chk_zero_all.toggled.connect(self._zero_scope_changed)
         cl.addWidget(self.chk_zero_all)
+        self._origin_pick = None
+        self.chk_origin = QtWidgets.QCheckBox("原点確立する（書いたあと、原点復帰で原点を決め直します）")
+        self.chk_origin.setToolTip(
+            "OFF（初め）: 1005 の #0（ZRN）を 1 にして書くので、原点復帰をしなくても自動運転できます。\n"
+            "測り終わって控えから戻せば、1005 も元の値に戻ります。\n"
+            "ピッチエラー補正を入れる時・DD モーターは、原点復帰が要るので ON にします。")
+        self.chk_origin.toggled.connect(self._origin_changed)
+        cl.addWidget(self.chk_origin)
+        self.lbl_origin = QtWidgets.QLabel("")
+        self.lbl_origin.setWordWrap(True)
+        self.lbl_origin.setStyleSheet("color:#854d0e;")
+        self.lbl_origin.setVisible(False)
+        cl.addWidget(self.lbl_origin)
         self.chk_keep_motor = QtWidgets.QCheckBox(
             "モーター番号（N02020）は機械の値のまま書かない（仮モーターなど、製品と違うモーターが付いているとき）")
         self.chk_keep_motor.setToolTip(
@@ -4318,6 +4337,25 @@ class FocasWriteDialog(QtWidgets.QDialog):
         if self._backup is not None and self._raw is not None and not self._busy:
             self._build_plan()
 
+    def _origin_mode(self):
+        """原点確立（ON/OFF）と理由。人が選んだ物が先、無ければ DD・ピッチエラー補正は ON、ほかは OFF。"""
+        if self._origin_pick in ("on", "off"):
+            return self._origin_pick, ""
+        items = ((self._wplan or {}).get("items") or [])
+        if any(it["no"] in (3620, 3621, 3622, 3623, 3624) for it in items):
+            return "on", "ピッチエラー補正を入れるので、原点復帰が必須です。ON にしています。"
+        return "off", ""
+
+    def _origin_changed(self, on):
+        if self._rewrite_blocked:        # 書いたあとは変えない
+            self.chk_origin.blockSignals(True)
+            self.chk_origin.setChecked(self._origin_mode()[0] == "on")
+            self.chk_origin.blockSignals(False)
+            return
+        self._origin_pick = "on" if on else "off"
+        if self._backup is not None and self._raw is not None and not self._busy:
+            self._build_plan()
+
     def _keep_motor_changed(self, on):
         if self._rewrite_blocked:        # 書いたあとは変えない
             self.chk_keep_motor.blockSignals(True)
@@ -4386,11 +4424,34 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self._axis_by_motor = self._axis_from_motor_id(raw)
             if self._axis_by_motor is not None:
                 kw["axis"] = self._axis_by_motor
+            om, why = self._origin_mode()
+            owner = self.parent()
+            if owner is not None:
+                owner.origin_mode = om                  # plan_prepare が読む（OFF は 1005 の ZRN を 1 にして書く）
             plan = self.plan_fn(raw, zero_scope="all" if self._zero_all else "product", **kw)
+            om, why = self._origin_mode()
+            self.chk_origin.blockSignals(True)
+            self.chk_origin.setChecked(om == "on")
+            self.chk_origin.blockSignals(False)
+            self.lbl_origin.setText(why)
+            self.lbl_origin.setVisible(bool(why))
             stage1 = self._stage1_plan(raw, plan)
             if stage1 is not None:                # 1段目: 2020 と DGPR だけ（残りは電源を入れ直したあと）
                 plan = stage1[0]
             wplan = focas_ops.plan_writes(raw, plan, self._types, verified=self._verified())
+            if (om == "off" and self._origin_pick is None
+                    and any(it["no"] in (3620, 3621, 3622, 3623, 3624) for it in wplan["items"])):
+                self._wplan = wplan                     # ピッチエラー補正を書く → 原点復帰が必須なので ON で作り直す
+                om, why = self._origin_mode()
+                if owner is not None:
+                    owner.origin_mode = om
+                plan = self.plan_fn(raw, zero_scope="all" if self._zero_all else "product", **kw)
+                wplan = focas_ops.plan_writes(raw, plan, self._types, verified=self._verified())
+                self.chk_origin.blockSignals(True)
+                self.chk_origin.setChecked(True)
+                self.chk_origin.blockSignals(False)
+                self.lbl_origin.setText(why)
+                self.lbl_origin.setVisible(True)
             focas_ops.save_plan_file(folder, plan["newtext"])
         except Exception as e:
             self._raw, self._plan, self._wplan = None, None, None
@@ -4843,6 +4904,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         self.b_cancel_backup.setEnabled(self._busy and not self._busy_quiet and self._mode == "backup")
         self.b_stop.setEnabled(self._busy and not self._busy_quiet and self._mode in ("write", "undo"))
         self.chk_zero_all.setEnabled(idle and not self._rewrite_blocked)
+        self.chk_origin.setEnabled(idle and not self._rewrite_blocked)
         self.chk_keep_motor.setEnabled(idle and not self._rewrite_blocked)
         self._update_first_unit(idle)
         self.servo_box.setVisible(bool((self._rule_ctx or {}).get("servo_req")) and c
@@ -4859,7 +4921,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
                                 "取り外しでなければ書きません（書く直前に機械から読みます）。" if det else "")
         self.lbl_detach.setVisible(det)
         self._refresh_noestop(idle)
-        for w in (self.chk_zero_all, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
+        for w in (self.chk_zero_all, self.chk_origin, self.chk_keep_motor):     # 元に戻すだけの窓では、書く設定は出さない
             w.setVisible(not self._undo_only)
         if ok:
             self.lbl_why.setText(

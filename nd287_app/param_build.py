@@ -793,10 +793,27 @@ KIND_SOFT = "ソフトリミット"
 KIND_MISSING = "BASICに無い"
 
 
+ORIGIN_ZRN = 1005      # 原点復帰の設定。#0 ZRN=1 なら、原点復帰をしていなくても自動運転を始められる（0 だと PS0224）
+
+
+def origin_off_values(raw, vals, axis):
+    """原点を決め直さない（OFF）とき: 1005 の #0（ZRN）を 1 にして、原点復帰なしで自動運転できるようにする。
+    ほかのビットは製品の値（無ければ機械の今の値）のまま。実際に書く値（* を解決済み）を受け取って返す。"""
+    key = next((k for k in vals if str(k).lstrip("0") == str(ORIGIN_ZRN)), None)
+    cur = vals.get(key) if key is not None else None
+    if cur is None:
+        cur = fanuc_param.value_on_axis(raw, str(ORIGIN_ZRN), axis) if axis else None
+    if cur is None:
+        return vals
+    out = dict(vals)
+    out[key if key is not None else str(ORIGIN_ZRN)] = fanuc_param.set_bit_value(str(cur), 0, True)
+    return out
+
+
 def prepare(raw: str, values: dict = None, *, axis=None, axis_values: dict = None,
             common: dict = None, seiban: str = "", zero_params=None,
             soft_limit=None, soft_params=None, eob=None, reference: str = "",
-            zero_scope: str = "all") -> dict:
+            zero_scope: str = "all", origin: str = None) -> dict:
     """作成の中身を1回だけ決める。<b>プレビューと書き込みで必ず同じものを使う</b>。
 
     これを作った理由: 同じ処理が作成画面5経路にコピーされていて、
@@ -836,6 +853,8 @@ def prepare(raw: str, values: dict = None, *, axis=None, axis_values: dict = Non
             dropped_soft.update(dsoft)
         if is_fanuc:
             vals, _dz = drop_zero_params(vals, zero_params)
+        if is_fanuc and origin == "off":
+            vals = origin_off_values(raw, vals, ax)
         out_axis[ax] = vals
     out_common = resolve_product_values(raw, common, None) if is_fanuc else dict(common)
     if mode != "apply":

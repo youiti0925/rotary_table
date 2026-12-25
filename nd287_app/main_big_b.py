@@ -87,6 +87,88 @@ class _Cell(QtWidgets.QWidget):
         row.addStretch(1)
         v.addWidget(self.cap)
         v.addLayout(row)
+        self._row = row
+        self._real = []              # この「ます」が表す本物の欄（板の中も同じ欄）。押すと、その場で変えられる
+        self._eds = []
+        self.setCursor(QtCore.Qt.IBeamCursor)
+
+    def bind(self, *spins):
+        self._real = list(spins)
+        if self._eds:
+            for ed, rs in zip(self._eds, self._real):
+                if ed.value() != rs.value():
+                    ed.blockSignals(True); ed.setValue(rs.value()); ed.blockSignals(False)
+
+    def editing(self):
+        return bool(self._eds)
+
+    def mousePressEvent(self, ev):
+        ev.accept()                  # 札の「板を開く」へ伝えない（数字は押してその場で変える）
+        if not self._eds and self._real and ev.button() == QtCore.Qt.LeftButton:
+            self.start_edit()
+
+    def start_edit(self):
+        if self._eds or not self._real:
+            return
+        self.val.setVisible(False)
+        self.chg.setVisible(False)
+        for i, rs in enumerate(self._real):
+            if i:
+                sep = QtWidgets.QLabel("〜" if len(self._real) == 2 and isinstance(rs, QtWidgets.QDoubleSpinBox) else "×")
+                sep.setStyleSheet(_t("background:transparent; color:#475569;"))
+                self._row.insertWidget(self._row.count() - 1, sep)
+                self._seps = getattr(self, "_seps", []) + [sep]
+            ed = type(rs)()
+            if isinstance(rs, QtWidgets.QDoubleSpinBox):
+                ed.setDecimals(rs.decimals())
+            ed.setRange(rs.minimum(), rs.maximum())
+            ed.setSingleStep(rs.singleStep())
+            ed.setSpecialValueText(rs.specialValueText())
+            ed.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+            ed.setKeyboardTracking(False)
+            ed.setValue(rs.value())
+            ed.setMinimumHeight(28)
+            ed.setStyleSheet(_t("background:#ffffff; border:1.5px solid #f59e0b; border-radius:5px; padding:0 3px; font-weight:bold;"))
+            ed.valueChanged.connect(lambda v, rs=rs: rs.setValue(v))
+            ed.editingFinished.connect(self._after_enter)
+            ed.installEventFilter(self)
+            self._row.insertWidget(self._row.count() - 1, ed, 1)
+            self._eds.append(ed)
+        QtWidgets.QApplication.instance().focusChanged.connect(self._focus_moved)
+        self._eds[0].setFocus()
+        self._eds[0].selectAll()
+
+    def _after_enter(self):
+        """Enter／欄から出た時。次の欄があれば次へ、最後なら終わり（フォーカスが外へ出た時は _focus_moved が終わらせる）。"""
+        ed = self.sender()
+        if ed in self._eds and ed.hasFocus() and ed is self._eds[-1]:
+            self.end_edit()
+        elif ed in self._eds and ed.hasFocus():
+            nxt = self._eds[self._eds.index(ed) + 1]
+            nxt.setFocus(); nxt.selectAll()
+
+    def _focus_moved(self, old, new):
+        if self._eds and (new is None or not (new is self or self.isAncestorOf(new))):
+            QtCore.QTimer.singleShot(0, self.end_edit)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.KeyPress and ev.key() == QtCore.Qt.Key_Escape and obj in self._eds:
+            self.end_edit()
+            return True
+        return False
+
+    def end_edit(self):
+        if not self._eds:
+            return
+        try:
+            QtWidgets.QApplication.instance().focusChanged.disconnect(self._focus_moved)
+        except Exception:
+            pass
+        for w_ in self._eds + getattr(self, "_seps", []):
+            self._row.removeWidget(w_); w_.hide(); w_.setParent(None); w_.deleteLater()
+        self._eds, self._seps = [], []
+        self.val.setVisible(True)
+        refresh(self._win)
 
     def set(self, cap, num, unit, changed=False, tail=""):
         """num: 大きい数字の字。unit: 小さい単位。tail: 数字のあとの小さい字（等分・箇所×など）。"""
@@ -107,7 +189,7 @@ class _Cell(QtWidgets.QWidget):
         tl = _re.sub(r"(\d+)", lambda m: f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{m.group(1)}</span>", tail) if "×" in tail else tail
         self.val.setText(f"<span style='font-size:{px}px;font-weight:bold;color:{color}'>{num}</span>"
                          f"<span style='font-size:{sp}px;color:#475569'>{unit}{tl}</span>")
-        self.chg.setVisible(changed)
+        self.chg.setVisible(changed and not self._eds)
         self.cap.setStyleSheet(_t(f"color:{'#92400e' if changed else '#475569'}; font-size:15px; background:transparent;"))
 
 
@@ -168,13 +250,16 @@ def refresh(win):
     wt.setVisible(vis(win.wheel_group))
     if wt.isVisible() or vis(win.wheel_group):
         wt.c1.set("刻み", _g(win.e_wheel.value()), "°", "wheel" in d)
+        wt.c1.bind(win.e_wheel)
         if tilt:
             wt.c2.setVisible(True)
             wt.c2.set("範囲", f"{_g(win.e_wstart.value())}〜{_g(win.e_wend.value())}", "°", bool(d & {"wstart", "wend"}))
+            wt.c2.bind(win.e_wstart, win.e_wend)
         else:
             n = win.e_evald.value()
             if n:
                 wt.c2.set("主点", str(n), "", False, " 等分")
+                wt.c2.bind(win.e_evald)
                 wt.c2.setVisible(True)
             else:
                 wt.c2.setVisible(False)                           # 主点が「なし」の時は右のますを出さない（刻みのますが広がる）
@@ -183,13 +268,17 @@ def refresh(win):
     mt.setVisible(vis(win.worm_group))
     if vis(win.worm_group):
         mt.c1.set("刻み", _g(win.e_worm.value()), "°", "worm" in d)
+        mt.c1.bind(win.e_worm)
         mt.c2.set("範囲", _g(win.e_range.value()), "°", "range" in d)
+        mt.c2.bind(win.e_range)
     # 再現
     rt = t["rep"]
     rt.setVisible(vis(win.repeat_group))
     if vis(win.repeat_group):
         rt.c1.set("回数", str(win.e_blocks.value()), "", bool(d & {"blocks", "repeats"}), f"箇所×{win.e_repeats.value()}回")
+        rt.c1.bind(win.e_blocks, win.e_repeats)
         rt.c2.set("範囲", f"{_g(win.e_rstart.value())}〜{_g(win.e_rend.value())}", "°", bool(d & {"rstart", "rend"}))
+        rt.c2.bind(win.e_rstart, win.e_rend)
     # ほかの設定（初めの値と違う物だけ）
     parts = []
     try:
@@ -354,8 +443,8 @@ def place_extras(win, none_b, reg, src):
     win._b_extra_w = [none_b, reg]
     foot.insertWidget(0, none_b)
     foot.insertWidget(1, reg)
-    foot.insertWidget(2, src, 1)
-    src.setParent(win._b_panel)
+    foot.insertWidget(2, src, 1)          # 板の下の行の持ち物にする。あとから setParent で板の直下へ出すと、
+    #                                       配置から外れて 640×480 の透明な札が板の全面を覆い、板の中が一切押せなくなる（12-25 現場）
     src.setVisible(True)
     none_b.setVisible(True)
     reg.setVisible(True)

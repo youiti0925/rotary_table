@@ -565,7 +565,8 @@ def main(argv=None):
             break
     write_log(dst, text)
     try:                                                 # インストール.bat が終わりに見せる（毎回上書き。--quiet の時は窓が無いのでこれで知らせる）
-        (dst / "install_last.txt").write_text(text + "\n", encoding="utf-8")
+        # 読むのは インストール.bat（CP932 の窓へ type する）だけ。UTF-8 で書くと窓で文字化けする（12-25 US2788）
+        (dst / "install_last.txt").write_bytes((text + "\n").encode("cp932", errors="replace"))
     except OSError:
         pass
     start = ok and "--start" in argv

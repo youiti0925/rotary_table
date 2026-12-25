@@ -105,7 +105,7 @@ from .themes import (
     apply_font,
     apply_theme,
 )
-from .nd287 import ND287Device, deg_to_dms, scan_report
+from .nd287 import ND287Device, deg_to_dms, scan_report, device_from_settings
 from .switchbot import (
     EXTRA_ROLES,
     bot_for_role,
@@ -492,6 +492,12 @@ class SettingsDialog(QtWidgets.QDialog):
         self.e_parity = QtWidgets.QComboBox()
         self.e_parity.addItems(["E", "N", "O"])
         self.e_parity.setCurrentText(str(settings.get("parity", "E")))
+        self.e_bits = QtWidgets.QComboBox()
+        self.e_bits.addItems(["8", "7"])
+        self.e_bits.setCurrentText(str(settings.get("bytesize", 8)))
+        self.e_stop = QtWidgets.QComboBox()
+        self.e_stop.addItems(["1", "2"])
+        self.e_stop.setCurrentText(str(settings.get("stopbits", 1)))
 
         self.e_theme = QtWidgets.QComboBox()
         self.e_theme.addItems(THEME_NAMES)
@@ -666,6 +672,8 @@ class SettingsDialog(QtWidgets.QDialog):
         f_com.addRow("ポート", self.e_port)
         f_com.addRow("ボーレート", self.e_baud)
         f_com.addRow("パリティ", self.e_parity)
+        f_com.addRow("データビット", self.e_bits)
+        f_com.addRow("停止ビット", self.e_stop)
         tab_view = page(titled("画面", f_view), titled("表示器との通信", f_com))
 
         f_save = QtWidgets.QFormLayout()
@@ -924,6 +932,8 @@ class SettingsDialog(QtWidgets.QDialog):
             port=self.e_port.text().strip() or "auto",
             baudrate=baud,
             parity=self.e_parity.currentText(),
+            bytesize=int(self.e_bits.currentText()),
+            stopbits=int(self.e_stop.currentText()),
             ui_theme=self.e_theme.currentText(),
             ui_font_pt=self.e_font.value(),
             show_component_backlash=self.c_comp_bl.isChecked(),
@@ -20065,8 +20075,47 @@ class MainWindow(QtWidgets.QMainWindow):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def connect_device_either(self):
+        """表示器につなぐ。いまの接続先（X32/X31）で見つからなければ、もう片方も自分で試す（はじめてモードの「表示器につなぐ」用）。"""
+        self._nd_try_other = True
+        self.connect_device()
+
     def on_connect_done(self, ok, message):
+        if not ok and getattr(self, "_nd_try_other", False) and not self.dev.dummy:
+            self._nd_try_other = False
+            other = "X31" if self.settings.get("active_profile", "X32") == "X32" else "X32"
+            self._connecting = False
+            try:
+                self.settings["active_profile"] = other
+                apply_active_profile(self.settings)
+                try:
+                    save_settings(self.settings)
+                except Exception:
+                    pass
+                idx = self.profile_combo.findData(other)
+                if idx >= 0:
+                    self.profile_combo.blockSignals(True)
+                    self.profile_combo.setCurrentIndex(idx)
+                    self.profile_combo.blockSignals(False)
+                self.dev.close()
+                self.dev = device_from_settings(self.settings)
+                self.statusBar().showMessage(f"見つからないので {PROFILE_LABELS[other]} でも探します…")
+                self.connect_device()
+                return
+            except Exception:
+                pass
+        self._nd_try_other = False
         self._nd_ok = bool(ok)
+        ad = getattr(self._conn_dev, "adopted", None) if ok else None
+        if ad:                                  # 自動で探して当たった設定（7ビット・停止2ビットなど）を、この接続先の設定として覚える
+            try:
+                upd = dict(bytesize=ad[0], parity=ad[1], stopbits=ad[2])
+                self.settings.update(upd)
+                self.settings["profiles"][self.settings["active_profile"]].update(upd)
+                save_settings(self.settings)
+                message = f"{message}（設定 {ad[0]}ビット・パリティ{ad[1]}・停止{ad[2]} で見つかったので、この設定を覚えました）"
+            except Exception:
+                pass
         self._connecting = False
         self.b_conn.setEnabled(True)
         if self._conn_dev is not None and self._conn_dev is not self.dev:
@@ -20150,9 +20199,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage(f"設定の保存に失敗しました: {e}")
         if not self.dev.dummy:
             self.dev.close()
-            self.dev = ND287Device(
-                self.settings["port"], self.settings["baudrate"], self.settings["parity"]
-            )
+            self.dev = device_from_settings(self.settings)
             self.connect_device()
         else:
             self.statusBar().showMessage(
@@ -21469,7 +21516,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.settings.update(values)
         # 接続設定は現在アクティブなプロファイルにも保存する
         self.settings["profiles"][self.settings["active_profile"]].update(
-            {k: values[k] for k in ("port", "baudrate", "parity")}
+            {k: values[k] for k in ("port", "baudrate", "parity", "bytesize", "stopbits")}
         )
         try:
             save_settings(self.settings)
@@ -21487,9 +21534,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_results()  # バックラッシ表示切替などを即反映
         if not self.dev.dummy:
             self.dev.close()
-            self.dev = ND287Device(
-                self.settings["port"], self.settings["baudrate"], self.settings["parity"]
-            )
+            self.dev = device_from_settings(self.settings)
             self.connect_device()
 
     # ----- 取込 -----

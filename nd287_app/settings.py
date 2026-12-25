@@ -16,14 +16,16 @@ DEFAULTS = dict(
     port="auto",       # "auto" = COMポート自動検出、または "COM3" 等の明示指定
     baudrate=4800,
     parity="E",        # N / E / O
+    bytesize=8,        # データビット 7 / 8
+    stopbits=1,        # 停止ビット 1 / 2
     # 接続プロファイル: X32(USB直結) と X31(変換器経由) で別の設定を保持し、
     # 画面の接続先プルダウンで切り替える。X31/X32 は同じND287に別配線で繋ぐので、
     # ND287本体の出力(INSTALLATION SETUP)に合わせた 4800 8E1 を初期値にする
     # （実機確認済み。ポートはautoで自動検出、7bit偶数パリティは受信側で吸収する）。
     active_profile="X32",
     profiles=dict(
-        X32=dict(port="auto", baudrate=4800, parity="E"),
-        X31=dict(port="auto", baudrate=4800, parity="E"),
+        X32=dict(port="auto", baudrate=4800, parity="E", bytesize=8, stopbits=1),
+        X31=dict(port="auto", baudrate=4800, parity="E", bytesize=8, stopbits=1),
     ),
     save_root="測定データ",  # セーブ先ルート（相対ならアプリフォルダ基準）
     # 旧形式(.BS)の保存先。空にすると.BSを書かない。
@@ -291,7 +293,7 @@ def settings_path() -> Path:
 
 PROFILE_LABELS = {"X32": "X32（USB直結）", "X31": "X31（変換器経由）"}
 
-CONN_KEYS = ("port", "baudrate", "parity")
+CONN_KEYS = ("port", "baudrate", "parity", "bytesize", "stopbits")
 
 
 def apply_active_profile(settings: dict):

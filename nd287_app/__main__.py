@@ -91,7 +91,7 @@ def main():
         show_stale_copy(stale)
         sys.exit(2)
 
-    device = DummyDevice() if (args.dummy or practice) else ND287Device(port, baud, parity)
+    device = DummyDevice() if (args.dummy or practice) else ND287Device(port, baud, parity, bytesize=settings.get("bytesize"), stopbits=settings.get("stopbits") or 1)
 
     from . import single_instance
     kind = "practice" if practice else ("dummy" if args.dummy else "main")

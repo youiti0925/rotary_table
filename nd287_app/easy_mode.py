@@ -761,6 +761,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         self.b_manual.setCursor(QtCore.Qt.PointingHandCursor)
         self.b_manual.clicked.connect(self._manual_done)
         right.addWidget(self.b_manual)
+        self.b_nd = QtWidgets.QPushButton("角度を読む表示器につなぐ")       # 表示器（ND287）がつながっていない時だけ。窓は増やさない（2026-12-25 本物）
+        self.b_nd.setObjectName("fallback")
+        self.b_nd.setCursor(QtCore.Qt.PointingHandCursor)
+        self.b_nd.clicked.connect(self._nd_connect)
+        self.b_nd.setVisible(False)
+        right.addWidget(self.b_nd)
         # 機械が見えないとき: PC の有線の口に、機械と話せる住所が無ければ入れる（2026-12-12 利用者）
         self.b_lan = QtWidgets.QPushButton("")
         self.b_lan.setObjectName("fallback")
@@ -1446,6 +1452,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             return "waiting"
         self.link_note("測定の工程が始まりました。「緑の起動ボタンを押す」の頁まで進めてください。そこで取込が始まります。")
         return "waiting"
+
+    def _nd_connect(self):
+        """表示器（ND287）につなぐ。主画面の「表示器につなぎ直す」と同じもの（この窓が開いている間は主画面を押せない）。"""
+        try:
+            (getattr(self.host, "connect_device_either", None) or self.host.connect_device)()
+        except Exception as e:                           # noqa: BLE001
+            self._notice = f"表示器につなげませんでした: {e}"
+        self._render()
 
     def _start_capture(self):
         """機械を動かす前に、PC の「取込」を始めておく（値を取りこぼさない。取込開始が先、起動があと）。"""
@@ -4016,6 +4030,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             wl = ("wait", "PC の取込を始めています…")
         if sid in ("start1", "start2", "measuring") and (st or {}).get("stall") and not (wl and wl[0] == "stop"):
             wl = ("stop", st["stall"])             # 運転中なのに軸が動かない: 理由（オーバーライド 0% など）を大きく言う
+        nd_bad = bool(sid in ("start1", "start2", "measuring") and self.flow == "measure" and self.ctx.get("meter", "nd287") == "nd287"
+                      and c.get("nd_ok") is False and not c.get("nd_dummy"))
+        self.b_nd.setVisible(nd_bad)
+        if nd_bad and not (wl and wl[0] == "stop"):
+            wl = ("stop", "角度を読む表示器（ND287）が PC につながっていません。下の「角度を読む表示器につなぐ」を押してください。"
+                          "（つながるまで、機械の起動は押さないでください）")
         self._sound_feed(sid, wl, c)
         if wl:
             bg, fg = WATCH_COLORS[wl[0]]

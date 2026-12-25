@@ -107,6 +107,16 @@ def extract_angles(buf: bytes):
     return angles, buf
 
 
+# 8E1 で見つからない時に、同じボーレートで試す（データビット, パリティ, 停止ビット）。HEIDENHAIN の機種には 7ビット偶数の物がある
+VARIANTS = ((7, "E", 1), (7, "E", 2), (8, "E", 2), (8, "N", 1), (8, "N", 2), (7, "O", 1), (7, "N", 1), (7, "N", 2))
+
+
+def device_from_settings(settings):
+    """設定（port/baudrate/parity/bytesize/stopbits）から表示器の通信部品を作る。"""
+    return ND287Device(settings.get("port"), settings.get("baudrate"), settings.get("parity"),
+                       bytesize=settings.get("bytesize"), stopbits=settings.get("stopbits") or 1)
+
+
 class ND287Device:
     """pyserial ラッパ。各割出ポイントで静止後に read_angle() で1点取得する。
 
@@ -115,7 +125,8 @@ class ND287Device:
     """
 
     def __init__(self, port: str = None, baudrate: int = None, parity: str = None,
-                 timeout: float = None, bytesize: int = None):
+                 timeout: float = None, bytesize: int = None, stopbits: int = 1):
+        self.stopbits = 2 if stopbits == 2 else 1
         self.port = port
         self._auto = port in (None, "", "auto")
         self.baudrate = baudrate or SERIAL_DEFAULTS["baudrate"]
@@ -123,6 +134,7 @@ class ND287Device:
         self.bytesize = bytesize or SERIAL_DEFAULTS["bytesize"]
         self.timeout = timeout if timeout is not None else SERIAL_DEFAULTS["timeout"]
         self.ser = None
+        self.adopted = None
         self._rxbuf = b""
 
     @property
@@ -139,10 +151,21 @@ class ND287Device:
                     "シリアルポートが1つもありません"
                     "（USB-シリアル変換器の接続とドライバを確認してください）"
                 )
-            found = find_nd287_port(self.baudrate, self.parity, ports)
+            found = find_nd287_port(self.baudrate, self.parity, ports, self.bytesize, self.stopbits)
+            self.adopted = None
+            if found is None:                       # 決めた設定で見つからない: 7ビット・停止2ビットなども同じ速度で試して、当たった設定を使う
+                for bits, par, stop in VARIANTS:
+                    if (bits, par.upper(), stop) == (self.bytesize, self.parity.upper(), self.stopbits):
+                        continue
+                    found = find_nd287_port(self.baudrate, par, ports, bits, stop)
+                    if found is not None:
+                        self.bytesize, self.parity, self.stopbits = bits, par, stop
+                        self.adopted = (bits, par, stop)
+                        break
             if found is None:
                 raise RuntimeError(
-                    f"ND287が見つかりません（探索: {', '.join(ports)}）。"
+                    f"ND287が見つかりません（探索: {', '.join(ports)}。"
+                    f"{self.baudrate} {self.bytesize}{self.parity}{self.stopbits} のほか、7ビット・停止2ビットなども試しました）。"
                     "ボーレートが合っていない可能性があります。「通信診断」で確認してください"
                 )
             self.port = found
@@ -157,7 +180,7 @@ class ND287Device:
             baudrate=self.baudrate,
             bytesize=serial.SEVENBITS if self.bytesize == 7 else serial.EIGHTBITS,
             parity=parity_map[self.parity.upper()],
-            stopbits=serial.STOPBITS_ONE,
+            stopbits=serial.STOPBITS_TWO if self.stopbits == 2 else serial.STOPBITS_ONE,
             timeout=self.timeout,
             # 書き込みタイムアウト必須: フロー制御で詰まったポート
             # （Bluetooth仮想COM等）でwrite()が無期限に固まるのを防ぐ
@@ -213,12 +236,12 @@ def list_serial_ports():
     return [p.device for p in _sorted_port_infos()]
 
 
-def probe_port(port: str, baudrate: int = None, parity: str = None) -> bool:
+def probe_port(port: str, baudrate: int = None, parity: str = None, bytesize: int = None, stopbits: int = 1) -> bool:
     """ポートに CTRL B を送り、角度として解釈できる応答が返れば True。
 
     探索を速く回すため読み取りタイムアウトは短め（0.5秒）。
     """
-    dev = ND287Device(port, baudrate, parity, timeout=0.5)
+    dev = ND287Device(port, baudrate, parity, timeout=0.5, bytesize=bytesize, stopbits=stopbits)
     try:
         dev.open()
         try:
@@ -229,7 +252,7 @@ def probe_port(port: str, baudrate: int = None, parity: str = None) -> bool:
         return False
 
 
-def find_nd287_port(baudrate: int = None, parity: str = None, ports=None):
+def find_nd287_port(baudrate: int = None, parity: str = None, ports=None, bytesize: int = None, stopbits: int = 1):
     """全ポートを順に試し、ND287 が応答したポート名を返す。無ければ None。
 
     注意: 探索中、各ポートに CTRL B (0x02) を1バイト送信する。ND287以外の
@@ -238,7 +261,7 @@ def find_nd287_port(baudrate: int = None, parity: str = None, ports=None):
     if ports is None:
         ports = list_serial_ports()
     for port in ports:
-        if probe_port(port, baudrate, parity):
+        if probe_port(port, baudrate, parity, bytesize, stopbits):
             return port
     return None
 
@@ -247,9 +270,9 @@ class _PortUnusable(Exception):
     pass
 
 
-def _try_setting(device_name, baud, par, bits, send=True, wait=0.5):
+def _try_setting(device_name, baud, par, bits, send=True, wait=0.5, stop=1):
     """1つの設定で開いて（必要なら）CTRL Bを送り、受信バイト列を返す。"""
-    dev = ND287Device(device_name, baud, par, timeout=wait, bytesize=bits)
+    dev = ND287Device(device_name, baud, par, timeout=wait, bytesize=bits, stopbits=stop)
     try:
         dev.open()
         try:
@@ -316,6 +339,23 @@ def _scan_one_port(device_name, bauds, parities):
             got_bytes = True
             if _describe(raw, f"{baud} 8{par}1", lines):
                 return lines
+
+    # 8ビット1ストップで応答が無い → 7ビット・停止2ビットも試す（HEIDENHAINは7ビット偶数・停止1か2が標準の機種がある）
+    if not got_bytes:
+        for baud in bauds:
+            for bits, par, stop in ((7, "E", 1), (7, "E", 2), (8, "E", 2), (8, "N", 2), (7, "O", 1), (7, "N", 1)):
+                try:
+                    raw = _try_setting(device_name, baud, par, bits, stop=stop)
+                except _PortUnusable:
+                    continue
+                label = f"{baud} {bits}{par}{stop}"
+                if not raw:
+                    continue
+                got_bytes = True
+                if _describe(raw, label, lines):
+                    return lines
+        if not got_bytes:
+            lines.append("  7ビット・停止2ビットも含めて応答なし")
 
     # 何か受信しているのに解釈できない → 全設定の総当たり（7ビット・低ボーレート・奇数パリティ込み）
     if got_bytes:

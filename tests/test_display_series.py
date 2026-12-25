@@ -89,15 +89,15 @@ class TestDisplaySeries(unittest.TestCase):
             np.testing.assert_allclose(got[k][1], want[k][1], atol=1e-9)
         self._zero_ok(got)
         np.testing.assert_allclose(got["worm_cw"][1], cor["worm_cw"][1], atol=1e-9)
-        self.assertIn("ピッチエラー補正後", w.plot_wheel.getPlotItem().titleLabel.text)
+        self.assertIn("ピッチエラー補正後", w.legend_wheel.text())      # 題は凡例の行に出る（新しい形。どの字でも）
         self.assertEqual({k: (list(v[0]), list(v[1])) for k, v in w.data.items()}, keep)
         d = G.PitchCorrectionDialog(w)                       # 窓で間隔を変えて閉じると、主画面も同じ間隔になる
         d.sp_interval.setValue(30.0); d.reject()
         self.assertEqual(w.pitch_interval_unit()[0], 30.0)
-        self.assertIn("30°ごと", w.plot_wheel.getPlotItem().titleLabel.text)
+        self.assertIn("30°ごと", w.legend_wheel.text())
         w.build_report_document()
         self.assertFalse(w.show_pitch)
-        self.assertEqual(w.plot_wheel.getPlotItem().titleLabel.text, "ホイール")
+        self.assertEqual(w._big_titles[w.plot_wheel], "ホイール")
         w._pitch_now = None
 
     def test_tilt_values_fit_in_right_column_and_bar_does_not_overflow(self):
@@ -120,7 +120,9 @@ class TestDisplaySeries(unittest.TestCase):
         self.assertTrue(w.ops_group.isVisible()); self.assertFalse(w.b_pitch.isVisible())
         for b in (w.b_take, w.b_cancel):
             b.setEnabled(False)
-        self.assertFalse(w.ops_group.isVisible())
+        self.assertTrue(w.ops_group.isVisible())              # 新しい形は、測り始めたあとは終わっても行を残す（押せない形。main_big の設計）
+        self.assertFalse(w.b_cancel.isEnabled()); self.assertFalse(w.b_take.isEnabled())
+        self.assertTrue(w.b_pitch.isVisible())
         w.hide()
 
     def test_pitch_param_rotary_default_follows_mode(self):

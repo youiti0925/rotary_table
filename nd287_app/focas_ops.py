@@ -169,7 +169,8 @@ def writable_state(status, alarms, *, allowed_alarms=DEFAULT_ALLOWED_ALARMS, bac
             else:
                 reasons += list(noestop)
     codes = [a.get("code") for a in (alarms or [])]
-    others = [a for a in (alarms or []) if a.get("code") not in allowed_alarms]
+    others = [a for a in (alarms or [])
+              if a.get("code") not in allowed_alarms and f"{a.get('code')}@{a.get('axis')}" not in allowed_alarms]   # "DS0300@1" は、その軸のだけ許す
     if others:
         reasons.append("許していないアラームが出ています: "
                        + "、".join(f"{a.get('code')} {a.get('text')}" for a in others))

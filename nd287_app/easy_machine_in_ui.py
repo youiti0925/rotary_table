@@ -1099,7 +1099,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if tuple((res.get("chk") or {}).get("reasons") or ()) != before:
                 self.prog_rd = res
                 self._render()
-        allowed = M.prog_allowed(self._msettings(), self.unit)
+        allowed = M.prog_allowed(self._msettings(), self.unit) + tuple(getattr(self, "_own_apc", ()))
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
                                                                     allowed=allowed)), done)
 
@@ -3739,6 +3739,17 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._fssb_pick = {}                      # 前の測定の選びは使わない（毎回、差した所を聞く）
         return MP.after("write", full=full)
 
+    def _m1_leftover(self):
+        """書いたあとセミクロになる軸で、機械の控えに別置の口(M1)が残っている軸 [("X", 口)]。無ければ []。"""
+        try:
+            job = self.job or {}
+            if not job.get("newtext") or job.get("stage1"):
+                return []
+            axes = {M.AXES.index(a) + 1 for a in job.get("axes") or [] if a in M.AXES}
+            return F.semi_leftover(F.raw_of(job), job["newtext"], axes)
+        except Exception:
+            return []
+
     def _fssb_state(self):
         raw = F.raw_of(self.job)
         asked = F.needs(self.job, raw)
@@ -3790,7 +3801,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _page_write(self):
         job = self.job
         needs = M.write_needs(job["items"])
-        self.power_needed, self.ref_axes = needs["power_cycle"], needs["ref_axes"]
+        self.power_needed, self.ref_axes = needs["power_cycle"], (needs["ref_axes"] if self.switch else [])      # 原点の頁は出さない（決め直しは任意。切替の道だけ、読み戻しのあとで選ぶ）
         self._set_bands([])
         self.lbl_title.setText("機械に書きます")
         self.lbl_text.setText(f"{len(job['items'])} 件を書きます。書く前に、機械の今の中身は控えてあります。")
@@ -3820,6 +3831,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._lab(line, AMBER)
         if self.switch and needs["ref_axes"]:
             self._lab("原点のビット（N1815 の APZ）は 0 になります。決め直すかは、読み戻しのあとで選びます（基本は決め直さない）。", AMBER)
+        elif needs["ref_axes"]:
+            self._lab("原点のビット（N1815 の APZ）が変わります。原点は決め直さなくて構いません（原点のアラーム DS0300 が出ても、測定プログラムは送れます）。"
+                      "機械が起動を受け付けない時だけ、操作盤の原点復帰で決め直します。", GREY)
         zl = "" if self.switch else self._zero_lines(job["items"])
         if zl:
             self._lab(zl, GREY)
@@ -3953,7 +3967,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if res["state"] == "done":
                 r = res["res"]
                 self.power_needed = self.power_needed or r.power_cycle
-                if r.ref_return and not self.ref_axes:
+                self._own_apc = M.own_apc_allowed(self.job) if r.ref_return else ()      # この書込で出た DS0300 は、プログラムを送る時も止めない
+                if r.ref_return and not self.ref_axes and self.switch:
                     self.ref_axes = [""]
                 self._go(self._after_write())
                 return
@@ -3999,6 +4014,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self.art.set_svg(easy_art.power(False, True, 0.0))
             for line in M.write_needs(self.job["items"])["lines"][1:]:
                 self._lab(line + "（このあとの手順で行います）", AMBER)
+            left = self._m1_leftover()
+            if left:
+                self._lab(F.m1_line(left), AMBER)
             self.b_main.setText("入れ直しました。確かめる" if self.power_needed else "確かめる")
             self.b_main.setEnabled(True)
             if self._outcome.get("text"):
@@ -4019,6 +4037,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                               if ck["all_ok"] else "違う項目があります")
         self.lbl_text.setText("")
         for r in ck["rows"]:
+            if r.get("m1"):                         # セミクロなのに M1 が残っている軸: 1行で知らせるだけ（止めない）
+                self._lab(r["note"], AMBER)
+                continue
             mark = "✓" if r["ok"] else "✗"
             self._lab(f"{mark} N{r['no']:05d} {r['label'] or '-'}　機械 {r['now']}／{'選んだ番号' if r.get('fssb') else '書いた値'} {r['want']}"
                       + (f"　（{r['note']}）" if r["note"] else ""), "font-size:13px; color:#16864C;" if r["ok"] else "font-size:13px; color:#B02A20; font-weight:bold;")
@@ -4402,7 +4423,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._prog_error = ""
         self._render()
         st = self._msettings()
-        allowed = M.prog_allowed(st, self.unit)
+        allowed = M.prog_allowed(st, self.unit) + tuple(getattr(self, "_own_apc", ()))
 
         def done(res):
             self._busy = False
@@ -4439,7 +4460,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.prog_rd = res
             self._render()
             self._alert_full(((res or {}).get("chk") or {}).get("reasons") if isinstance(res, dict) else None)
-        allowed = M.prog_allowed(self._msettings(), self.unit)
+        allowed = M.prog_allowed(self._msettings(), self.unit) + tuple(getattr(self, "_own_apc", ()))
         self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
                                                                     allowed=allowed)), done)
 
@@ -4600,7 +4621,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             sent_programs.record(self.settings, res, cnc_id=rd["cnc_id"], folder=rd["folder"], unit=self.unit,
                                  machine=(self.env.get("serial_fn") or (lambda: ""))(), host=host, port=port)
             self._render()
-        allowed = M.prog_allowed(self._msettings(), self.unit)
+        allowed = M.prog_allowed(self._msettings(), self.unit) + tuple(getattr(self, "_own_apc", ()))
         self._spawn(self._prog_client_work(lambda c: M.prog_send(
             c, self.settings, plan, rd, host=host, port=port, unit=self.unit, overwrite_numbers=ow, allowed=allowed,
             progress=lambda i, t, n: self.progress_sig.emit(f"{i}/{t} {n}"))), done)

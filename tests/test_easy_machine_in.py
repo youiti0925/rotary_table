@@ -146,8 +146,22 @@ class TestLogic(unittest.TestCase):
         n = M.write_needs([it])
         self.assertTrue(n["power_cycle"])
         self.assertEqual(n["ref_axes"], ["Y"])
-        self.assertEqual(n["lines"], ["書いたあと、電源の入れ直しが要ります",
-                                      "Y軸の原点の決め直し（レファレンス点復帰）が要ります"])
+        self.assertEqual(n["lines"], ["書いたあと、電源の入れ直しが要ります"])        # 原点の決め直しは「要ります」と言わない（任意。2026-12-25）
+
+    def test_own_apc_alarm_is_allowed_only_on_the_written_axis(self):
+        from nd287_app import focas_ops
+        job = {"items": [{"no": 1815, "label": "A1", "old": "00110000", "new": "00100000"}, {"no": 1821, "label": "A1"}]}
+        allowed = tuple(focas_ops.DEFAULT_ALLOWED_ALARMS) + M.own_apc_allowed(job)
+        self.assertEqual(M.own_apc_allowed(job), ("DS0300@1",))
+        st = {"values": {"run": 0, "motion": 0, "emergency": 1, "alarm": 1}, "text": {}}
+        x = [{"code": "SW0100", "axis": 0}, {"code": "DS0300", "axis": 1}]
+        y = [{"code": "SW0100", "axis": 0}, {"code": "DS0300", "axis": 2}]
+        bk = {"complete": True, "cnc_id": "a"}
+        ok = lambda al: focas_ops.writable_state(st, al, allowed_alarms=allowed, backup_info=bk, cnc_id="a", for_params=False)["reasons"]
+        self.assertFalse([r for r in ok(x) if "アラーム" in r])
+        self.assertTrue([r for r in ok(y) if "DS0300" in r])
+        self.assertTrue([r for r in focas_ops.writable_state(st, x, allowed_alarms=focas_ops.DEFAULT_ALLOWED_ALARMS, backup_info=bk, cnc_id="a",
+                                                             for_params=False)["reasons"] if "DS0300" in r])
 
     def test_write_needs_by_type_bit_only(self):
         n = M.write_needs([{"no": 1020, "label": "A1", "old": "1", "new": "2", "type_code": 0x41}])

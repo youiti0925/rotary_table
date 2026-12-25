@@ -3754,7 +3754,7 @@ class FocasWriteDialog(QtWidgets.QDialog):
         v.addLayout(mid, 1)
 
         # ② 控え
-        bk = QtWidgets.QGroupBox("① 控え（バックアップ）を取る　― 書く前に毎回、全部取ります")
+        bk = QtWidgets.QGroupBox("① 控え（バックアップ）を取る　― 書く前に毎回、パラメータ全部とアプリのプログラムを取ります")
         kl = QtWidgets.QVBoxLayout(bk)
         kr = QtWidgets.QHBoxLayout()
         self.b_backup = QtWidgets.QPushButton("控えを取る")          # 主ボタンは窓に1つ（つなぐ／書く）
@@ -4297,7 +4297,8 @@ class FocasWriteDialog(QtWidgets.QDialog):
         def work(progress):
             return focas_backup.take_backup(
                 client, root, self.settings, purpose="書込前", unit=unit, host=host, port=port,
-                controllers=ctls, cancel=lambda: self._cancel, progress=progress)
+                controllers=ctls, cancel=lambda: self._cancel, progress=progress,
+                only_programs=__import__("nd287_app.easy_machine_in", fromlist=["x"]).app_numbers(self.settings), dumps=("param",), with_types=True)   # パラメータ全部＋アプリの番号のプログラムだけ
 
         self._run(work, self._backup_ok, self._backup_failed, mode="backup")
 
@@ -5091,6 +5092,17 @@ class FocasWriteDialog(QtWidgets.QDialog):
                 "1段目が書けました。電源を入れ直してください。入れ直したら『つなぎ直して続ける』を押してください。"
                 "（このアプリは電源は操作しません。サーボの値は、入れ直したあと2段目で書きます）")
             self.lbl_power.setVisible(True)
+        elif res.state == "done" and res.items and self._raw is not None and self._plan is not None:
+            try:                                    # セミクロへ替えた軸に、別置の口(FSSB の M1)が残っていれば、案内を1行（止めない・書かない）
+                from . import fssb as _fssb
+                axes = {int(str(it["label"])[1:]) for it in res.items
+                        if int(it["no"]) == no_estop.LOOP_NO and str(it.get("label") or "").startswith("A") and str(it["label"])[1:].isdigit()}
+                left = _fssb.semi_leftover(self._raw, self._plan.get("newtext"), axes) if axes else []
+                if left:
+                    self.lbl_power.setText(_fssb.m1_line(left))
+                    self.lbl_power.setVisible(True)
+            except Exception:
+                pass
         self._refresh_enabled()
         self._after_stopped_for_close(res)
         # 2段階（DGPR）の1段目だけでは「成功」にしない（電源の入れ直しと2段目が残っている）
@@ -24127,7 +24139,7 @@ class MainWindow(QtWidgets.QMainWindow):
         cycled = bool(getattr(dlg, "power_cycled", False))
         self._after_save = {"key": self._note_state_key(), "color": "warn" if cycled else "ok",
                             "text": "機械をセミクロの値にしました。" + ("機械の電源を入れ直してから、" if cycled else "")
-                                    + ("原点のアラーム（DS0300）が残っていたら原点を決めてから、" if getattr(dlg, "ref_needed", False) else "")
+                                    + ("原点のアラーム（DS0300）が残っていても、原点の決め直しは必須ではありません（機械が起動を受け付けない時だけ、操作盤の原点復帰で決めます）。" if getattr(dlg, "ref_needed", False) else "")
                                     + "続けてセミクロを測ってください（測り方もセミクロにしてあります）。",
                             "buttons": [("CARTO で測る", self.show_carto_run)] if run is not None else []}
         self._refresh_note()

@@ -73,6 +73,13 @@ class DayDlg(D.Day27):
                 break
         return self.drive(dlg, kind, label, pages)
 
+    on_power = None
+
+    def finish(self, p, label, kind):
+        if self.on_power:
+            self.on_power(p)
+        return super().finish(p, label, kind)
+
     def drive(self, dlg, kind, label, pages):
         main = self.day.main
         F = self.F
@@ -138,6 +145,106 @@ class DayDlg(D.Day27):
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:500])
+
+    def test_semi_with_m1_left_says_one_line_and_does_not_stop(self):
+        """27号機 X 軸にフルで入れた別置の口(M1=1: 1905#6=1・1936=0)が残ったまま、セミへ替える: 電源の頁に1行、読み戻しの頁にも1行。止めない。"""
+        from unittest import mock
+        from PySide6 import QtWidgets as QW
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        m = self.lib.m
+        m.types[1905], m.types[1936] = m.types[1815], m.types[1821]                      # 本物の BASIC にある番号（偽の機械の表に足す）
+        m.param_dat = m.param_dat.replace(b"\n%", b"\nN01905Q1A1P00000000A2P00000000A3P00000000A4P00000000 \n"
+                                          b"N01936Q1A1P0A2P0A3P0A4P0 \n%", 1) if b"N01905" not in m.param_dat else m.param_dat
+        for a in ("A1", "A2", "A3", "A4", "A5", "A6"):
+            m.params.setdefault((1905, a), "00000000")
+            m.params.setdefault((1936, a), "0")
+        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000", 1905: "01000000", 1936: "0"}.items():
+            m.set_param(no, "A1", v)
+
+        def texts(w):
+            return [x.text() for x in w.findChildren(QW.QLabel)]
+        seen = {}
+
+        def hook(p):
+            seen["page"] = p.page
+            seen["before"] = texts(p)
+            from nd287_app import fssb as FS
+            seen["dbg"] = (bool(p.job.get("newtext")), p.job.get("axes"), FS.style(FS.raw_of(p.job)), p._m1_leftover(), p.job.get("backup_folder"))
+            self.estop(False)
+            p._main()                                         # 電源を入れ直したあとの読み戻し
+            for _ in range(60):
+                QW.QApplication.processEvents()
+                time.sleep(0.05)
+                if p._checked is not None:
+                    break
+            seen["ck"] = p._checked
+            seen["after"] = texts(p)
+            seen["enabled"] = p.b_main.isEnabled()
+            self.estop(True)
+        self.on_power = hook
+        try:
+            dlg, w = self.run_stage("セミ・モーター", "セミ")
+            self.assertEqual(seen["page"], "power")
+            self.assertTrue(any("M1 を 0 にして" in t and "X軸" in t for t in seen["before"]), (seen["before"], seen["dbg"]))
+            ck = seen["ck"]
+            self.assertTrue(ck and ck["ok"] and ck["all_ok"], ck)
+            self.assertTrue(any(r.get("m1") == "X" for r in ck["rows"]))
+            self.assertTrue(any("M1 を 0 にして" in t for t in seen["after"]), seen["after"])
+            self.assertTrue(seen["enabled"])                  # 止めない
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:300])
+
+    def test_own_ds0300_on_x_does_not_stop_program_send_and_no_origin_page(self):
+        """フル→続けてセミの書く道: 1815 を書いて X 軸に DS0300 が出ても、「原点の決め直しが要ります」と言わず、原点の頁も出さず、プログラムは送れる。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00110010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        orig_trial = MachineInPanel._do_trial
+
+        def trial_then_alarm(w):                      # 本物は、同じ値を書く試しでは出ず、値が変わる本番の書込で出る
+            orig_trial(w)
+            self.lib.sc["write_alarms"] = {1815: [[300, 10, 1, "APC ALARM: NEED REF RETURN"]]}
+        mock.patch.object(MachineInPanel, "_do_trial", trial_then_alarm).start()
+        seen = {}
+        self.on_power = lambda p: self.lib.m.alarms.append((300, 10, 1, "APC ALARM: NEED REF RETURN"))    # 電源を入れ直したあとも、X 軸の DS0300 が出たまま
+        orig = MachineInPanel._page_write
+
+        def spy(w):
+            orig(w)
+            from PySide6 import QtWidgets as QW
+            seen["write"] = [x.text() for x in w.findChildren(QW.QLabel)]
+        mock.patch.object(MachineInPanel, "_page_write", spy).start()
+        try:
+            dlg, w = self.run_stage("セミ・モーター", "セミ")
+            self.assertFalse(any("が要ります" in t and "原点" in t for t in seen["write"]), seen["write"])
+            self.assertTrue(any("決め直さなくて構いません" in t for t in seen["write"]), seen["write"])
+            self.assertEqual(tuple(w._own_apc), ("DS0300@1",))                       # この書込で出た X 軸の DS0300（プログラムを送る時も止めない）
+            self.assertFalse(dlg.ctx.get("ref_needed"))
+            sent = [x for x in self.log if x[0] == "セミ 送った"]
+            self.assertTrue(sent, self.log)
+            self.assertTrue(any(p.endswith("O7900") for p in self.lib.m.programs), list(self.lib.m.programs))
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:300])
+
+    def test_semi_without_m1_has_no_line(self):
+        from unittest import mock
+        from PySide6 import QtWidgets as QW
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1815: "00100010", 1821: "45000", 2000: "00010010", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        dlg, w = self.run_stage("セミ・モーター", "セミ")
+        self.assertFalse(any("M1 を 0 にして" in x.text() for x in w.findChildren(QW.QLabel)))
 
     def test_once_second_stage_skips(self):
         """フルのあと続けてセミ（今回だけ・切替の用意が無い道）: 2回目は 何で回すか・伝票番号・種類 を聞き直さず号機の頁から。

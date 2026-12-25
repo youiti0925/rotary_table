@@ -119,21 +119,29 @@ class AxisMcodes(unittest.TestCase):
             pl = self.plan(t, "Y", "23")
             self.assertEqual(pl["problems"], [])
             self.assertFalse(pl["clamp_block"])
-            self.assertEqual((pl["clamp_cfg"]["fanuc_clamp_mcode"], pl["clamp_cfg"]["fanuc_unclamp_mcode"]), ("M41", "M23"))
-            self.assertIn("未確認", pl["clamp_cfg"]["_source"])
+            self.assertEqual((pl["clamp_cfg"]["fanuc_clamp_mcode"], pl["clamp_cfg"]["fanuc_unclamp_mcode"]), ("M22", "M23"))
+            self.assertIn("社内のMコード表", pl["clamp_cfg"]["_source"])
             txt = "\n".join(p["text"] for p in pl["programs"])
-            self.assertIn("M41\n", txt)
+            self.assertIn("M22\n", txt)
             self.assertIn("M23\n", txt)
             self.assertNotIn("M10", txt)
-            for axis, unit, want in (("A", "27", ("M43", "M27")), ("B", "23", ("M44", "M17")), ("C", "23", ("M45", "M19"))):
+            for axis, unit, want in (("X", "23", ("M20", "M21")), ("Z", "23", ("M24", "M25")), ("A", "23", ("M26", "M27")),
+                                     ("B", "23", ("M16", "M17")), ("C", "23", ("M18", "M19"))):
                 c = self.plan(t, axis, unit)["clamp_cfg"]
                 self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want)
+                self.assertNotIn("未確認", c["_source"])
+            # 23号機以外: 控えのプログラムのアンクランプ番号と合う軸（21・29号機のY、21・27号機のA）だけ、同じ番号を「未確認」で入れる
+            for axis, unit, want in (("Y", "21", ("M22", "M23")), ("Y", "29", ("M22", "M23")), ("A", "27", ("M26", "M27")),
+                                     ("A", "21", ("M26", "M27"))):
+                c = self.plan(t, axis, unit)["clamp_cfg"]
+                self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want, (axis, unit))
+                self.assertIn("23号機の表から。未確認", c["_source"])
 
     def test_unknown_axis_or_unit_is_blank_and_blocks_sending(self):
         from nd287_app import easy_machine_in as M
         with tempfile.TemporaryDirectory() as tmp:
             t = self.reg(tmp, **{"クランプ": "○"})
-            for axis, unit in (("X", "27"), ("Y", "35"), ("Y", None), ("Z", "23")):
+            for axis, unit in (("X", "27"), ("Y", "35"), ("Y", None), ("Z", "21"), ("B", "21"), ("C", "27"), ("A", "35")):
                 pl = self.plan(t, axis, unit)
                 self.assertTrue(pl["clamp_block"], (axis, unit))
                 self.assertIn("未登録", pl["clamp_block"])
@@ -156,7 +164,7 @@ class AxisMcodes(unittest.TestCase):
                              ["clamp_cfg"]["fanuc_clamp_mcode"], "M50")                                   # 登録 > 覚えた値
             learned = {"clamp_mcodes_learned": {"23|Y": ["M60", "M61"]}}
             self.assertEqual(self.plan(plain, "Y", "23", settings=learned)["clamp_cfg"]["fanuc_clamp_mcode"], "M60")   # 覚えた値 > 控え
-            self.assertEqual(self.plan(plain, "Y", "23")["clamp_cfg"]["fanuc_clamp_mcode"], "M41")                       # 控え
+            self.assertEqual(self.plan(plain, "Y", "23")["clamp_cfg"]["fanuc_clamp_mcode"], "M22")                       # 社内の表
             self.assertEqual(self.plan(plain, "X", "27", settings=learned,
                                        overrides={"fanuc_clamp_mcode": "M70", "fanuc_unclamp_mcode": "M71"})["clamp_cfg"]["fanuc_clamp_mcode"], "M70")
 
@@ -219,13 +227,13 @@ class Dialog(unittest.TestCase):
         self.assertIn("未登録", d.lbl_clamp_note.text())
         self.assertNotIn("M80", d.preview.toPlainText())                         # プログラムは作らない（M10 を入れて作らない）
         self.pick(d, "Y", "23")
-        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M41", "M23"))
-        self.assertIn("未確認", d.lbl_clamp_note.text())
-        self.assertIn("M41\nG04X1.\nM80\nM23\n", d.preview.toPlainText().replace("\r", ""))
-        self.pick(d, "A", "23")                                                   # 軸を選び直すと番号も付け直す
-        self.assertTrue(d._clamp_block)                                           # A軸は23号機の表に無い
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M22", "M23"))
+        self.assertIn("社内のMコード表", d.lbl_clamp_note.text())
+        self.assertIn("M22\nG04X1.\nM80\nM23\n", d.preview.toPlainText().replace("\r", ""))
+        self.pick(d, "A")                                                         # 軸を選び直すと番号も付け直す
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M26", "M27"))
         self.pick(d, "B")
-        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M44", "M17"))
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M16", "M17"))
         self.pick(d, "Y", "35")                                                   # 35号機は不明
         self.assertTrue(d._clamp_block)
 
@@ -251,7 +259,7 @@ class Dialog(unittest.TestCase):
         from unittest import mock
         from PySide6 import QtWidgets
         d = self.dlg()
-        self.pick(d, "X", "23")
+        self.pick(d, "X", "35")                                                    # 35号機は根拠が無い
         self.assertTrue(d._clamp_block)
         with mock.patch.object(QtWidgets.QMessageBox, "warning") as w, mock.patch.object(d, "_send_by_focas") as sf:
             d.do_send()
@@ -263,8 +271,8 @@ class Dialog(unittest.TestCase):
         d.e_unclamp_m.textEdited.emit("M40")
         self.assertFalse(d._clamp_block)
         self.assertIn("M21\nG04X1.\nM80\nM40\n", d.preview.toPlainText().replace("\r", ""))
-        self.pick(d, "Y")                                                          # 軸を選び直したら、入れた値より表を優先して付け直す
-        self.assertEqual(d.e_clamp_m.text(), "M41")
+        self.pick(d, None, "23")                                                   # 号機を選び直したら、入れた値より表を優先して付け直す
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M20", "M21"))
 
     def test_normal_screen_registry_numbers_win_and_learned_value(self):
         d = self.dlg(clamp={"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M50", "fanuc_unclamp_mcode": "M51"})

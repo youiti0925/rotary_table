@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from nd287_app import quick_send, swap_go                       # noqa: E402
+from nd287_app import clamp_mcodes as CM                         # noqa: E402
 from nd287_app import gui as G_                                  # noqa: E402
 import test_swap_whole as W                                     # noqa: E402
 
@@ -360,7 +361,8 @@ class Quick(W.TestNormal):
                 self.app.processEvents()
             seen["plan"], seen["sent"] = dlg._p_plan, dict(dlg._p_results)
             seen["note"] = dlg.lbl_swap.text()
-        self.run_fav(f, act)
+        with mock.patch.object(CM, "TABLE_23", {}):                           # 表に無い軸の形（23号機の全軸が表に入ったため）
+            self.run_fav(f, act)
         self.assertTrue(seen["plan"]["clamp_block"])
         self.assertEqual(seen["sent"], {})                                    # 1本も送っていない
         self.assertNotIn("M10", "\n".join(p["text"] for p in seen["plan"]["programs"]))

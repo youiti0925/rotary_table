@@ -1363,8 +1363,8 @@ def program_bytes_from_settings(settings, params):
         main_number=int(g("fanuc_main_number")), rep_sub_number=int(g("fanuc_rep_sub_number")),
         return_to_start=bool(g("fanuc_return_to_start")), counter_reset=bool(g("fanuc_counter_reset")),
         reset_swing=float(g("fanuc_reset_swing")),
-        clamp_enabled=bool(g("fanuc_clamp_enabled")), clamp_mcode=str(g("fanuc_clamp_mcode") or "M10"),
-        unclamp_mcode=str(g("fanuc_unclamp_mcode") or "M11"),
+        clamp_enabled=bool(g("fanuc_clamp_enabled")), clamp_mcode=str(g("fanuc_clamp_mcode") or ""),
+        unclamp_mcode=str(g("fanuc_unclamp_mcode") or ""),
         clamp_dwell_sec=float(g("fanuc_clamp_dwell_sec")), unclamp_dwell_sec=float(g("fanuc_unclamp_dwell_sec")))
     p = params
     text = generate_fanuc(
@@ -3139,6 +3139,8 @@ class FocasDialog(QtWidgets.QDialog):
             "号機番号は機械から読めません。号機マスタの候補から、人が選びます（アプリが勝手には決めません）")
         bf.addRow("号機（フォルダ名に付きます）", self.cmb_unit)
         self.cmb_unit.activated.connect(self._unit_chosen)
+        if getattr(self, "cmb_send_axis", None) is not None:
+            self.cmb_unit.currentIndexChanged.connect(lambda _i: self._refresh_send_job())
         bb = QtWidgets.QHBoxLayout()
         self.b_backup = QtWidgets.QPushButton("控えを取る")          # 主ボタンは窓に1つ（つなぐ／書く）
         self.b_backup.clicked.connect(self.take_backup)
@@ -3245,6 +3247,19 @@ class FocasDialog(QtWidgets.QDialog):
         self.lbl_send_cond = QtWidgets.QLabel("")
         self.lbl_send_cond.setWordWrap(True)
         bv.addWidget(self.lbl_send_cond)
+        # 動かす軸: つないだ機械の軸から選ぶ。設定に残っている軸（Z）では作らない（違う軸が回るとケガをする。2026-12-25）
+        ax_row = QtWidgets.QHBoxLayout()
+        ax_row.addWidget(QtWidgets.QLabel("動かす軸"))
+        self.cmb_send_axis = QtWidgets.QComboBox()
+        self.cmb_send_axis.addItem("（軸を選んでください）", "")
+        self.cmb_send_axis.setToolTip("測るテーブルがつながっている軸です。つないだ機械の軸から選びます。違う軸が回るとケガをします")
+        ax_row.addWidget(self.cmb_send_axis)
+        ax_row.addStretch(1)
+        bv.addLayout(ax_row)
+        self.lbl_send_note = QtWidgets.QLabel("")            # 軸・クランプのM番号の出どころ／足りない理由（1行）
+        self.lbl_send_note.setWordWrap(True)
+        bv.addWidget(self.lbl_send_note)
+        self._send_clamp = None
         p = FocasProgramSendDialog(self, self.settings, b"", fanuc.DEFAULT_EOB, auto=True, wizard=True, connect_first=True)
         p.setWindowFlags(QtCore.Qt.Widget)
         unwrap_scrollable(p)
@@ -3258,29 +3273,100 @@ class FocasDialog(QtWidgets.QDialog):
         p.b_write.clicked.connect(p.send_now)        # 控えがまだなら取ってから、続けて点検→送る→読み戻し
         p.box_write.setTitle("控えと結果")
         p.on_state = self._sync_send
+        p.sent.connect(self._send_learn)
+        self.cmb_send_axis.currentIndexChanged.connect(lambda _i: self._refresh_send_job())
         bv.addWidget(p)
         self._send_panel = p
         stack.addWidget(box)
         self.steps.addItem("制御装置へ送る")
         self._refresh_send_job()
 
+    def _fill_send_axes(self):
+        """つないだ機械の軸を「動かす軸」の候補に入れる。かんたん作成で最後に入れた製品が同じ号機なら、その軸を選んでおく。"""
+        cb = getattr(self, "cmb_send_axis", None)
+        if cb is None:
+            return
+        names = [str(n).strip().upper() for n in ((self._ident or {}).get("axis_names") or []) if str(n).strip()]
+        keep = cb.currentData() or ""
+        want = keep if keep in names else ""
+        if not want:
+            try:
+                memo = self.settings.get("last_param_job") or {}
+                unit = str(self.cmb_unit.currentData() or "")
+                kind = "傾斜" if self._send_host.is_tilt() else "回転"
+                ax = str((memo.get("axes") or {}).get(kind) or "").upper()
+                if unit and str(memo.get("unit") or "") == unit and ax in names:
+                    want = ax
+            except Exception:
+                pass
+        cb.blockSignals(True)
+        cb.clear()
+        cb.addItem("（軸を選んでください）", "")
+        for n in names:
+            cb.addItem(f"{n}軸", n)
+        cb.setCurrentIndex(max(0, cb.findData(want)))
+        cb.blockSignals(False)
+
     def _refresh_send_job(self):
-        """主画面の今の条件で送るプログラムを作り直して、送る部品に渡す（機械には触らない）。"""
+        """主画面の今の条件で送るプログラムを作り直して、送る部品に渡す（機械には触らない）。
+        動かす軸は、ここで選んだ軸（設定の残りでは作らない）。クランプ付きのM番号は号機・軸から自動で入れる（未登録は送らない）。"""
         p = self._send_panel
         if p is None:
             return
+        self._send_clamp = None
         try:
             params = self._send_host.current_program_params()
-            nc, eob = program_bytes_from_settings(self.settings, params)
-            p.reset_replace()
-            p.set_job(nc, eob, overwrite_fn=p._default_overwrite, inspect=False)
-            p._split_err = p._split_err or ""
             cond = (f"ホイール刻み {params['wheel_pitch']:g}°・ウォーム刻み {params['worm_pitch']:g}°・範囲 {params['worm_range']:g}°"
                     + (f"・再現 {len(params['blocks'])}箇所×{params['repeats']}回" if params.get("include_repeat") else ""))
             self.lbl_send_cond.setText("主画面の測定条件のプログラムを送ります（条件は主画面で変えます）: " + cond)
+            axis = self.cmb_send_axis.currentData() or ""
+            if not axis:
+                p.set_job(b"", fanuc.DEFAULT_EOB, inspect=False)
+                self._send_say("送っていません: 動かす軸を選んでください（設定に残っている軸では作りません。違う軸が回るとケガをします）", True)
+                return
+            unit = (self.cmb_unit.currentData() if getattr(self, "cmb_unit", None) is not None else None) or None
+            st = dict(self.settings, fanuc_axis=axis)
+            reg = {}
+            try:
+                reg = dict(self._send_host._registered_clamp() or {})
+            except Exception:
+                pass
+            st.update({k: v for k, v in reg.items() if k not in ("fanuc_clamp_mcode", "fanuc_unclamp_mcode")})
+            note = ""
+            if st.get("fanuc_clamp_enabled"):
+                from . import clamp_mcodes as CM
+                c, u, src = CM.resolve(unit, axis, registry=reg, settings=self.settings)
+                if not (c and u):
+                    p.set_job(b"", fanuc.DEFAULT_EOB, inspect=False)
+                    self._send_say("送っていません: " + CM.missing_text(axis), True)
+                    return
+                st.update(fanuc_clamp_mcode=c, fanuc_unclamp_mcode=u)
+                self._send_clamp = (c, u)
+                note = f"クランプ {c} / アンクランプ {u}（{src}）"
+            nc, eob = program_bytes_from_settings(st, params)
+            p.reset_replace()
+            p.set_job(nc, eob, overwrite_fn=p._default_overwrite, inspect=False)
+            p._split_err = p._split_err or ""
+            self._send_say(f"動かす軸: {axis}軸" + ("　" + note if note else ""), False)
         except Exception as e:
             p.set_job(b"", fanuc.DEFAULT_EOB, inspect=False)
             self.lbl_send_cond.setText(f"送るプログラムを作れませんでした: {e}")
+
+    def _send_say(self, text, bad):
+        self.lbl_send_note.setText(("⚠ " if bad else "") + text)
+        self.lbl_send_note.setStyleSheet("color:#b91c1c; font-weight:bold;" if bad else "color:#92400e;")
+
+    def _send_learn(self, res):
+        """クランプ付きが全部読み戻しまで合って送れたら、その号機・軸のM番号として覚える（次から自動で入る）。"""
+        try:
+            items = (res or {}).get("items") or []
+            if self._send_clamp and items and all(it.get("written") and it.get("match") is True for it in items):
+                from . import clamp_mcodes as CM
+                if CM.remember(self.settings, self.cmb_unit.currentData() or "", self.cmb_send_axis.currentData() or "",
+                               self._send_clamp[0], self._send_clamp[1]):
+                    save_settings(self.settings)
+        except Exception:
+            pass
 
     def _sync_send(self):
         """この窓の接続・状態・控えを、送る部品へ渡す。"""
@@ -3523,10 +3609,12 @@ class FocasDialog(QtWidgets.QDialog):
                "<br><b>この機種はまだ対応していません（状態の確認だけできます）</b>"))
         self.lbl_machine.setTextFormat(QtCore.Qt.RichText)
         cands = focas_backup.unit_candidates(ident, self._controllers)
+        self.cmb_unit.blockSignals(True)
         self.cmb_unit.clear()
         self.cmb_unit.addItem("（号機を決めない）", "")
         for u in cands:
             self.cmb_unit.addItem(f"号機{u}", u)
+        self.cmb_unit.blockSignals(False)
         self.lbl_unit.setText(
             ("号機マスタでは " + "・".join(f"号機{u}" for u in cands) + " とみられます"
              "（号機番号は機械から読めないので、合っているか確かめて、②で選んでください）")
@@ -3539,6 +3627,8 @@ class FocasDialog(QtWidgets.QDialog):
         self._session_backup = None
         self._refresh_last_backup()
         self._show_state(status, alarms)
+        self._fill_send_axes()
+        self._refresh_send_job()
 
     def disconnect_machine(self):
         client = self.client
@@ -15786,6 +15876,14 @@ class BatchProgramDialog(QtWidgets.QDialog):
         entries = self._entries()
         if not entries:
             QtWidgets.QMessageBox.information(self, "一括作成", "対象の型式がありません")
+            return
+        if self.settings.get("fanuc_clamp_enabled") and not (
+                str(self.settings.get("fanuc_clamp_mcode") or "").strip()
+                and str(self.settings.get("fanuc_unclamp_mcode") or "").strip()):
+            # 軸ごとに番号が違う。M10・M11 は4軸目の例の値なので、黙って入れない
+            QtWidgets.QMessageBox.warning(
+                self, "一括作成", "作っていません: クランプの M 番号が設定にありません。"
+                "（軸ごとに違うので、番号を決めずに作りません。測定プログラムの窓で番号を入れてから作ってください）")
             return
         # いちばん数を作る画面なので、カードの空き・ファイル数をここでも見る
         # （書けても制御装置の画面に出てこないことがある）

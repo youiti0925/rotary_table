@@ -58,8 +58,12 @@ class TestSendFromFocasDialog(unittest.TestCase):
         self.assertIsNotNone(p)
         self.assertEqual(d.steps.item(0).text(), "制御装置へ送る")
         self.assertFalse(p.box_connect.isVisibleTo(d))           # つなぐ帯は窓の上の1つだけ
-        self.assertTrue(p._programs, p._split_err)
         self.assertIn("ホイール刻み", d.lbl_send_cond.text())
+        self.assertFalse(p._programs)                                # 動かす軸を選ぶまでは作らない（設定に残った Z では作らない）
+        self.assertIn("動かす軸を選んでください", d.lbl_send_note.text())
+        d.cmb_send_axis.addItem("A軸", "A")
+        d.cmb_send_axis.setCurrentIndex(d.cmb_send_axis.findData("A"))
+        self.assertTrue(p._programs, p._split_err)
 
     def test_connect_once_then_send_without_reconnecting(self):
         w, d = self._setup()
@@ -70,6 +74,7 @@ class TestSendFromFocasDialog(unittest.TestCase):
         d.show()
         d.b_connect.click()
         self.assertTrue(self._wait(lambda: d._connected and not d._busy))
+        d.cmb_send_axis.setCurrentIndex(d.cmb_send_axis.findData("A"))   # つないだ機械の軸から、動かす軸を選ぶ
         self.assertTrue(p._connected)
         self.assertIs(p.client, d.client)                         # 同じ接続を使う
         self.assertTrue(p.b_write.isEnabled())                    # 控えが無くても押せる（押すと取って続ける）

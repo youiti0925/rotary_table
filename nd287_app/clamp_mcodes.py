@@ -6,16 +6,17 @@ M10・M11 は「4軸目の例」の値で、ほかの軸には黙って入れな
   ③ その号機・軸で、前に送れた値（設定 clamp_mcodes_learned。送れたら自動で覚える）
   ④ 控えのプログラムから読んだ値（下の表。コメントもラダーも無いので「動く前の番号=アンクランプ、動いた後の番号=クランプ」と読んだもの。未確認）
   どれも無ければ空（不明）。空のままではクランプ付きのプログラムは送れない。
-表は まとめのスレッドが機械の中のプログラム4153本から読んだ（12-25）。X（M21・M40のどちらがクランプか未確定）・35号機・ここに無い号機と軸は不明。"""
+最初に控えのプログラム4153本から読んだ表は、クランプ側に「クランプ後サーボOFF」の番号を入れていた（誤り。12-25 原文で訂正）。35号機・根拠の無い所は不明。"""
 
-# 軸 -> (クランプ, アンクランプ, その値が見つかった号機)
-FROM_BACKUP = {
-    "Y": ("M41", "M23", ("21", "23", "29")),
-    "A": ("M43", "M27", ("27", "21")),
-    "B": ("M44", "M17", ("23",)),
-    "C": ("M45", "M19", ("23",)),
-}
-BACKUP_NOTE = "控えのプログラムから読んだ値です（未確認）"
+# 23号機Mコード機能一覧表.xls「Mコードリスト（現場用）」の「クランプ・アンクランプのMコード」（社内共有の原文。12-25）。
+# 軸 -> (クランプ, アンクランプ, クランプ後サーボOFF)。サーボOFFの番号を使うかはゆうさんに確認中（今は使わない）。
+TABLE_23 = {"X": ("M20", "M21", "M40"), "Y": ("M22", "M23", "M41"), "Z": ("M24", "M25", "M42"),
+            "A": ("M26", "M27", "M43"), "B": ("M16", "M17", "M44"), "C": ("M18", "M19", "M45")}
+# 23号機以外: 控えのプログラムで「動く前の番号」が23号機の表のアンクランプと合った軸だけ、同じ番号を入れる（根拠なしは空）
+OTHER_UNITS = {"Y": ("21", "29"), "A": ("21", "27")}
+TABLE_NOTE = "社内のMコード表から"
+BACKUP_NOTE = "23号機の表から。未確認"
+FROM_BACKUP = TABLE_23                               # 古い名前（試験・他のコードが見ている）
 
 
 def _norm_unit(unit):
@@ -23,12 +24,24 @@ def _norm_unit(unit):
     return t.lstrip("0") or ""
 
 
+def from_table(unit, axis):
+    """(クランプ, アンクランプ, 出どころの一行)。23号機は社内のMコード表。ほかの号機は、控えのプログラムと合う軸だけ同じ番号を
+    「23号機の表から。未確認」として入れる。35号機と根拠の無い所は ("", "", "")。"""
+    ax = str(axis or "").strip().upper()[:1]
+    row = TABLE_23.get(ax)
+    u = _norm_unit(unit)
+    if not row or not u:
+        return "", "", ""
+    if u == "23":
+        return row[0], row[1], TABLE_NOTE
+    if u in OTHER_UNITS.get(ax, ()):
+        return row[0], row[1], BACKUP_NOTE
+    return "", "", ""
+
+
 def from_backup(unit, axis):
-    """(クランプ, アンクランプ) 。号機か軸が分からない・表に無いときは ("", "")。"""
-    row = FROM_BACKUP.get(str(axis or "").strip().upper()[:1])
-    if not row or _norm_unit(unit) not in row[2]:
-        return "", ""
-    return row[0], row[1]
+    c, u, _src = from_table(unit, axis)
+    return c, u
 
 
 def key(unit, axis):
@@ -59,14 +72,14 @@ def resolve(unit, axis, *, overrides=None, registry=None, settings=None):
             if v and which not in out:
                 out[which], src[which] = v, label
     lc, lu = learned(settings, unit, axis)
-    bc, bu = from_backup(unit, axis)
+    bc, bu, bsrc = from_table(unit, axis)
     for which, lv, bv in (("c", lc, bc), ("u", lu, bu)):
         if which in out:
             continue
         if lv:
             out[which], src[which] = lv, "この号機・軸で前に送れた値"
         elif bv:
-            out[which], src[which] = bv, BACKUP_NOTE
+            out[which], src[which] = bv, bsrc
     c, u = out.get("c", ""), out.get("u", "")
     labels = sorted(set(src.values()))
     return c, u, ("／".join(labels) if c and u else "")

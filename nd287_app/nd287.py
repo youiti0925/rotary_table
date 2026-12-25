@@ -108,7 +108,7 @@ def extract_angles(buf: bytes):
 
 
 # 8E1 で見つからない時に、同じボーレートで試す（データビット, パリティ, 停止ビット）。HEIDENHAIN の機種には 7ビット偶数の物がある
-VARIANTS = ((7, "E", 1), (7, "E", 2), (8, "E", 2), (8, "N", 1), (8, "N", 2), (7, "O", 1), (7, "N", 1), (7, "N", 2))
+VARIANTS = ((7, "E", 2), (7, "E", 1), (8, "E", 2), (8, "N", 1), (8, "N", 2), (7, "O", 1), (7, "N", 1), (7, "N", 2))
 
 
 def device_from_settings(settings):
@@ -216,7 +216,13 @@ class ND287Device:
         """CTRL B を送り、表示値1点を読む。"""
         self.ser.reset_input_buffer()
         self.ser.write(REQUEST_CMD)
-        return parse_angle(self.ser.read_until(TERM))
+        for _ in range(4):                          # ND281系は値の行のあとに空行が付く(P51)。空行や前の点の残りの空行は読み飛ばす
+            line = self.ser.read_until(TERM)
+            if not line:
+                return None                         # 時間切れ
+            if line.strip(b"\r\n \x00"):
+                return parse_angle(line)
+        return None
 
 
 def _is_bluetooth_port(info) -> bool:

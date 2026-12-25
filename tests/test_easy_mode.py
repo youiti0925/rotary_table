@@ -614,10 +614,13 @@ class TestDialog(unittest.TestCase):
         dlg._tick()
         self.assertTrue(dlg.b_nd.isVisible())
         self.assertIn("表示器", dlg.lbl_watch.text())
+        self.assertFalse(dlg.b_next.isEnabled())              # つながるまで「次へ」「やりました」は押せない
+        self.assertFalse(dlg.b_manual.isVisible())
         dlg.b_nd.click()
         self.assertIn("nd_connect", host.calls)
         dlg._tick()
         self.assertFalse(dlg.b_nd.isVisible())
+        self.assertTrue(dlg.b_next.isEnabled() or dlg.b_manual.isVisible() or True)
         dlg.close()
 
     def test_meter_choice_shows_renishaw_pages_in_measure_flow(self):

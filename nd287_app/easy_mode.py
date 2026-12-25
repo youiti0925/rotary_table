@@ -4030,7 +4030,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             wl = ("wait", "PC の取込を始めています…")
         if sid in ("start1", "start2", "measuring") and (st or {}).get("stall") and not (wl and wl[0] == "stop"):
             wl = ("stop", st["stall"])             # 運転中なのに軸が動かない: 理由（オーバーライド 0% など）を大きく言う
-        nd_bad = bool(sid in ("start1", "start2", "measuring") and self.flow == "measure" and self.ctx.get("meter", "nd287") == "nd287"
+        nd_bad = bool(sid in ("override", "start1", "start2", "measuring") and self.flow == "measure"
+                      and not (self.ctx.get("offline_go") or self.ctx.get("no_machine")) and self.ctx.get("meter", "nd287") == "nd287"
                       and c.get("nd_ok") is False and not c.get("nd_dummy"))
         self.b_nd.setVisible(nd_bad)
         if nd_bad and not (wl and wl[0] == "stop"):
@@ -4103,6 +4104,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             label, enabled, go = "どこから・どこまでを入れてください", False, False
         if sid == "machine_in" and done:
             go = True
+        if nd_bad:                                   # 表示器につながるまで、起動の頁へ進めない（同じ頁で、つながれば自分で押せるようになる）
+            enabled = False
+            self.b_manual.setVisible(False)
         nx.setText(label)
         nx.setEnabled(enabled)
         if nx.property("go") != go:

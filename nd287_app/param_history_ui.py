@@ -30,18 +30,16 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         _head, _root = TL.skin(self, "パラメータの履歴（書く前の控え・測定保存時）", "書く前の控えと、測定を保存したときのパラメータを探す・見る・比べる（読むだけ）")
         _body = TL.body_box(_root, margins=(10, 10, 10, 10), spacing=10)
         self.lbl = QtWidgets.QLabel("")
-        self.lbl.setWordWrap(True)
-        self.lbl.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
-        self.lbl.setFixedHeight(self.lbl.fontMetrics().height() * 2 + 6)
+        self.lbl.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         # 左の列: さがす枠 + 記録の一覧の枠 ／ 右の列: 選んだ1件の枠（窓の上から下まで）
         c_find = TL.Card("さがす")
-        c_find.body.addWidget(self.lbl)
-        top = QtWidgets.QHBoxLayout()
         self.e_find = QtWidgets.QLineEdit()
-        self.e_find.setPlaceholderText("探す（機番・型式・受注番号・号機・日付、パラメータ番号 例: 1815 / N1815=00100000）")
+        self.e_find.setPlaceholderText("機番・型式・受注番号・号機・日付、パラメータ番号（例 1815）")
         self.e_find.textChanged.connect(self._fill)
         self.e_find.textChanged.connect(self._carry_number)
-        top.addWidget(self.e_find, 1)
+        c_find.body.addWidget(self.e_find)
+        top = QtWidgets.QHBoxLayout()
+        top.addWidget(self.lbl, 1)
         self.cmb = QtWidgets.QComboBox()
         self.cmb.addItems(["全部", H.K_SUCCESS, H.K_BEFORE])
         self.cmb.currentIndexChanged.connect(self._fill)
@@ -74,8 +72,12 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         left.addWidget(c_list, 1)
         c_sel = TL.Card("選んだ1件")
         c_sel.setFixedWidth(460)
+        self.lbl_cnt = QtWidgets.QLabel("")
+        self.lbl_cnt.setStyleSheet("color:#ffffff;background:transparent;font-weight:700;")
+        c_sel.add_right(self.lbl_cnt)
         self.lbl_sel = QtWidgets.QLabel("左の一覧から1つ選ぶと、そのときのパラメータが出ます（2つ選ぶと違いが出ます）")
-        self.lbl_sel.setWordWrap(True)
+        self.lbl_sel.setWordWrap(False)
+        self.lbl_sel.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         c_sel.body.addWidget(self.lbl_sel)
         self.e_pfind = QtWidgets.QLineEdit()
         self.e_pfind.setPlaceholderText("このパラメータの中を探す（番号・軸・値。例: 1815、A2、00100000）")
@@ -85,7 +87,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         self.ptbl.verticalHeader().setVisible(False)
         self.ptbl.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.ptbl.horizontalHeader().setStretchLastSection(True)
-        self.ptbl.verticalHeader().setDefaultSectionSize(22)
+        self.ptbl.verticalHeader().setDefaultSectionSize(21)
         ph = self.ptbl.horizontalHeader()
         ph.setMinimumSectionSize(100)
         for i in range(3):                     # 違いを出すと見出しが日時になる。切れない幅にする
@@ -119,8 +121,7 @@ class ParamHistoryDialog(QtWidgets.QDialog):
         kind = self.cmb.currentText()
         self.shown = H.search(self.all, self.e_find.text(), kinds=None if kind == "全部" else [kind])
         n_ok = sum(1 for e in self.all if e["kind"] == H.K_SUCCESS)
-        self.lbl.setText(f"全部で {len(self.all)} 件（測定保存 {n_ok} 件・書く前の控えなど {len(self.all) - n_ok} 件）　"
-                         f"いま出ているのは {len(self.shown)} 件。緑=測定を保存したとき（合否は内容欄）、黄=書く前の控え。")
+        self.lbl.setText(f"全部で {len(self.all)} 件（測定保存 {n_ok}・書く前の控えなど {len(self.all) - n_ok}）　いま {len(self.shown)} 件")
         if not self.all:
             self.lbl.setText("まだ記録がありません（測定を保存したとき・機械へ書く前に、ここへ自動で残ります）")
         self.tbl.setRowCount(len(self.shown))
@@ -179,10 +180,13 @@ class ParamHistoryDialog(QtWidgets.QDialog):
                 heads = ["番号", "軸", "値", ""]
                 extra = f"　書く前の控え: {e['pre_backup']}" if e.get("pre_backup") else ""
                 what = f"内容: {e.get('what')}\n" if e.get("what") else ""           # 一覧で切れる長い文は、ここに全文を出す
-                self.lbl_sel.setText(f"{what}{e['taken_at']} {e['kind']} {e['unit']} {e['serial']}　パラメータ {len(rows)} 件{extra}")
+                self.lbl_sel.setText(f"{what}{e['taken_at']} {e['kind']} {e['unit']} {e['serial']}")
+                self.lbl_cnt.setText(f"{len(rows)} 件")
         else:
             self.lbl_sel.setText("左の一覧から1つ選ぶと、そのときのパラメータが出ます（2つ選ぶと違いが出ます）")
             heads, rows = ["番号", "軸", "値", ""], []
+        if not (len(sel) == 1 and sel[0]["has_params"]):
+            self.lbl_cnt.setText(f"{len(rows)} 件" if rows else "")
         self.ptbl.setColumnCount(4)
         self.ptbl.setHorizontalHeaderLabels(heads)
         self.ptbl.setRowCount(len(rows))

@@ -4992,8 +4992,9 @@ class FocasWriteDialog(QtWidgets.QDialog):
             self._embedded_look = True
             self._lay_left.removeWidget(self.lbl_missing)          # 右の枠の下の空きへ（左は文が多く、表を押し下げていた）
             self._lay_right.addWidget(self.lbl_missing)
-            self.lbl_missing.setStyleSheet("color:#b91c1c;font-size:13px;")
-            self.lbl_summary.setStyleSheet("font-size:14px;")
+            _bp = self.font().pointSizeF() * 96 / 72 if self.font().pointSizeF() > 0 else float(self.font().pixelSize())     # 字が小さい時は、今の字のまま（大きい時だけ詰める）
+            self.lbl_missing.setStyleSheet(f"color:#b91c1c;font-size:{int(min(_bp, 13))}px;")
+            self.lbl_summary.setStyleSheet(f"font-size:{int(min(_bp, 14))}px;")
             _cl = self._cl_layout
             _cl.setContentsMargins(4, 0, 4, 0)
             _cl.setSpacing(3)

@@ -101,7 +101,7 @@ class TestNd281Day(T.TestRemeasureOnScreen):
 
     def test_connect_finds_7e2_and_reads_ctrl_b_repeatedly(self):
         d = self.w.dev
-        self.assertEqual((d.port, d.adopted), ("COM2", (7, "E", 2)))
+        self.assertEqual((d.port, d.adopted), ("COM2", (7, "E", 2, 4800)))
         for deg in (0.0, -12.5, 359.9999, 0.0, 45.0):
             d.ser.cur = deg
             self.assertAlmostEqual((d.read_angle() - deg + 180) % 360 - 180, 0.0, places=3)

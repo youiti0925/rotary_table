@@ -10,6 +10,7 @@
 """
 
 import re
+import threading
 import time
 
 REQUEST_CMD = b"\x02"  # CTRL B = 現在値要求
@@ -111,6 +112,27 @@ def extract_angles(buf: bytes):
 VARIANTS = ((7, "E", 2), (7, "E", 1), (8, "E", 2), (8, "N", 1), (8, "N", 2), (7, "O", 1), (7, "N", 1), (7, "N", 2))
 
 
+SEARCH_BAUDS = (4800, 9600, 19200, 115200, 38400, 57600, 2400, 1200)
+SEARCH_FIRST_FORMATS = ((7, "E", 2), (7, "E", 1), (8, "E", 1), (8, "N", 1))
+
+
+def search_order(cur):
+    """自動で探す順。今の設定は先に試し済み。次に 速度(4800/9600/19200/115200) × よくある形式(7E2・7E1・8E1・8N1)、そのあと残りを全部。
+    cur = (baud, bits, parity, stop)"""
+    seen = {tuple(cur)}
+    out = []
+    first_bauds = [cur[0]] + [b for b in SEARCH_BAUDS[:4] if b != cur[0]]
+    plan = [(b, f) for f in SEARCH_FIRST_FORMATS for b in first_bauds]
+    plan += [(b, f) for f in VARIANTS for b in first_bauds]
+    plan += [(b, f) for f in tuple(SEARCH_FIRST_FORMATS) + VARIANTS for b in SEARCH_BAUDS]
+    for b, (bits, par, stop) in plan:
+        k = (b, bits, par, stop)
+        if k not in seen:
+            seen.add(k)
+            out.append(k)
+    return out
+
+
 def device_from_settings(settings):
     """設定（port/baudrate/parity/bytesize/stopbits）から表示器の通信部品を作る。"""
     return ND287Device(settings.get("port"), settings.get("baudrate"), settings.get("parity"),
@@ -135,6 +157,8 @@ class ND287Device:
         self.timeout = timeout if timeout is not None else SERIAL_DEFAULTS["timeout"]
         self.ser = None
         self.adopted = None
+        self._cancel = threading.Event()
+        self.progress = None                        # 探している間の知らせ（文を受け取る関数。裏のスレッドから呼ばれる）
         self._rxbuf = b""
 
     @property
@@ -144,6 +168,7 @@ class ND287Device:
     def open(self):
         import serial
 
+        self._cancel.clear()
         if self._auto:
             ports = list_serial_ports()
             if not ports:
@@ -153,20 +178,22 @@ class ND287Device:
                 )
             found = find_nd287_port(self.baudrate, self.parity, ports, self.bytesize, self.stopbits)
             self.adopted = None
-            if found is None:                       # 決めた設定で見つからない: 7ビット・停止2ビットなども同じ速度で試して、当たった設定を使う
-                for bits, par, stop in VARIANTS:
-                    if (bits, par.upper(), stop) == (self.bytesize, self.parity.upper(), self.stopbits):
-                        continue
-                    found = find_nd287_port(self.baudrate, par, ports, bits, stop)
+            if found is None:                       # 決めた設定で見つからない: 速度・7ビット・停止2ビットなども順に試して、当たった設定を使う
+                cur = (self.baudrate, self.bytesize, self.parity.upper(), self.stopbits)
+                for baud, bits, par, stop in search_order(cur):
+                    if self._cancel.is_set():
+                        raise RuntimeError("表示器を探すのを止めました")
+                    self._report(f"表示器を探しています… {baud} bps・{bits}ビット・パリティ{par}・停止{stop}（{', '.join(ports)}）")
+                    found = find_nd287_port(baud, par, ports, bits, stop)
                     if found is not None:
-                        self.bytesize, self.parity, self.stopbits = bits, par, stop
-                        self.adopted = (bits, par, stop)
+                        self.baudrate, self.bytesize, self.parity, self.stopbits = baud, bits, par, stop
+                        self.adopted = (bits, par, stop, baud)
                         break
             if found is None:
                 raise RuntimeError(
                     f"ND287が見つかりません（探索: {', '.join(ports)}。"
-                    f"{self.baudrate} {self.bytesize}{self.parity}{self.stopbits} のほか、7ビット・停止2ビットなども試しました）。"
-                    "ボーレートが合っていない可能性があります。「通信診断」で確認してください"
+                    "速度 4800〜115200、7・8ビット、偶数・なし、停止1・2 を試しました）。"
+                    "配線・表示器の通信設定を確かめるか、「通信診断」で確認してください"
                 )
             self.port = found
 
@@ -187,7 +214,18 @@ class ND287Device:
             write_timeout=1.0,
         )
 
+    def _report(self, text):
+        if self.progress:
+            try:
+                self.progress(text)
+            except Exception:
+                pass
+
+    def cancel_search(self):
+        self._cancel.set()
+
     def close(self):
+        self._cancel.set()                          # 探している途中なら止める（つなぎ直し・設定変更・終了）
         if self.ser:
             self.ser.close()
             self.ser = None

@@ -15614,6 +15614,7 @@ def no_repeat_model(model):
 class MainWindow(QtWidgets.QMainWindow):
     # 接続スレッド完了通知（成功か, ステータス文）。スレッドからGUIへ安全に渡す
     _conn_done = QtCore.Signal(bool, str)
+    _conn_progress = QtCore.Signal(str)
     # FOCAS の機械が LAN に見えたか（見えた IP。見えなくなったら ""）
     _focas_seen = QtCore.Signal(str)
     _loop_read = QtCore.Signal(str)
@@ -15635,7 +15636,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def __init__(self, device, wheel_pitch, worm_pitch, worm_range, worm_start, settings):
         super().__init__()
-        thread_relay.make_safe(self, "_conn_done", "_focas_seen", "_loop_read", "_diag_done", "_bot_msg", "_sync_done", "_command_signal", "_link_health")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
+        thread_relay.make_safe(self, "_conn_done", "_conn_progress", "_focas_seen", "_loop_read", "_diag_done", "_bot_msg", "_sync_done", "_command_signal", "_link_health")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         # 題名に版を出す（入れ替えた後、アイコンから開いた窓でどの版かを見るため。2026-12-23。ソースから動かす時は出ない）
         try:
             from .shared_sync import own_build as _own_build
@@ -16855,6 +16856,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.b_conn.clicked.connect(self.connect_device)
         self.statusBar().addPermanentWidget(self.b_conn)
         self._conn_done.connect(self.on_connect_done)
+        self._conn_progress.connect(lambda t: self.statusBar().showMessage(t))
         self._diag_done.connect(self.on_diagnostics_done)
         self._bot_msg.connect(self.on_bot_msg)
         self._remote_cmd.connect(self.on_remote_command)
@@ -20051,6 +20053,8 @@ class MainWindow(QtWidgets.QMainWindow):
         dev = self.dev
         self._conn_dev = dev
 
+        dev.progress = self._conn_progress.emit
+
         def work():
             try:
                 dev.close()
@@ -20095,11 +20099,11 @@ class MainWindow(QtWidgets.QMainWindow):
         ad = getattr(self._conn_dev, "adopted", None) if ok else None
         if ad:                                  # 自動で探して当たった設定（7ビット・停止2ビットなど）を、この接続先の設定として覚える
             try:
-                upd = dict(bytesize=ad[0], parity=ad[1], stopbits=ad[2])
+                upd = dict(bytesize=ad[0], parity=ad[1], stopbits=ad[2], baudrate=ad[3])
                 self.settings.update(upd)
                 self.settings["profiles"][self.settings["active_profile"]].update(upd)
                 save_settings(self.settings)
-                message = f"{message}（設定 {ad[0]}ビット・パリティ{ad[1]}・停止{ad[2]} で見つかったので、この設定を覚えました）"
+                message = f"{message}（{ad[3]} bps・{ad[0]}ビット・パリティ{ad[1]}・停止{ad[2]} で見つかったので、この設定を覚えました）"
             except Exception:
                 pass
         self._connecting = False

@@ -55,6 +55,15 @@ def run(settings, out, say, pump, inside, Poller):
         if src.exists():
             shutil.copy2(str(src), str(work / src.name))
             st["kind_conditions_xlsx"] = str(work / src.name)
+            if os.environ.get("FLOWS_REG_CHAIN"):                  # 登録済みの型式（フルもセミも・測る予定つき）にする。道の表の「続けてセミ」用
+                from . import kind_conditions as _K
+                try:
+                    _K.save_model(str(work / src.name), "RNA-250",
+                                  rotary_by_kind={"セミ・モーター": {"歯数": 72, "ホイール刻み": 10},
+                                                  "フル・スケール付き": {"スケール名": "A", "ホイール刻み": 5, "ブロック数": 4, "回数": 7, "再現開始": 0, "再現終了": 270}},
+                                  plan={"フルで測る": "両方", "セミで測る": "分割だけ", "セミの種類": "セミ・モーター"})
+                except Exception as _e:                             # noqa: BLE001
+                    say("★ 登録済みの型式を作れませんでした: " + repr(_e))
         bdir = work / "BASIC"
         bdir.mkdir(exist_ok=True)
         for u_ in {UNIT, "11", "29", "81"}:
@@ -104,8 +113,13 @@ def run(settings, out, say, pump, inside, Poller):
             self.backlash = None
             self.st = self._make()
 
+        alarm_list = ()                  # 道の表: 機械にアラームが出ている状態（[{"code":…}]）
+        vanish_after = 0                 # 道の表: この回数 state() を読まれたらアラームが消える（0=消えない）
+        _reads = 0
+
         def _make(self):
-            return easy_flow.machine_state({"values": dict(self.vals)}, [], online=self.online, detached=self.detached, backlash=self.backlash)
+            al = [dict(a) for a in self.alarm_list]
+            return easy_flow.machine_state({"values": dict(self.vals, alarm=1 if al else self.vals.get("alarm", 0))}, al, online=self.online, detached=self.detached, backlash=self.backlash)
 
         def set(self, **k):
             for a in ("online", "detached", "backlash"):
@@ -115,6 +129,11 @@ def run(settings, out, say, pump, inside, Poller):
             self.st = self._make()
 
         def state(self):
+            if self.vanish_after and self.alarm_list:
+                self._reads += 1
+                if self._reads >= self.vanish_after:
+                    self.alarm_list = ()
+                    self.st = self._make()
             if self._paused.is_set():                  # 機械に入れる画面が自分でつなぐ間は、本物と同じく帯の見張りは止まって「見えない」扱い
                 return dict(easy_flow.machine_state({"values": dict(self.vals)}, [], online=False, detached=self.detached, backlash=self.backlash))
             return dict(self.st)
@@ -165,7 +184,8 @@ def run(settings, out, say, pump, inside, Poller):
             w._probe_client_factory = lambda s: DirectClient(lib=self.lib)
             w._probe_port_open = lambda ip, port=8193, timeout=0.3: True
             reg = focas_find.registry_path(st)
-            focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
+            if not os.environ.get("FLOWS_NO_LEDGER"):               # 道の表: 号機が「分からない」状態（台帳に無い機械）
+                focas_find.remember(reg, "3C7B5D01-49C1F435-5E28C389-6592C486", ip="127.0.0.1", unit=UNIT)
             O.set_estop_mode("released_only")
             self.d = easy_mode.EasyModeDialog(w, self.poller)
             d = self.d
@@ -991,11 +1011,19 @@ def run(settings, out, say, pump, inside, Poller):
     made = []
 
     # ------------------------------------------------------------------ 道の表（2026-12-25）: 製品×回す物×種類×測る物を、最初の頁から保存まで通して記録する
-    def road(tag, seiban, how, kind, prog_choice, tilt, chain=False):
+    def road(tag, seiban, how, kind, prog_choice, tilt, chain=False, mstate=""):
         """1本の道。結果は (ok か, 通った頁の数, 止まった理由, 二度出た頁)。写真は撮らない。"""
         F = Flow(tag, tag)
         reason, ok = "", False
         F.open()
+        _al = {"ds0300": ("DS0300", "APC ALARM: NEED ZRN"), "ds0306": ("DS0306", "APC ALARM: BATTERY ZERO"), "sw0100": ("SW0100", "PARAMETER ENABLE SWITCH ON"),
+               "vanish": ("DS0300", "APC ALARM: NEED ZRN")}.get(mstate)
+        if _al:
+            F.poller.alarm_list = ({"code": _al[0], "text": _al[1], "type": 0, "no": int(_al[0][2:]), "axis": 1},)
+            F.poller.vanish_after = 8 if mstate == "vanish" else 0
+            F.poller.set()
+        if mstate == "estop":
+            F.poller.set(emergency=1)
         try:
             walk_front(F)
             p = panel(F)
@@ -1012,7 +1040,7 @@ def run(settings, out, say, pump, inside, Poller):
             while True:
                 stages += 1
                 wizard_drive(F, both=False, how=how, kind=kind, prog_choice=prog_choice, temp=temp_, chain=chain and stages == 1)
-                F.poller.set(aut=0, run=0, emergency=0, detached=[])
+                F.poller.set(aut=0, run=0, emergency=(1 if mstate == "estop" else 0), detached=[])
                 drive(F, post_handlers(), ("finish", "rz_return"))
                 F.snap()
                 rz = getattr(F.d, "rz", None)
@@ -1069,6 +1097,11 @@ def run(settings, out, say, pump, inside, Poller):
                 for pc in ("division", "one"):
                     n += 1
                     rows.append((n, pn + "【フル→セミ続け】", no, how, "フル・スケール付き", pc, tilt, True))
+        for pn, no, tilt in prods[:2]:                      # 機械の状態（アラームが出たまま・途中で消える・非常停止のまま・号機が分からない）
+            for how in ("unit", "temp"):
+                for ms in ("ds0300", "ds0306", "sw0100", "vanish", "estop"):
+                    n += 1
+                    rows.append((n, pn + f"【機械:{ms}】", no, how, "セミ・モーター", "division", tilt, False, ms))
         return rows
 
     def run_matrix():
@@ -1080,7 +1113,7 @@ def run(settings, out, say, pump, inside, Poller):
         with open(str(res), "w", encoding="utf-8") as fh:
             for n, pn, no, how, kind, pc, tilt, *ch in rows:
                 try:
-                    ok, np_, reason, dup = road(f"道{n:03d}", no, how, kind, pc, tilt, bool(ch and ch[0]))
+                    ok, np_, reason, dup = road(f"道{n:03d}", no, how, kind, pc, tilt, bool(ch and ch[0]), (ch[1] if len(ch) > 1 else ""))
                 except Exception as e:                # noqa: BLE001
                     ok, np_, reason, dup = False, 0, f"道具が落ちた: {type(e).__name__}: {str(e)[:120]}", []
                 line = "\t".join([str(n), pn, how, kind, pc, "通った" if ok else "止まった", str(np_), reason, "／".join(dup), getattr(road, "last_seq", "")])

@@ -1605,7 +1605,17 @@ class ProgramDialog(QtWidgets.QDialog):
         self.split.setStretchFactor(1, 1)
         self.split.setSizes([380, 660])
         root.addWidget(self.split, 1)
-        root.addWidget(self.focas_box)        # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
+        # 字が大きい時に窓の高さが画面を超えないよう、スクロールの中に入れて高さに上限を付ける
+        self.focas_scroll = QtWidgets.QScrollArea()
+        self.focas_scroll.setWidgetResizable(True)
+        self.focas_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.focas_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.focas_scroll.setWidget(self.focas_box)
+        _scr = self.screen() or QtWidgets.QApplication.primaryScreen()
+        _avail_h = _scr.availableGeometry().height() if _scr else 700
+        self.focas_scroll.setMaximumHeight(max(160, int(_avail_h * 0.40)))
+        self.focas_scroll.setMinimumHeight(0)
+        root.addWidget(self.focas_scroll)     # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
 
         buttons = QtWidgets.QHBoxLayout()
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
@@ -1658,7 +1668,7 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def _sync_focas_box(self):
         """送り方が FOCAS のときだけ、つなぐ帯を出す。"""
-        self.focas_box.setVisible(self.cmb_send.currentData() == "focas")
+        self.focas_scroll.setVisible(self.cmb_send.currentData() == "focas")
 
     def _build_conditions_group(self):
         """測定条件（主画面と同じ値）。ここで変えると主画面の欄も変わり、プログラムも作り直す。"""
@@ -1995,7 +2005,7 @@ class ProgramDialog(QtWidgets.QDialog):
         """機械へ直接（FOCAS）。書く中身は fanuc.nc_bytes の出力のまま。書くかどうかは次の窓で人が決める。"""
         eob = self._eob()
         data = fanuc.nc_bytes(self.preview.toPlainText(), eob)
-        self.focas_box.setVisible(True)
+        self.focas_scroll.setVisible(True)
         self.focas_panel.set_job(data, eob, overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
         self.focas_panel.send_now()
 

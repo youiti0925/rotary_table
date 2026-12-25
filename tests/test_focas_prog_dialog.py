@@ -237,13 +237,13 @@ class TestProgramDialogEntry(Base):
         self.assertEqual(d.cmb_send.findData("ftp"), -1)              # FTP は隠したまま
         d.show()
         d.cmb_send.setCurrentIndex(d.cmb_send.findData("focas"))
-        self.assertTrue(d.focas_box.isVisible())
+        self.assertTrue(d.focas_scroll.isVisible())
         p = d.focas_panel
         self.assertTrue(p.e_host.isVisible() and p.b_connect.isVisible() and p.lbl_state.isVisible())
         self.assertEqual(d.b_send.text(), "制御装置へ送る")
         self.assertFalse(p.b_write.isVisible())                        # 窓下の「送る」と同じ働きなので二重にしない
         d.cmb_send.setCurrentIndex(d.cmb_send.findData("folder"))
-        self.assertFalse(d.focas_box.isVisible())
+        self.assertFalse(d.focas_scroll.isVisible())
 
     def test_send_hands_nc_bytes_to_panel_and_connects(self):
         from nd287_app import fanuc

@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from . import quick_send
 from .quick_send import MODE_PARAMS, MODE_UNIT
 
+PART_KEYS = ("fanuc_clamp_wheel", "fanuc_clamp_worm", "fanuc_clamp_repeat")
 CHOICES = (("", "自動（前回と同じ）"), ("one", "1本"), ("two", "別々に2本"), ("division", "分割だけ"), ("repeat", "再現性だけ"))
 PROG_LABELS = (("fanuc_preswing", "前振り（°）", 10.0), ("fanuc_swing_dwell_sec", "振ったあとの待ち（秒）", 1.0),
                ("fanuc_dwell_sec", "測る位置で止まる時間（秒）", 1.0), ("fanuc_reset_swing", "初めのバックラッシ消しの振り（°）", 10.0),
@@ -108,6 +109,12 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         self.e_um = QtWidgets.QLineEdit()
         self.e_um.setPlaceholderText("例: M23")
         form.addRow("アンクランプのM番号", self.e_um)
+        self.c_parts = QtWidgets.QComboBox()                  # クランプする系列（登録のまま／ホイール・ウォーム・再現の組み合わせ）
+        for t, v in (("登録のまま", None), ("ホイール・再現（ウォームはしない）", (True, False, True)),
+                     ("ホイールだけ", (True, False, False)), ("ホイール・ウォーム・再現（全部）", (True, True, True)),
+                     ("ウォームだけ", (False, True, False))):
+            self.c_parts.addItem(t, v)
+        form.addRow("クランプする所", self.c_parts)
         self.cp, self.cp_on = {}, {}
         for key, label, d, dec, (lo, hi) in COND_LABELS:
             row = QtWidgets.QHBoxLayout()
@@ -192,6 +199,8 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             self.sp[key].setValue(float(prog.get(key, d)))
         self.c_clamp.setCurrentIndex(max(0, self.c_clamp.findData(prog.get("fanuc_clamp_enabled"))))
         self.e_cm.setText(str(prog.get("fanuc_clamp_mcode") or ""))
+        _pk = tuple(prog[k] for k in PART_KEYS) if all(k in prog for k in PART_KEYS) else None
+        self.c_parts.setCurrentIndex(max(0, self.c_parts.findData(_pk)))
         self.e_um.setText(str(prog.get("fanuc_unclamp_mcode") or ""))
         cond = o.get("cond") or {}
         for key, _l, d, _dec, _r in COND_LABELS:
@@ -215,6 +224,9 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         prog = {k: self.sp[k].value() for k in self.sp if self.sp_on[k].isChecked()}
         if self.c_clamp.currentData() is not None:
             prog["fanuc_clamp_enabled"] = bool(self.c_clamp.currentData())
+        if self.c_parts.currentData() is not None:
+            for k, v in zip(PART_KEYS, self.c_parts.currentData()):
+                prog[k] = bool(v)
         for key, w in (("fanuc_clamp_mcode", self.e_cm), ("fanuc_unclamp_mcode", self.e_um)):
             t = w.text().strip().upper()
             if t:

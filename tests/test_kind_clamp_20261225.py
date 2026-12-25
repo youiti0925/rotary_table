@@ -37,7 +37,8 @@ class ClampSettings(unittest.TestCase):
             s, note = K.clamp_settings(rec)
             self.assertEqual(note, "")
             self.assertEqual(s, {"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M10", "fanuc_unclamp_mcode": "M11",
-                                 "fanuc_clamp_dwell_sec": 1.5, "fanuc_unclamp_dwell_sec": 2.0})
+                                 "fanuc_clamp_dwell_sec": 1.5, "fanuc_unclamp_dwell_sec": 2.0,
+                                 "fanuc_clamp_wheel": True, "fanuc_clamp_worm": False, "fanuc_clamp_repeat": True})   # 「クランプ ○」だけの行=ホイール・再現
             std = K.find(t, "RTH-522,ZA", False, KIND, "")
             self.assertEqual(K.clamp_settings(std)[0], {"fanuc_clamp_enabled": False})
             self.assertEqual(K.clamp_settings(None), ({}, ""))
@@ -104,38 +105,66 @@ class MakePlan(unittest.TestCase):
 class AxisMcodes(unittest.TestCase):
     """クランプのM番号は号機・軸ごと（ゆうさん 12-25「軸によって違うだろ」）。M10・M11 を黙って入れない。"""
 
-    def plan(self, t, axis, unit, settings=None, **kw):
+    def plan(self, t, axis, unit, settings=None, kind=KIND, **kw):
         return WP.make_plan(dict({"fanuc_clamp_enabled": True}, **(settings or {})), {}, "RTH-522,ZA", ["rotary"], tilt=False,
-                            kind=KIND, scale="", kind_table=t, axes=[("", axis)], unit=unit, **kw)
+                            kind=kind, scale="", kind_table=t, axes=[("", axis)], unit=unit, **kw)
 
     def reg(self, tmp, **clamp):
         t, p = table(tmp, std=False, clamped=False)
-        K.save_model(p, "RTH-522,ZA", rotary_by_kind={KIND: dict(STD, **clamp)}, keep_missing=True)
+        K.save_model(p, "RTH-522,ZA", rotary_by_kind={KIND: dict(STD, **clamp), "フル・スケール付き": dict(STD, **clamp)}, keep_missing=True)
         return K.load(p)
 
-    def test_known_axis_fills_from_backup_with_unconfirmed_note(self):
+    def test_known_axis_fills_by_kind_full_or_semi(self):
+        """フルクロ=締めてサーボOFF（Y M41/M23）、セミクロ=締めるだけ（Y M22/M23）。ゆうさん 12-25「フルクロだとサーボオフ、セミクロだとサーボオン」。"""
+        full_k = "フル・スケール付き"
         with tempfile.TemporaryDirectory() as tmp:
             t = self.reg(tmp, **{"クランプ": "○"})
-            pl = self.plan(t, "Y", "23")
-            self.assertEqual(pl["problems"], [])
-            self.assertFalse(pl["clamp_block"])
-            self.assertEqual((pl["clamp_cfg"]["fanuc_clamp_mcode"], pl["clamp_cfg"]["fanuc_unclamp_mcode"]), ("M22", "M23"))
-            self.assertIn("社内のMコード表", pl["clamp_cfg"]["_source"])
+            for kind, mode, rows in (
+                    (KIND, "semi", (("Y", ("M22", "M23")), ("X", ("M20", "M21")), ("Z", ("M24", "M25")), ("A", ("M26", "M27")),
+                                    ("B", ("M16", "M17")), ("C", ("M18", "M19")))),
+                    (full_k, "full", (("Y", ("M41", "M23")), ("X", ("M40", "M21")), ("Z", ("M42", "M25")), ("A", ("M43", "M27")),
+                                      ("B", ("M44", "M17")), ("C", ("M45", "M19"))))):
+                for axis, want in rows:
+                    pl = self.plan(t, axis, "23", kind=kind)
+                    c = pl["clamp_cfg"]
+                    self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want, (kind, axis))
+                    self.assertEqual(pl["clamp_mode"], mode)
+                    self.assertNotIn("未確認", c["_source"])                      # 23号機は出さない
+                    self.assertIn("フルクロ: 締めてサーボオフ" if mode == "full" else "セミクロ: 締めるだけ", c["_source"])
+                    self.assertFalse(pl["clamp_block"])
+            pl = self.plan(t, "Y", "23", kind=full_k)
             txt = "\n".join(p["text"] for p in pl["programs"])
-            self.assertIn("M22\n", txt)
-            self.assertIn("M23\n", txt)
-            self.assertNotIn("M10", txt)
-            for axis, unit, want in (("X", "23", ("M20", "M21")), ("Z", "23", ("M24", "M25")), ("A", "23", ("M26", "M27")),
-                                     ("B", "23", ("M16", "M17")), ("C", "23", ("M18", "M19"))):
-                c = self.plan(t, axis, unit)["clamp_cfg"]
-                self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want)
-                self.assertNotIn("未確認", c["_source"])
-            # 23号機以外: 控えのプログラムのアンクランプ番号と合う軸（21・29号機のY、21・27号機のA）だけ、同じ番号を「未確認」で入れる
-            for axis, unit, want in (("Y", "21", ("M22", "M23")), ("Y", "29", ("M22", "M23")), ("A", "27", ("M26", "M27")),
-                                     ("A", "21", ("M26", "M27"))):
-                c = self.plan(t, axis, unit)["clamp_cfg"]
+            self.assertIn("M41\nG04X1.\nM80\nM23\n", txt)
+            self.assertNotIn("M22", txt)
+            # 23号機以外: 控えのプログラムと合う軸（21・29号機のY、21・27号機のA）だけ。「未確認」を付ける
+            for axis, unit, kind, want in (("Y", "21", KIND, ("M22", "M23")), ("Y", "29", full_k, ("M41", "M23")),
+                                           ("A", "27", KIND, ("M26", "M27")), ("A", "21", full_k, ("M43", "M27"))):
+                c = self.plan(t, axis, unit, kind=kind)["clamp_cfg"]
                 self.assertEqual((c["fanuc_clamp_mcode"], c["fanuc_unclamp_mcode"]), want, (axis, unit))
                 self.assertIn("23号機の表から。未確認", c["_source"])
+
+    def test_unknown_kind_blocks_with_one_line_reason(self):
+        from nd287_app import easy_machine_in as M
+        with tempfile.TemporaryDirectory() as tmp:
+            t = self.reg(tmp, **{"クランプ": "○"})
+            pl = self.plan(t, "Y", "23", kind="")
+            self.assertTrue(pl["clamp_block"])
+            self.assertIn("測る種類", pl["clamp_block"])
+            self.assertEqual(M.prog_nc(pl), b"")
+            self.assertEqual(self.plan(t, "Y", "23", kind="", semi=True)["clamp_cfg"]["fanuc_clamp_mcode"], "M22")   # セミクロにした製品
+
+    def test_learned_values_are_kept_apart_for_full_and_semi(self):
+        from nd287_app import clamp_mcodes as CM
+        s = {}
+        self.assertTrue(CM.remember(s, "23", "Y", "M41", "M23", "full"))
+        self.assertEqual(CM.learned(s, "23", "Y", "full"), ("M41", "M23"))
+        self.assertEqual(CM.learned(s, "23", "Y", "semi"), ("", ""))             # 片方の番号がもう片方に出ない
+        self.assertFalse(CM.remember(s, "23", "Y", "M41", "M23", ""))            # 種類が分からなければ覚えない
+        with tempfile.TemporaryDirectory() as tmp:
+            t = self.reg(tmp, **{"クランプ": "○"})
+            st = {"clamp_mcodes_learned": {"35|Y|full": ["M61", "M62"]}}
+            self.assertEqual(self.plan(t, "Y", "35", settings=st, kind="フル・スケール付き")["clamp_cfg"]["fanuc_clamp_mcode"], "M61")
+            self.assertTrue(self.plan(t, "Y", "35", settings=st)["clamp_block"])   # セミ側には出ない
 
     def test_unknown_axis_or_unit_is_blank_and_blocks_sending(self):
         from nd287_app import easy_machine_in as M
@@ -160,9 +189,9 @@ class AxisMcodes(unittest.TestCase):
             os.makedirs(tmp + "/b")
             reg = self.reg(tmp + "/a", **{"クランプ": "○", "クランプM": "M50", "アンクランプM": "M51"})
             plain = self.reg(tmp + "/b", **{"クランプ": "○", "クランプM": "", "アンクランプM": ""})
-            self.assertEqual(self.plan(reg, "X", "27", settings={"clamp_mcodes_learned": {"27|X": ["M60", "M61"]}})
+            self.assertEqual(self.plan(reg, "X", "27", settings={"clamp_mcodes_learned": {"27|X|semi": ["M60", "M61"]}})
                              ["clamp_cfg"]["fanuc_clamp_mcode"], "M50")                                   # 登録 > 覚えた値
-            learned = {"clamp_mcodes_learned": {"23|Y": ["M60", "M61"]}}
+            learned = {"clamp_mcodes_learned": {"23|Y|semi": ["M60", "M61"]}}
             self.assertEqual(self.plan(plain, "Y", "23", settings=learned)["clamp_cfg"]["fanuc_clamp_mcode"], "M60")   # 覚えた値 > 控え
             self.assertEqual(self.plan(plain, "Y", "23")["clamp_cfg"]["fanuc_clamp_mcode"], "M22")                       # 社内の表
             self.assertEqual(self.plan(plain, "X", "27", settings=learned,
@@ -171,9 +200,9 @@ class AxisMcodes(unittest.TestCase):
     def test_remember_after_sent(self):
         from nd287_app import clamp_mcodes as CM
         s = {}
-        self.assertTrue(CM.remember(s, "27号機", "X", "M21", "M40"))
-        self.assertEqual(CM.learned(s, "27", "x"), ("M21", "M40"))
-        self.assertFalse(CM.remember(s, "", "X", "M21", "M40"))                  # 号機が分からなければ覚えない
+        self.assertTrue(CM.remember(s, "27号機", "X", "M21", "M40", "semi"))
+        self.assertEqual(CM.learned(s, "27", "x", "semi"), ("M21", "M40"))
+        self.assertFalse(CM.remember(s, "", "X", "M21", "M40", "semi"))                  # 号機が分からなければ覚えない
 
 
 class Dialog(unittest.TestCase):
@@ -208,7 +237,7 @@ class Dialog(unittest.TestCase):
                       worm_pitch=5.0, worm_range=360.0, worm_start=0.0, blocks=[0.0, 90.0, 180.0, 270.0], repeats=7,
                       machine="RTH-522")
         d = G.ProgramDialog(None, dict(settings or {"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M10",
-                                                    "fanuc_unclamp_mcode": "M11"}), params, clamp=clamp)
+                                                    "fanuc_unclamp_mcode": "M11"}), params, clamp=dict(clamp or {}, _mode="semi"))      # _mode=主画面で選んだ種類（セミクロ）
         d.focas_panel.cmb_unit.addItem("号機23", "23")
         d.focas_panel.cmb_unit.addItem("号機35", "35")
         return d
@@ -244,16 +273,44 @@ class Dialog(unittest.TestCase):
             self.skipTest("CLAMP_SHOTS なし")
         from PySide6 import QtWidgets
         import nd287_app.gui as G
-        d = self.dlg()
+        self.dlg().close()                                   # QApplication を作る
         app = QtWidgets.QApplication.instance()
-        for pt in (7, 12):
-            G.apply_font(app, pt)
+        for mode, label, want in (("full", "フルクロ", ("M41", "M23")), ("semi", "セミクロ", ("M22", "M23"))):
+            d = self.dlg()
+            d._clamp_mode_given = mode
             self.pick(d, "Y", "23")
-            d.resize(1280, 672)
-            d.show()
-            for _ in range(60):
-                app.processEvents()
-            d.grab().save(str(Path(out) / f"通常画面_測定プログラムを作る窓_クランプ_Y軸_23号機_字{pt}.png"))
+            self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), want)
+            for pt in (7, 12):
+                G.apply_font(app, pt)
+                d.resize(1280, 672)
+                d.show()
+                for _ in range(60):
+                    app.processEvents()
+                d.grab().save(str(Path(out) / f"通常画面_測定プログラムを作る窓_クランプ_Y軸_23号機_{label}_{want[0]}_{want[1]}_字{pt}.png"))
+            d.close()
+
+    def test_parts_checkboxes_wheel_repeat_default_and_worm_toggle(self):
+        d = self.dlg()
+        self.pick(d, "Y", "23")
+        cb = d.c_cl_parts
+        self.assertEqual([cb[k].isChecked() for k in ("fanuc_clamp_wheel", "fanuc_clamp_worm", "fanuc_clamp_repeat")], [True, False, True])
+        txt = d.preview.toPlainText().replace("\r", "")
+        self.assertNotIn("M22", txt.split("(WORM CW)")[1].split("(--- SAIGEN")[0])
+        cb["fanuc_clamp_worm"].setChecked(True)
+        txt = d.preview.toPlainText().replace("\r", "")
+        self.assertIn("M22", txt.split("(WORM CW)")[1].split("(--- SAIGEN")[0])
+        self.assertTrue(d._fanuc_settings()["fanuc_clamp_worm"])
+
+    def test_full_kind_in_window_gives_servo_off_numbers_and_follows_kind_change(self):
+        d = self.dlg()
+        self.pick(d, "Y", "23")
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M22", "M23"))
+        d._clamp_mode_given = "full"                                                 # 続けて測る: フルへ変わった
+        d.refresh()
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M41", "M23"))
+        d._clamp_mode_given = "semi"
+        d.refresh()
+        self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M22", "M23"))
 
     def test_normal_screen_window_blocks_send_and_keeps_typed_value(self):
         from unittest import mock
@@ -278,11 +335,11 @@ class Dialog(unittest.TestCase):
         d = self.dlg(clamp={"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M50", "fanuc_unclamp_mcode": "M51"})
         self.pick(d, "X", "23")
         self.assertEqual((d.e_clamp_m.text(), d.e_unclamp_m.text()), ("M50", "M51"))
-        d2 = self.dlg(settings={"fanuc_clamp_enabled": True, "clamp_mcodes_learned": {"23|X": ["M21", "M40"]}})
+        d2 = self.dlg(settings={"fanuc_clamp_enabled": True, "clamp_mcodes_learned": {"23|X|semi": ["M21", "M40"]}})
         self.pick(d2, "X", "23")
         self.assertEqual((d2.e_clamp_m.text(), d2.e_unclamp_m.text()), ("M21", "M40"))
         d2._on_clamp_sent({"items": [{"written": True, "match": True}]})
-        self.assertEqual(d2.settings["clamp_mcodes_learned"]["23|X"], ["M21", "M40"])
+        self.assertEqual(d2.settings["clamp_mcodes_learned"]["23|X|semi"], ["M21", "M40"])
 
 
 if __name__ == "__main__":

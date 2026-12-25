@@ -102,6 +102,11 @@ class FanucConfig:
     unclamp_mcode: str = "M11"      # アンクランプ信号Mコード（例 4軸 M11）
     clamp_dwell_sec: float = 1.0    # クランプ信号後のドゥエル[秒]（締まり待ち）
     unclamp_dwell_sec: float = 1.0  # アンクランプ信号後のドゥエル[秒]（次の動き前の緩み待ち）
+    # 系列ごとのクランプ有無（クランプ分割が入っている時だけ効く。2026-12-25 ゆうさん「ホイールはクランプするけど、ウォームはしない」）。
+    # FanucConfig を直に作る時の既定は全部あり（今までのプログラムは1バイトも変わらない）。設定から作る時（from_settings）の初めの値はホイール・再現だけ。ない系列は「測定ドゥエル＋完了信号」だけで、点の数は変わらない。
+    clamp_wheel: bool = True
+    clamp_worm: bool = True
+    clamp_repeat: bool = True
 
     @classmethod
     def from_settings(cls, settings: dict) -> "FanucConfig":
@@ -124,6 +129,9 @@ class FanucConfig:
             unclamp_mcode=str(s.get("fanuc_unclamp_mcode", "M11")),
             clamp_dwell_sec=float(s.get("fanuc_clamp_dwell_sec", 1.0)),
             unclamp_dwell_sec=float(s.get("fanuc_unclamp_dwell_sec", 1.0)),
+            clamp_wheel=bool(s.get("fanuc_clamp_wheel", True)),
+            clamp_worm=bool(s.get("fanuc_clamp_worm", False)),
+            clamp_repeat=bool(s.get("fanuc_clamp_repeat", True)),
         )
 
 
@@ -190,6 +198,14 @@ def division_sub_number(cfg: FanucConfig, key: str) -> int:
 def division_sub_body(cfg: FanucConfig, step: float) -> list:
     """分割のサブ1本の中身: ピッチ送り → 読む（完了信号1回）。"""
     return [f"G91 G00 {cfg.axis}{fmt_num(step)}"] + _read(cfg)
+
+
+def _sec(cfg: FanucConfig, section: str) -> FanucConfig:
+    """系列（wheel / worm / repeat）ごとのクランプ有無を反映した設定。クランプなしの系列は _read が通常の読み取りになる。"""
+    if not cfg.clamp_enabled or getattr(cfg, "clamp_" + section, True):
+        return cfg
+    import dataclasses
+    return dataclasses.replace(cfg, clamp_enabled=False)
 
 
 def _division_pass(cfg: FanucConfig, n_points: int, pitch: float,
@@ -306,7 +322,7 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
                 delta = _normalize_rotary(delta)        # 回転は 360°=0°。1周ぶんの空の移動はしない
             main += _goto(cfg, delta)
             main.append(head)
-            main += _division_pass(cfg, n, pitch, direction, div_subs, key)
+            main += _division_pass(_sec(cfg, "worm" if key.startswith("worm") else "wheel"), n, pitch, direction, div_subs, key)
             cur = end
     elif include_division:
         main.append("(--- BUNKATSU ---)")
@@ -314,27 +330,27 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
         main += _goto(cfg, wheel_start - cur)
         cur = wheel_start
         main.append("(WHEEL CW)")
-        main += _division_pass(cfg, n_wheel, wheel_pitch, +1, div_subs, "wheel_cw")
+        main += _division_pass(_sec(cfg, "wheel"), n_wheel, wheel_pitch, +1, div_subs, "wheel_cw")
         cur = wheel_end
         main.append("(WHEEL CCW)")
-        main += _division_pass(cfg, n_wheel, wheel_pitch, -1, div_subs, "wheel_ccw")
+        main += _division_pass(_sec(cfg, "wheel"), n_wheel, wheel_pitch, -1, div_subs, "wheel_ccw")
         cur = wheel_start
         if n_worm:
             # ウォームは0°（基準）で測定
             main += _goto(cfg, worm_start - cur)
             cur = worm_start
             main.append("(WORM CW)")
-            main += _division_pass(cfg, n_worm, worm_pitch, +1, div_subs, "worm_cw")
+            main += _division_pass(_sec(cfg, "worm"), n_worm, worm_pitch, +1, div_subs, "worm_cw")
             cur = worm_start + worm_range
             main.append("(WORM CCW)")
-            main += _division_pass(cfg, n_worm, worm_pitch, -1, div_subs, "worm_ccw")
+            main += _division_pass(_sec(cfg, "worm"), n_worm, worm_pitch, -1, div_subs, "worm_ccw")
             cur = worm_start
 
     rep_sub_lines = None
     if include_repeat and blocks and repeats:
         main.append("(--- SAIGEN ---)")
         if cfg.use_subprogram:
-            rep_sub_lines = repeat_body(cfg)
+            rep_sub_lines = repeat_body(_sec(cfg, "repeat"))
             for b in blocks:
                 main += _goto(cfg, b - cur)
                 cur = b
@@ -345,7 +361,7 @@ def generate(cfg: FanucConfig, *, rotary=True, title="MEASURE",
                 cur = b
                 main.append(f"(BLOCK {fmt_num(b)} X{repeats})")
                 for _ in range(repeats):
-                    main += repeat_body(cfg)
+                    main += repeat_body(_sec(cfg, "repeat"))
 
     if cfg.return_to_start:
         # 0°（カウンター基準）へ戻す

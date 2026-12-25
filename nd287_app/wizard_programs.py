@@ -171,7 +171,8 @@ def _plain_rec(kind_table, model, tilt):
 
 
 _CLAMP_DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "", "fanuc_unclamp_mcode": "",
-                   "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0}
+                   "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0,
+                   "fanuc_clamp_wheel": True, "fanuc_clamp_worm": False, "fanuc_clamp_repeat": True}
 
 
 def clamp_registry(kind_table, model, tilt, kind="", scale=""):
@@ -540,7 +541,7 @@ def apply_cond_over(div, rep, tilt, over):
 
 
 def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, numbers=None, eob=None,
-              kind="", scale="", kind_table=None, axes=None, cond_over=None, overrides=None, unit=None):
+              kind="", scale="", kind_table=None, axes=None, cond_over=None, overrides=None, unit=None, semi=False):
     """段④の中身を全部決める。画面は、この結果を出すだけ。
     overrides … 設定に最後に重ねる値（効率モードのお気に入りの上書き）。優先順位: お気に入り > 登録の条件（クランプ）> 設定。
 
@@ -571,13 +572,14 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
     # M番号は号機・軸ごと（clamp_mcodes）。設定に残っていた M10/M11 は使わない
     from . import clamp_mcodes as CM
     clamp_c = clamp_u = clamp_src = clamp_block = ""
+    clamp_mode = CM.mode_of(kind, semi)          # フルクロ→締めてサーボOFF／セミクロ→締めるだけ（番号が違う）。分からなければ空
     if settings.get("fanuc_clamp_enabled"):
         clamp_c, clamp_u, clamp_src = CM.resolve(unit, settings.get("fanuc_axis"), overrides=overrides, registry=reg_over,
-                                                  settings=settings)
+                                                  settings=settings, mode=clamp_mode)
         if clamp_c and clamp_u:
             settings = dict(settings, fanuc_clamp_mcode=clamp_c, fanuc_unclamp_mcode=clamp_u)
         else:
-            clamp_block = CM.missing_text(settings.get("fanuc_axis"), unit)
+            clamp_block = CM.missing_text(settings.get("fanuc_axis"), unit, clamp_mode)
             settings = dict(settings, fanuc_clamp_enabled=False)         # 見せるだけ（送れない）。M10・M11 は入れない
     if settings.get("fanuc_clamp_enabled") or clamp_block:
         from . import kind_conditions as K
@@ -606,7 +608,7 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
                 clamp_cfg=dict({k: settings.get(k, d) for k, d in _CLAMP_DEFAULTS.items()},
                                fanuc_clamp_enabled=bool(settings.get("fanuc_clamp_enabled") or clamp_block),
                                fanuc_clamp_mcode=clamp_c, fanuc_unclamp_mcode=clamp_u, _source=clamp_src, _block=clamp_block),
-                clamp_block=clamp_block)
+                clamp_block=clamp_block, clamp_mode=clamp_mode)
     if axis_problem:
         plan["problems"].append(axis_problem)
         return plan

@@ -1365,7 +1365,9 @@ def program_bytes_from_settings(settings, params):
         reset_swing=float(g("fanuc_reset_swing")),
         clamp_enabled=bool(g("fanuc_clamp_enabled")), clamp_mcode=str(g("fanuc_clamp_mcode") or ""),
         unclamp_mcode=str(g("fanuc_unclamp_mcode") or ""),
-        clamp_dwell_sec=float(g("fanuc_clamp_dwell_sec")), unclamp_dwell_sec=float(g("fanuc_unclamp_dwell_sec")))
+        clamp_dwell_sec=float(g("fanuc_clamp_dwell_sec")), unclamp_dwell_sec=float(g("fanuc_unclamp_dwell_sec")),
+        clamp_wheel=bool(settings.get("fanuc_clamp_wheel", True)), clamp_worm=bool(settings.get("fanuc_clamp_worm", False)),
+        clamp_repeat=bool(settings.get("fanuc_clamp_repeat", True)))
     p = params
     text = generate_fanuc(
         cfg, rotary=p["rotary"], title=p.get("title", "MEASURE"),
@@ -1386,6 +1388,8 @@ class ProgramDialog(QtWidgets.QDialog):
         self.settings = settings
         # 登録の条件に決まっているクランプ（kind_conditions.clamp_settings）。窓の初めの値だけに重ねる（設定そのものは書き換えない。
         # 窓で保存したときに、次の製品へ残らないよう、条件を選ぶたびに窓がこの値で開き直る）
+        clamp = dict(clamp or {})
+        self._clamp_mode_given = str(clamp.pop("_mode", "") or "")      # 主画面が無い使い方（試験）で、測る種類を直接渡す
         self._clamp_reg = dict(clamp or {})           # 登録の条件で決まっているクランプ（M番号は書いてあった時だけ入っている）
         self._clamp_typed = False                     # M番号を人が入れたか（入れていなければ、号機・軸から自動で入れる）
         self._clamp_block = ""                        # M番号が決まらない時の理由（空でなければ、送らない・保存しない）
@@ -1474,6 +1478,13 @@ class ProgramDialog(QtWidgets.QDialog):
         self.e_unclamp_dwell.setValue(float(settings.get("fanuc_unclamp_dwell_sec", 1.0)))
         self.e_unclamp_dwell.setSuffix(" 秒")
         self.e_unclamp_dwell.setToolTip("アンクランプ信号後のドゥエルです（次に動く前に、緩むのを待ちます）")
+        # クランプする系列（2026-12-25 ゆうさん「ホイールはクランプするけど、ウォームはしない」）。初めはホイール・再現
+        self.c_cl_parts = {}
+        for _name, _key, _dflt in (("ホイール", "fanuc_clamp_wheel", True), ("ウォーム", "fanuc_clamp_worm", False),
+                                   ("再現", "fanuc_clamp_repeat", True)):
+            _cb = QtWidgets.QCheckBox(_name)
+            _cb.setChecked(bool(settings.get(_key, _dflt)))
+            self.c_cl_parts[_key] = _cb
         self.c_sub = QtWidgets.QCheckBox("再現をサブプロにする")
         self.c_sub.setToolTip("チェックを外すと、M98 を使わず1本のプログラムにします")
         self.c_sub.setChecked(bool(settings.get("fanuc_use_subprogram", True)))
@@ -1577,6 +1588,11 @@ class ProgramDialog(QtWidgets.QDialog):
         clamp_d_row.addWidget(self.e_unclamp_dwell)
         clamp_d_row.addStretch(1)
         form.addRow("クランプ後ドゥエル", clamp_d_row)
+        clamp_p_row = QtWidgets.QHBoxLayout()
+        for _cb in self.c_cl_parts.values():
+            clamp_p_row.addWidget(_cb)
+        clamp_p_row.addStretch(1)
+        form.addRow("クランプする所", clamp_p_row)
         g_move = QtWidgets.QGroupBox("動き")
         g_move.setLayout(form)
         form_no = stay(QtWidgets.QFormLayout())
@@ -1712,7 +1728,7 @@ class ProgramDialog(QtWidgets.QDialog):
         for w in (self.e_main, self.e_sub):
             w.valueChanged.connect(self.refresh)
         for w in (self.c_sub, self.c_reset, self.c_return, self.c_div, self.c_rep,
-                  self.c_clamp):
+                  self.c_clamp, *self.c_cl_parts.values()):
             w.toggled.connect(self.refresh)
         self.cmb_eob.currentIndexChanged.connect(self._check)
         self.preview.textChanged.connect(self._check)
@@ -1840,6 +1856,9 @@ class ProgramDialog(QtWidgets.QDialog):
             unclamp_mcode=self.e_unclamp_m.text().strip(),
             clamp_dwell_sec=self.e_clamp_dwell.value(),
             unclamp_dwell_sec=self.e_unclamp_dwell.value(),
+            clamp_wheel=self.c_cl_parts["fanuc_clamp_wheel"].isChecked(),
+            clamp_worm=self.c_cl_parts["fanuc_clamp_worm"].isChecked(),
+            clamp_repeat=self.c_cl_parts["fanuc_clamp_repeat"].isChecked(),
         )
 
     def _fanuc_settings(self):
@@ -1861,6 +1880,7 @@ class ProgramDialog(QtWidgets.QDialog):
             fanuc_unclamp_mcode=self.e_unclamp_m.text().strip(),
             fanuc_clamp_dwell_sec=self.e_clamp_dwell.value(),
             fanuc_unclamp_dwell_sec=self.e_unclamp_dwell.value(),
+            **{k: cb.isChecked() for k, cb in self.c_cl_parts.items()},
         )
 
     def _persist(self, extra=None):
@@ -1897,7 +1917,7 @@ class ProgramDialog(QtWidgets.QDialog):
                     and all(it.get("written") and it.get("match") is True for it in items)):
                 from . import clamp_mcodes as CM
                 if CM.remember(self.settings, self._clamp_unit(), self.e_axis.currentText().strip(),
-                               self.e_clamp_m.text().strip(), self.e_unclamp_m.text().strip()):
+                               self.e_clamp_m.text().strip(), self.e_unclamp_m.text().strip(), self._clamp_mode()):
                     save_settings(self.settings)
         except Exception:
             pass
@@ -1907,6 +1927,13 @@ class ProgramDialog(QtWidgets.QDialog):
             return self.focas_panel.cmb_unit.currentData() or None
         except Exception:
             return None
+
+    def _clamp_mode(self):
+        """測る種類 → "full"（フルクロ: 締めてサーボOFF）/ "semi"（セミクロ: 締めるだけ）/ ""（分からない）。主画面の選んだ種類から。"""
+        try:
+            return self._host._clamp_mode() if self._host is not None else self._clamp_mode_given
+        except Exception:
+            return ""
 
     def _clamp_reset(self, *_a):
         self._clamp_typed = False
@@ -1928,7 +1955,7 @@ class ProgramDialog(QtWidgets.QDialog):
             c, u = normalize_m(self.e_clamp_m.text(), ""), normalize_m(self.e_unclamp_m.text(), "")
             src = "入れた値" if (c and u) else ""
         else:
-            c, u, src = CM.resolve(self._clamp_unit(), axis, registry=self._clamp_reg, settings=self.settings)
+            c, u, src = CM.resolve(self._clamp_unit(), axis, registry=self._clamp_reg, settings=self.settings, mode=self._clamp_mode())
             for e, v in ((self.e_clamp_m, c), (self.e_unclamp_m, u)):
                 e.blockSignals(True)
                 e.setText(v)
@@ -1939,7 +1966,7 @@ class ProgramDialog(QtWidgets.QDialog):
             self.lbl_clamp_note.setText(src)
             self.lbl_clamp_note.setStyleSheet("color:#92400e;")
         else:
-            self._clamp_block = CM.missing_text(axis)
+            self._clamp_block = CM.missing_text(axis, mode=self._clamp_mode())
             self.lbl_clamp_note.setText("⚠ " + self._clamp_block)
             self.lbl_clamp_note.setStyleSheet("color:#b91c1c; font-weight:bold;")
         self.lbl_clamp_note.setVisible(True)
@@ -3335,13 +3362,14 @@ class FocasDialog(QtWidgets.QDialog):
             note = ""
             if st.get("fanuc_clamp_enabled"):
                 from . import clamp_mcodes as CM
-                c, u, src = CM.resolve(unit, axis, registry=reg, settings=self.settings)
+                mode = self._send_host._clamp_mode()
+                c, u, src = CM.resolve(unit, axis, registry=reg, settings=self.settings, mode=mode)
                 if not (c and u):
                     p.set_job(b"", fanuc.DEFAULT_EOB, inspect=False)
-                    self._send_say("送っていません: " + CM.missing_text(axis), True)
+                    self._send_say("送っていません: " + CM.missing_text(axis, mode=mode), True)
                     return
                 st.update(fanuc_clamp_mcode=c, fanuc_unclamp_mcode=u)
-                self._send_clamp = (c, u)
+                self._send_clamp = (c, u, mode)
                 note = f"クランプ {c} / アンクランプ {u}（{src}）"
             nc, eob = program_bytes_from_settings(st, params)
             p.reset_replace()
@@ -3363,7 +3391,7 @@ class FocasDialog(QtWidgets.QDialog):
             if self._send_clamp and items and all(it.get("written") and it.get("match") is True for it in items):
                 from . import clamp_mcodes as CM
                 if CM.remember(self.settings, self.cmb_unit.currentData() or "", self.cmb_send_axis.currentData() or "",
-                               self._send_clamp[0], self._send_clamp[1]):
+                               self._send_clamp[0], self._send_clamp[1], self._send_clamp[2]):
                     save_settings(self.settings)
         except Exception:
             pass
@@ -11798,6 +11826,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
                                 scale=str(getattr(self._p_host(), "measure_scale", "") or ""),
                                 cond_over=self._quick_cond or None, unit=self._p_unit_now(),
+                                semi=(hasattr(self, "cmb_semi") and self.cmb_semi.currentData() == "semi"),
                                 overrides=({**(self._p_clamp_over or {}), **self._quick_prog} or None))
             if plan.get("clamp_cfg") is not None and self._p_clamp_over is None:
                 self.box_p_clamp.set_values(plan["clamp_cfg"])        # 登録の条件から自動で入った値（人が変えたら、その値のまま）
@@ -11982,7 +12011,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             if (cfg.get("fanuc_clamp_enabled") and not plan.get("clamp_block") and items
                     and all(it.get("written") and it.get("match") is True for it in items)):
                 from . import clamp_mcodes as CM
-                if CM.remember(self.settings, self._p_unit_now(), plan.get("axis"), cfg["fanuc_clamp_mcode"], cfg["fanuc_unclamp_mcode"]):
+                if CM.remember(self.settings, self._p_unit_now(), plan.get("axis"), cfg["fanuc_clamp_mcode"], cfg["fanuc_unclamp_mcode"], plan.get("clamp_mode", "")):
                     save_settings(self.settings)
         except Exception:
             pass
@@ -25061,6 +25090,15 @@ class MainWindow(QtWidgets.QMainWindow):
         """現在の測定条件からFANUC測定プログラムを作成するダイアログを開く"""
         ProgramDialog(self, self.settings, self.current_program_params(), host=self,
                       clamp=self._registered_clamp()).exec()
+
+    def _clamp_mode(self):
+        """クランプのM番号を決める種類: フルクロ→"full"（締めてサーボOFF）／セミクロ→"semi"（締めるだけ）／分からない→""。
+        かんたん作成で「セミクロにする」を選んだ製品はセミ。"""
+        from . import clamp_mcodes as CM
+        try:
+            return CM.mode_of(self.chosen_kind(), bool(getattr(self, "suffix_semi", False)))
+        except Exception:
+            return ""
 
     def _registered_clamp(self):
         """いま選んでいる登録の条件（型式・種類・条件の名前）のクランプ設定。条件が決まっていなければ {}（設定のまま）。

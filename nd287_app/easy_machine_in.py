@@ -965,11 +965,11 @@ def check_step(settings, client_factory, job):
 #   1本ずつ書いて読み戻して比べる（run_program_send）。機械に書くのは、prog_send を呼んだときだけ。
 
 def prog_plan(settings, model, kinds, *, tilt=None, choice=None, numbers=None, masters_dict=None,
-              kind="", scale="", kind_table=None, axes=None, overrides=None, unit=None):
+              kind="", scale="", kind_table=None, axes=None, overrides=None, unit=None, semi=False):
     """送るプログラムを決める（機械には触らない）。製品の種別 kinds が無ければ、回転か傾斜かを人が選べる（plan["ambiguous"]）。"""
     m = masters_dict if masters_dict is not None else masters.load_masters(settings)
     return WP.make_plan(settings, m, model, list(kinds or []), tilt=tilt, choice=choice, numbers=numbers,
-                        kind=kind, scale=scale, kind_table=kind_table, axes=axes, overrides=overrides, unit=unit)
+                        kind=kind, scale=scale, kind_table=kind_table, axes=axes, overrides=overrides, unit=unit, semi=semi)
 
 
 def prog_nc(plan):

@@ -4551,7 +4551,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                     or not all(it.get("written") and it.get("match") is True for it in items)):
                 return
             from . import clamp_mcodes as CM
-            if CM.remember(self.settings, self.unit, plan.get("axis"), cfg["fanuc_clamp_mcode"], cfg["fanuc_unclamp_mcode"]):
+            if CM.remember(self.settings, self.unit, plan.get("axis"), cfg["fanuc_clamp_mcode"], cfg["fanuc_unclamp_mcode"], plan.get("clamp_mode", "")):
                 cb = self.env.get("save_settings")
                 if cb:
                     cb()

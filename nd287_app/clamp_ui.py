@@ -5,9 +5,11 @@
 人が変えたら values() を make_plan(overrides=) へ渡す（お気に入り・登録・設定より後に重なる）。"""
 from PySide6 import QtCore, QtWidgets
 
-KEYS = ("fanuc_clamp_enabled", "fanuc_clamp_mcode", "fanuc_unclamp_mcode", "fanuc_clamp_dwell_sec", "fanuc_unclamp_dwell_sec")
+PART_KEYS = (("ホイール", "fanuc_clamp_wheel"), ("ウォーム", "fanuc_clamp_worm"), ("再現", "fanuc_clamp_repeat"))
+KEYS = ("fanuc_clamp_enabled", "fanuc_clamp_mcode", "fanuc_unclamp_mcode", "fanuc_clamp_dwell_sec", "fanuc_unclamp_dwell_sec") + tuple(k for _n, k in PART_KEYS)
 DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "", "fanuc_unclamp_mcode": "",
-            "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0}
+            "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0,
+            "fanuc_clamp_wheel": True, "fanuc_clamp_worm": False, "fanuc_clamp_repeat": True}      # 初めはホイール・再現（ウォームはしない）
 
 
 def normalize_m(text, default):
@@ -49,9 +51,15 @@ class ClampBox(QtWidgets.QGroupBox):
         lay.addWidget(self.e_u, 2, 1)
         lay.addWidget(QtWidgets.QLabel("のあと待つ"), 2, 2)
         lay.addWidget(self.s_u, 2, 3)
+        lay.addWidget(QtWidgets.QLabel("クランプする所"), 3, 0)
+        self.chk_part = {}
+        for i, (name, key) in enumerate(PART_KEYS):
+            cb = QtWidgets.QCheckBox(name)
+            self.chk_part[key] = cb
+            lay.addWidget(cb, 3, 1 + i)
         self.lbl_note = QtWidgets.QLabel("")              # 欄の横の一行: 番号の出どころ／未登録（窓は出さない）
         self.lbl_note.setWordWrap(True)
-        lay.addWidget(self.lbl_note, 3, 0, 1, 6)
+        lay.addWidget(self.lbl_note, 4, 0, 1, 6)
         lay.setColumnStretch(5, 1)
         self.set_values(cfg or DEFAULTS)
         self.chk.toggled.connect(self._changed)
@@ -59,17 +67,21 @@ class ClampBox(QtWidgets.QGroupBox):
             e.editingFinished.connect(self._changed)
         for s in (self.s_c, self.s_u):
             s.editingFinished.connect(self._changed)
+        for cb in self.chk_part.values():
+            cb.toggled.connect(self._changed)
 
     def set_values(self, cfg):
         c = dict(DEFAULTS, **(cfg or {}))
-        for w in (self.chk, self.e_c, self.e_u, self.s_c, self.s_u):
+        for w in (self.chk, self.e_c, self.e_u, self.s_c, self.s_u, *self.chk_part.values()):
             w.blockSignals(True)
         self.chk.setChecked(bool(c["fanuc_clamp_enabled"]))
         self.e_c.setText(str(c["fanuc_clamp_mcode"]))
         self.e_u.setText(str(c["fanuc_unclamp_mcode"]))
         self.s_c.setValue(float(c["fanuc_clamp_dwell_sec"]))
         self.s_u.setValue(float(c["fanuc_unclamp_dwell_sec"]))
-        for w in (self.chk, self.e_c, self.e_u, self.s_c, self.s_u):
+        for key, cb in self.chk_part.items():
+            cb.setChecked(bool(c[key]))
+        for w in (self.chk, self.e_c, self.e_u, self.s_c, self.s_u, *self.chk_part.values()):
             w.blockSignals(False)
         src, block = str(c.get("_source") or ""), str(c.get("_block") or "")
         if block:
@@ -86,7 +98,8 @@ class ClampBox(QtWidgets.QGroupBox):
         return {"fanuc_clamp_enabled": self.chk.isChecked(),
                 "fanuc_clamp_mcode": normalize_m(self.e_c.text(), DEFAULTS["fanuc_clamp_mcode"]),
                 "fanuc_unclamp_mcode": normalize_m(self.e_u.text(), DEFAULTS["fanuc_unclamp_mcode"]),
-                "fanuc_clamp_dwell_sec": self.s_c.value(), "fanuc_unclamp_dwell_sec": self.s_u.value()}
+                "fanuc_clamp_dwell_sec": self.s_c.value(), "fanuc_unclamp_dwell_sec": self.s_u.value(),
+                **{k: cb.isChecked() for k, cb in self.chk_part.items()}}
 
     def _changed(self, *_a):
         self.edited.emit(self.values())

@@ -21,7 +21,8 @@ VARIANT = "条件の名前"          # 同じ型式・同じ種類で、特殊�
 # クランプ分割（2026-12-25 利用者 RTH-522）。クランプの有無・M番号・クランプ後/アンクランプ後のドゥエルを、条件ごとに持つ。
 # 古い表（この列が無い）はそのまま読める。列が無い・空の条件は「クランプなし」。
 CLAMP = "クランプ"
-CLAMP_COLUMNS = [CLAMP, "クランプM", "アンクランプM", "クランプ後ドゥエル", "アンクランプ後ドゥエル"]
+CLAMP_PARTS = "クランプする所"        # 空=ホイール・再現（ウォームはしない。2026-12-25 ゆうさん）。例「ホイール・ウォーム・再現」
+CLAMP_COLUMNS = [CLAMP, "クランプM", "アンクランプM", "クランプ後ドゥエル", "アンクランプ後ドゥエル", CLAMP_PARTS]
 ROTARY_COLUMNS = ["型式", "測定の種類", "スケール名", "歯数", "ホイール刻み", "ウォーム刻み", "ウォーム範囲", "ウォーム開始",
                   "ブロック数", "回数", "再現開始", "再現終了",
                   "MINA", "MINB", "MAXA", "MAXB", "傾きH", "傾きW", "メモ", VARIANT] + CLAMP_COLUMNS
@@ -44,7 +45,8 @@ HELP_LINES = [
     "傾斜シートの合否の欄は 傾きH・傾きW（傾きの規格）だけです。傾斜と回転の規格は全く違うので、回転の値・合否判定.csv は傾斜に引き継ぎません。空欄なら傾斜の傾きの合否は出さず「傾斜の規格が未登録」と出ます。傾斜のバックラッシ・割出精度・再現性の合否は出しません。",
     "規格の引き継ぎは、欄ごとではなくまとまりごとです（バックラッシの4つ＝MINA・MINB・MAXA・MAXB、傾きの2つ＝傾きH・傾きW）。まとまりが全部空のときだけ、種類なしの行 → （回転だけ）合否判定.csv の順に使います。数字でない字が入っているまとまりは使いません。",
     "クランプ分割の条件（RTH-522 など）: 「クランプ」に ○ を書くと、その条件を選んだとき測定プログラムが各点で クランプ→読取→アンクランプ になります。"
-    "「クランプM」「アンクランプM」（例 M10・M11。空なら M10・M11）、「クランプ後ドゥエル」「アンクランプ後ドゥエル」（秒。空なら 1 秒）も条件ごとに書けます。"
+    "「クランプM」「アンクランプM」（空なら、号機・軸・フルクロ/セミクロから社内のMコード表で自動）、"
+    "「クランプする所」（ホイール・ウォーム・再現のうちクランプする系列。空ならホイール・再現）、「クランプ後ドゥエル」「アンクランプ後ドゥエル」（秒。空なら 1 秒）も条件ごとに書けます。"
     "「クランプ」が空の条件を選ぶと、クランプは付きません（前の製品のクランプは引き継ぎません）。",
     "この表を最初に作ったときの行は、今までの登録（ユーザー条件CSV・測定条件.csv）を、種類を空にして写したものです。",
 ]
@@ -87,7 +89,7 @@ def normalize_kind(text):
     return ""
 
 
-TEXT_COLS = ("型式", "測定の種類", "スケール名", "メモ", VARIANT, CLAMP, "クランプM", "アンクランプM")
+TEXT_COLS = ("型式", "測定の種類", "スケール名", "メモ", VARIANT, CLAMP, "クランプM", "アンクランプM", CLAMP_PARTS)
 ROW_CELL = "同じ表の中で"
 KNOWN_COLS = {c: c for c in dict.fromkeys(ROTARY_COLUMNS + TILT_COLUMNS + TILT_HIDDEN_COLUMNS + PLAN_COLUMNS)}
 
@@ -317,6 +319,33 @@ def _m_code(v):
     return t if (t[:1] == "M" and t[1:].isdigit()) else None
 
 
+PARTS = (("ホイール", "fanuc_clamp_wheel"), ("ウォーム", "fanuc_clamp_worm"), ("再現", "fanuc_clamp_repeat"))
+DEFAULT_PARTS = {"fanuc_clamp_wheel": True, "fanuc_clamp_worm": False, "fanuc_clamp_repeat": True}
+
+
+def parse_parts(text):
+    """「ホイール・再現」→ ({3つのキー: 真偽}, 読めない字 or "")。空なら初めの値（ホイール・再現あり、ウォームなし）。"""
+    t = _nfkc(text)
+    if not t.strip():
+        return dict(DEFAULT_PARTS), ""
+    out = {k: False for _n, k in PARTS}
+    rest = t
+    for name, k in PARTS:
+        if name in t:
+            out[k] = True
+            rest = rest.replace(name, "")
+    junk = "".join(ch for ch in rest if ch not in " 　・,、/／+＋&")
+    if junk or not any(out.values()):
+        return dict(DEFAULT_PARTS), t.strip()
+    return out, ""
+
+
+def parts_text(cfg):
+    g = cfg.get if isinstance(cfg, dict) else (lambda k, d=None: getattr(cfg, k.replace("fanuc_", ""), d))
+    on = [n for n, k in PARTS if g(k, DEFAULT_PARTS[k])]
+    return "・".join(on) if on else "なし"
+
+
 def clamp_settings(rec):
     """条件の1行 → (設定のキーの辞書, 知らせる文)。キーは fanuc_clamp_enabled / _mcode / fanuc_unclamp_mcode / fanuc_clamp_dwell_sec /
     fanuc_unclamp_dwell_sec（fanuc.FanucConfig.from_settings がそのまま読む名前）。
@@ -328,6 +357,10 @@ def clamp_settings(rec):
     if _nfkc(rec.get(CLAMP)).upper() not in _CLAMP_ON:
         return {"fanuc_clamp_enabled": False}, ""
     out, bad = {"fanuc_clamp_enabled": True}, []
+    parts, junk = parse_parts(rec.get(CLAMP_PARTS))
+    out.update(parts)
+    if junk:
+        bad.append(f"「{CLAMP_PARTS}」({junk})")
     for col, key in (("クランプM", "fanuc_clamp_mcode"), ("アンクランプM", "fanuc_unclamp_mcode")):
         m = _m_code(rec.get(col))
         if m is None:
@@ -351,8 +384,8 @@ def clamp_text(cfg):
     g = cfg.get if isinstance(cfg, dict) else (lambda k, d=None: getattr(cfg, k.replace("fanuc_", ""), d))
     if not g("fanuc_clamp_enabled", False):
         return "クランプ: なし"
-    return (f"クランプ: あり（{g('fanuc_clamp_mcode', 'M10')} → {g('fanuc_clamp_dwell_sec', 1.0):g}秒 → 読取 → "
-            f"{g('fanuc_unclamp_mcode', 'M11')} → {g('fanuc_unclamp_dwell_sec', 1.0):g}秒）")
+    return (f"クランプ: あり（{g('fanuc_clamp_mcode', '') or '未登録'} → {g('fanuc_clamp_dwell_sec', 1.0):g}秒 → 読取 → "
+            f"{g('fanuc_unclamp_mcode', '') or '未登録'} → {g('fanuc_unclamp_dwell_sec', 1.0):g}秒）　する所: {parts_text(cfg)}")
 
 
 JUDGE_COLS = (("MINA", "min_a"), ("MINB", "min_b"), ("MAXA", "max_a"), ("MAXB", "max_b"), ("傾きH", "slope_h"), ("傾きW", "slope_w"))

@@ -79,7 +79,20 @@ class ClampPage(D.Day27):
         p._prog_clamp_edited(dict(p.box_clamp.values(), fanuc_clamp_mcode="M21", fanuc_unclamp_mcode="M40"))
         self.assertFalse(p.prog_plan["clamp_block"])
         self.assertIn("M21\nG04X1.\nM80\nM40\n", self.sent_text(p))
-        self.assertEqual(p.settings.get("clamp_mcodes_learned"), {"27|X": ["M21", "M40"]})
+        self.assertEqual(p.settings.get("clamp_mcodes_learned"), {"27|X|semi": ["M21", "M40"]})
+
+    def test_parts_wheel_and_repeat_by_default_and_worm_can_be_turned_on(self):
+        """クランプする所（ホイール・ウォーム・再現）。初めはホイール・再現。窓は増やさず、クランプの欄の中で変える。"""
+        self.register(**{"クランプ": "○", "クランプM": "M12", "アンクランプM": "M13"})
+        p = self.to_prog_page()
+        cp = p.box_clamp.chk_part
+        self.assertEqual([cp[k].isChecked() for k in ("fanuc_clamp_wheel", "fanuc_clamp_worm", "fanuc_clamp_repeat")], [True, False, True])
+        text = self.sent_text(p)
+        worm = text.split("(WORM CW)")[1].split("(--- SAIGEN")[0]
+        self.assertNotIn("M12", worm)
+        self.assertIn("M12", text.split("(WORM CW)")[0])
+        p._prog_clamp_edited(dict(p.box_clamp.values(), fanuc_clamp_worm=True))
+        self.assertIn("M12", self.sent_text(p).split("(WORM CW)")[1].split("(--- SAIGEN")[0])
 
     def test_clamp_off_condition_has_no_clamp(self):
         self.register()
@@ -115,13 +128,21 @@ class ClampPage(D.Day27):
         p._prog_reset()
         p._prog_make_plan()
         p._render()
-        self.assertEqual((p.box_clamp.e_c.text(), p.box_clamp.e_u.text()), ("M22", "M23"), p.prog_plan.get("axis"))
-        for pt in (7, 12):
-            G.apply_font(app, pt)
-            w.resize(1280, 672)
-            for _ in range(60):
-                app.processEvents()
-            w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_Y軸_M22_M23_字{pt}.png"))
+        from unittest import mock
+        from nd287_app import clamp_mcodes as CM
+        for mode, label, want in (("semi", "セミクロ", ("M22", "M23")), ("full", "フルクロ", ("M41", "M23"))):
+            with mock.patch.object(CM, "mode_of", return_value=mode):             # 絵のためだけ: この頁の種類を切り替える
+                p._prog_clamp_over = None
+                p._prog_reset()
+                p._prog_make_plan()
+                p._render()
+                self.assertEqual((p.box_clamp.e_c.text(), p.box_clamp.e_u.text()), want)
+                for pt in (7, 12):
+                    G.apply_font(app, pt)
+                    w.resize(1280, 672)
+                    for _ in range(60):
+                        app.processEvents()
+                    w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_Y軸_{label}_{want[0]}_{want[1]}_字{pt}.png"))
 
 
 if __name__ == "__main__":

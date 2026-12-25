@@ -359,3 +359,62 @@ def undo_plan(client, *, backup_folder, cnc_id, backup_info, settings, family):
     save["state"] = "undone"
     spath.write_text(json.dumps(save, ensure_ascii=False), encoding="utf-8")
     return {"state": "done", "text": "書く前の補正に戻しました（読み戻しも合いました）。電源を入れ直し、原点復帰をしてください", "power_cycle": True}
+
+
+# ---------- 測る前の機械の補正の記録（読むだけ。2026-12-25）----------
+
+def record_now(client, axis, *, rotary):
+    """測り始めに、機械に入っている補正を読んで記録にする（読むだけ・書かない）。読めなくても例外を出さない。
+    戻り値 {"ok","empty","old","state","reason","at"}。old={"angles","units","rotary"}（pcorr.compensation_table(old=) に渡す形）。
+    empty=補正が入っていない（設定が 0 のまま）。ok=False は読めなかった（reason に理由）。"""
+    import time
+    rec = {"ok": False, "empty": False, "old": None, "state": None, "reason": "", "at": time.time()}
+    try:
+        st = read_state(client, axis, rotary=rotary)
+        rec["state"] = st
+        cur = old_curve(st)
+    except PitchRefused as e:
+        rec["reason"] = " ".join(e.reasons) if getattr(e, "reasons", None) else str(e)
+        return rec
+    except Exception as e:                                   # 通信が切れた等。測定は止めない
+        rec["reason"] = getattr(e, "message", None) or str(e)
+        return rec
+    rec["ok"] = True
+    if cur is None or not any(cur[1]):
+        rec["empty"] = True
+    else:
+        rec["old"] = {"angles": [float(a) for a in cur[0]], "units": [float(v) for v in cur[1]], "rotary": bool(rotary)}
+    return rec
+
+
+def record_text(rec, now_state=None):
+    """記録の一文（窓・画面に出す）。now_state があれば、今の値と比べる。"""
+    if not rec:
+        return "測る前の機械の補正は読んでいません（分かりません）。機械に補正が入ったまま測った結果だと、補正の表・「補正後（見込み）」は足りません。"
+    if not rec.get("ok"):
+        return f"測る前の機械の補正を読めませんでした（{rec.get('reason') or '理由不明'}）。測定は続けました。補正が入ったまま測っていたら、表は足りません。"
+    base = "測る前に読んだ機械の補正: " + ("入っていませんでした" if rec.get("empty") else "入っていました（今の補正を足した全体の表を出します）")
+    if now_state is not None and rec.get("state") is not None:
+        base += "。いまの機械の補正は、それと" + ("同じです" if same_state(rec["state"], now_state) else "違います（測ったあとに変わっています）")
+    return base
+
+
+def make_probe_plan(state_now, *, axis, rotary, interval_deg, angle_deg, units=10, lo=None, hi=None):
+    """実機で「符号の向き」と「番号の合い方」を確かめるための、1点だけの小さな補正（書かない・作るだけ）。
+    今の補正はそのまま、angle_deg の1点だけに units（検出単位。既定 +10 = 0.010° = 36″）を足す。
+    FANUC は差を累積するので、データは「その点に +units、次の点に −units」の2つになる（ほかの点は動かない）。
+    回転は 0°〜360°。傾斜は lo〜hi を指定する（angle_deg は両端以外）。作った計画は apply_plan にそのまま渡せる。"""
+    if rotary:
+        lo, hi = 0.0, 360.0
+    if lo is None or hi is None or not (lo < angle_deg < hi):
+        return _bad(["確かめる点の角度は、補正する範囲の両端以外にしてください"])
+    n = int(round((hi - lo) / interval_deg))
+    ang = [lo + k * interval_deg for k in range(n + 1)]
+    if not any(abs(a - angle_deg) < 1e-6 for a in ang):
+        return _bad([f"確かめる点 {angle_deg:g}° が補正間隔 {interval_deg:g}° の格子に乗っていません"])
+    rows = [dict(no=i + 1, angle=a, cw=0.0, ccw=0.0, units=(units if abs(a - angle_deg) < 1e-6 else 0), comp_sec=0.0)
+            for i, a in enumerate(ang)]
+    p = make_plan(rows, state_now, None, axis=axis, rotary=rotary, interval_deg=interval_deg, unit_deg=DETECT_UNIT_DEG)
+    if p["ok"]:
+        p["notes"] = [f"確かめ用: {angle_deg:g}° の1点だけに {units:+d}（検出単位）を足します。次の点で {-units:+d} に戻るので、ほかの角度は動きません"] + p["notes"]
+    return p

@@ -80,6 +80,7 @@ class PitchDialog(_Base):
         self._lab(self.lay, f"測り終わった{kind}の分割から、ピッチエラー補正を作ります", "font-size:15px; font-weight:bold;")
         self._lab(self.lay, "なぜ: 歯車の誤差（ピッチ誤差）を、機械が角度ごとに打ち消すようにするためです。入れたあと、同じ条件で測り直して効いたか確かめます。"
                   "0°を0に合わせて、CW の値から作ります。回転は1周で閉じる形、傾斜は端のある形です。", "font-size:12px; color:#5A6876;")
+        self.lb_rec = self._lab(self.lay, PA.record_text(env.get("record")), "font-size:12px; color:#5A6876;")      # 測る前に読んだ記録
         self.lb_plan = self._lab(self.lay, "機械の今の補正を読んでいます…（読むだけです）")
         self.lb_why = self._lab(self.lay, "", "font-size:13px; color:#B02A20;")
         self.lb_msg = self._lab(self.lay, "", "font-size:13px; color:#8A5A00;")
@@ -87,7 +88,7 @@ class PitchDialog(_Base):
         self.b_write = QtWidgets.QPushButton("補正を機械に入れる")
         self.b_again = QtWidgets.QPushButton("同じ条件で測り直す")
         self.b_undo = QtWidgets.QPushButton("元に戻す")
-        self.b_close = QtWidgets.QPushButton("閉じる")
+        self.b_close = QtWidgets.QPushButton("結果の頁にもどる")
         for b in (self.b_write, self.b_again, self.b_undo, self.b_close):
             b.setCursor(QtCore.Qt.PointingHandCursor)
             row.addWidget(b)
@@ -139,6 +140,7 @@ class PitchDialog(_Base):
             self.lb_why.setText("理由: " + "／".join(res["why"]) + "\n何も書きません。")
             return
         self.state, self.plan = res["state"], res["plan"]
+        self.lb_rec.setText(PA.record_text(self.env.get("record"), self.state))
         p = self.plan
         old = "入っていません" if not PA.configured(self.state) else f"入っています（補正点 {self.state['cfg'].get(3621)}〜{self.state['cfg'].get(3622)} 番）"
         lines = [f"いま機械の補正: {old}", f"計算の土台: {p['basis']}"]
@@ -318,7 +320,7 @@ class CompareDialog(_Base):
         lim = env.get("limit")
         lines.append(f"規格: {lim:g}″ 以内" if lim else "規格: この型式の登録がありません（合否は出しません）")
         self._lab(lay, "\n".join(lines))
-        b = QtWidgets.QPushButton("閉じる")
+        b = QtWidgets.QPushButton("結果の頁にもどる")
         b.clicked.connect(self.accept)
         lay.addWidget(b)
 

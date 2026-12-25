@@ -198,9 +198,10 @@ class TestFinishButton(unittest.TestCase):
         d = self.dialog(skip_machine=False, drive_unit=False, axes=[("回転", "A"), ("傾斜", "B")])
         seen = {}
 
-        class Fake:
-            def __init__(self, parent, env): seen.update(env)
-            def exec(self): return 0
+        class Fake(QtWidgets.QDialog):
+            def __init__(self, parent, env):
+                super().__init__(parent)
+                seen.update(env)
         with mock.patch("nd287_app.easy_pitch_ui.PitchDialog", Fake):
             d._pitch_open()
         self.assertEqual(seen["axis"], 5)                       # B 軸 = 5番目

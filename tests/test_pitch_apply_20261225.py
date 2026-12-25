@@ -251,5 +251,37 @@ class TestTilt(Base):
         self.assertIn("範囲", " ".join(plan["reasons"]))
 
 
+class TestProbe(Base):
+    """実機で符号と番号を確かめる1点だけの補正（make_probe_plan）。"""
+
+    def _run(self, rotary, angle, lo=None, hi=None):
+        now = PA.read_state(self.client, AX, rotary=rotary)
+        plan = PA.make_probe_plan(now, axis=AX, rotary=rotary, interval_deg=10.0, angle_deg=angle, lo=lo, hi=hi)
+        self.assertTrue(plan["ok"], plan["reasons"])
+        vals = sorted(v for _n, v in plan["data"])
+        self.assertEqual([v for v in vals if v], [-10, 10])               # 「その点に +10・次の点に −10」の2つだけ
+        bk = self.backup()
+        out = PA.apply_plan(self.client, plan, now, cnc_id=CNC_ID, backup_info=bk.info, backup_folder=bk.folder,
+                            settings=self.settings, family="31i")
+        self.assertEqual(out["state"], "done", out["text"])
+        curve = PA.old_curve(PA.read_state(self.client, AX, rotary=rotary))
+        moved = {round(a, 6): v for a, v in zip(*curve) if v}
+        self.assertEqual(moved, {round(angle, 6): 10})                   # 動くのは確かめる1点だけ
+        u = PA.undo_plan(self.client, backup_folder=bk.folder, cnc_id=CNC_ID, backup_info=bk.info, settings=self.settings, family="31i")
+        self.assertEqual(u["state"], "done", u["text"])
+        self.assertEqual(self.m.pitch_data, [0] * len(self.m.pitch_data))
+
+    def test_rotary_one_point(self):
+        self._run(True, 90.0)
+
+    def test_tilt_one_point(self):
+        self._run(False, 50.0, lo=-40.0, hi=130.0)
+
+    def test_refuses_edges_and_off_grid(self):
+        now = PA.read_state(self.client, AX, rotary=True)
+        for a in (0.0, 360.0, 95.0):
+            self.assertFalse(PA.make_probe_plan(now, axis=AX, rotary=True, interval_deg=10.0, angle_deg=a)["ok"], a)
+
+
 if __name__ == "__main__":
     unittest.main()

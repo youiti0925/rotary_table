@@ -33,7 +33,8 @@ def _abs_comp_units(rows, detect_unit_deg, sign):
     base = min(rows, key=lambda r: abs(float(r["angle"])))["cw"] if rows else 0.0
     for r in rows:
         # A(θ) = −誤差 を検出単位の整数へ。sign は実機の符号違いを吸収する保険。
-        units = int(round(sign * (-((r["cw"] - base) / 3600.0)) / detect_unit_deg))
+        # old_det: 機械に補正が入ったまま測った結果のとき、その補正（検出単位）。全体の値＝測った分＋今の補正（pcorr.compensation_table(old=)）
+        units = int(round(sign * (-((r["cw"] - base) / 3600.0)) / detect_unit_deg + float(r.get("old_det", 0.0)) * 0.001 / detect_unit_deg))
         out.append((float(r["angle"]), units))
     return out
 

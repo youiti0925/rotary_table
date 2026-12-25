@@ -464,6 +464,19 @@ class TestSwitchFlow(PanelFlow):
         self.assertFalse(ES.same_but_apz("00110010", "00100000"))
 
 
+class TestSwitchFlowRealBasic(TestSwitchFlow):
+    """本物の27号機の BASIC（セミの値のまま）でも、フル→セミの切替の書く7件が出る・書いた後がセミの7件になる（2026-12-25）。"""
+    locals().update({k: None for k in dir(TestSwitchFlow) if k.startswith("test_")})
+
+    def setUp(self):
+        super().setUp()
+        for f in Path(self.settings["param_basic_dir"]).glob("F23BASIC*"):
+            f.write_bytes((Path(__file__).resolve().parent / "fixtures" / "F27BASIC_real.PRM").read_bytes())
+
+    test_prepared_after_the_full_write = TestSwitchFlow.test_prepared_after_the_full_write
+    test_round_trip_restores_the_seven_values_and_keeps_the_origin = TestSwitchFlow.test_round_trip_restores_the_seven_values_and_keeps_the_origin
+
+
 class TestCarto(PanelFlow):
     def carto(self, loop, tilt, axis=""):
         from nd287_app.carto_dialog import CartoRunDialog, program_for

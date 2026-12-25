@@ -73,7 +73,7 @@ class RenzokuMixin:
             tbl = getattr(self.host, "kind_table", None) or {}
             tmp = dict(tbl)
             tmp["plan"] = list(tbl.get("plan") or []) + [{"型式": model, "回転/傾斜": "", "フルで測る": "両方",
-                                                          "セミで測る": "分割だけ", "セミの種類": once.get("semi_kind") or ""}]
+                                                          "セミで測る": "両方", "セミの種類": once.get("semi_kind") or ""}]
             try:
                 self.host.kind_table = tmp
                 plan = self.host.easy_rz_plan()

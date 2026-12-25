@@ -31,7 +31,10 @@ class DayDlg(D.Day27):
         import test_easy_mode as TM
         from nd287_app import easy_mode, easy_flow as F
         main = self.day.main
+        main._rz_client_factory = lambda st: self.day.machine
+        main._rz_port_open = lambda ip, port, timeout=0.3: True
         main.e_model.setText("RTV-223,SC")
+        main.mode_combo.setCurrentText("回転分割+再現")
         main.on_model_entered()
         dlg = easy_mode.EasyModeDialog(main, TM.FakePoller(TM.S(aut=0, emergency=1)))
         dlg._lan_run = lambda script, timeout=20: "[]"
@@ -64,6 +67,9 @@ class DayDlg(D.Day27):
             if pages[-1] == "machine_in":
                 break
         w = dlg._wiz
+        w.factory = lambda s: self.day.machine
+        w.sync = True
+        w.env["axis_gate_ask"] = lambda g: True
         pages.append(w.page)
         w._main()                                                         # 何で回しますか（製品のモーター）→ 伝票番号
         pages.append(w.page)
@@ -104,10 +110,20 @@ class DayDlg(D.Day27):
         return dlg, w
 
     def test_full_then_semi_dialog(self):
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
         try:
             self.run_stage("フル・スケール付き", "フル")
             self.estop(True)
             self.run_stage("セミ・モーター", "セミ")
+            after = {x[0]: x[2] for x in self.log if len(x) > 2 and x[0].endswith("書いたあと")}
+            f, m = after["フル 書いたあと"], after["セミ 書いたあと"]
+            self.assertEqual((f[1815], f[1821], f[2024], f[2084]), ("00100010", "45000", "69", "9"), "フルの回にセミの値が入った")
+            self.assertEqual((m[1815], m[1821], m[2024], m[2084]), ("00100000", "2000", "12500", "1"), "セミの回にフルの値のまま")
+            progs = {x[0]: x[4] for x in self.log if len(x) > 4 and x[0].endswith("プログラムの頁")}
+            self.assertEqual(progs, {"フル プログラムの頁": [[7900, 7910]], "セミ プログラムの頁": [[7900, 7910]]})
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:600])

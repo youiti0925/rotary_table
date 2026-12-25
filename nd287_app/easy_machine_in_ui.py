@@ -2223,7 +2223,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _pref_semi(self):
         """連続測定がセミクロの工程を測るとき（env["semi_pref"]）: フルクロの製品の「位置を読む検出器」を、初めから
         「セミクロにする」にしておく（選ぶのは今までと同じ画面。人が「製品どおり」に直すことはできる）。1製品に1回だけ。"""
-        if not self.env.get("semi_pref"):
+        if not (self.env.get("semi_pref") or self._chose_semi_kind()):
             return
         for i, o in enumerate(list(self.semi_opts)):
             if i in self._semi_forced or not o.get("full"):
@@ -2231,6 +2231,19 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._semi_forced.add(i)
             if not o.get("stop"):
                 self._set_semi(i, True)
+
+    def _chose_semi_kind(self):
+        """測り方の頁（「測り方を確かめる」）でセミクロの種類を選んで来たとき。フルクロの製品でも、検出器を「セミクロにする」にしておく
+        （しないと、機械はフルクロの値のまま・測り方の頁がフルに揺れた。2026-12-25）。"""
+        fn = self.env.get("chosen_kind_fn")
+        if fn is None or not self.products:
+            return False
+        from . import kind_runtime as KR
+        try:
+            tilt = bool(self.measure_tilt) if self.two_axis() else bool(WP.decide_kind([p["kind"] for p in self.products])[0])
+            return (fn(tilt) or "") in KR.SEMI_KINDS
+        except Exception:
+            return False
 
     def semi_on(self, i):
         """製品 i を、実際にセミクロにするか（選んでいて、変換できるとき）。"""

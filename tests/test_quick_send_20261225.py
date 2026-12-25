@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from nd287_app import quick_send, swap_go                       # noqa: E402
+from nd287_app import gui as G_                                  # noqa: E402
 import test_swap_whole as W                                     # noqa: E402
 
 
@@ -71,6 +72,66 @@ class TestGate(unittest.TestCase):
         self.assertEqual(quick_send.find(st, "RTV-510,WA", False, True)["seiban"], "3")
         self.assertIsNone(quick_send.find(st, "RTV-510,WA", True))             # 傾斜は無い
         self.assertIsNone(quick_send.find(st, "RTV-510", False))               # 「,WA」は型式の一部
+
+
+class TestFavEdit(unittest.TestCase):
+    """Qt なし／小さな窓: 後から変える・複製・値の差し替え。"""
+
+    def memo(self):
+        return {"seiban": "1", "model": "RTV-510,WA", "axes": {"回転": "Z"}, "semi": False, "unit": "23", "when": "12-25"}
+
+    def test_update_duplicate_and_names(self):
+        st = {}
+        quick_send.add_fav(st, "A", "RTV-510,WA", "", False, self.memo())
+        quick_send.add_fav(st, "B", "RTV-510,WA", "", False, self.memo(), mode=quick_send.MODE_PARAMS)
+        self.assertEqual([f["mode"] for f in quick_send.favs(st)], [quick_send.MODE_UNIT, quick_send.MODE_PARAMS])
+        self.assertTrue(quick_send.update_fav(st, 0, name="A2", opts={"skip": [1851]}))
+        self.assertFalse(quick_send.update_fav(st, 0, name="B"))                 # 同じ名前は断る
+        self.assertEqual(quick_send.duplicate_fav(st, 0, "A3"), 2)
+        self.assertIsNone(quick_send.duplicate_fav(st, 0, "A3"))
+        self.assertEqual(quick_send.favs(st)[2]["opts"], {"skip": [1851]})        # 複製は中身ごと
+        quick_send.favs(st)[2]["opts"]["skip"].append(1)
+        self.assertEqual(quick_send.favs(st)[0]["opts"], {"skip": [1851]})        # 元は変わらない（深い複製）
+
+    def test_parse_and_override(self):
+        from nd287_app import quick_fav_ui as U, gui as G
+        self.assertEqual(U.parse_numbers("1851, 1852　2084"), [1851, 1852, 2084])
+        self.assertEqual(U.parse_over("2084=3, 1821=45000"), {2084: "3", 1821: "45000"})
+        with self.assertRaises(ValueError):
+            U.parse_over("2084")
+        with self.assertRaises(ValueError):
+            U.parse_numbers("12a")
+        vals = {3: {"1821": "1", "2084": "9", "2085": "25"}}
+        out, n = G.override_param_numbers(vals, {2084: "3", 9999: "1"})
+        self.assertEqual((out, n), ({3: {"1821": "1", "2084": "3", "2085": "25"}}, 1))     # 無い番号は足さない
+        self.assertEqual(vals[3]["2084"], "9")
+
+    def test_dialog_saves_duplicates_and_deletes(self):
+        from PySide6 import QtWidgets
+        from nd287_app import quick_fav_ui as U
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        st, saved = {}, []
+        quick_send.add_fav(st, "A", "RTV-510,WA", "", False, self.memo())
+        d = U.FavoriteEditDialog(None, st, lambda: saved.append(1))
+        d.e_skip.setText("1851")
+        d.e_over.setText("2084=3")
+        d.c_choice.setCurrentIndex(d.c_choice.findData("division"))
+        d.sp_on["fanuc_dwell_sec"].setChecked(True)
+        d.sp["fanuc_dwell_sec"].setValue(2.5)
+        d.r_params.setChecked(True)
+        self.assertTrue(d.save_current())
+        f = quick_send.favs(st)[0]
+        self.assertEqual(f["mode"], quick_send.MODE_PARAMS)
+        self.assertEqual(f["opts"], {"skip": [1851], "over": {2084: "3"}, "prog_choice": "division", "prog": {"fanuc_dwell_sec": 2.5}})
+        d.e_skip.setText("あ")
+        self.assertFalse(d.save_current())
+        self.assertIn("読めません", d.lbl.text())
+        d.e_skip.setText("1851")
+        self.assertEqual(d.duplicate_current(), 1)
+        self.assertEqual([x["name"] for x in quick_send.favs(st)], ["A", "A（複製）"])
+        d.delete_current()
+        self.assertEqual(len(quick_send.favs(st)), 1)
+        d.deleteLater()
 
 
 class Quick(W.TestNormal):
@@ -156,6 +217,65 @@ class Quick(W.TestNormal):
             self.assertEqual(self.now7(), W.SEMI)
             self.assertTrue(w.b_write.isEnabled())                           # 今までの「機械に書く」はそのまま使える
         self.quick(act)
+
+    def params_fav(self, opts=None):
+        main = self.day.main
+        memo = main._fav_current()
+        quick_send.add_fav(main.settings, "パラ＋プログラムだけ", main.e_model.text().strip(), main.chosen_kind() or "", main.is_tilt(), memo,
+                           mode=quick_send.MODE_PARAMS, opts=opts)
+        return quick_send.favs(main.settings)[-1]
+
+    def run_fav(self, f, act, probe=True):
+        from tests.fake_client import DirectClient
+
+        def go(dlg):
+            dlg._prog_auto = False
+            if probe:                                 # 開いた時に機械を読む所（つないだ機械の号機・軸）は、偽の機械を読ませる
+                dlg._probe_port_open = lambda ip, port=8193, timeout=0.3: True
+                dlg._probe_client_factory = lambda st: DirectClient(lib=self.lib)
+            act(dlg)
+        with self.wizard(go):
+            self.day.main.start_quick_send(f)
+
+    def test_params_only_follows_the_connected_machine(self):
+        """制御装置を覚えない型: つないだ機械（機械から読んだ号機）と軸に合わせて、そのまま進む。"""
+        self.full_in()
+        self.estop(False)
+        f = self.params_fav()
+
+        def act(dlg):
+            self.wait_programs(dlg)
+            self.assertEqual(dlg._quick["unit"], "23")
+            self.assertTrue(dlg._quick["free"])
+        self.run_fav(f, act)
+
+    def test_params_only_stops_when_no_machine_is_connected(self):
+        from PySide6 import QtCore
+        self.full_in()
+        self.estop(False)
+        f = self.params_fav()
+        with mock.patch.object(swap_go, "PROBE_WAIT_S", 1), mock.patch.object(G_.ParamWizardDialog, "_start_probe", lambda self: None):
+            def act(dlg):
+                self.until(lambda: "つながっていません" in dlg.lbl_swap.text(), lambda: dlg.lbl_swap.text(), 10)
+                self.assertEqual(dlg._step, 1)                                 # 先へは進まず、何も書いていない
+                self.assertEqual(self.now7(), W.FULL)
+            self.run_fav(f, act, probe=False)
+
+    def test_skip_and_override_numbers_are_applied(self):
+        self.full_in()
+        for no, v in W.SEMI.items():
+            self.lib.m.set_param(no, "A3", v)
+        self.estop(True)
+        f = self.fav()
+        quick_send.update_fav(self.day.main.settings, 0, opts={"skip": [2085], "over": {2084: "7"}})
+        f = quick_send.favs(self.day.main.settings)[0]
+        with mock.patch.object(quick_send, "gate", lambda items, *a: (True, [])):
+            def act(dlg):
+                self.until(lambda: dlg._quick is not None and dlg._quick.get("progs"), lambda: dlg.lbl_swap.text())
+                self.assertEqual(self.machine(2084), "7")                       # 値を変えた番号
+                self.assertEqual(self.machine(2085), W.SEMI[2085])              # 送らない番号は、機械の今の値のまま
+                self.assertEqual(self.machine(1821), W.FULL[1821])              # ほかは製品どおり
+            self.run_fav(f, act)
 
     def test_off_shows_nothing(self):
         self.full_in()

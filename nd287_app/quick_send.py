@@ -41,17 +41,46 @@ def _same_slot(a, b):
 
 
 FAV_KEY = "quick_favs"
+MODE_UNIT = "with_unit"          # 制御装置＋パラメータ＋プログラム（号機・軸を覚えた物に決める）
+MODE_PARAMS = "params_prog"      # パラメータ＋プログラムだけ（号機・軸は、つないだ機械に合わせる。電圧・容量が合わなければ止める）
+PROG_KEYS = ("fanuc_preswing", "fanuc_swing_dwell_sec", "fanuc_dwell_sec", "fanuc_reset_swing")
 
 
 def favs(settings):
     return [f for f in (settings or {}).get(FAV_KEY, []) if isinstance(f, dict) and f.get("name") and isinstance(f.get("memo"), dict)]
 
 
-def add_fav(settings, name, model, kind, tilt, memo):
-    """お気に入りに入れる。同じ名前は置き換える。memo は機械へ入れ終えた物の控え（swap_go.memo）。"""
+def add_fav(settings, name, model, kind, tilt, memo, mode=MODE_UNIT, opts=None):
+    """お気に入りに入れる。同じ名前は置き換える。memo は機械へ入れ終えた物の控え（swap_go.memo）。
+    opts（後から変える所。無ければ前のまま）: {"skip": [送らないパラメータ番号], "over": {番号: 値}, "prog_choice": 分け方, "prog": {PROG_KEYS: 値}}"""
     cur = [f for f in favs(settings) if f["name"] != name]
-    cur.append({"name": name, "model": str(model or "").strip(), "kind": kind or "", "tilt": bool(tilt), "memo": dict(memo)})
+    cur.append({"name": name, "model": str(model or "").strip(), "kind": kind or "", "tilt": bool(tilt), "memo": dict(memo),
+                "mode": mode if mode in (MODE_UNIT, MODE_PARAMS) else MODE_UNIT, "opts": dict(opts or {})})
     settings[FAV_KEY] = cur
+
+
+def update_fav(settings, index, **changes):
+    """お気に入りの名前・種類・後から変える所を直す。同じ名前が他にあれば断る（False）。"""
+    cur = favs(settings)
+    if not 0 <= index < len(cur):
+        return False
+    new = dict(cur[index], **{k: v for k, v in changes.items() if k in ("name", "mode", "opts")})
+    if any(i != index and f["name"] == new["name"] for i, f in enumerate(cur)) or not str(new["name"]).strip():
+        return False
+    cur[index] = new
+    settings[FAV_KEY] = cur
+    return True
+
+
+def duplicate_fav(settings, index, new_name):
+    """複製して別名で保存（同じ名前があれば断る＝None）。戻り値: 新しい番号。"""
+    cur = favs(settings)
+    if not 0 <= index < len(cur) or not str(new_name).strip() or any(f["name"] == new_name for f in cur):
+        return None
+    import copy
+    cur.append(dict(copy.deepcopy(cur[index]), name=new_name))
+    settings[FAV_KEY] = cur
+    return len(cur) - 1
 
 
 def remove_fav(settings, index):

@@ -72,12 +72,14 @@ def offered(settings):
     return no_estop.enabled(settings)
 
 
-def prefill(wiz, m, tilt, tell, semi=True):
+def prefill(wiz, m, tilt, tell, semi=True, free=False):
     """覚えた製品で、かんたん作成を「セミクロにする」＋機械につなぐ段まで進める。
     進めないときは tell(理由) を出して、その段で止める（人が続きを選べる）。機械には何も書かない。
+    free=True は「パラメータ＋プログラムだけ」のお気に入り: 号機・軸は覚えた物を使わず、つないだ機械（機械から読んだ号機）に合わせる。
+    電圧・容量が合わない／号機が決まらない時は、理由を出してその段で止める。
     semi=False は効率モードの「過去の実績ですぐ送る」（quick_send）: セミクロにせず、前に入れた形（製品どおり）のまま、つなぐ段まで。"""
     kind = "傾斜" if tilt else "回転"
-    wiz._probe_machine = False                      # 号機・軸は覚えた物を使う（開いた時の自動の決め直しで変えない）
+    wiz._probe_machine = bool(free)                 # 号機・軸は覚えた物を使う（開いた時の自動の決め直しで変えない）。free はつないだ機械に合わせる
     wiz._writer_auto = True                         # 段③では、つなぐ → 控え まで自動（読むだけ）
     wiz._mode, wiz._step = "simple", 1
     wiz.e_seiban.setText(m["seiban"])
@@ -94,6 +96,8 @@ def prefill(wiz, m, tilt, tell, semi=True):
         return tell("前に選んだモーターを選べません。モーターを選んでください")
     wiz.e_motor_id.setText("")                      # 軸は覚えた軸に決まっている（番号から決め直さない）
     wiz._update_candidates()
+    if free:
+        return _wait_connected(wiz, m, tilt, tell, semi)
     ctl = next((c for c in wiz._controllers if str(c.unit) == str(m["unit"])), None)
     axis = m["axes"][kind]
     if ctl is None or axis not in ctl.axes():
@@ -103,6 +107,52 @@ def prefill(wiz, m, tilt, tell, semi=True):
     wiz.cmb_ctrl.addItem(f"{ctl.label()}  →  {axis}軸（フルクロを入れた時と同じ）", 0)
     wiz.cmb_ctrl.setCurrentIndex(0)
     wiz._on_ctrl_changed()
+    return _finish(wiz, m, tilt, tell, semi)
+
+
+PROBE_WAIT_S = 60
+
+
+def _wait_connected(wiz, m, tilt, tell, semi):
+    """「パラメータ＋プログラムだけ」: つないだ機械を読み終えるのを待ち、その機械（号機）と軸に合わせる。"""
+    end = time.monotonic() + PROBE_WAIT_S
+    grace = [6]                                      # 読み終えた知らせが届くまでの猶予（0.2秒×6）
+    m = dict(m, basic="", cnc_id="")                 # BASIC は号機から自動・CNC ID は覚えた機械に縛らない（合わせるのは、つないだ機械）
+    tell("つないだ機械を読んでいます。読めたら、機械と軸に合わせて進みます")
+
+    def poll():
+        if wiz._probe_closed or wiz._step != 1:
+            return
+        pr = wiz._machine_probe
+        job = getattr(wiz, "_probe_job", None)
+        if pr is None:
+            if time.monotonic() < end and (job is None or not job.isFinished() or grace[0] > 0):
+                if job is not None and job.isFinished():
+                    grace[0] -= 1
+                return QtCore.QTimer.singleShot(200, poll)
+            return tell("機械につながっていません（LANと電源を確かめて、もう一度押してください）。つながるまで先へは進みません")
+        conn = wiz._connected_unit()
+        units = wiz._connected_units()
+        if not conn or len(units) != 1:
+            return tell("つないだ機械の号機が1つに決まりません（"
+                        + ("、".join(units) if units else "台帳にも容量の表にも無い機械") + "）。制御装置を選んでください")
+        idx = [i for i, (c, _a) in enumerate(wiz._cand) if str(c.unit) == conn]
+        if not idx:
+            return tell(f"つないだ機械（{conn}号機）は、この製品の電圧・アンプ容量に合いません。止めました。号機を選び直してください")
+        if len(idx) > 1:
+            return tell(f"つないだ機械（{conn}号機）は、使える軸が2つ以上あります。軸を1つ選んでください")
+        i = idx[0]
+        k = wiz.cmb_ctrl.findData(i)
+        wiz.cmb_ctrl.setCurrentIndex(k)
+        wiz._on_ctrl_changed()
+        q = getattr(wiz, "_quick", None)
+        if q is not None:
+            q["unit"] = conn                         # 書く前の「前に合格した時と同じか」は、この号機の実績と比べる
+        _finish(wiz, m, tilt, tell, semi)
+    poll()
+
+
+def _finish(wiz, m, tilt, tell, semi):
     if m.get("basic"):
         wiz.e_basic.setText(m["basic"])
     if semi:

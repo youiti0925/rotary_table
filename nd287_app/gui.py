@@ -1210,6 +1210,25 @@ def drop_param_numbers(values, numbers):
     return out
 
 
+def override_param_numbers(values, over):
+    """drop_param_numbers の逆: 値の辞書の中にある指定の番号だけ、値を差し替える（番号→新しい値。無い番号は足さない）。
+    戻り値 (差し替えた辞書, 差し替えた件数)。お気に入りの「値を変える」（quick_send）で使う。"""
+    want = {str(int(n)): str(v) for n, v in (over or {}).items()}
+    hit = [0]
+
+    def one(k, v):
+        num = str(fanuc_param._split_common_key(k)[0]).strip()
+        for w in (num, num.lstrip("0")):
+            if w in want:
+                hit[0] += 1
+                return want[w]
+        return v
+    out = {}
+    for k, v in (values or {}).items():
+        out[k] = {kk: one(kk, vv) for kk, vv in v.items()} if isinstance(v, dict) else one(k, v)
+    return out, hit[0]
+
+
 def _merged_values(axis_values, common=None):
     """軸ごとの値をまとめて1つの dict にする（プレビューの判定用。書き込みには使わない）。"""
     out = dict(common or {})
@@ -7767,6 +7786,9 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.machine_job = None          # 機械に入れ終えた物の控え（swap_go.memo）
         self._quick = None               # 効率モード「過去の実績ですぐ送る」（quick_send）: {"model","unit","tilt","memo",...}。None なら今までどおり
         self._quick_timer = None
+        self._quick_skip = ()            # お気に入りで「送らない」と決めたパラメータ番号
+        self._quick_over = {}            # お気に入りで「値を変える」番号→値
+        self._quick_prog = {}            # お気に入りで変えたプログラムの動かし方（fanuc_preswing 等。設定には書かない）
         self._params_ok = False          # 段③でパラメータを書き終えて、読み戻しも合った
         self._mode = "full" if str(settings.get("wizard_mode", "simple")) == "full" else "simple"
         self._update_guide()
@@ -10403,6 +10425,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
                               if g["per_meta"][a][0]["kind"] in tk else v) for a, v in axis_values.items()}
             if axis is not None and len(av) == 1:          # 機械の 2020 から決めた軸に付け替える（1軸のときだけ）
                 av = {int(axis): next(iter(av.values()))}
+            if getattr(self, "_quick_skip", None):         # お気に入りの「送らない番号」: 製品の値から外す（機械の今の値のまま）
+                av = drop_param_numbers(av, self._quick_skip)
+            if getattr(self, "_quick_over", None):         # お気に入りの「値を変える」: 製品データにある番号だけ差し替える
+                av, _n = override_param_numbers(av, self._quick_over)
             return self._plan(foc_raw, axis_values=av, seiban=seiban, master_path="",
                               focas_base=True, zero_scope=zero_scope)
 
@@ -11220,7 +11246,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._p_filling = True
         try:
             kinds = [f["kind"] for f in self._selected_files()]
-            plan = WP.make_plan(self.settings, self._p_masters or {}, self._p_model(), kinds,
+            plan = WP.make_plan(dict(self.settings, **self._quick_prog) if self._quick_prog else self.settings,
+                                self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes())
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
@@ -24465,7 +24492,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.set_measure_kind(fav["kind"])
             except Exception:
                 pass
-        self.show_param_dialog(None, "", bool(fav.get("tilt")), quick=(fav["memo"], bool(fav.get("tilt"))))
+        self.show_param_dialog(None, "", bool(fav.get("tilt")), quick=(fav["memo"], bool(fav.get("tilt")), fav))
 
     def _fav_menu_fill(self):
         """★お気に入りの中身（開くたびに作り直す）。お気に入り＝型式・モーター・号機と軸・フル/セミ・測り方を1つにしたもの。"""
@@ -24473,20 +24500,21 @@ class MainWindow(QtWidgets.QMainWindow):
         m.clear()
         favs = quick_send.favs(self.settings)
         for f in favs:
-            act = m.addAction(f["name"])
+            act = m.addAction(f["name"] + ("　［パラ＋プログラムだけ］" if f.get("mode") == quick_send.MODE_PARAMS else ""))
             act.setToolTip(quick_send.describe(f["memo"]))
             act.triggered.connect(lambda _c=False, ff=f: self.start_quick_send(ff))
         if not favs:
             m.addAction("（まだありません。測り終えたあと、下の「今の実績を…」で入れます）").setEnabled(False)
         m.addSeparator()
         cur = self._fav_current()
-        add = m.addAction("今の実績をお気に入りに入れる…")
-        add.setEnabled(cur is not None)
-        add.triggered.connect(self._fav_add)
-        if favs:
-            sub = m.addMenu("お気に入りを消す")
-            for i, f in enumerate(favs):
-                sub.addAction(f["name"]).triggered.connect(lambda _c=False, k=i: self._fav_remove(k))
+        for text, mode in (("今の実績をお気に入りに入れる（制御装置つき）…", quick_send.MODE_UNIT),
+                           ("今の実績をお気に入りに入れる（パラメータ＋プログラムだけ）…", quick_send.MODE_PARAMS)):
+            add = m.addAction(text)
+            add.setEnabled(cur is not None)
+            add.triggered.connect(lambda _c=False, mm=mode: self._fav_add(mm))
+        edit = m.addAction("お気に入りを変える・複製…")
+        edit.setEnabled(bool(favs))
+        edit.triggered.connect(self._fav_edit)
 
     def _fav_current(self):
         """いまの型式・軸で、最後に機械へ入れた物の控え。無ければ None。"""
@@ -24495,17 +24523,22 @@ class MainWindow(QtWidgets.QMainWindow):
         memo = quick_send.find(self.settings, model, tilt, self._quick_semi()) if model else None
         return memo
 
-    def _fav_add(self):
+    def _fav_edit(self):
+        from .quick_fav_ui import FavoriteEditDialog
+        FavoriteEditDialog(self, self.settings, lambda: save_settings(self.settings)).exec()
+
+    def _fav_add(self, mode=quick_send.MODE_UNIT):
         memo = self._fav_current()
         if memo is None:
             return
         model = self.e_model.text().strip()
         axes = "・".join(f"{k}{v}軸" for k, v in (memo.get("axes") or {}).items())
-        default = f"{model} / {memo.get('unit')}号機 {axes} / {'セミ' if memo.get('semi') else 'フル'}"
+        default = (f"{model} / {memo.get('unit')}号機 {axes} / {'セミ' if memo.get('semi') else 'フル'}" if mode == quick_send.MODE_UNIT
+                   else f"{model} / {axes} / {'セミ' if memo.get('semi') else 'フル'} / パラ＋プログラムだけ")
         name, ok = QtWidgets.QInputDialog.getText(self, "お気に入りに入れる", "名前（そのままでもかまいません）:", text=default)
         if not ok or not name.strip():
             return
-        quick_send.add_fav(self.settings, name.strip(), model, self.chosen_kind() or "", self.is_tilt(), memo)
+        quick_send.add_fav(self.settings, name.strip(), model, self.chosen_kind() or "", self.is_tilt(), memo, mode=mode)
         try:
             save_settings(self.settings)
         except Exception:
@@ -24537,10 +24570,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if swap:
             swap_go.prefill(dlg, swap, swap_tilt, dlg.show_swap_note)
         if quick:
-            qmemo, qtilt = quick
-            dlg.setWindowTitle("過去の実績ですぐ送る")
-            dlg._quick = {"model": self.e_model.text().strip(), "unit": str(qmemo.get("unit") or ""), "tilt": bool(qtilt), "memo": qmemo}
-            swap_go.prefill(dlg, qmemo, qtilt, dlg.show_swap_note, semi=bool(qmemo.get("semi")))
+            qmemo, qtilt, qfav = quick
+            opts = dict((qfav or {}).get("opts") or {})
+            free = (qfav or {}).get("mode") == quick_send.MODE_PARAMS
+            qmemo = dict(qmemo, **({"prog_choice": opts["prog_choice"]} if opts.get("prog_choice") else {}))
+            dlg.setWindowTitle("お気に入りで送る")
+            dlg._quick = {"model": self.e_model.text().strip(), "unit": ("" if free else str(qmemo.get("unit") or "")),
+                          "tilt": bool(qtilt), "memo": qmemo, "free": free}
+            dlg._quick_skip = tuple(int(n) for n in opts.get("skip") or ())
+            dlg._quick_over = {int(k): v for k, v in (opts.get("over") or {}).items()}
+            dlg._quick_prog = dict(opts.get("prog") or {})
+            swap_go.prefill(dlg, qmemo, qtilt, dlg.show_swap_note, semi=bool(qmemo.get("semi")), free=free)
         dlg.exec()
         if dlg.machine_job:
             dlg.machine_job["main_model"] = self.e_model.text().strip()          # 次に型式を入れた時に「過去にデータがあります」と言うための札

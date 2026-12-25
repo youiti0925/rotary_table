@@ -773,14 +773,18 @@ def plan_step(bk, plan_fn, settings, *, seiban, unit, axes, keep_motor, host, po
 
 
 # ------------------------------------------------------------------ 書く
-def ready_reasons(client, job, settings, ignore_unit):
-    """いま書けるか。書込の許可（SW0100）では判断しない。ほかの点検は focas_ops.writable_state のまま。"""
+NOT_READY_NEXT = "理由をなくしてから、もう一度押してください（機械の電源を切らなくても、押し直せます）"
+
+
+def ready_reasons(client, job, settings, ignore_unit, extra_allowed=()):
+    """いま書けるか。書込の許可（SW0100）では判断しない。ほかの点検は focas_ops.writable_state のまま。
+    extra_allowed: このほかに許すアラーム（本番の書込で、自分の書き試しが出した PW0000 だけを許す）。"""
     ident = client.call("identify")
     if ident.get("cnc_id") != job["cnc_id"]:
         return ["別の機械につながっています（機械ごとの番号が、控えを取ったときと違います）"]
     st = client.call("status")
     al = client.call("alarms")["alarms"]
-    w = focas_ops.writable_state(st, al, allowed_alarms=focas_ops.allowed_codes(settings, ignore_unit),
+    w = focas_ops.writable_state(st, al, allowed_alarms=tuple(focas_ops.allowed_codes(settings, ignore_unit)) + tuple(extra_allowed),
                                  backup_info=job["backup_info"], cnc_id=ident.get("cnc_id"), pwe_by_alarm=False,
                                  mode=focas_ops.easy_estop_mode())
     return list(w["reasons"])
@@ -795,7 +799,9 @@ def trial_targets(job):
         if it is not None:
             out.append(it)
     if not out:
-        it = next((x for x in items if not x["problems"]), None)
+        ok = [x for x in items if not x["problems"]]
+        # 型を確かめ済みで、書く許可を見るだけの1件: 電源の入れ直しが要る番号・原点（N1815）は選ばない（無ければ先頭）
+        it = next((x for x in ok if not (int(x.get("type_code") or 0) & POWER_TYPE_BIT or x["no"] == ORIGIN_NO)), None) or (ok[0] if ok else None)
         if it is not None:
             out.append(it)
     return out
@@ -806,9 +812,14 @@ def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
     ok / protected（機械が断った）/ not_ready / failed。"""
     reasons = ready_reasons(client, job, settings, ignore_unit)
     if reasons:
-        return {"state": "not_ready", "reasons": reasons, "text": "いまは書けません: " + "／".join(reasons[:3])}
+        return {"state": "not_ready", "reasons": reasons, "text": "いまは書けません: " + "／".join(reasons[:3]) + "。" + NOT_READY_NEXT}
     ctx = {"unit": job.get("unit") or "", "seiban": job.get("seiban") or ""}
     done = 0
+    job.pop("trial_own_power", None)
+    try:
+        had_power = any(a.get("code") == focas_ops.POWER_ALARM for a in client.call("alarms")["alarms"])
+    except Exception:                                                       # noqa: BLE001（読めなければ、自分が出したとは言わない）
+        had_power = True
     for it in trial_targets(job):
         try:
             out = focas_ops.write_trial(client, it, cnc_id=job["cnc_id"], backup_info=job["backup_info"], settings=settings,
@@ -826,15 +837,22 @@ def run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
             if save:
                 save(settings)
         done += 1
+    if not had_power:                    # 試しの前に無かった PW0000 が、試しのあとに出ていれば、それは自分の書き試しが出したもの
+        try:
+            if any(a.get("code") == focas_ops.POWER_ALARM for a in client.call("alarms")["alarms"]):
+                job["trial_own_power"] = True
+        except Exception:                                                   # noqa: BLE001
+            pass
     return {"state": "ok", "n": done, "text": f"書けることを確かめました（今と同じ値を {done} 件書いて、読み戻しも合いました）。製品の値は、まだ書いていません。下の「書く」を押すと書きます。", "reasons": []}
 
 
 def run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None, cancel=None):
     """本番の書込（人が「書く」を押したときだけ）。戻り値 {"state","text","res"}:
     done / protected / stopped / not_ready。power_cycle・ref_return は res から。"""
-    reasons = ready_reasons(client, job, settings, ignore_unit)
+    own = (focas_ops.POWER_ALARM,) if job.get("trial_own_power") else ()      # 自分の書き試しが出した PW0000 では止めない（電源は書いたあとに入れ直す）
+    reasons = ready_reasons(client, job, settings, ignore_unit, extra_allowed=own)
     if reasons:
-        return {"state": "not_ready", "text": "いまは書けません: " + "／".join(reasons[:3]), "res": None}
+        return {"state": "not_ready", "text": "いまは書けません: " + "／".join(reasons[:3]) + "。" + NOT_READY_NEXT, "res": None}
     ctx = {"unit": job.get("unit") or "", "seiban": job.get("seiban") or ""}
     try:
         res = focas_ops.run_write(

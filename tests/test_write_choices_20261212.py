@@ -193,7 +193,7 @@ class TestWriteEstop(PanelBase):
             TestPanel.walk_to_write(self, p)
             from PySide6 import QtWidgets
             ws = lambda: [p.extra.itemAt(i).widget() for i in range(p.extra.count()) if p.extra.itemAt(i).widget()]
-            trial = lambda: next(w for w in ws() if isinstance(w, QtWidgets.QPushButton) and w.text().startswith("書けるか確かめる"))
+            trial = lambda: p.b_main                                         # 確かめのボタンは無い。「書く」が、非常停止が合ったときだけ押せる
             self.labels = lambda p_: [w.text() for w in ws() if isinstance(w, QtWidgets.QLabel)]
             p._estop_read({"emergency": 0})
             self.assertFalse(trial().isEnabled())

@@ -159,11 +159,10 @@ class Day(W.Whole):
         self.assertEqual(p.page, "decide")
         p._main()
         self.assertEqual(p.page, "write")
-        p._do_trial()
+        p._do_write()
         self.assertFalse(p.trial_ok)
         self.assertIn("サーボの初期化の途中", p._outcome["text"])
         self.assertEqual(self.machine(2024), "0")                         # 残りは書いていない
-        self.assertFalse(p.b_main.isEnabled())
 
 
 def M_all_in(p):

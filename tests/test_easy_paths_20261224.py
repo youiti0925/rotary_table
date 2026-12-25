@@ -182,13 +182,13 @@ class Paths(DD.DayDialog):
     def test_alarm_other_than_sw0100_stops_the_trial(self):
         p = self.to_write()
         self.lib.m.alarms = list(self.lib.m.alarms) + [(500, 0, 0, "OVER TRAVEL : +X")]
-        p._do_trial()
+        p._do_write()                                                   # 書くを押すと確かめから始まる。アラームで止まる
         self.pump(3)
         self.assertFalse(p.trial_ok, p._outcome)
-        self.assertFalse(p.b_write.isEnabled() if hasattr(p, "b_write") else p.b_main.isEnabled(), "アラームが出ているのに書けます")
+        self.assertEqual(p._outcome.get("state"), "not_ready", p._outcome)
         self.assertTrue(p._outcome.get("text"), "止めた理由が出ていません")
         before = dict(self.lib.m.params)
-        p._do_write()                                                   # 試しが通っていないので、押しても書かない
+        p._do_write()                                                   # もう一度押しても、確かめで止まって書かない
         self.pump(3)
         self.assertEqual(dict(self.lib.m.params), before)
         self.assertEqual(p.page, "write")

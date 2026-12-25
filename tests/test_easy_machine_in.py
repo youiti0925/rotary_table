@@ -549,17 +549,14 @@ class TestPanel(PanelBase):
         done = []
         p.finished.connect(done.append)
         self.walk_to_write(p)
-        self.assertFalse(p.b_main.isEnabled())                                # 書き試しを押すまで書けない
+        self.assertTrue(p.b_main.isEnabled())                                 # 「書けるか確かめる」のボタンは無い。書くを押すと、確かめてから続けて書く
+        self.assertFalse(any(b.text().startswith("書けるか確かめる") for b in p.findChildren(__import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton)))
         self.assertEqual(self.lib.called("cnc_wrparam"), 0)
-        p._do_trial()
+        p._main()                                                             # 書く（1回: 同じ値を1件書いて確かめる → 本番）
         self.assertTrue(p.trial_ok, p._outcome)
-        self.assertTrue(p.b_main.isEnabled())
-        before = self.lib.called("cnc_wrparam")
-        self.assertGreaterEqual(before, 1)                                    # 書き試しは今と同じ値を書く
-        p._main()                                                             # 書く
         self.assertEqual(p.page, "power", p._outcome)
         self.assertEqual(p._outcome["state"], "done")
-        self.assertGreater(self.lib.called("cnc_wrparam"), before)
+        self.assertGreater(self.lib.called("cnc_wrparam"), 1)                 # 確かめの1件 ＋ 本番
         p._main()                                                             # 確かめる
         self.assertTrue(p._checked["all_ok"], p._checked)
         p._main()                                                             # 次へ → 測定プログラムを送る段（読むだけ）
@@ -576,11 +573,12 @@ class TestPanel(PanelBase):
         self.lib.sc["pwe_required"] = True                                    # 書込許可 0（SW0100 も出ていない）
         p = self.panel()
         self.walk_to_write(p)
-        p._do_trial()
+        p._main()                                                             # 確かめで断られたら、本番は1件も書かない
         self.assertFalse(p.trial_ok)
         self.assertEqual(p._outcome["state"], "protected")
         self.assertIn("『パラメータ書込』を 1 にしてください", p.lbl_msg.text())
-        self.assertFalse(p.b_main.isEnabled())
+        self.assertTrue(p.b_main.isEnabled())                                 # 直したら、押し直せる
+        self.assertLessEqual(self.lib.called("cnc_wrparam"), 1)
 
     def test_no_sw0100_is_not_a_reason_to_stop(self):
         p = self.panel()

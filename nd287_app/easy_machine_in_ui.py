@@ -1216,7 +1216,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         codes = res.get("alarms") if isinstance(res, dict) and "__error__" not in res else None
         if codes is not None and self.page == "write" and not self._busy and self._outcome.get("state") == "not_ready" \
                 and "アラーム" in str(self._outcome.get("text") or ""):
-            allowed = set(focas_ops.param_allowed_codes(self.settings))
+            allowed = set(focas_ops.allowed_codes(self.settings, self.unit))          # 書く前の点検と同じ許し方（PW0000 は、自分の書き試しが出した物だけ）
+            if (self.job or {}).get("trial_own_power"):
+                allowed.add(focas_ops.POWER_ALARM)
             if not [c for c in codes if c not in allowed]:     # 許していないアラームが消えた: 「いまは書けません」の文を下げる
                 self._outcome = {}
                 self._render()
@@ -3930,35 +3932,27 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         elif emode == "estop_only":
             self.art.set_svg(easy_art.estop_press(False))
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせ、非常停止を押してください（書くあいだは押したまま）。", AMBER)
-            self._lab("この機械は、非常停止を押した状態で書く設定です。押していないと「書けるか確かめる」で止まります。", GREY)
+            self._lab("この機械は、非常停止を押した状態で書く設定です。押していないと、書く前の確かめで止まります。", GREY)
         else:
             self.art.set_svg(easy_art.dial(easy_art.MODE_INDEX["MDI"], easy_art.MODE_INDEX["メモリ運転"], False))
             self._lab(f"{self.unit}号機で: 操作モードのつまみを MDI に合わせてください。", AMBER)
-        n = M.trial_count(job)
         want = {"estop_only": 1, "released_only": 0}.get(emode)
         now = getattr(self, "_estop_now", None)
         ready = want is None or now is None or now == want          # 読めないときは止めない（確かめるで分かる）
         if not self.trial_ok and want is not None and now is not None:
             if ready:
-                self._lab("非常停止: " + ("押されています。" if want == 1 else "もどしてあります。") + "書けるか確かめられます。", GREENB)
+                self._lab("非常停止: " + ("押されています。" if want == 1 else "もどしてあります。") + "書けます。", GREENB)
             else:
                 self._lab("非常停止が" + ("まだ押されていません。押すと、ここが緑になります。" if want == 1
                                         else "押されたままです。もどすと、ここが緑になります。"), RED)
-        if not self.trial_ok:
-            tb = self._btn(f"書けるか確かめる（同じ値を{n}件）", self._do_trial)      # 長くて頭が切れていた（2026-12-13）
-            if tb is not None:
-                tb.setEnabled(ready)
-            self.b_main.setText(f"書く（{len(job['items'])} 件）")
-            self.b_main.setEnabled(False)
-        else:
-            if self._outcome.get("state") != "ok":            # 確かめた直後は、下の文（確かめた結果）が同じことを言う
-                self._lab("書けることを確かめました。", GREENB)
-            self.b_main.setText(f"書く（{len(job['items'])} 件）")
-            self.b_main.setEnabled(not self._outcome.get("state") == "done")
+        # 「書けるか確かめる」のボタンは無い（2026-12-25 ゆうさん「意味ないよね」）。「書く」を押すと、同じ値を1件書いて確かめてから、続けて本番を書く
+        # （確かめが通らなければ、そこで止めて理由を出す。型を確かめ済みの機械でも、書く許可の確認として1件は書く）
+        self.b_main.setText(f"書く（{len(job['items'])} 件）")
+        self.b_main.setEnabled(ready and not self._outcome.get("state") == "done")
         if self._outcome.get("text"):
-            self._msg(self._outcome["text"], RED if self._outcome.get("state") in ("protected", "failed", "stopped") else
+            self._msg(self._outcome["text"], RED if self._outcome.get("state") in ("protected", "failed", "stopped", "not_ready") else
                       GREENB if self._outcome.get("state") in ("ok", "done") else AMBER)
-        if self._outcome.get("state") == "stopped" and self.trial_ok:
+        if self._outcome.get("state") == "stopped":
             # 書いている途中で止まった: 次の手を出す（洗い出し D9）。同じ値を書き直すので、書き終わった所はそのまま
             self._lab("途中で止まりました。機械とつながっているか（LAN・電源）を確かめて、もう一度「書く」を押してください。"
                       "全部を書き直します（書き終わった項目は同じ値なので変わりません）。"
@@ -4013,9 +4007,6 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
     def _do_write(self):
         if self._busy or self._writing:
             return self._busy_say()
-        if not self.trial_ok:
-            self._msg("先に「書けるか確かめる」を押してください。", AMBER)
-            return
         _sc = self._stop_cautions()
         if _sc and getattr(self, "_caution_ack", None) != tuple(c["key"] for c in _sc):
             from . import cautions
@@ -4025,10 +4016,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if r != QtWidgets.QMessageBox.Yes:
                 return
             self._caution_ack = tuple(c["key"] for c in _sc)            # 同じ製品では1回だけ聞く
+        need_trial = not self.trial_ok            # 確かめがまだなら、同じ値を1件書いて確かめてから、続けて本番を書く（押すのは1回）
         self._abort_clients(only="poll")
         self._busy = self._writing = True
         self.b_main.setEnabled(False)
-        self._msg("書いています…（終わるまで機械にさわらないでください）", AMBER)
+        self._msg(("書けるか確かめてから、" if need_trial else "") + "書いています…（終わるまで機械にさわらないでください）", AMBER)
         self._sw_write_started()
         st = self._msettings()
 
@@ -4038,6 +4030,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 client.call("connect", {"host": self.job["host"], "port": self.job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
                                         "families": dict(self.settings.get("focas_families") or {})})
+                if need_trial:
+                    tr = M.run_trial(client, st, self.job, ignore_unit=self.unit, save=self._sw_save_verified,
+                                     log_path=self._log_path())
+                    if tr.get("state") != "ok":
+                        return {"__trial__": tr}               # 確かめが通らない: 本番は1件も書かない
+                    self.trial_ok = True
                 return M.run_write(client, st, self.job, ignore_unit=self.unit, log_path=self._log_path(),
                                    on_item=lambda i, it: self.progress_sig.emit(f"{i + 1}/{len(self.job['items'])} N{it['no']:05d}"))
             finally:
@@ -4048,6 +4046,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
 
         def done(res):
             self._busy = self._writing = False
+            if isinstance(res, dict) and "__trial__" in res:
+                res = res["__trial__"]
+                self.trial_ok = False
+                self._outcome = res
+                self._sw_write_ended(res.get("state") or "")
+                self._render()
+                return
             if not isinstance(res, dict) or "__error__" in res:
                 res = {"state": "stopped", "text": "書込が止まりました: " + str((res or {}).get("__error__")), "res": None}
             self._outcome = res
@@ -4063,7 +4068,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self._go(self._after_write())
                 return
             self._render()
-        self._spawn(work, done, limit=90 + 15 * len((self.job or {}).get("items") or []), what="機械に書いている")
+        self._spawn(work, done, limit=(120 if need_trial else 0) + 90 + 15 * len((self.job or {}).get("items") or []),
+                    what="機械に書いている")
 
     # ---------------------------------------------------------------- 電源を入れ直す → 確かめる
     def _stage2_begin(self):

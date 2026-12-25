@@ -127,5 +127,67 @@ class TestPressFeedback(TE.TestPanel):
         self.assertIn("もう一度押してください", p.lbl_msg.text())
 
 
+class TestOwnPowerAlarmFromTrial(TE.TestPanel):
+    """書き試しが電源の要る番号を書いて PW0000 が出た。本番の「書く」が、それで止まらない（2026-12-25 27号機）。"""
+
+    def power_on_every_write(self, p):
+        self.lib.sc["write_alarms"] = {str(it["no"]): [[0, 1, 0, "POWER MUST BE OFF"]] for it in p.job["items"]}
+
+    def test_trial_power_alarm_does_not_stop_the_real_write(self):
+        p = self.panel()
+        self.walk_to_write(p)
+        self.power_on_every_write(p)
+        p._main()                                              # 1回押す: 確かめ（PW0000 が出る）→ 本番
+        self.assertTrue(any(a[0] == 0 for a in self.lib.m.alarms), "偽の機械が PW0000 を出していない")
+        self.assertEqual(p._outcome.get("state"), "done", p._outcome)
+        self.assertEqual(p.page, "power")
+
+    def test_power_alarm_already_there_before_the_trial_still_stops(self):
+        self.lib.m.alarms = [(0, 1, 0, "POWER MUST BE OFF")] + list(self.lib.m.alarms)
+        p = self.panel()
+        self.walk_to_write(p)
+        p._main()
+        self.assertFalse(p.trial_ok)
+        self.assertEqual(p._outcome["state"], "not_ready")
+        self.assertIn("PW0000", p._outcome["text"])
+        self.assertEqual(self.lib.called("cnc_wrparam"), 0)       # 本番は1件も書かない
+        p._estop_read({"emergency": 1, "alarms": ["PW0000"]})     # 見張りが読み直しても、まだある PW0000 の文を消さない
+        self.assertEqual(p._outcome["state"], "not_ready")
+        self.assertIn("PW0000", p.lbl_msg.text())
+
+    def test_not_ready_names_the_alarm_and_the_way_forward(self):
+        p = self.panel()
+        self.walk_to_write(p)
+        p._do_trial()
+        self.assertTrue(p.trial_ok, p._outcome)
+        self.lib.m.alarms = list(self.lib.m.alarms) + [(300, 10, 2, "APC ALARM: NEED REF RETURN")]   # 試しのあとに別のアラームが出た
+        p._main()
+        self.assertEqual(p._outcome["state"], "not_ready")
+        self.assertIn("DS0300", p._outcome["text"])
+        self.assertIn("もう一度", p._outcome["text"])
+        self.assertTrue(p.b_main.isEnabled())                 # 押し直せる
+
+
+class TestPartialWrite(TE.TestPanel):
+    """書いている途中で電源を切られた／止まった。次に作る一覧は、機械を読み直した件数になる。"""
+
+    def test_list_after_partial_write_counts_only_what_is_left(self):
+        p = self.panel()
+        self.walk_to_write(p)
+        n0 = len(p.job["items"])
+        it = p.job["items"][0]
+        self.lib.m.set_param(it["no"], it["label"], str(it["new"]))      # 1件だけ書けたところで切れた
+        p2 = self.panel()                                                  # 開き直し: 機械を読み直して一覧を作る
+        p2.start()
+        self.connected(p2)
+        p2._main()
+        self.choose_undecided(p2)
+        if n0 == 1:
+            self.assertIsNone(p2.job)
+            self.assertIn("書くものがありません", p2._job_error)
+        else:
+            self.assertEqual(len(p2.job["items"]), n0 - 1, "書けた分が一覧に残っている")
+
+
 if __name__ == "__main__":
     unittest.main()

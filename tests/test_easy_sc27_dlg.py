@@ -137,6 +137,59 @@ class DayDlg(D.Day27):
             for x in self.log:
                 print("LOGD", str(x)[:500])
 
+    def test_once_second_stage_skips(self):
+        """フルのあと続けてセミ（今回だけ・切替の用意が無い道）: 2回目は 何で回すか・伝票番号・種類 を聞き直さず号機の頁から。
+        セミの書く7件・分割＋再現性まで通す。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        main = self.day.main
+        try:
+            dlg = self.open_dialog("フル・スケール付き")
+            dlg._rz_once_pick("セミ・モーター")
+            pages = []
+            for _ in range(6):
+                dlg._next()
+                QtWidgets.QApplication.processEvents()
+                pages.append(self.F.STEPS[dlg.i]["id"])
+                if pages[-1] == "machine_in":
+                    break
+            _d, w = self.drive(dlg, "フル・スケール付き", "フル", pages)
+            self.estop(True)
+            w.finished.emit(1)
+            QtWidgets.QApplication.processEvents()
+            dlg._rz_switch = lambda *a, **k: None          # 切替の用意が無い道
+            dlg._rz_advance()
+            QtWidgets.QApplication.processEvents()
+            w2 = dlg._wiz
+            self.assertIsNot(w2, w)
+            w2.factory = lambda s: self.day.machine
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 10 and w2.page in ("how", "order", "kind") :
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.05)
+            self.log.append(("2回目 最初の頁", w2.page, "検出器", w2.semi, "種類", main.chosen_kind()))
+            self.assertEqual(w2.page, "unit", "2回目に 何で回すか・伝票番号・種類 を聞き直した")
+            self.assertEqual(w2.semi, [True])
+            w2.sync = True
+            w2.env["axis_gate_ask"] = lambda g: True
+            ND.TestPanel.pick(self, w2, "27")
+            w2._main()
+            w2._read()
+            w2._main()
+            for k, r in enumerate(list(w2.rows)):
+                if not r["axis"]:
+                    w2._apply_axis(k, D.AX)
+            w2._render()
+            self.one_stage(w2, "セミ2回目")
+            self.finish(w2, "セミ2回目", "セミ・モーター")
+            lst = [x[3] for x in self.log if x[0] == "セミ2回目 書く頁"][0]
+            self.assertEqual(sorted(n for n, _a in lst), [1815, 1821, 2000, 2024, 2084, 2085, 2209])
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:400])
+
     def test_full_then_semi_dialog(self):
         from unittest import mock
         from nd287_app.easy_machine_in_ui import MachineInPanel

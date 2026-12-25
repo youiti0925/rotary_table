@@ -1386,6 +1386,9 @@ class ProgramDialog(QtWidgets.QDialog):
         self.settings = settings
         # 登録の条件に決まっているクランプ（kind_conditions.clamp_settings）。窓の初めの値だけに重ねる（設定そのものは書き換えない。
         # 窓で保存したときに、次の製品へ残らないよう、条件を選ぶたびに窓がこの値で開き直る）
+        self._clamp_reg = dict(clamp or {})           # 登録の条件で決まっているクランプ（M番号は書いてあった時だけ入っている）
+        self._clamp_typed = False                     # M番号を人が入れたか（入れていなければ、号機・軸から自動で入れる）
+        self._clamp_block = ""                        # M番号が決まらない時の理由（空でなければ、送らない・保存しない）
         settings = dict(settings, **(clamp or {}))
         self.params = params  # 測定条件（rotary, wheel_pitch, blocks 等）
         self._host = host     # 主画面。窓の中で測定条件を変えたら、主画面の同じ欄も同じ値にする（取り込みとプログラムが食い違わないように）
@@ -1450,11 +1453,10 @@ class ProgramDialog(QtWidgets.QDialog):
         self.c_clamp.setToolTip(
             "ONにすると各測定点で軸をクランプしてから完了信号を出し、読取後に"
             "アンクランプして次へ動きます。クランプ/アンクランプの信号と待ち時間は下で設定します")
-        self.e_clamp_m = QtWidgets.QLineEdit(str(settings.get("fanuc_clamp_mcode", "M10")))
+        self.e_clamp_m = QtWidgets.QLineEdit("")            # 号機・軸から自動で入る（M10 は4軸目の例。黙って入れない）
         self.e_clamp_m.setMaximumWidth(80)
         self.e_clamp_m.setToolTip("クランプ信号のMコードです（軸ごとに決まります。例 4軸 M10）")
-        self.e_unclamp_m = QtWidgets.QLineEdit(
-            str(settings.get("fanuc_unclamp_mcode", "M11")))
+        self.e_unclamp_m = QtWidgets.QLineEdit("")
         self.e_unclamp_m.setMaximumWidth(80)
         self.e_unclamp_m.setToolTip("アンクランプ信号のMコードです（例 4軸 M11）")
         self.e_clamp_dwell = QtWidgets.QDoubleSpinBox()
@@ -1563,6 +1565,10 @@ class ProgramDialog(QtWidgets.QDialog):
         clamp_m_row.addWidget(self.e_unclamp_m)
         clamp_m_row.addStretch(1)
         form.addRow("クランプ信号", clamp_m_row)
+        self.lbl_clamp_note = QtWidgets.QLabel("")          # 欄の横の一行: 番号の出どころ／未登録
+        self.lbl_clamp_note.setWordWrap(True)
+        self.lbl_clamp_note.setVisible(False)
+        form.addRow("", self.lbl_clamp_note)
         clamp_d_row = QtWidgets.QHBoxLayout()
         clamp_d_row.addWidget(QtWidgets.QLabel("クランプ後"))
         clamp_d_row.addWidget(self.e_clamp_dwell)
@@ -1636,8 +1642,10 @@ class ProgramDialog(QtWidgets.QDialog):
         unwrap_scrollable(self.focas_panel)
         self.focas_panel.b_write.setVisible(False)        # 窓下の「送る」が同じ働き（二度押させない）
         self.focas_panel.b_cleanup.setVisible(False)
+        self.focas_panel.sent.connect(self._on_clamp_sent)
         self.focas_panel.box_write.setTitle("控えと結果")
         self.c_replace = self.focas_panel.c_replace
+        self.focas_panel.sent.connect(self._on_clamp_sent)
         _fb.addWidget(self.focas_panel)
 
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
@@ -1690,9 +1698,15 @@ class ProgramDialog(QtWidgets.QDialog):
 
         self._fit_to_screen()
 
+        self.e_axis.currentTextChanged.connect(self._clamp_reset)       # 軸・号機を選び直したら、番号も付け直す
         self.e_axis.currentTextChanged.connect(self.refresh)
-        for w in (self.e_mcode, self.e_clamp_m, self.e_unclamp_m):
-            w.textChanged.connect(self.refresh)
+        try:
+            self.focas_panel.cmb_unit.currentIndexChanged.connect(lambda _i: (self._clamp_reset(), self.refresh()))
+        except Exception:
+            pass
+        self.e_mcode.textChanged.connect(self.refresh)
+        for w in (self.e_clamp_m, self.e_unclamp_m):
+            w.textEdited.connect(self._clamp_edited)
         for w in (self.e_pre, self.e_reset_sw, self.e_swing_dwell, self.e_dwell,
                   self.e_clamp_dwell, self.e_unclamp_dwell):
             w.valueChanged.connect(self.refresh)
@@ -1767,6 +1781,9 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def _push_job(self):
         """プレビューの中身を送信部品へ渡しておく（機械には触らない）。"""
+        if self._clamp_block:
+            self.focas_panel.set_job(b"", fanuc.DEFAULT_EOB, overwrite_fn=lambda: (), inspect=False)
+            return
         self.focas_panel.reset_replace()
         self.focas_panel.set_job(fanuc.nc_bytes(self.preview.toPlainText(), self._eob()), self._eob(),
                                  overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
@@ -1820,8 +1837,8 @@ class ProgramDialog(QtWidgets.QDialog):
             counter_reset=self.c_reset.isChecked(),
             reset_swing=self.e_reset_sw.value(),
             clamp_enabled=self.c_clamp.isChecked(),
-            clamp_mcode=self.e_clamp_m.text().strip() or "M10",
-            unclamp_mcode=self.e_unclamp_m.text().strip() or "M11",
+            clamp_mcode=self.e_clamp_m.text().strip(),
+            unclamp_mcode=self.e_unclamp_m.text().strip(),
             clamp_dwell_sec=self.e_clamp_dwell.value(),
             unclamp_dwell_sec=self.e_unclamp_dwell.value(),
         )
@@ -1841,8 +1858,8 @@ class ProgramDialog(QtWidgets.QDialog):
             fanuc_return_to_start=self.c_return.isChecked(),
             fanuc_counter_reset=self.c_reset.isChecked(),
             fanuc_clamp_enabled=self.c_clamp.isChecked(),
-            fanuc_clamp_mcode=self.e_clamp_m.text().strip() or "M10",
-            fanuc_unclamp_mcode=self.e_unclamp_m.text().strip() or "M11",
+            fanuc_clamp_mcode=self.e_clamp_m.text().strip(),
+            fanuc_unclamp_mcode=self.e_unclamp_m.text().strip(),
             fanuc_clamp_dwell_sec=self.e_clamp_dwell.value(),
             fanuc_unclamp_dwell_sec=self.e_unclamp_dwell.value(),
         )
@@ -1859,6 +1876,8 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def _generate(self):
         p = self.params
+        if self._clamp_block:                               # M番号が未登録のまま、M10・M11 などを入れて作らない
+            raise RuntimeError(self._clamp_block)
         return generate_fanuc(
             self._config(),
             rotary=p["rotary"], title=p.get("title", "MEASURE"),
@@ -1871,10 +1890,66 @@ class ProgramDialog(QtWidgets.QDialog):
             order=p.get("order"),               # 主画面の測定順（測る系列と順番）。測り直しでは選んだ系列だけ
         )
 
+    def _on_clamp_sent(self, res):
+        """クランプ付きが全部読み戻しまで合って送れたら、その号機・軸のM番号として覚える（次から自動で入る）。"""
+        try:
+            items = (res or {}).get("items") or []
+            if (self.c_clamp.isChecked() and not self._clamp_block and items
+                    and all(it.get("written") and it.get("match") is True for it in items)):
+                from . import clamp_mcodes as CM
+                if CM.remember(self.settings, self._clamp_unit(), self.e_axis.currentText().strip(),
+                               self.e_clamp_m.text().strip(), self.e_unclamp_m.text().strip()):
+                    save_settings(self.settings)
+        except Exception:
+            pass
+
+    def _clamp_unit(self):
+        try:
+            return self.focas_panel.cmb_unit.currentData() or None
+        except Exception:
+            return None
+
+    def _clamp_reset(self, *_a):
+        self._clamp_typed = False
+
+    def _clamp_edited(self, _t=""):
+        self._clamp_typed = True
+        self.refresh()
+
+    def _auto_clamp(self):
+        """クランプのM番号を、号機・軸から自動で入れる（clamp_mcodes）。人が入れた値は残す。決まらなければ空にして、欄の横に1行出す。"""
+        self._clamp_block = ""
+        if not self.c_clamp.isChecked():
+            self.lbl_clamp_note.setVisible(False)
+            return
+        from . import clamp_mcodes as CM
+        from .clamp_ui import normalize_m
+        axis = self.e_axis.currentText().strip().upper()[:1]
+        if self._clamp_typed:
+            c, u = normalize_m(self.e_clamp_m.text(), ""), normalize_m(self.e_unclamp_m.text(), "")
+            src = "入れた値" if (c and u) else ""
+        else:
+            c, u, src = CM.resolve(self._clamp_unit(), axis, registry=self._clamp_reg, settings=self.settings)
+            for e, v in ((self.e_clamp_m, c), (self.e_unclamp_m, u)):
+                e.blockSignals(True)
+                e.setText(v)
+                e.blockSignals(False)
+        for e, v in ((self.e_clamp_m, c), (self.e_unclamp_m, u)):
+            e.setPlaceholderText("未登録" if not v else "")
+        if c and u:
+            self.lbl_clamp_note.setText(src)
+            self.lbl_clamp_note.setStyleSheet("color:#92400e;")
+        else:
+            self._clamp_block = CM.missing_text(axis)
+            self.lbl_clamp_note.setText("⚠ " + self._clamp_block)
+            self.lbl_clamp_note.setStyleSheet("color:#b91c1c; font-weight:bold;")
+        self.lbl_clamp_note.setVisible(True)
+
     def refresh(self):
         # 手編集中は設定変更でプレビューを上書きしない
         if self.b_edit.isChecked():
             return
+        self._auto_clamp()
         try:
             self.preview.setPlainText(self._generate())
         except Exception as e:
@@ -1884,6 +1959,7 @@ class ProgramDialog(QtWidgets.QDialog):
         """設定から作り直す（手編集は破棄）。「プレビュー更新」用。"""
         self.b_edit.setChecked(False)
         self.preview.setReadOnly(True)
+        self._auto_clamp()
         try:
             self.preview.setPlainText(self._generate())
         except Exception as e:
@@ -1897,6 +1973,9 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def save(self):
         # 画面のプレビュー（手編集していればその内容）をそのまま保存する
+        if self._clamp_block:
+            QtWidgets.QMessageBox.warning(self, "保存", "保存していません: " + self._clamp_block)
+            return
         text = self.preview.toPlainText()
         default = f"{self.params.get('machine') or 'program'}.NC"
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -2002,6 +2081,9 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def do_send(self):
         text = self.preview.toPlainText()
+        if self._clamp_block:
+            QtWidgets.QMessageBox.warning(self, "送信", "送っていません: " + self._clamp_block)
+            return
         if not text.strip():
             QtWidgets.QMessageBox.warning(self, "送信", "送るプログラムがありません")
             return
@@ -24884,14 +24966,13 @@ class MainWindow(QtWidgets.QMainWindow):
                       clamp=self._registered_clamp()).exec()
 
     def _registered_clamp(self):
-        """いま選んでいる登録の条件（型式・種類・条件の名前）のクランプ設定。条件が決まっていなければ {}（設定のまま）。"""
+        """いま選んでいる登録の条件（型式・種類・条件の名前）のクランプ設定。条件が決まっていなければ {}（設定のまま）。
+        M番号は登録に書いてあった時だけ入る（無ければ、窓が号機・軸から自動で入れる）。"""
         try:
-            model = self.e_model.text().strip()
             tilt = self.is_tilt()
-            base = dict(self.settings)
-            s2, _line, _note = WP.clamp_overlay(base, self.kind_table, model, tilt, self.active_kind(tilt) or "",
-                                                self.measure_scale)
-            return {k: v for k, v in s2.items() if k.startswith(("fanuc_clamp_", "fanuc_unclamp_")) and base.get(k) != v}
+            over, _line, _note = WP.clamp_registry(self.kind_table, self.e_model.text().strip(), tilt,
+                                                   self.active_kind(tilt) or "", self.measure_scale)
+            return dict(over)
         except Exception:
             return {}
 

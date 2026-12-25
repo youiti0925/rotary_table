@@ -38,6 +38,12 @@ class ExperimentDialog(QtWidgets.QDialog):
         inner = QtWidgets.QWidget()
         scroll.setWidget(inner)
         outer.addWidget(scroll)
+        _fb = QtWidgets.QHBoxLayout()                       # 下の帯: 閉じるは右（窓のバツと同じ働き）
+        _fb.addStretch(1)
+        self.b_close_win = QtWidgets.QPushButton("閉じる")
+        self.b_close_win.clicked.connect(self.close)
+        _fb.addWidget(self.b_close_win)
+        outer.addLayout(_fb)
         lay = QtWidgets.QVBoxLayout(inner)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(4)
@@ -47,6 +53,7 @@ class ExperimentDialog(QtWidgets.QDialog):
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(260)
+        self.log.setPlaceholderText("確かめた結果の記録が、ここに出ます")
         top.addWidget(self.log, 1)
         lay.addLayout(top, 1)
         # 今までの操作（1つずつ動かす）は畳んでおく。実機の確かめが窓の一番上
@@ -207,7 +214,7 @@ class ExperimentDialog(QtWidgets.QDialog):
             "軸が動きます。", self._do_run))
         self.said.connect(self.log.appendPlainText)
         self.done.connect(lambda: self._busy(False))
-        self.resize(1120, 520)
+        self.resize(1120, 580)
         self._trial_show(self._trial_rec)
 
     # ---- 部品 ----

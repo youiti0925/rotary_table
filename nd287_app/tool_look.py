@@ -767,6 +767,16 @@ def skin_wizard(dlg):
         if type(w) is QtWidgets.QWidget and not w.styleSheet() and not w.objectName():
             w.setObjectName("tlPlain")
             w.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    _rp = getattr(dlg, "rad_p", None)
+    if _rp:                                                     # 分け方の4択は2列に（縦に積むと窓の高さを食う）
+        _bl = next(iter(_rp.values())).parentWidget().layout()
+        _g = QtWidgets.QGridLayout()
+        _g.setHorizontalSpacing(24)
+        for _k, _r in enumerate(_rp.values()):
+            _bl.removeWidget(_r)
+            _g.addWidget(_r, _k // 2, _k % 2)
+        _g.setColumnStretch(2, 1)
+        _bl.insertLayout(0, _g)
     _p4 = getattr(dlg, "panel4", None)
     if _p4 is not None:                                          # 段④の入れ物（説明と分け方の間の隙間が灰色に抜けていた）
         _p4.setObjectName("tlPlain4")
@@ -892,7 +902,7 @@ def reskin(dlg):
     if not nofoot:
         lay.addWidget(foot)
     dlg._tl_foot = foot
-    if getattr(dlg, "_tl_bare", False):
+    if getattr(dlg, "_tl_bare", False) or getattr(dlg, "_tl_cardify", False):
         cardify_groups(card)
     # 入れ物の plain な QWidget は、白い枠の中で薄い灰色の四角にならないよう透明にする
     for w in card.findChildren(QtWidgets.QWidget):

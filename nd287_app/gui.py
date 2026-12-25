@@ -1886,7 +1886,7 @@ class ProgramDialog(QtWidgets.QDialog):
         h = max(420, min(632, avail.height() - 40))
         self.setMaximumHeight(avail.height())
         self.resize(w, h)
-        _pw = max(220, int(320 * min(1.0, QtWidgets.QApplication.font().pointSizeF() / 12.0)))      # プレビューの幅（絵は380。字12でも1行が入る幅。字が小さい時はその分狭く）
+        _pw = int(max(320, min(380, 380 - 12 * (QtWidgets.QApplication.font().pointSizeF() - 7))))      # プレビューの幅（絵は380。字12でも1行が入る幅。字が小さい時はその分狭く）
         self._right.setFixedWidth(_pw)
 
     def _place_send_pop(self, on=None):
@@ -11907,7 +11907,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.grp_p.addButton(r)
             bl.addWidget(r)
             r.toggled.connect(lambda on, k=key: on and self._p_choice_chosen(k))
-        self.lbl_p_why = QtWidgets.QLabel("")
+        self.lbl_p_why = _wparts.AutoHideLabel("")
         self.lbl_p_why.setWordWrap(True)
         bl.addWidget(self.lbl_p_why)
         lay.addWidget(box)
@@ -12831,6 +12831,7 @@ class ParamDialog(QtWidgets.QDialog):
         self.settings = settings
         self.machine = machine
         self.setWindowTitle("パラメータ変更（差分）の出力")
+        self._tl_cardify = True                                  # 中の題つき枠を、幅いっぱいの題の帯の枠にする（外の白い枠は付ける）
         fit_to_screen(self, 820, 612)
         # 制御装置マスタ（号機・容量など）。あれば号機一覧＋必要容量で絞り込みに使う
         mpath = settings.get("controller_master_csv", "")
@@ -15287,8 +15288,10 @@ class PastDataDialog(QtWidgets.QDialog):
         for c in range(n):
             hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
         t.resizeColumnsToContents()
-        hh.setStyleSheet("QHeaderView::section{font-size:13px;font-weight:700;padding:3px 2px;}")      # 見出しは 13px（下限）。精度の10列を細くして、長い列へ幅を回す
-        hb = QtGui.QFont(hh.font()); hb.setBold(True); hb.setPixelSize(13)
+        _cpx = t.font().pointSizeF() * 96 / 72 if t.font().pointSizeF() > 0 else float(t.font().pixelSize())
+        _hpx = int(max(8, min(13, round(_cpx))))                     # 見出しは中身と同じ大きさ（字12の時だけ 13px に下げる）
+        hh.setStyleSheet(f"QHeaderView::section{{font-size:{_hpx}px;font-weight:700;padding:3px 2px;}}")      # 精度の10列を細くして、長い列へ幅を回す
+        hb = QtGui.QFont(hh.font()); hb.setBold(True); hb.setPixelSize(_hpx)
         hm = QtGui.QFontMetrics(hb)
         cm = t.fontMetrics()
         for c in range(n):                                          # 数字の列は、見出しの一番長い行と数字がちょうど入る幅

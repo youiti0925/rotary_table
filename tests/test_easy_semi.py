@@ -165,6 +165,13 @@ class TestSemiChoice(SemiBase):
 
 
 class TestSemiPlan(SemiBase):
+    def setUp(self):
+        super().setUp()
+        from nd287_app.easy_machine_in_ui import MachineInPanel as _MP
+        _p = mock.patch.object(_MP, "origin_pick", "on", create=True)      # この試験は、製品の値どおりに書く道（原点確立ON）を見る。OFF は test_origin_onoff・test_easy_sc27_dlg
+        _p.start()
+        self.addCleanup(_p.stop)
+
     def plan_values(self, p):
         """書く一覧（job）の新しい値を、軸ごとに。"""
         return {(it["no"], it["label"]): it["new"] for it in p.job["items"]}

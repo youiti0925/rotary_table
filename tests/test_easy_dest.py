@@ -80,7 +80,8 @@ class TestAssignments(unittest.TestCase):
 
     def test_vertical_rotation_gets_the_standard_when_assigned(self):
         self.assertIn("ws_tools", R.run("connect", ("vertical",)))       # 直していない元の出し先: 傾斜と縦置き回転（2026-12-26 ゆうさん「回転もほぼ一緒」）
-        self.assertNotIn("ws_tools", R.run("connect", ("vertical",), extra={"meter": "carto"}))   # レニショーの回転には新しく出さない
+        self.assertNotIn("ws_tools", R.run("connect", ("vertical",), extra={"meter": "carto"}))   # レニショーは分割測定機の手順を出さない
+        self.assertIn("ws_check", R.run("connect", (), extra={"meter": "carto"}))                 # 回転でも、仕様確認・記入・片付けの3つは出す
         F.set_assignments({s: D.parse("測るもの=傾斜+縦置き回転") for s in F.ASSIGNABLE})
         self.assertIn("ws_tools", R.run("connect", ("vertical",)))
         self.assertIn("ws_tools", R.run("connect", ("tilt",)))

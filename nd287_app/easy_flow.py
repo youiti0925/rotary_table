@@ -638,8 +638,8 @@ def dest_ok(step_id, ctx):
     g = _ASSIGN.get(step_id)
     if g is None:
         c = ctx or {}
-        if c.get("meter") == "carto":                 # レニショーは今までどおり傾斜だけ（回転に新しく出さない）
-            return bool(c.get("tilt"))
+        if c.get("meter") == "carto":                 # レニショー: 分割測定機を使う手順は元から飛ばす（ND287_ONLY）ので、残る3つ（仕様確認・記入・片付け）は傾斜にも回転にも出す（2026-12-26 コーディネーターの判断「回転もほぼ一緒」）
+            return True
         return bool(c.get("tilt")) or bool(c.get("vertical"))
     return easy_dest.evaluate(g, ctx)
 

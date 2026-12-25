@@ -117,6 +117,26 @@ class DayDlg(D.Day27):
         self.finish(w, label, kind)
         return dlg, w
 
+    def test_semi_only_machine_now_full(self):
+        """本物の27号機の今のX軸（12-25 09:13 の控え＝フルの値）と本物の BASIC で、セミだけ。書く一覧に7件全部（2000 も）。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        try:
+            self.run_stage("セミ・モーター", "セミ")
+            lst = [x[3] for x in self.log if x[0] == "セミ 書く頁"][0]
+            self.assertEqual(sorted(n for n, _a in lst), [1815, 1821, 2000, 2024, 2084, 2085, 2209])
+            m = [x[2] for x in self.log if x[0] == "セミ 書いたあと"][0]
+            self.assertEqual((m[1005], m[1815], m[1821], m[2000], m[2018], m[2022], m[2024], m[2084], m[2085], m[2209]),
+                             ("11000010", "00100000", "2000", "00000010", "00000000", "-111", "12500", "1", "500", "00000000"))
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:500])
+
     def test_full_then_semi_dialog(self):
         from unittest import mock
         from nd287_app.easy_machine_in_ui import MachineInPanel

@@ -138,10 +138,10 @@ class DayDlg(D.Day27):
         try:
             self.run_stage("セミ・モーター", "セミ")
             lst = [x[3] for x in self.log if x[0] == "セミ 書く頁"][0]
-            self.assertEqual(sorted(n for n, _a in lst), [1815, 1821, 2000, 2024, 2084, 2085, 2209])
+            self.assertEqual(sorted(n for n, _a in lst), [1005, 1815, 1821, 2000, 2024, 2084, 2085, 2209])   # 1005: 原点確立OFF（ZRN=1）
             m = [x[2] for x in self.log if x[0] == "セミ 書いたあと"][0]
             self.assertEqual((m[1005], m[1815], m[1821], m[2000], m[2018], m[2022], m[2024], m[2084], m[2085], m[2209]),
-                             ("11000010", "00100000", "2000", "00000010", "00000000", "-111", "12500", "1", "500", "00000000"))
+                             ("11000011", "00100000", "2000", "00000010", "00000000", "-111", "12500", "1", "500", "00000000"))
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:500])
@@ -231,6 +231,27 @@ class DayDlg(D.Day27):
             sent = [x for x in self.log if x[0] == "セミ 送った"]
             self.assertTrue(sent, self.log)
             self.assertTrue(any(p.endswith("O7900") for p in self.lib.m.programs), list(self.lib.m.programs))
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:300])
+
+    def test_origin_on_keeps_product_1005_and_asks_for_origin_return(self):
+        """原点確立 ON: 1005 は製品の値のまま（ZRN=0 で機械も同じなら書かない）、書いたあとは原点復帰の道へ進む。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        mock.patch.object(MachineInPanel, "origin_pick", "on", create=True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00110010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        try:
+            dlg, w = self.run_stage("セミ・モーター", "セミ")
+            lst = [x[3] for x in self.log if x[0] == "セミ 書く頁"][0]
+            self.assertNotIn(1005, [n for n, _a in lst])
+            self.assertTrue(w.ref_axes, "ON のときは原点復帰の頁へ進む")
+            m = [x[2] for x in self.log if x[0] == "セミ 書いたあと"][0]
+            self.assertEqual(m[1005], "11000010")
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:300])
@@ -343,9 +364,9 @@ class DayDlg(D.Day27):
         from nd287_app.easy_machine_in_ui import MachineInPanel
         mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
         self.addCleanup(mock.patch.stopall)
-        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+        for no, v in {1005: "11000011", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
                       2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
-            self.lib.m.set_param(no, "A1", v)
+            self.lib.m.set_param(no, "A1", v)       # 1005 は ZRN=1（原点確立しない＝OFF の値）。製品の ZRN=0 のままだと、OFF では 1005 を書く
         al = [(100, 0, 0, "PARAMETER WRITE ENABLE"), (300, 10, 1, "APC ALARM: NEED REF RETURN"), (306, 10, 1, "APC ALARM: BATTERY VOLTAGE 0")]
         # フルだけ: 書くものが無く、プログラムの頁で止まる
         self.lib.m.alarms = list(al)

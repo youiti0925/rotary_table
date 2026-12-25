@@ -5,7 +5,7 @@ rem The app exe installs itself (no PowerShell: company security software blocks
 rem On the shared server each version is in app_<version>\ (version.txt says which one).
 rem A copy on a USB stick has app\ instead.
 rem Opened from a shared folder, cmd prints a harmless "UNC" warning first; cls removes it.
-rem No goto / labels: with chcp 65001 and a UTF-8 file, cmd jumps to the wrong place after goto (seen 2026-12-25).
+rem No jumps or labels here: with chcp 65001 and a UTF-8 file, cmd read the wrong place after a jump (seen 2026-12-25).
 cls
 echo ==================================================
 echo   ND287 分割測定アプリ  インストール

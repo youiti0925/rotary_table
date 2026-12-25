@@ -61,7 +61,7 @@ class TestInstallerFiles(unittest.TestCase):
         self.assertLess(data.index("cls"), data.index("アプリを入れています"))      # UNC の警告を先に消す
         for w in ("この窓は閉じないで", "終わりました", "止まりました", "理由:", "install_last.txt"):
             self.assertIn(w, data)
-        self.assertNotIn("goto", data.lower())                 # 2026-12-25 会社PC: chcp 65001 の UTF-8 では goto のあと読み位置がずれて行が崩れた
+        self.assertNotIn("goto", "\n".join(l for l in data.lower().split("\r\n") if not l.startswith("rem")))                 # 2026-12-25 会社PC: chcp 65001 の UTF-8 では goto のあと読み位置がずれて行が崩れた
         self.assertNotRegex(data, r"(?m)^:[a-z]")              # ラベルも使わない
         self.assertIn("pause", data)                           # 失敗したら窓を残して見せる
         self.assertNotIn("pause\r\nexit /b 0", data)           # 成功では止めない（15秒で閉じる）

@@ -116,7 +116,7 @@ class SwitchMixin:
     def _sw_fallback(self):
         """［今までの画面で進む］: 切替の道をやめて、ふつうの最初から（機械には何も書いていない）。"""
         if self._busy or self._writing:
-            return
+            return self._busy_say()
         self.env.pop("switch", None)
         self._sw_init()
         self.products, self.products_all, self.rows, self.job, self.seiban, self.unit = [], [], [], None, "", ""
@@ -154,7 +154,7 @@ class SwitchMixin:
     def _do_switch_backup(self):
         """控えを取る → 機械ごとの番号 → 今の値が記録と合うか → 書く一覧。機械には何も書かない。"""
         if self._busy:
-            return
+            return self._busy_say()
         rec0, to, paths = self._sw_rec, self.switch["to"], list(self.switch.get("paths") or [])
         self._busy, self._sw_error = True, ""
         self._render()
@@ -324,7 +324,7 @@ class SwitchMixin:
     def _sw_restart(self):
         """人が確かめたあと restart_and_check（切→消えるのを待つ→入→つながり・アラーム）。つながったら読み戻す。"""
         if self._busy:
-            return
+            return self._busy_say()
         job = self.job
         unit = str(self.unit or job.get("host") or "")
         if not self._sw_ask(f"ボットで制御装置の電源を切って、入れ直します（{unit}）。\n\n"
@@ -397,7 +397,7 @@ class SwitchMixin:
     def _sw_origin_check(self):
         """原点を決め直したあと: DS0300 が消えたか読む（読むだけ）。"""
         if self._busy:
-            return
+            return self._busy_say()
         self._busy = True
         job = self.job
 

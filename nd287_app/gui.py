@@ -1545,7 +1545,7 @@ class ProgramDialog(QtWidgets.QDialog):
         _row2.addWidget(g_inc, 1)
         lv.addLayout(_row2)
         self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())     # 折りたたみ。送る時は下の［機械へ送信］
-        self.send_fold.summary.setText("送り方・送り先。下の［送る］で送ります")
+        self.send_fold.summary.setText("送り方・送り先。下の［制御装置へ送る］で送ります")
         lv.addWidget(self.send_fold)
         lv.addStretch(1)
         self.left_scroll = QtWidgets.QScrollArea()
@@ -1611,8 +1611,8 @@ class ProgramDialog(QtWidgets.QDialog):
         self.b_edit.setToolTip("プレビューを手で編集できるようにします"
                                "（編集中は、設定を変えても上書きしません。保存されるのは編集後の内容です）")
         b_save = QtWidgets.QPushButton("保存(.NC)")
-        self.b_send = QtWidgets.QPushButton("送る")
-        self.b_send.setToolTip("作ったプログラムをLAN経由で機械へ送ります（カードは要りません）")
+        self.b_send = QtWidgets.QPushButton("制御装置へ送る")
+        self.b_send.setToolTip("この画面の条件でプログラムを作り、つないで・控えを取って・送って・読み戻すまで、1回で進みます（確認の窓はありません）")
         b_sendhelp = QtWidgets.QPushButton("送信の使い方")
         b_close = QtWidgets.QPushButton("閉じる")
         b_refresh.clicked.connect(self.regenerate)
@@ -1868,7 +1868,7 @@ class ProgramDialog(QtWidgets.QDialog):
         # ページ2: 機械へ直接（FOCAS）
         zpage = QtWidgets.QLabel(
             "FOCAS（PC から機械を直接読み書きする FANUC の仕組み）で、機械のメモリへ直接書きます。"
-            "「送る」を押すと、機械につないで控えを取り、続けて送ります（機械に書くのは「送る」を押したときだけ）。")
+            "「制御装置へ送る」を押すと、機械につないで控えを取り、続けて送ります（機械に書くのは「送る」を押したときだけ）。")
         zpage.setWordWrap(True)
         zpage.setTextFormat(QtCore.Qt.PlainText)           # 折り返しの長い文は、横幅の最小値を大きくしやすい
         zpage.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
@@ -3428,7 +3428,6 @@ class FocasDialog(QtWidgets.QDialog):
         self._show_writable()
 
     def _backup_failed(self, err):
-        self._check_after_backup = False
         self.bar.setFormat("止まりました")
         self.lbl_check.setText(f"控えは途中で止まりました: {err}")
         self.lbl_check.setStyleSheet("color:#b91c1c;")
@@ -6181,7 +6180,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             self.lbl_backup.setStyleSheet("color:#166534;")
             QtCore.QTimer.singleShot(0, self.start_inspect)
             if go:
-                QtCore.QTimer.singleShot(0, self.send_now)
+                QtCore.QTimer.singleShot(0, lambda: self.send_now(retry=True))
         else:
             self.lbl_backup.setText("控えの点検で問題が見つかりました（控えは不完全です。この控えでは書けません）:<br>・"
                                     + "<br>・".join(res.problems[:8]))
@@ -6190,6 +6189,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self._refresh_enabled()
 
     def _backup_failed(self, err):
+        self._check_after_backup = False
         self.bar.setFormat("止まりました")
         self.lbl_backup.setText(f"控えは途中で止まりました: {err}")
         self.lbl_backup.setStyleSheet("color:#b91c1c;")
@@ -6226,10 +6226,14 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         box.exec()
         return box.clickedButton() is b_ok
 
-    def send_now(self):
+    def send_now(self, _checked=False, retry=False):
         """測定プログラム作成の窓の「機械へ送信」から呼ぶ。つながっていなければつなぎ、控えが済んだら
         続けて確認（読むだけの点検→確認の窓）へ進む。書くのは確認の窓で人が承認したときだけ（弱めていない）。"""
-        if self._busy or self._closed:
+        if self._closed:
+            return
+        if self._busy:
+            if retry:                      # 控えのあとの機械の中の確認が終わるのを待つ（押し直しはさせない）
+                QtCore.QTimer.singleShot(150, lambda: self.send_now(retry=True))
             return
         if not self._connected:
             self._check_after_backup = True
@@ -6240,6 +6244,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         if self._backup is None:
             self._check_after_backup = True
             self.take_backup()
+            return
+        if not self._programs:
+            self.txt_result.setPlainText("送れません: " + (self._split_err or "送るプログラムが読み取れません（上のプレビューを確かめてください）"))
             return
         if self.b_write.isEnabled():
             self.start_check()

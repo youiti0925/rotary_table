@@ -1220,6 +1220,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             allowed = set(focas_ops.allowed_codes(self.settings, self.unit))          # 書く前の点検と同じ許し方（PW0000 は、自分の書き試しが出した物だけ）
             if (self.job or {}).get("trial_own_power"):
                 allowed.add(focas_ops.POWER_ALARM)
+            allowed.update((self.job or {}).get("trial_own_codes") or ())
             if not [c for c in codes if c not in allowed]:     # 許していないアラームが消えた: 「いまは書けません」の文を下げる
                 self._outcome = {}
                 self._render()
@@ -4115,8 +4116,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if res["state"] == "done":
                 r = res["res"]
                 self.power_needed = self.power_needed or r.power_cycle
-                self._own_apc = M.own_apc_allowed(self.job) if r.ref_return else ()
-                focas_ops.remember_own_apc(self.job.get("cnc_id"), self.job["items"], r.ref_return)      # 続けて書く点検でも使う（原点OFFの時だけ）      # この書込で出た DS0300 は、プログラムを送る時も止めない
+                self._own_apc = M.own_apc_allowed(self.job) if (r.ref_return or focas_ops.APC_ALARM in ((self.job or {}).get("trial_own_codes") or ())) else ()
+                focas_ops.remember_own_apc(self.job.get("cnc_id"), self.job["items"], r.ref_return)      # 続けて書く点検でも使う（原点OFFの時だけ）。この書込で出た DS0300 は、プログラムを送る時も止めない
                 if r.ref_return and not self.ref_axes and (self.switch or self._origin_now()[0] == "on"):
                     self.ref_axes = [""]
                 self._go(self._after_write())

@@ -826,15 +826,18 @@ def _run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
     ctx = {"unit": job.get("unit") or "", "seiban": job.get("seiban") or ""}
     done = 0
     job.pop("trial_own_power", None)
+    job.pop("trial_own_codes", None)
     try:
-        had_power = any(a.get("code") == focas_ops.POWER_ALARM for a in client.call("alarms")["alarms"])
+        before = {a.get("code") for a in client.call("alarms")["alarms"]}
+        had_power = focas_ops.POWER_ALARM in before
     except Exception:                                                       # noqa: BLE001（読めなければ、自分が出したとは言わない）
-        had_power = True
+        before, had_power = set(focas_ops.OWN_ALARMS), True
+    own_so_far = ()
     for it in trial_targets(job):
         try:
             out = focas_ops.write_trial(client, it, cnc_id=job["cnc_id"], backup_info=job["backup_info"], settings=settings,
                                         family=job["family"], ctx=ctx, log_path=log_path, ignore_unit=ignore_unit,
-                                        rule=no_estop.Rule("trial", mode=focas_ops.easy_estop_mode()))
+                                        rule=no_estop.Rule("trial", mode=focas_ops.easy_estop_mode()), extra_ok=own_so_far)
         except focas_ops.WriteRefused as e:
             return {"state": "not_ready", "reasons": e.reasons, "text": "いまは書けません: " + "／".join(e.reasons[:3])}
         if out.get("protected"):
@@ -847,12 +850,18 @@ def _run_trial(client, settings, job, *, ignore_unit, save=None, log_path=None):
             if save:
                 save(settings)
         done += 1
-    if not had_power:                    # 試しの前に無かった PW0000 が、試しのあとに出ていれば、それは自分の書き試しが出したもの
-        try:
-            if any(a.get("code") == focas_ops.POWER_ALARM for a in client.call("alarms")["alarms"]):
-                job["trial_own_power"] = True
+        try:                             # 1件目の書き試しが出した PW0000・DS0300 で、2件目を止めない（前からあった物は止める）
+            own_so_far = tuple(sorted({a.get("code") for a in client.call("alarms")["alarms"]
+                                       if a.get("code") in focas_ops.OWN_ALARMS and a.get("code") not in before}))
         except Exception:                                                   # noqa: BLE001
-            pass
+            own_so_far = ()
+    try:                                 # 試しの前に無かった PW0000・DS0300 が、試しのあとに出ていれば、それは自分の書き試しが出したもの（前からあった物・ほかの警報は許さない）
+        now = {a.get("code") for a in client.call("alarms")["alarms"]}
+        job["trial_own_codes"] = sorted(c for c in now if c in focas_ops.OWN_ALARMS and c not in before)
+        if focas_ops.POWER_ALARM in job["trial_own_codes"]:
+            job["trial_own_power"] = True
+    except Exception:                                                       # noqa: BLE001
+        pass
     return {"state": "ok", "n": done, "text": f"書けることを確かめました（今と同じ値を {done} 件書いて、読み戻しも合いました）。製品の値は、まだ書いていません。下の「書く」を押すと書きます。", "reasons": []}
 
 
@@ -867,7 +876,7 @@ def run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None
 def _run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=None, cancel=None):
     """本番の書込（人が「書く」を押したときだけ）。戻り値 {"state","text","res"}:
     done / protected / stopped / not_ready。power_cycle・ref_return は res から。"""
-    own = (focas_ops.POWER_ALARM,) if job.get("trial_own_power") else ()      # 自分の書き試しが出した PW0000 では止めない（電源は書いたあとに入れ直す）
+    own = tuple(job.get("trial_own_codes") or ()) or ((focas_ops.POWER_ALARM,) if job.get("trial_own_power") else ())      # 自分の書き試しが出した PW0000・DS0300 では止めない（電源は書いたあとに入れ直す）
     reasons = ready_reasons(client, job, settings, ignore_unit, extra_allowed=own)
     if reasons:
         return {"state": "not_ready", "text": "いまは書けません: " + "／".join(reasons[:3]) + "。" + NOT_READY_NEXT, "res": None}
@@ -880,7 +889,8 @@ def _run_write(client, settings, job, *, ignore_unit, on_item=None, log_path=Non
             job_path=str(__import__("pathlib").Path(job["backup_folder"]) / focas_ops.JOB_NAME), cancel=cancel,
             expected=job["expected"], unwritable=[tuple(x) for x in job["unwritable"]],
             allow_own_power_alarms=True, pwe_by_alarm=False, ignore_unit=ignore_unit,
-            dd_once=bool(job.get("dd")), rule=no_estop.Rule("write", mode=focas_ops.easy_estop_mode()))
+            dd_once=bool(job.get("dd")), rule=no_estop.Rule("write", mode=focas_ops.easy_estop_mode()),
+            trial_own_codes=tuple(job.get("trial_own_codes") or ()))
     except focas_ops.WriteRefused as e:
         return {"state": "not_ready", "text": "書けません: " + "／".join(e.reasons[:3]), "res": None}
     if res.protected:
@@ -1003,6 +1013,11 @@ def own_apc_allowed(job):
     out = []
     for it in (job or {}).get("items") or []:
         if int(it.get("no") or 0) == ORIGIN_NO:
+            m = re.fullmatch(r"A(\d+)", str(it.get("label") or ""))
+            if m:
+                out.append(f"{focas_ops.APC_ALARM}@{int(m.group(1))}")
+    if not out and focas_ops.APC_ALARM in ((job or {}).get("trial_own_codes") or ()):      # 書き試しが出した DS0300: 書いた軸（書く行の軸）だけ。前からあった物・ほかの軸は止める
+        for it in (job or {}).get("items") or []:
             m = re.fullmatch(r"A(\d+)", str(it.get("label") or ""))
             if m:
                 out.append(f"{focas_ops.APC_ALARM}@{int(m.group(1))}")

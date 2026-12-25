@@ -4967,6 +4967,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 self.b_main.setEnabled(not self._busy)
             else:
                 self._lab("プログラムは、非常停止をもどした状態で送ります（機械の運転はしません）。", GREY)
+                if any(str(a.get("code") or "").upper() == "DS0300" for a in ((rd.get("chk") or {}).get("alarms") or []) if isinstance(a, dict)):
+                    self._lab("いま機械に DS0300（APC アラーム: 原点復帰が要る）が出ています。原点確立しない設定なので、プログラムは送れます。"
+                              "このアラームが出たまま起動して動くかは、まだ確かめていません。", AMBER)
                 self.b_main.setEnabled(not self._busy)
             left = [] if plan.get("carto") else M.prog_leftovers(self.prog_plan, rd)
             if left:                             # 機械に増えた古いもの（2026-12-05 利用者）

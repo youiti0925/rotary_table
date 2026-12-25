@@ -1725,7 +1725,7 @@ def check_program_send(client, nc, eob, *, folder=DEFAULT_PROG_FOLDER, cnc_id=No
     if need > info.get("unused", 0):
         reasons.append(f"空きメモリが足りません（空き {info.get('unused')}・必要 {need}）")
     return {"programs": rows, "reasons": reasons, "overwrite_needed": any(r["exists"] for r in rows),
-            "folder": folder, "cnc_id": ident.get("cnc_id"), "ident": ident}
+            "folder": folder, "cnc_id": ident.get("cnc_id"), "ident": ident, "alarms": al}
 
 
 def compare_readback(sent, got):

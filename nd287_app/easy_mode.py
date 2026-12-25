@@ -2006,6 +2006,10 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                     left = [a for a in other if a not in det]
                     lines.append("機械から読んだ結果: " + ("・".join(f"{a}軸" for a in left) + " は、まだ有効です。" if left
                                                           else "取り外しになりました。"))
+        if sid in ("start1", "start2"):                                    # 原点のアラーム（DS0300）が出たまま起動する時: 動かないときの理由を出す（窓・確認は足さない）
+            if any(str(a.get("code") or "").upper() == "DS0300" for a in ((self.st or {}).get("alarms") or []) if isinstance(a, dict)):
+                lines = list(lines) + ["いま機械に DS0300（APC アラーム: 原点復帰が要る）が出ています。出たまま起動して動くかは、まだ確かめていません。"
+                                       "動かないときは、操作盤で原点復帰をしてからもう一度起動ボタンを押してください。"]
         if sid == "ws_record" and "フル" in str(c.get("kind") or ""):
             try:
                 worm = "worm_cw" in self.host.current_measure_order()

@@ -493,6 +493,9 @@ class TestDialog(unittest.TestCase):
         dlg._tick()
         self.assertTrue(dlg.b_next.isEnabled())
         dlg._next()
+        self.assertEqual(self.sid(dlg), "placement")        # 回転は置き方を聞く（縦置きなら作業標準が出る。2026-12-26 ゆうさん「回転もほぼ一緒」）。先に横置きが選んである
+        self.assertTrue(dlg.b_next.isEnabled())
+        dlg._next()
         self.assertEqual(self.sid(dlg), "ws_backlash")      # 分割は回転でも、測る前にバックラッシ補正が 0 か確かめる（2026-12-14）
         dlg.b_manual.click() if not dlg.b_next.isEnabled() else None
         dlg._next()

@@ -6005,7 +6005,9 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             reasons.append("非常停止がかかっています。非常停止を解除して、リセットの状態にしてください。")
         try:
             st = focas_ops.writable_state(self._status, self._alarms, backup_info=None, cnc_id=None,
-                                          for_params=False)
+                                          for_params=False,
+                                          allowed_alarms=tuple(focas_ops.DEFAULT_ALLOWED_ALARMS)
+                                          + focas_ops.own_apc_for((self._ident or {}).get("cnc_id")))
             for r in st["reasons"]:
                 if r.startswith("非常停止"):
                     continue
@@ -6119,7 +6121,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.txt_result.clear()
 
         def work(progress):
-            return focas_ops.check_program_send(client, nc, eob, folder=folder, cnc_id=cid, backup_info=info)
+            return focas_ops.check_program_send(client, nc, eob, folder=folder, cnc_id=cid, backup_info=info,
+                                                allowed=tuple(focas_ops.DEFAULT_ALLOWED_ALARMS) + focas_ops.own_apc_for(cid))
 
         self._run(work, self._checked)
 
@@ -10696,6 +10699,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             if w is not None and ((w._result is not None and w._result.power_cycle) or w._stage1_done):
                 self.power_cycled = True
             self.ref_needed = bool(w is not None and w._result is not None and w._result.ref_return)
+            if w is not None and w._result is not None:      # プログラムを送る窓が、この書込で出た DS0300 を止めないように覚える
+                focas_ops.remember_own_apc((w._ident or {}).get("cnc_id"), w._result.items, w._result.ref_return)
         except Exception:
             pass
         self._apply_mode()

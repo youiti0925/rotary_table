@@ -1124,7 +1124,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             out["model"] = self.host.e_model.text().strip()          # 型式（出し先の「型式」で出し分ける）
         except Exception:
             out["model"] = ""
-        out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
+        out["vertical"] = (True if str(self.ctx.get("drive_area") or "") == "中間分割縦" else (None if self.ctx.get("vertical") is None else bool(self.ctx.get("vertical"))))     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
         out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
         try:
             out["detector"] = "フル" if str(self.host.chosen_kind() or "").startswith("フル") else "セミ"     # 出し先の「検出器」の札
@@ -1199,7 +1199,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception:
                 mem = None
             self.ctx["vertical_remembered"] = mem is not None
-            self.ctx["vertical"] = bool(mem)
+            self.ctx["vertical"] = bool(mem) if mem is not None else None      # 前に同じ型式で選んだ答えがある時だけ選んである。無ければ何も選ばず、選ぶまで進めない（2026-12-26）
         self._suffix_wide = False                        # 末尾の表は、頁に入るたびに閉じた形から
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
@@ -2253,6 +2253,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                      "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90°の平行）をチェックシートに書き写します。",
                      "高さ・センターハイト・通りの差を測ります" + ("（センターハイトは、下のボタンで案内します）。" if c.get("tilt") else "。"),
                      "全部が規格の中か確かめ、検査表の Excel に入れて品質規格に書き写します。片付けは、制御装置と PC の電源を切ってから、XR20-W・治具・レーザーを外します。"]
+        if sid == "ws_after" and self.ctx.get("meter") != "carto" and not c.get("tilt"):      # 回転: 傾斜90°・-90°とセンターハイトの案内は傾斜の手順（原本17〜19）なので出さない
+            lines = [x.replace("（傾斜 90°・-90° は、表示器の値で合わせる）。下のボタンで、社内の作業標準の手順どおりに案内します。", "。") for x in lines]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
@@ -2301,6 +2303,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if self.ctx.get("meter") == "carto" and sid in ("ws_record", "ws_after"):      # 分割測定機向けの理由を出さない
             why = ("品質規格とチェックシートは、出荷の記録です。PC の保存とは別に、決まった用紙に残します。" if sid == "ws_record"
                    else "出荷までに要る検査を、抜けなく済ませるためです。")
+        if sid == "ws_after" and self.ctx.get("meter") != "carto" and not c.get("tilt") and not ov["why"]:
+            why = "社内の作業標準で、測定のあとも分割測定機と表示器はつないだままにすると決まっています。"
         self.lbl_why.setText(("なぜ: " + why) if why else "")
         self.lbl_why.setVisible(bool(why))
         if sid == "machine_in":
@@ -2338,7 +2342,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._small_note("傾斜の取り付けは、社内の作業標準「クレードルタイプ傾斜作業手順」で、分割のときに済んでいます。ここでは、バックラッシ補正の確認だけです。")
             self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）", lambda: self._bl_open("zero"))   # 0 のときは押せなくする（下の更新で）
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
-            self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。")
+            self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。" + ("" if c.get("tilt") else "（縦置きの回転も同じ手順です）"))
             hb = QtWidgets.QPushButton("取り付けはもう済んでいる（ここから先の準備を飛ばす）")
             hb.setObjectName("sub")
             hb.setCursor(QtCore.Qt.PointingHandCursor)
@@ -3272,7 +3276,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         row.setSpacing(10)
         for val, text in ((False, "横置き（ふつう）"), (True, "縦置き")):
             b = ChoiceButton(text, A.choice_place(val))
-            b.setChecked(bool(self.ctx.get("vertical")) == val)
+            b.setChecked(self.ctx.get("vertical") is not None and bool(self.ctx.get("vertical")) == val)
             b.clicked.connect(lambda _c=False, v=val: self._choose("vertical", v))
             row.addWidget(b)
             self._choice_btns[("vertical", val)] = b

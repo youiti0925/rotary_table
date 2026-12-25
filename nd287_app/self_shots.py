@@ -1356,10 +1356,10 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
         cases[10:10] = [("ws_backlash", {"B": {"1851": "12", "1852": "12"}}), ("ws_backlash", {"B": {"1851": "0", "1852": "0"}})]
         for n, (sid, bl) in enumerate(cases, start=1):
             poller.bl = bl
-            d.ctx["axes"] = [("傾斜", "B")]
+            d.ctx["axes"] = [("回転" if scen == "rot" else "傾斜", "B")]
             d.ctx["unit"] = "23"
             if scen == "rot":
-                d.ctx["vertical"] = True
+                d.ctx["vertical"] = None if sid == "placement" else True
             d.flow = "measure"
             d.history = [easy_flow.INDEX["home"]]
             d._enter(easy_flow.INDEX[sid])

@@ -67,7 +67,7 @@ class TestTopRows(unittest.TestCase):
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         self._font = self.app.font()
         self._qss = self.app.styleSheet()
-        themes.apply_font(self.app, pt or themes.DEFAULT_FONT_PT)
+        themes.apply_font(self.app, pt or 7)
         themes.apply_theme(self.app, themes.DEFAULT_THEME)
         st = copy.deepcopy(DEFAULTS)
         st.update(focas_auto_find=False, save_root=str(Path(self._tmp) / "save"), bs_save_root="",
@@ -252,7 +252,7 @@ class TestLowScreen(TestTopRows):
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         self._font = self.app.font()
         self._qss = self.app.styleSheet()
-        themes.apply_font(self.app, themes.DEFAULT_FONT_PT)
+        themes.apply_font(self.app, 7)                    # 会社PC 150% の字7pt（初めの値が12になっても、この試験は7ptの場合を見る）
         themes.apply_theme(self.app, themes.DEFAULT_THEME)
         st = copy.deepcopy(DEFAULTS)
         st.update(focas_auto_find=False, save_root=str(Path(self._tmp) / "save"), bs_save_root="",

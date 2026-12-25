@@ -1,5 +1,6 @@
 """はじめてモード（EasyModeDialog 全体）・RTV-223,SC・27号機・50015080（会社の .prm はフルの値）。
 フルだけ（続けて測らない・分割＋再現性）→ 閉じる → セミ・モーターだけ、の2本を、最初の頁から保存まで。偽の機械。"""
+import os
 import sys
 import time
 import unittest
@@ -189,6 +190,33 @@ class DayDlg(D.Day27):
         finally:
             for x in self.log:
                 print("LOGD", str(x)[:400])
+
+    def test_real_state_with_alarms(self):
+        """27号機と同じ状態: X軸はフルの値が入り済み・SW0100/DS0300/DS0306・非常停止。最初の頁から順に押して、止まる所を見る。"""
+        from unittest import mock
+        from nd287_app.easy_machine_in_ui import MachineInPanel
+        mock.patch.object(MachineInPanel, "_confirm_overwrite", lambda *a, **k: True).start()
+        self.addCleanup(mock.patch.stopall)
+        for no, v in {1005: "11000010", 1815: "00100010", 1821: "45000", 2000: "00010010", 2018: "00000000", 2020: "279",
+                      2022: "-111", 2024: "69", 2084: "9", 2085: "25", 2209: "01000000"}.items():
+            self.lib.m.set_param(no, "A1", v)
+        self.lib.m.alarms = [(100, 0, 0, "PARAMETER WRITE ENABLE"), (300, 10, 1, "APC ALARM: NEED REF RETURN"),
+                             (306, 10, 1, "APC ALARM: BATTERY VOLTAGE 0")]
+        kind = os.environ.get("DLG_KIND", "フル・スケール付き")
+        if os.environ.get("DLG_UNKNOWN_UNIT"):                     # 台帳・マスタに当てはまらない機械（号機は「分からない」）
+            self.lib.m.version = b"99.0"
+            self.lib.m.cnc_id = [0x1, 0x2, 0x3, 0x4]
+        try:
+            _d, w = self.run_stage(kind, "実状態")
+            self.log.append(("実状態 最後の頁の文", w.page, w.lbl_title.text(), w.lbl_text.text()[:200], getattr(w, "lbl_prog", None) and w.lbl_prog.text()[:300],
+                             [b.text() for b in (w.b_main, w.b_prev)], w.b_main.isEnabled(),
+                             [l.text()[:160] for l in w.findChildren(QtWidgets.QLabel) if l.isVisible() and ("アラーム" in l.text() or "書けません" in l.text() or "送れません" in l.text())]))
+        except Exception as e:
+            import traceback
+            self.log.append(("止まった", repr(e)[:300], traceback.format_exc()[-600:]))
+        finally:
+            for x in self.log:
+                print("LOGD", str(x)[:700])
 
     def test_full_then_semi_dialog(self):
         from unittest import mock

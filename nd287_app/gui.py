@@ -5636,8 +5636,14 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.lbl_estop.setVisible(False)
         self.lbl_status = WP.AutoHideLabel("")
         self.lbl_status.setWordWrap(True)
+        # 赤い帯のすぐ下: 位置を覚える電池と、送るプログラムで動かす軸の DS0300 だけ、この機械では許して送れるようにする
+        # （確認の窓は出さない。機械の物は消さない・機械には何も書かない。2026-12-25）
+        self.b_allow = QtWidgets.QPushButton("")
+        self.b_allow.setVisible(False)
+        self.b_allow.clicked.connect(self.allow_alarms)
         v.addWidget(box)
         v.addWidget(self.lbl_estop)
+        v.addWidget(self.b_allow)
         v.addWidget(self.lbl_status)
 
         box2 = QtWidgets.QGroupBox("確認して書く")
@@ -5903,6 +5909,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             self._status, self._alarms, self._backup = None, [], None
             self.lbl_status.setText("")
             self.lbl_estop.setVisible(False)
+            self.b_allow.setVisible(False)
         self._refresh_enabled()
 
     # --- ① つなぐ ---------------------------------------------------------------
@@ -5996,7 +6003,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             reasons.append("非常停止がかかっています。非常停止を解除して、リセットの状態にしてください。")
         try:
             st = focas_ops.writable_state(self._status, self._alarms, backup_info=None, cnc_id=None,
-                                          for_params=False)
+                                          for_params=False, allowed_alarms=self._allowed())
             for r in st["reasons"]:
                 if r.startswith("非常停止"):
                     continue
@@ -6004,6 +6011,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
                     reasons.append(r)
         except Exception:
             pass
+        self._show_allow()
         if reasons:
             self.lbl_estop.setText("今は書けません。\n" + "\n".join(reasons)
                                    + "\n（LAN ケーブルは、つないだままでかまいません）")
@@ -6011,6 +6019,37 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         else:
             self.lbl_estop.setText("")
             self.lbl_estop.setVisible(False)
+
+    # --- 「この機械では許す」（電池・送るプログラムで動かす軸の DS0300 だけ。その機械だけ）-----------------
+
+    def _allowed(self):
+        i = self._ident or {}
+        return focas_ops.program_allowed_codes(self.settings, i.get("cnc_id"), self._alarms, i.get("axis_names") or [])
+
+    def _allow_marks(self):
+        i = self._ident or {}
+        if not self._connected:
+            return []
+        return focas_ops.program_allow_candidates(self.settings, i.get("cnc_id"), self._alarms,
+                                                  i.get("axis_names") or [], easy_flow.program_axes(self._nc))
+
+    def _show_allow(self):
+        marks = self._allow_marks()
+        if marks:
+            words = "・".join((f"{m.split('@')[1]}軸の DS0300（原点）" if "@" in m else f"{m}（電池）") for m in marks)
+            self.b_allow.setText(f"この機械では許す: {words}　（押すと、このアラームが出ていても送れます）")
+        self.b_allow.setVisible(bool(marks))
+
+    def allow_alarms(self):
+        marks = self._allow_marks()
+        if not marks:
+            return
+        focas_ops.program_allow_add(self.settings, (self._ident or {}).get("cnc_id"), marks)
+        try:
+            save_settings(self.settings)
+        except Exception:
+            pass
+        self._show_state(self._status, self._alarms)          # 帯を消し、控えがまだなら始める（読むだけ）
 
     def _poll(self):
         client = self.client
@@ -6107,10 +6146,12 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         cid = (self._ident or {}).get("cnc_id")
         info = self._backup[1]
         nc, eob = self._nc, self._eob
+        allowed = self._allowed()
         self.txt_result.clear()
 
         def work(progress):
-            return focas_ops.check_program_send(client, nc, eob, folder=folder, cnc_id=cid, backup_info=info)
+            return focas_ops.check_program_send(client, nc, eob, folder=folder, cnc_id=cid, backup_info=info,
+                                                allowed=allowed)
 
         self._run(work, self._checked)
 
@@ -6218,6 +6259,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         info = self._backup[1]
         nc, eob = self._nc, self._eob
         overwrite = bool(chk["overwrite_needed"])         # 確認の窓で、上書きと分かった上で承認された
+        allowed = self._allowed()
         if self._wizard:
             ow = {int(n) for n in (self._overwrite_fn() if self._overwrite_fn else ())}
 
@@ -6226,14 +6268,14 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
             def work_wiz(progress):
                 return focas_ops.run_programs_send(
                     client, nc, eob, approved=True, overwrite_numbers=ow, groups=groups, folder=folder,
-                    cnc_id=cid, backup_info=info, progress=progress)
+                    cnc_id=cid, backup_info=info, progress=progress, allowed=allowed)
             self._run(work_wiz, self._written)
             return
 
         def work(progress):
             res = focas_ops.run_program_send(
                 client, nc, eob, approved=True, overwrite=overwrite, folder=folder, cnc_id=cid,
-                backup_info=info, progress=progress)
+                backup_info=info, progress=progress, allowed=allowed)
             if res["ok"]:                              # 送ったら、先頭のプログラムを機械で選ぶ（選ぶだけ。運転は始めない）
                 progs = focas_ops.split_programs(nc, eob)
                 focas_ops.select_after_send(client, res, progs[0]["number"] if progs else None)
@@ -10620,9 +10662,18 @@ class ParamWizardDialog(QtWidgets.QDialog):
         d, plan = self._prog_dlg, self._p_plan or {}
         results = list(self._p_results.values())
         nums = [n for p in plan.get("programs") or [] for n in p["numbers"]]
+        estop = d.lbl_estop.text() if d._connected else ""
+        can_allow = bool(estop) and not d.b_allow.isHidden()
+        if can_allow:                                # 許せるアラームだけで止まっている: 下のボタンを案内し、1回だけ見える所まで動かす
+            estop += "\n→ 下の「この機械では許す」を押すと、このまま送れます。"
+            if not getattr(self, "_p_allow_shown", False):
+                for sa in self.findChildren(QtWidgets.QScrollArea):
+                    if sa.isAncestorOf(d.b_allow):
+                        sa.ensureWidgetVisible(d.b_allow, 0, 80)
+        self._p_allow_shown = can_allow
         g = flow_guide.program_guide(
             connected=d._connected, busy=d._busy, state_text=d.lbl_state.text(),
-            estop=(d.lbl_estop.text() if d._connected else ""), has_backup=d._backup is not None,
+            estop=estop, has_backup=d._backup is not None,
             problems=(self.lbl_p_problem.text() if not plan.get("programs") or plan.get("problems") else ""),
             done_text=(self.lbl_p_done.text() if self.handoff is not None else ""),
             mismatch=bool(WP.mismatched_numbers(results)),

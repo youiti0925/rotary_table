@@ -8260,9 +8260,15 @@ class ParamWizardDialog(QtWidgets.QDialog):
             self.cmb_semi.blockSignals(False)
         self._set_semi_visible(True, self._semi_choice())
         if stops:
-            self.lbl_semi.setText("セミクロにはできません: " + " ／ ".join(
-                f"{f['kind']}：{r['stop'][0]}" for f, r in stops))
-            self.lbl_semi.setStyleSheet("color:#b45309;")
+            txt = "セミクロにはできません: " + " ／ ".join(f"{f['kind']}：{r['stop'][0]}" for f, r in stops)
+            if self._normal and str(getattr(self, "_wkind", "")).startswith("セミ"):
+                # 測る種類はセミなのに、セミの値を作れない: このまま書くとフルクロの値が書かれ、セミの名前で保存してしまう
+                # （2026-12-25）。窓・確認は足さず、一覧の文を赤く・はっきり書く。書く内容は変えない。
+                txt += "。⚠ このまま書くと、機械はフルクロの値になります（測る種類はセミクロです）。セミクロの値のある伝票番号を入れてください。"
+                self.lbl_semi.setStyleSheet("color:#b91c1c; font-weight:bold;")
+            else:
+                self.lbl_semi.setStyleSheet("color:#b45309;")
+            self.lbl_semi.setText(txt)
             return
         self.lbl_semi.setStyleSheet("color:#475569;")
         if not self._semi_choice():

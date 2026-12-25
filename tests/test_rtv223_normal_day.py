@@ -656,7 +656,7 @@ class TestSC27(TestSC):
             _sh.copy(f, bd / f.name.replace("23", "27"))
         for f in bd.glob("F27BASIC*"):                              # 実機の BASIC には 1013・1260 がある（偽物の BASIC に足す）
             t = f.read_text(encoding="latin-1")
-            if "N01013" not in t and t.rfind("%") >= 0:
+            if getattr(self, "BASIC_EXTRA", True) and "N01013" not in t and t.rfind("%") >= 0:
                 k = t.rfind("%")
                 t = t[:k] + "N01013Q1A1P00000000A2P00000000A3P00000000A4P00000000\nN01260Q1A1P360.0A2P360.0A3P360.0A4P360.0\nN01820Q1A1P2A2P2A3P2A4P2\n" + t[k:]
                 f.write_text(t, encoding="latin-1")
@@ -1077,6 +1077,23 @@ class TestSCFull27(TestSC27):
             self.dump()
 
 
+class TestSCFullPrm27(TestSCFull27):
+    """本物の R50015080.prm（フルの35行。1013='00000000・1260='360.000・1820=2 の行を含む）。27号機の BASIC には 1013 等が無い場合。"""
+    BASIC_EXTRA = False
+
+    def test_real_full_prm_to_semi(self):
+        rows = self.PB_ROWS + [("1013", "'00000000"), ("1260", "'360.000"), ("1820", "2")]
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,SC\nSeiban=50015080\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in rows))
+        (self.prod / "R50015080.prm").write_text(txt, encoding="cp932")
+        self.day.main._focas_watch_host = "127.0.0.1"
+        try:
+            self.phase("50015080", True, "本物のフルprmからセミ")
+        finally:
+            self.dump()
+
+
 def _only(cls, keep):
     """SC の組は、SA の通し（フル→セミ等）を引き継がない。ここで持つ試験だけ残す。"""
     for n in dir(cls):
@@ -1086,6 +1103,7 @@ def _only(cls, keep):
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
 _only(TestSC27, {"test_semi_only_write", "test_settings_ok_rereads_table", "test_table_reread_when_changed_outside", "test_cond_check_blocked", "test_program_step27", "test_program_step27_registered", "test_program_step27_rows"})
+_only(TestSCFullPrm27, {"test_real_full_prm_to_semi"})
 _only(TestSCFull27, {"test_pb_product_as_semi", "test_sc_product_as_full", "test_full_first", "test_sc_full_prm_to_semi", "test_program_full", "test_semi_then_full", "test_full_then_semi"})
 
 

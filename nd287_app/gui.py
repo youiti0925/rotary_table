@@ -1334,10 +1334,11 @@ class PartialRemeasureDialog(QtWidgets.QDialog):
 class ProgramDialog(QtWidgets.QDialog):
     """FANUC測定プログラム生成ダイアログ（設定→プレビュー→保存）"""
 
-    def __init__(self, parent, settings, params):
+    def __init__(self, parent, settings, params, host=None):
         super().__init__(parent)
         self.settings = settings
         self.params = params  # 測定条件（rotary, wheel_pitch, blocks 等）
+        self._host = host     # 主画面。窓の中で測定条件を変えたら、主画面の同じ欄も同じ値にする（取り込みとプログラムが食い違わないように）
         self.setWindowTitle("FANUC測定プログラム作成")
         root = QtWidgets.QVBoxLayout(self)
 
@@ -1539,6 +1540,8 @@ class ProgramDialog(QtWidgets.QDialog):
         left = QtWidgets.QWidget()
         lv = QtWidgets.QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
+        if self._host is not None:
+            lv.addWidget(self._build_conditions_group())
         lv.addWidget(g_move)
         _row2 = QtWidgets.QHBoxLayout()               # 番号・形式 と 含める物 を横に並べて高さを詰める
         _row2.addWidget(g_no, 0)
@@ -1602,7 +1605,17 @@ class ProgramDialog(QtWidgets.QDialog):
         self.split.setStretchFactor(1, 1)
         self.split.setSizes([380, 660])
         root.addWidget(self.split, 1)
-        root.addWidget(self.focas_box)        # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
+        # 字が大きい時に窓の高さが画面を超えないよう、スクロールの中に入れて高さに上限を付ける
+        self.focas_scroll = QtWidgets.QScrollArea()
+        self.focas_scroll.setWidgetResizable(True)
+        self.focas_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.focas_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.focas_scroll.setWidget(self.focas_box)
+        _scr = self.screen() or QtWidgets.QApplication.primaryScreen()
+        _avail_h = _scr.availableGeometry().height() if _scr else 700
+        self.focas_scroll.setMaximumHeight(max(160, int(_avail_h * 0.40)))
+        self.focas_scroll.setMinimumHeight(0)
+        root.addWidget(self.focas_scroll)     # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
 
         buttons = QtWidgets.QHBoxLayout()
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
@@ -1655,7 +1668,60 @@ class ProgramDialog(QtWidgets.QDialog):
 
     def _sync_focas_box(self):
         """送り方が FOCAS のときだけ、つなぐ帯を出す。"""
-        self.focas_box.setVisible(self.cmb_send.currentData() == "focas")
+        self.focas_scroll.setVisible(self.cmb_send.currentData() == "focas")
+
+    def _build_conditions_group(self):
+        """測定条件（主画面と同じ値）。ここで変えると主画面の欄も変わり、プログラムも作り直す。"""
+        h = self._host
+        g = QtWidgets.QGroupBox("測定条件（主画面と同じ値）")
+        f = QtWidgets.QFormLayout(g)
+        f.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldsStayAtSizeHint)
+        self._cond = []                       # (この窓の欄, 主画面の欄)
+
+        def add(label, host_w, make):
+            w = make()
+            w.setRange(host_w.minimum(), host_w.maximum())
+            if hasattr(host_w, "decimals"):
+                w.setDecimals(host_w.decimals())
+            w.setSuffix(host_w.suffix())
+            w.setValue(host_w.value())
+            w.setMinimumWidth(w.fontMetrics().horizontalAdvance("000.0000 °/pt") + 30)
+            f.addRow(label, w)
+            w.valueChanged.connect(self._cond_changed)
+            self._cond.append((w, host_w))
+            return w
+        dbl, intr = QtWidgets.QDoubleSpinBox, QtWidgets.QSpinBox
+        if self.params.get("include_division", True):
+            add("ホイール刻み", h.e_wheel, dbl)
+            if h.is_tilt():
+                add("ホイール開始", h.e_wstart, dbl)
+                add("ホイール終了", h.e_wend, dbl)
+            add("ウォーム刻み", h.e_worm, dbl)
+            add("ウォーム範囲", h.e_range, dbl)
+        if self.params.get("include_repeat"):
+            if not self.params.get("include_division", True):
+                add("ウォーム刻み", h.e_worm, dbl)
+                add("ウォーム範囲", h.e_range, dbl)
+            add("再現の箇所", h.e_blocks, intr)
+            add("再現の回数", h.e_repeats, intr)
+        if not self._cond:
+            g.setVisible(False)
+        return g
+
+    def _cond_changed(self):
+        """条件を変えた: 主画面の同じ欄を同じ値にして、プログラムを作り直す。"""
+        for w, hw in self._cond:
+            if hw.value() != w.value():
+                hw.setValue(w.value())
+        try:
+            fresh = self._host.current_program_params()
+        except Exception:
+            return
+        for k in ("wheel_pitch", "wheel_start", "wheel_end", "worm_pitch", "worm_range", "worm_start",
+                  "blocks", "repeats"):
+            if k in fresh:
+                self.params[k] = fresh[k]
+        self.refresh()
 
     def _push_job(self):
         """プレビューの中身を送信部品へ渡しておく（機械には触らない）。"""
@@ -1939,7 +2005,7 @@ class ProgramDialog(QtWidgets.QDialog):
         """機械へ直接（FOCAS）。書く中身は fanuc.nc_bytes の出力のまま。書くかどうかは次の窓で人が決める。"""
         eob = self._eob()
         data = fanuc.nc_bytes(self.preview.toPlainText(), eob)
-        self.focas_box.setVisible(True)
+        self.focas_scroll.setVisible(True)
         self.focas_panel.set_job(data, eob, overwrite_fn=self.focas_panel._overwrite_fn, inspect=False)
         self.focas_panel.send_now()
 
@@ -24382,8 +24448,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         PitchCorrectionDialog(self).exec()
 
-    def show_program_dialog(self):
-        """現在の測定条件からFANUC測定プログラムを作成するダイアログを開く"""
+    def current_program_params(self):
+        """主画面の今の測定条件を、測定プログラム作成の窓に渡す形で返す（窓の中で条件を変えたときも、これで主画面の値から作り直す）。"""
         if self.is_repeat():
             rotary = not self.is_tilt()
             wheel_start, wheel_end = (
@@ -24420,7 +24486,11 @@ class MainWindow(QtWidgets.QMainWindow):
         # 2026-12-05 利用者: アプリが作ったと一目でわかるよう ND287 で始める（片付けの目印にもなる）
         params["title"] = " ".join(x for x in ("ND287", model, MODE_TAGS.get(self.current_mode(), "")) if x)
         params["machine"] = self.e_machine.text().strip()
-        ProgramDialog(self, self.settings, params).exec()
+        return params
+
+    def show_program_dialog(self):
+        """現在の測定条件からFANUC測定プログラムを作成するダイアログを開く"""
+        ProgramDialog(self, self.settings, self.current_program_params(), host=self).exec()
 
     def _which_for_wizard(self):
         """主画面で型式を入れて測り方を決めていれば、その軸（回転だけ／傾斜だけ）。型式が空なら聞く（""）。"""

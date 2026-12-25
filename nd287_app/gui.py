@@ -94,7 +94,7 @@ from .export import (
     save_repeat_csv,
     series_rows,
 )
-from . import excel_export, report, search_wait
+from . import excel_export, report, search_wait, past_conditions
 from . import carto_import
 from . import data_type
 from . import work_record as WR
@@ -14656,6 +14656,7 @@ class PastDataDialog(QtWidgets.QDialog):
 
     _search_done = QtCore.Signal(int, list)
     _search_prog = QtCore.Signal(int, str, int, int)
+    _facts_done = QtCore.Signal(int, object)
 
     RESULT_COLUMNS = [
         ("ホイールCW 精度", "ホイール CW 精度PP"),
@@ -14669,12 +14670,12 @@ class PastDataDialog(QtWidgets.QDialog):
         ("再現 BL MIN", "再現 総合BL MIN"),
         ("再現 BL MAX", "再現 総合BL MAX"),
     ]
-    COLUMNS = (["日付", "型式", "機番", "名前", "モード", "測定条件"]
+    COLUMNS = (["日付", "型式", "機番", "名前", "モード", "測定条件", "種類・クランプなど"]
                + [c[0] for c in RESULT_COLUMNS] + ["ファイル"])
 
     def __init__(self, win):
         super().__init__(win)
-        thread_relay.make_safe(self, "_search_done", "_search_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
+        thread_relay.make_safe(self, "_search_done", "_search_prog", "_facts_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("過去データ検索（分割・再現）")
         fit_to_screen(self, 1200, 316)
@@ -14722,6 +14723,14 @@ class PastDataDialog(QtWidgets.QDialog):
         layout.addWidget(self.lbl_empty, 1)
         layout.addWidget(self.table, 1)
         self.table.setVisible(False)
+        # 選んだ1件の条件を全部（長くて「…」で切れても、ここで読める）
+        self.lbl_detail = QtWidgets.QLabel("")
+        self.lbl_detail.setWordWrap(True)
+        self.lbl_detail.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.lbl_detail.setStyleSheet("color:#1e293b; background:#f1f5f9; padding:4px 6px;")
+        self.lbl_detail.setVisible(False)
+        layout.addWidget(self.lbl_detail)
+        self.table.itemSelectionChanged.connect(self._show_detail)
 
         buttons = QtWidgets.QHBoxLayout()
         b_csv = QtWidgets.QPushButton("CSV出力")
@@ -14742,6 +14751,8 @@ class PastDataDialog(QtWidgets.QDialog):
         self._search_gen = 0
         self._search_done.connect(self._on_search_done)
         self._search_prog.connect(self._on_search_prog)
+        self._facts_done.connect(self._on_facts_done)
+        self._csv_rows = {}
         self.reload()
 
     def _bs_root(self):
@@ -14798,7 +14809,8 @@ class PastDataDialog(QtWidgets.QDialog):
         self.table.setRowCount(len(records))
         for i, rec in enumerate(records):
             cells = ([rec.get("日付", ""), rec.get("型式", ""), rec.get("機番", ""),
-                      rec.get("名前", ""), rec.get("モード", ""), rec.get("条件", "")]
+                      rec.get("名前", ""), rec.get("モード", ""), rec.get("条件", ""),
+                      self._facts_cell(rec, None)]
                      + self._result_cells(rec.get("metrics", {}))
                      + [rec.get("ファイル", "")])
             for j, text in enumerate(cells):
@@ -14811,6 +14823,11 @@ class PastDataDialog(QtWidgets.QDialog):
                 it.setToolTip(rec.get("条件", ""))
         self.table.horizontalHeader().setSectionResizeMode(cj, QtWidgets.QHeaderView.Interactive)
         self.table.setColumnWidth(cj, min(self.table.columnWidth(cj), self.table.fontMetrics().averageCharWidth() * 34))
+        fj = self.COLUMNS.index("種類・クランプなど")
+        self.table.horizontalHeader().setSectionResizeMode(fj, QtWidgets.QHeaderView.Interactive)
+        self.table.setColumnWidth(fj, min(self.table.columnWidth(fj), self.table.fontMetrics().averageCharWidth() * 30))
+        self._csv_rows = {}
+        self._start_facts(gen, records)
         self.table.setTextElideMode(QtCore.Qt.ElideRight)
         self.table.setVisible(bool(records))
         self.lbl_empty.setVisible(not records)
@@ -14819,6 +14836,54 @@ class PastDataDialog(QtWidgets.QDialog):
             want = 150 + self.table.horizontalHeader().height() + 24 * len(records)
             fit_to_screen(self, 1200, max(316, want))
         self.win.statusBar().showMessage(f"過去データ検索: {len(records)}件")
+
+    # ---- 種類・クランプなど（同じ機番のCSVの作業の記録＋機番の末尾。検索のあと、見えている行だけ読む） ----
+    def _facts_cell(self, rec, rows):
+        return past_conditions.facts_text(rec, rows, sep="／")
+
+    def _start_facts(self, gen, records):
+        root = str(resolve_save_root(self.win.settings))
+
+        def work():
+            out = {}
+            for i, rec in enumerate(records):
+                if gen != self._search_gen:
+                    return
+                try:
+                    out[i] = past_conditions.find_work_rows(root, rec)
+                except Exception:       # noqa: BLE001
+                    out[i] = []
+            self._facts_done.emit(gen, out)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_facts_done(self, gen, out):
+        if gen != self._search_gen:
+            return
+        self._csv_rows = out
+        fj = self.COLUMNS.index("種類・クランプなど")
+        for i, rec in enumerate(self._records):
+            rows = out.get(i) or []
+            if i < self.table.rowCount() and rows:
+                it = QtWidgets.QTableWidgetItem(self._facts_cell(rec, rows))
+                self.table.setItem(i, fj, it)
+        self._show_detail()
+
+    def _show_detail(self):
+        row = self.table.currentRow()
+        if row < 0 or row >= len(self._records):
+            self.lbl_detail.setVisible(False)
+            return
+        rec = self._records[row]
+        lines = []
+        if rec.get("条件"):
+            lines.append(f"ファイルの条件: {rec['条件']}")
+        for k, v in past_conditions.facts(rec, (self._csv_rows or {}).get(row) or []):
+            lines.append(f"{k}: {v}")
+        if not lines:
+            lines.append("この件は、ファイルからも機番の末尾からも、分かる条件がありません。")
+        self.lbl_detail.setText(f"{rec.get('機番', '')}（{rec.get('モード', '')}）\n" + "\n".join(lines))
+        self.lbl_detail.setVisible(True)
 
     @classmethod
     def _result_cells(cls, metrics):

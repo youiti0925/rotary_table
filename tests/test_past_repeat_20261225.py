@@ -109,3 +109,53 @@ class TestPastRepeat(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPastConditions(unittest.TestCase):
+    def test_tail_reads(self):
+        from nd287_app import past_conditions as P
+        f = dict(P.tail_facts("IC"))
+        self.assertIn("仮モーター", f["モーター"])
+        self.assertIn("クローズ", f["種類"])
+        self.assertNotIn("クランプ", f)                    # G が無い事を「クランプなし」と書かない
+        self.assertIn("クランプ", dict(P.tail_facts("KGR")))
+        self.assertEqual(P.tail_facts(""), [])             # 末尾なしは何も言わない
+        self.assertEqual(P.tail_facts("ZZ"), [])
+        self.assertIn("表では完組", dict(P.tail_facts("TY"))["種類"])
+
+    def test_work_record_first_then_tail(self):
+        import csv, io
+        from nd287_app import past_conditions as P, work_record as WR
+        buf = io.StringIO()
+        WR.write_section(csv.writer(buf), [
+            (WR.S_COND, "測定の種類(選んだもの)", "フルクロ"),
+            (WR.S_SAVE, "機番の末尾の選び", "モーター=temp／クランプ=False／種類=['close']／軸数=1／NG回数=0"),
+            (WR.S_PROG, "測定プログラムの扱い", "アプリが送った")])
+        rows = WR.read_section(csv.reader(io.StringIO(buf.getvalue())))
+        rec = dict(末尾="IC", モード="回転分割", 条件="")
+        d = dict(P.facts(rec, rows))
+        self.assertIn("作業の記録", d["種類"])
+        self.assertIn("クランプの選び=いいえ", d["末尾の選び"])
+        self.assertIn("アプリが送った", d["プログラム"])
+        self.assertIn("末尾 IC から", d["モーター"])
+
+    def test_four_point_repeat_angles(self):
+        from nd287_app import past_conditions as P
+        self.assertTrue(P.repeat_angle_fact(dict(モード="回転再現性", 条件="4か所 × 7回（角度はファイルに無し）")))
+        self.assertFalse(P.repeat_angle_fact(dict(モード="傾斜再現性", 条件="4か所 × 7回")))
+        self.assertFalse(P.repeat_angle_fact(dict(モード="回転再現性", 条件="5か所 × 7回")))
+
+    def test_find_csv(self):
+        import tempfile
+        from nd287_app import past_conditions as P, work_record as WR
+        import csv
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "RWE" / "261001IC.csv"
+            p.parent.mkdir()
+            with open(p, "w", newline="", encoding="cp932") as f:
+                w = csv.writer(f)
+                w.writerow(["ND287"])
+                WR.write_section(w, [(WR.S_COND, "測定の種類(選んだもの)", "フルクロ")])
+            rows = P.find_work_rows(d, dict(型式="RWE-200", 機番="261001IC", モード="回転分割"))
+            self.assertTrue(rows)
+            self.assertEqual(P.find_work_rows(d, dict(型式="RWE-200", 機番="999", モード="回転分割")), [])

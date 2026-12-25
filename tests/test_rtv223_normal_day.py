@@ -702,6 +702,75 @@ class TestSC27(TestSC):
                 print("LOG", str(x)[:900])
 
 
+class TestSCFull27(TestSC27):
+    """今日 50015080（セミ・SC）を測り、フルクロは前例 50013490（RTV-223,PB・同じモーター・同じ別置検出器 αA1000S）の値で測る場合。"""
+    FULL_SEIBAN = "50013490"
+    PB_ROWS = [("1005", "'******10"), ("1006", "'**0*****"), ("1420", "'4000.000"), ("1425", "'183.000"), ("1815", "'00100010"),
+               ("1821", "45000"), ("2000", "'***1***0"), ("2018", "'*******0"), ("2020", "279"), ("2022", "-111"), ("2023", "8192"),
+               ("2024", "69"), ("2084", "9"), ("2085", "25"), ("2209", "'*1******")]
+
+    def setUp(self):
+        super().setUp()
+        txt = ("System Version=Ver.1.10\nModel=RTV-223,PB\nSeiban=50013490\nGear Rate='1/180\nAxis=R\nDirection=CCW\n"
+               "Motor Number=A06B-0229-B000#0100\nMotor Model=αiF8/3000HV\nSeparate Detector=αA1000S\nServo Amp Model=\n"
+               '"番号","軸","和名","英名","値","説明"\n' + "".join(f'"{n}","---","","","{v}",""\n' for n, v in self.PB_ROWS))
+        (self.prod / "R50013490.prm").write_text(txt, encoding="cp932")
+        self.log, self.estops, self.power_cycles = [], 0, 0
+        from nd287_app import focas_helper as H
+        ks = {H.kind_key(t, lab) for t in set(self.lib.m.types.values()) for lab in ("A1", "A2", "A3", "A4", "")}
+        self.day.main.settings["focas_verified_kinds"] = {"31i": sorted(ks) + ["byte/none"]}
+        self.day.main.e_model.setText("RTV-223,SC")                      # 人が主画面に打つ型式（今日の製品）
+        self.day.main.on_model_entered()
+
+    def phase(self, seiban, semi, label):
+        main = self.day.main
+        SW.SEIBAN = seiban
+        self.estops += 1
+        self.estop(True)
+        n0 = len(self.log)
+        with self.wizard(lambda d: self.stage_write(d, semi=semi)):
+            main.show_param_dialog()
+        self.estop(False)
+        self.power_cycles += 1
+        self.power_cycle()
+        self.log.append((label + " 書いたあとの主画面の型式・種類", main.e_model.text(), main.chosen_kind(), main.e_machine.text()))
+        main.set_measure_kind("セミ・モーター" if semi else "フル・スケール付き")
+        self.measure_save(label + "保存")
+
+    def dump(self):
+        for x in self.log:
+            print("LOGF", str(x)[:700])
+        print("LOGF 非常停止・電源", self.estops, self.power_cycles)
+
+    def test_full_first(self):
+        try:
+            self.phase(self.FULL_SEIBAN, False, "フル先")
+        finally:
+            self.dump()
+
+    def test_sc_product_as_full(self):
+        """50015080 の製品のまま「フル・スケール付き」「製品どおり」で書くと、何が書かれるか。"""
+        try:
+            self.phase("50015080", False, "SCのままフル")
+            self.log.append(("警告", self.warns))
+        finally:
+            self.dump()
+
+    def test_semi_then_full(self):
+        try:
+            self.phase("50015080", True, "セミ")
+            self.phase(self.FULL_SEIBAN, False, "フル")
+        finally:
+            self.dump()
+
+    def test_full_then_semi(self):
+        try:
+            self.phase(self.FULL_SEIBAN, False, "フル")
+            self.phase("50015080", True, "セミ")
+        finally:
+            self.dump()
+
+
 def _only(cls, keep):
     """SC の組は、SA の通し（フル→セミ等）を引き継がない。ここで持つ試験だけ残す。"""
     for n in dir(cls):
@@ -711,6 +780,7 @@ def _only(cls, keep):
 
 _only(TestSC, {"test_candidates", "test_semi_route_with_sc"})
 _only(TestSC27, {"test_semi_only_write"})
+_only(TestSCFull27, {"test_sc_product_as_full", "test_full_first", "test_semi_then_full", "test_full_then_semi"})
 
 
 if __name__ == "__main__":

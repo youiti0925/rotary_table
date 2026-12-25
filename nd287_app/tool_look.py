@@ -92,6 +92,8 @@ QListWidget#tlNav {{ background: #ffffff; border: 1px solid {LINE}; border-radiu
 QListWidget#tlNav::item {{ padding: 8px 12px; border-radius: 7px; color: {S["text"]}; }}
 QListWidget#tlNav::item:selected {{ background: {BAND}; color: #ffffff; font-weight: 700; }}
 QListWidget#tlNav::item:hover:!selected {{ background: {SOFT}; }}
+QDialog#tl QScrollArea {{ background: transparent; border: none; }}
+QDialog#tl QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QDialog#tl QStackedWidget {{ background: transparent; }}
 QFrame#tlHead, QFrame#tlFoot {{ background: {TOP}; border: none; border-radius: 0px; }}
 QFrame#tlHead QLabel, QFrame#tlFoot QLabel {{ background: transparent; color: #ffffff; }}
@@ -121,11 +123,14 @@ QFrame#tlFoot QPushButton#close, QFrame#tlCard QPushButton#close {{ color: {S["t
 QFrame#tlFoot QPushButton#danger, QFrame#tlCard QPushButton#danger {{ border: 1.5px solid #dc2626; color: #b91c1c; }}
 QFrame#tlCard QTableWidget, QFrame#tlCard QTableView {{ border: 1px solid #c3cfe6; border-radius: 6px; gridline-color: #e7edf8;
     alternate-background-color: #f6f8fc; }}
+QDialog#tl QTableWidget, QDialog#tl QTableView {{ selection-background-color: #dbe7fb; selection-color: #1e293b; }}
+QDialog#tl QTableView::item:selected {{ background: #dbe7fb; color: #1e293b; font-weight: 700; }}
+QFrame#tlCard[bare="true"] {{ background: transparent; border: none; }}
 QFrame#tlCard QHeaderView::section {{ background: {SOFT}; color: {BAND}; font-weight: 700; border: none;
     border-right: 1px solid #dbe4f5; border-bottom: 1px solid #c3cfe6; padding: 3px 4px; }}
-QFrame#tlCard QTabBar::tab {{ background: {SOFT}; color: #64748b; padding: 3px 16px; margin-right: 4px; border: 1px solid #c3cfe6;
+QDialog#tl QTabBar::tab, QFrame#tlCard QTabBar::tab {{ background: {SOFT}; color: #64748b; padding: 3px 16px; margin-right: 4px; border: 1px solid #c3cfe6;
     border-top-left-radius: 8px; border-top-right-radius: 8px; }}
-QFrame#tlCard QTabBar::tab:selected {{ background: #ffffff; color: {BAND}; font-weight: 700; border-bottom: 2px solid {BAND}; }}
+QDialog#tl QTabBar::tab:selected, QFrame#tlCard QTabBar::tab:selected {{ background: #ffffff; color: {BAND}; font-weight: 700; border-bottom: 2px solid {BAND}; }}
 QFrame#tlCard QTabWidget>QWidget>QWidget {{ background: #ffffff; }}
 QFrame#tlCard QTabWidget::pane {{ border: none; top: -1px; background: #ffffff; }}
 QFrame#tlCard QTableCornerButton::section {{ background: {SOFT}; border: none; }}
@@ -677,6 +682,10 @@ def reskin(dlg):
     gl.setContentsMargins(10, 10, 10, 10)
     card = Card()
     card.body.setContentsMargins(10, 8, 10, 8)
+    if getattr(dlg, "_tl_bare", False):                      # 中身が自分で枠を持つ窓: 外の白い枠は付けない（枠の中の枠にしない）
+        card.setProperty("bare", "true")
+        card.body.setContentsMargins(0, 0, 0, 0)
+        card.body.setSpacing(10)
     for it in body_items:
         if it.widget() is not None:
             card.body.addWidget(it.widget())
@@ -704,10 +713,10 @@ def reskin(dlg):
         if it.widget() is not None:
             b = it.widget()
             if isinstance(b, QtWidgets.QPushButton):
-                if b.objectName() == "primary":
+                if b.text() in ("閉じる", "キャンセル", "Cancel", "Close"):
+                    b.setObjectName("close")                   # 閉じるは必ず白（黄色にしない）
+                elif b.objectName() == "primary":
                     b.setObjectName("now")
-                elif b.text() in ("閉じる", "キャンセル", "Cancel", "Close"):
-                    b.setObjectName("close")
             fl.addWidget(b)
         elif it.layout() is not None:
             fl.addLayout(it.layout())
@@ -715,6 +724,8 @@ def reskin(dlg):
             fl.addItem(it.spacerItem())
     lay.addWidget(foot)
     dlg._tl_foot = foot
+    if getattr(dlg, "_tl_bare", False):
+        cardify_groups(card)
     # 入れ物の plain な QWidget は、白い枠の中で薄い灰色の四角にならないよう透明にする
     for w in card.findChildren(QtWidgets.QWidget):
         if type(w) is QtWidgets.QWidget and not w.styleSheet() and not w.objectName():
@@ -806,7 +817,7 @@ def tabs_as_list(tabs, width=190):
     tabs.currentChanged.connect(lambda i: nav.setCurrentRow(i))
     tabs.nav = nav
     tabs.setDocumentMode(True)
-    tabs.setStyleSheet("QTabWidget::pane{border:none;background:#ffffff;} QTabWidget>QWidget>QWidget{background:#ffffff;} QTabWidget QStackedWidget{background:#ffffff;}")
+    tabs.setStyleSheet("QTabWidget::pane{border:none;background:transparent;} QTabWidget QStackedWidget{background:transparent;}")
     lay = QtWidgets.QHBoxLayout()
     lay.setSpacing(10)
     lay.addWidget(nav)
@@ -873,3 +884,60 @@ def fit_columns(table, wrap=True):
     used = sum(nat)
     if used < total:
         table.setColumnWidth(n - 1, nat[n - 1] + total - used)
+
+
+def cardify_groups(root):
+    """root の中の題つき QGroupBox（角の小さい札の題）を、幅いっぱいの題の帯の白い枠（Card）に入れ替える。
+    中の部品・つなぎは同じ（QGroupBox を Card の中身にそのまま入れる）。"""
+    for gb in list(root.findChildren(QtWidgets.QGroupBox)):
+        if not gb.title() or getattr(gb, "_tl_carded", False):
+            continue
+        par = gb.parentWidget()
+        lay = par.layout() if par is not None else None
+        if lay is None:
+            continue
+        card = Card(gb.title())
+        gb._tl_title = gb.title()
+        gb.setTitle("")
+        gb._tl_old_style = gb.styleSheet()
+        gb.setStyleSheet("QGroupBox{border:none;background:transparent;margin:0px;padding:0px;}")
+        gb.setFlat(True)
+        card.setSizePolicy(gb.sizePolicy())
+        card.body.setContentsMargins(8, 6, 8, 6)
+        if not _replace_in_layout(lay, gb, card):
+            gb.setTitle(gb._tl_title)
+            gb.setStyleSheet(gb._tl_old_style)
+            continue
+        card.body.addWidget(gb)
+        gb.show()
+        gb._tl_carded = True
+
+
+def _ancestors(w, stop):
+    out = []
+    p = w.parentWidget()
+    while p is not None and p is not stop:
+        out.append(p)
+        p = p.parentWidget()
+    return out
+
+
+def _replace_in_layout(lay, old, new):
+    for i in range(lay.count()):
+        it = lay.itemAt(i)
+        if it.widget() is old:
+            if isinstance(lay, QtWidgets.QGridLayout):
+                r, c, rs, cs = lay.getItemPosition(i)
+                lay.removeWidget(old)
+                lay.addWidget(new, r, c, rs, cs)
+            elif isinstance(lay, QtWidgets.QBoxLayout):
+                stretch = lay.stretch(i)
+                lay.removeWidget(old)
+                lay.insertWidget(i, new, stretch)
+            else:
+                return False
+            return True
+        sub = it.layout()
+        if sub is not None and _replace_in_layout(sub, old, new):
+            return True
+    return False

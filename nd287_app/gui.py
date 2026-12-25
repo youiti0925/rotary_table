@@ -679,6 +679,7 @@ class SettingsDialog(QtWidgets.QDialog):
         buttons.addWidget(b_cancel)
         buttons.addWidget(b_ok)
 
+        self._tl_bare = True                                            # 左の一覧と右の枠を、地の青の上に直接置く（外の白い枠は付けない）
         outer = QtWidgets.QVBoxLayout(self)
         outer.addLayout(tool_look.tabs_as_list(self.tabs), 1)           # 上の札をやめ、左に種類の一覧（札は同じ5つ・順も同じ）
         outer.addLayout(buttons)
@@ -687,7 +688,8 @@ class SettingsDialog(QtWidgets.QDialog):
         # 中身をスクロールへ入れ、ボタン列だけ外に残す。
         wrap_long_labels(self)
         wrap_scrollable(self, keep_bottom=1)
-        fit_to_screen(self, 700, 380)
+        _k = max(1.0, QtWidgets.QApplication.font().pointSizeF() / 8.0)
+        fit_to_screen(self, int(1050 / _k), int(592 / _k))                # 字が小さくても同じ大きさ（字7でも字12でも 1050×592）
 
     def _make_file_row(self, value, title):
         """CSVファイルパス用の「入力欄＋参照...」行を作る。
@@ -1397,6 +1399,7 @@ class ProgramDialog(QtWidgets.QDialog):
         settings = dict(settings, **(clamp or {}))
         self.params = params  # 測定条件（rotary, wheel_pitch, blocks 等）
         self._host = host     # 主画面。窓の中で測定条件を変えたら、主画面の同じ欄も同じ値にする（取り込みとプログラムが食い違わないように）
+        self._tl_bare = True                      # 中の枠をそのまま青い地に置く（外の白い枠は付けない）
         self.setWindowTitle("FANUC測定プログラム作成")
         root = QtWidgets.QVBoxLayout(self)
 
@@ -1561,13 +1564,16 @@ class ProgramDialog(QtWidgets.QDialog):
         self.cmb_eob.setMaximumWidth(220)
         self.e_pre.setToolTip("測定点でバックラッシを消すための行き過ぎ量です")
         self.e_reset_sw.setToolTip("先頭のカウンター0設定で振る量です（測定の前振りとは別）")
+        grid = QtWidgets.QGridLayout()                   # 動き: 項目と欄を2組ずつ横に並べて、縦を詰める（項目・欄は同じ）
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        _pairs = (("割出軸", self.e_axis), ("前振り量", self.e_pre), ("リセット振り量", self.e_reset_sw),
+                  ("振りドゥエル", self.e_swing_dwell), ("測定ドゥエル", self.e_dwell), ("完了信号Mコード", self.e_mcode))
+        for _k, (_t, _w) in enumerate(_pairs):
+            grid.addWidget(QtWidgets.QLabel(_t), _k // 2, (_k % 2) * 2)
+            grid.addWidget(_w, _k // 2, (_k % 2) * 2 + 1)
+        grid.setColumnStretch(4, 1)
         form = stay(QtWidgets.QFormLayout())
-        form.addRow("割出軸", self.e_axis)
-        form.addRow("前振り量", self.e_pre)
-        form.addRow("リセット振り量", self.e_reset_sw)
-        form.addRow("振りドゥエル", self.e_swing_dwell)
-        form.addRow("測定ドゥエル", self.e_dwell)
-        form.addRow("完了信号Mコード", self.e_mcode)
         form.addRow(self.c_clamp)
         clamp_m_row = QtWidgets.QHBoxLayout()
         clamp_m_row.addWidget(QtWidgets.QLabel("クランプ"))
@@ -1595,7 +1601,9 @@ class ProgramDialog(QtWidgets.QDialog):
         clamp_p_row.addStretch(1)
         form.addRow("クランプする所", clamp_p_row)
         g_move = QtWidgets.QGroupBox("動き")
-        g_move.setLayout(form)
+        g_move.setLayout(grid)
+        g_clamp = QtWidgets.QGroupBox("クランプ")
+        g_clamp.setLayout(form)
         form_no = stay(QtWidgets.QFormLayout())
         form_no.addRow("メインO番号", self.e_main)
         form_no.addRow("再現サブプロO番号", self.e_sub)
@@ -1611,24 +1619,31 @@ class ProgramDialog(QtWidgets.QDialog):
         # --- 左：設定（縦に長いのでスクロール）／右：プレビュー の横並び ---
         # 縦一列だと画面の下にはみ出してボタンが押せなかったため（実機で指摘あり）
         left = QtWidgets.QWidget()
-        lv = QtWidgets.QVBoxLayout(left)
+        _cols = QtWidgets.QHBoxLayout(left)            # 左: 測定条件・動き ／ 中: 番号・形式・含める物・クランプ・送信の設定
+        _cols.setContentsMargins(0, 0, 0, 0)
+        _cols.setSpacing(10)
+        lv = QtWidgets.QVBoxLayout()
         lv.setContentsMargins(0, 0, 0, 0)
         if self._host is not None:
             lv.addWidget(self._build_conditions_group())
         lv.addWidget(g_move)
-        _row2 = QtWidgets.QHBoxLayout()               # 番号・形式 と 含める物 を横に並べて高さを詰める
-        _row2.addWidget(g_no, 0)
-        _row2.addWidget(g_inc, 1)
-        lv.addLayout(_row2)
+        lv.addStretch(1)
+        mv = QtWidgets.QVBoxLayout()
+        mv.setContentsMargins(0, 0, 0, 0)
+        mv.addWidget(g_no)
+        mv.addWidget(g_inc)
+        mv.addWidget(g_clamp)
         self.send_fold = WP.FoldBox("機械へ送信の設定", self._build_send_group())     # 折りたたみ。送る時は下の［機械へ送信］
         self.send_fold.summary.setText("送り方・送り先。下の［制御装置へ送る］で送ります")
-        lv.addWidget(self.send_fold)
-        lv.addStretch(1)
+        mv.addWidget(self.send_fold)
+        mv.addStretch(1)
+        _cols.addLayout(lv, 1)
+        _cols.addLayout(mv, 1)
         self.left_scroll = QtWidgets.QScrollArea()
         self.left_scroll.setWidgetResizable(True)
         self.left_scroll.setWidget(left)
-        self.left_scroll.setMinimumWidth(440)
-        self.left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.left_scroll.setMinimumWidth(560)
+        self.left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
 
         right = QtWidgets.QWidget()
         rv = QtWidgets.QVBoxLayout(right)
@@ -1644,7 +1659,9 @@ class ProgramDialog(QtWidgets.QDialog):
         self.preview.setReadOnly(True)
         self.preview.setStyleSheet("font-family: monospace; font-size: 12px;")
         self.preview.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
-        rv.addWidget(self.preview, 1)
+        self._card_prev = tool_look.Card("プレビュー")
+        self._card_prev.body.addWidget(self.preview, 1)
+        rv.addWidget(self._card_prev, 1)
         # 送り方が「機械へ直接（FOCAS）」のときだけ、つなぐ帯（IP・つなぐ・状態）をこの窓の中に最初から出す。
         # 部品は送信窓（FocasProgramSendDialog）そのもの。つなぐ・控え・確認・読み戻しは同じ物で、止める条件も同じ。
         self.focas_box = QtWidgets.QGroupBox("機械につなぐ（FOCAS）")
@@ -1660,7 +1677,12 @@ class ProgramDialog(QtWidgets.QDialog):
         self.focas_panel.b_write.setVisible(False)        # 窓下の「送る」が同じ働き（二度押させない）
         self.focas_panel.b_cleanup.setVisible(False)
         self.focas_panel.sent.connect(self._on_clamp_sent)
-        self.focas_panel.box_write.setTitle("控えと結果")
+        self.focas_panel.box_write.setTitle("")                  # 「控えと結果」の枠は、外の枠の中の枠になるのでやめる（中の文はそのまま）
+        self.focas_panel.box_write.setStyleSheet("QGroupBox{border:none;background:transparent;margin:0px;padding:0px;}")
+        self.focas_panel.box_write._tl_carded = True
+        self.focas_panel.setStyleSheet("QDialog{background:transparent;}")
+        for _te in self.focas_panel.findChildren(QtWidgets.QPlainTextEdit):
+            _te.setMaximumHeight(_te.fontMetrics().height() * 2 + 12)          # 結果の欄は2行ぶん（長い時は欄の中を縦に動かす）
         self.c_replace = self.focas_panel.c_replace
         _fb.addWidget(self.focas_panel)
 
@@ -1672,16 +1694,21 @@ class ProgramDialog(QtWidgets.QDialog):
         self.split.setSizes([380, 660])
         root.addWidget(self.split, 1)
         # 字が大きい時に窓の高さが画面を超えないよう、スクロールの中に入れて高さに上限を付ける
-        self.focas_scroll = QtWidgets.QScrollArea()
-        self.focas_scroll.setWidgetResizable(True)
-        self.focas_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.focas_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.focas_scroll.setWidget(self.focas_box)
+        # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）。題の帯の枠の中に、小さい画面でだけ動く入れ物を置く
+        self.focas_scroll = tool_look.Card("機械につなぐ（FOCAS）")
+        self.focas_scroll.body.setContentsMargins(6, 6, 6, 6)
+        _fsa = QtWidgets.QScrollArea()
+        _fsa.setWidgetResizable(True)
+        _fsa.setFrameShape(QtWidgets.QFrame.NoFrame)
+        _fsa.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        _fsa.setMinimumHeight(0)
+        _fsa.setWidget(self.focas_panel)
+        self.focas_scroll.body.addWidget(_fsa)
+        self.focas_box.hide()
         _scr = self.screen() or QtWidgets.QApplication.primaryScreen()
         _avail_h = _scr.availableGeometry().height() if _scr else 700
         self.focas_scroll.setMaximumHeight(max(160, int(_avail_h * 0.40)))
-        self.focas_scroll.setMinimumHeight(0)
-        root.addWidget(self.focas_scroll)     # 窓の幅いっぱいに（右の列に入れると、字12で窓が横に伸びた）
+        root.addWidget(self.focas_scroll)
 
         buttons = QtWidgets.QHBoxLayout()
         b_refresh = QtWidgets.QPushButton("プレビュー更新")
@@ -1700,8 +1727,8 @@ class ProgramDialog(QtWidgets.QDialog):
         self.b_send.clicked.connect(self.do_send)
         b_sendhelp.clicked.connect(self.show_send_help)
         b_close.clicked.connect(self.accept)
-        buttons.addWidget(b_refresh)
-        buttons.addWidget(self.b_edit)
+        self._card_prev.add_right(b_refresh)               # プレビューの枠の題の右へ
+        self._card_prev.add_right(self.b_edit)
         buttons.addStretch(1)
         b_save.setObjectName("primary")            # 主ボタンは窓に1つ（保存）。閉じる → 機械へ送信 → 保存 の順
         for _b in (b_save, self.b_send, b_close):
@@ -1825,8 +1852,8 @@ class ProgramDialog(QtWidgets.QDialog):
         h = max(420, min(int(560 * k), avail.height() - 40 if k > 1 else avail.height() - 80))
         self.setMaximumHeight(avail.height())
         self.resize(w, h)
-        need = min(560, max(440, self.left_scroll.widget().sizeHint().width() + 6))     # 左の中身がそのまま見える幅
-        self.left_scroll.setMinimumWidth(need)
+        need = min(880, max(440, self.left_scroll.widget().sizeHint().width() + 30))     # 左の中身（2列）がそのまま見える幅
+        self.left_scroll.setMinimumWidth(min(need, 440))        # 開く時の幅は中身がそのまま見える幅。狭い画面では、ここまで縮められる（横に動かせる）
         lw = max(need, int(w * 0.44))
         self.split.setSizes([lw, max(300, w - lw)])
 
@@ -6271,7 +6298,7 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
         self.b_disconnect.clicked.connect(self.disconnect_machine)
         self.lbl_state = WP.StateLabel("つながっていません")
         box = WP.connect_band("IP", self.e_host, "ポート", self.sp_port, self.b_connect, self.b_disconnect, None,
-                              self.lbl_state, extra=(("号機", self.cmb_unit),))        # 全部の窓で同じ「つなぐ帯」
+                              self.lbl_state, extra=(("号機", self.cmb_unit),), state_inline=True)        # 全部の窓で同じ「つなぐ帯」
         self.lbl_estop = QtWidgets.QLabel("")
         self.lbl_estop.setWordWrap(True)
         self.lbl_estop.setStyleSheet(
@@ -6481,6 +6508,8 @@ class FocasProgramSendDialog(QtWidgets.QDialog):
     def _refresh_enabled(self):
         idle = not self._busy and not self._host_busy
         self.b_connect.setEnabled(idle and not self._connected)
+        from . import window_parts as _WPc
+        _WPc.connect_now_style(self.b_connect, self._connected)
         self.b_disconnect.setEnabled(idle and self._connected)
         backup_ok = self._backup is not None and self._backup[1].get("complete") is True
         self.b_write.setEnabled(idle and self._connected and bool(self._programs)
@@ -14807,6 +14836,51 @@ class ConditionRegistryDialog(QtWidgets.QDialog):
             w.on_model_entered()
 
 
+class _TwoLineDelegate(QtWidgets.QStyledItemDelegate):
+    """過去データの表の2行表示。kind="cond": 測定条件を「／」で ホイール／ウォーム の2行に。
+    kind="mode": 1行目=モード、2行目=別の列（種類・クランプなど）の字をうす字で。表の中身（CSV に出す字）は変えない。"""
+
+    def __init__(self, parent, kind, second_col=-1):
+        super().__init__(parent)
+        self.kind, self.second_col = kind, second_col
+
+    def _lines(self, index):
+        t = str(index.data() or "")
+        if self.kind == "cond":
+            parts = [x.strip() for x in t.split("／") if x.strip()]
+            return [(x, False) for x in (parts or [t])[:2]]
+        sec = str(index.sibling(index.row(), self.second_col).data() or "") if self.second_col >= 0 else ""
+        return [(t, False)] + ([(sec.split("／")[0], True)] if sec else [])
+
+    def sizeHint(self, option, index):
+        fm = option.fontMetrics
+        lines = self._lines(index)
+        first = [fm.horizontalAdvance(x) if not dim else min(fm.horizontalAdvance(x), 120) for x, dim in lines] + [20]   # 幅は1行目で決める（うす字の2行目は120までで、あとは「…」で省く）
+        return QtCore.QSize(max(first) + 10, fm.height() * max(2, len(lines)) + 8)
+
+    def paint(self, painter, option, index):
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        st = opt.widget.style() if opt.widget else QtWidgets.QApplication.style()
+        st.drawControl(QtWidgets.QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        sel = bool(option.state & QtWidgets.QStyle.State_Selected)
+        fm = option.fontMetrics
+        painter.save()
+        f = QtGui.QFont(option.font)
+        if sel:
+            f.setBold(True)
+        painter.setFont(f)
+        y = option.rect.top() + 4
+        w = option.rect.width() - 8
+        for text, dim in self._lines(index):
+            painter.setPen(QtGui.QColor("#64748b" if dim and not sel else "#1e293b"))
+            painter.drawText(QtCore.QRect(option.rect.left() + 4, y, w, fm.height()), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                             fm.elidedText(text, QtCore.Qt.ElideRight, w))
+            y += fm.height()
+        painter.restore()
+
+
 class PastDataDialog(QtWidgets.QDialog):
     """過去データ検索。.BS/.KS（検査表）フォルダを型式・機番で探し、保存済みの結果を表示。
 
@@ -14838,8 +14912,10 @@ class PastDataDialog(QtWidgets.QDialog):
         thread_relay.make_safe(self, "_search_done", "_search_prog", "_facts_done")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
         self.setWindowTitle("過去データ検索（分割・再現）")
-        fit_to_screen(self, 1260, 420, margin=20)
-        layout = QtWidgets.QVBoxLayout(self)
+        fit_to_screen(self, 1290, 480, margin=8)
+        _head, _root = tool_look.skin(self, "過去データ検索（分割・再現）", "保存してある測定結果を、型式・機番で探して読み込む")
+        layout = tool_look.body_box(_root)
+        c_find = tool_look.Card("さがす")
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
         self.e_model = QtWidgets.QLineEdit(self.win.e_model.text().strip())
@@ -14863,11 +14939,12 @@ class PastDataDialog(QtWidgets.QDialog):
         b_search.clicked.connect(self.reload)
         top.addWidget(b_search)
         top.addStretch(1)
-        layout.addLayout(top)
+        c_find.body.addLayout(top)
 
         self.lbl_root = QtWidgets.QLabel("")
         self.lbl_root.setStyleSheet("color:#666;")
-        layout.addWidget(self.lbl_root)
+        c_find.body.addWidget(self.lbl_root)
+        layout.addWidget(c_find)
 
         self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
         _f = QtGui.QFont(self.table.font())
@@ -14883,36 +14960,42 @@ class PastDataDialog(QtWidgets.QDialog):
         self.table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
         self.table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
         self.table.cellDoubleClicked.connect(self.load_selected)
+        _cj, _mj, _fj = self.COLUMNS.index("測定条件"), self.COLUMNS.index("モード"), self.COLUMNS.index("種類・クランプなど")
+        self.table.setItemDelegateForColumn(_cj, _TwoLineDelegate(self.table, "cond"))        # 測定条件は ホイール／ウォーム の2行
+        self.table.setItemDelegateForColumn(_mj, _TwoLineDelegate(self.table, "mode", _fj))   # 種類・クランプなどは、モードの下の行に
+        self.table.viewport().installEventFilter(self)                                          # 枠の幅が決まったら列を割り付け直す
+        self.table.setMinimumHeight(self.table.fontMetrics().height() * 7 + 70)                # 見出し3行 + 2行の行が2つは見える
+        self.table.setColumnHidden(_fj, True)                                                  # （列は残す: CSV と全文は今までどおり）
         self.lbl_empty = QtWidgets.QLabel("まだありません。型式や機番を入れて［検索］を押してください。")   # 空の時の一言
         self.lbl_empty.setAlignment(QtCore.Qt.AlignCenter)
         self.lbl_empty.setStyleSheet("color:#64748b;")
-        layout.addWidget(self.lbl_empty, 1)
-        layout.addWidget(self.table, 1)
+        c_found = tool_look.Card("見つかった物")
+        c_found.body.addWidget(self.lbl_empty, 1)
+        c_found.body.addWidget(self.table, 1)
+        layout.addWidget(c_found, 1)
         self.table.setVisible(False)
         # 選んだ1件の条件を全部（長くて「…」で切れても、ここで読める）
         self.lbl_detail = QtWidgets.QLabel("")
         self.lbl_detail.setWordWrap(True)
         self.lbl_detail.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        self.lbl_detail.setStyleSheet("color:#1e293b; background:#f1f5f9; padding:4px 6px;")
-        self.lbl_detail.setVisible(False)
-        layout.addWidget(self.lbl_detail)
+        self.lbl_detail.setStyleSheet("color:#1e293b; background:transparent;")
+        self.lbl_detail.setText("一覧の行を選ぶと、その1件の条件がここに出ます。")
+        c_sel = tool_look.Card("選んだ1件")
+        c_sel.body.addWidget(self.lbl_detail)
+        layout.addWidget(c_sel)
         self.table.itemSelectionChanged.connect(self._show_detail)
 
-        buttons = QtWidgets.QHBoxLayout()
+        foot = tool_look.Foot()
         b_csv = QtWidgets.QPushButton("CSV出力")
         b_csv.setToolTip("検索結果の一覧表をCSV(Excelで開ける)で保存します")
-        b_load = QtWidgets.QPushButton("選択をロード")
-        b_load.setObjectName("primary")             # 主ボタンは窓に1つ
-        b_load.setMinimumWidth(88)
-        b_close = QtWidgets.QPushButton("閉じる")
+        b_load = tool_look.make_primary(QtWidgets.QPushButton("選択をロード"))
+        b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
         b_csv.clicked.connect(self.export_csv)
         b_load.clicked.connect(self.load_selected)
         b_close.clicked.connect(self.accept)
-        buttons.addWidget(b_csv)
-        buttons.addStretch(1)
-        buttons.addWidget(b_close)          # 全部の窓で「閉じる ＋ 右に主ボタン」の順
-        buttons.addWidget(b_load)
-        layout.addLayout(buttons)
+        foot.left(b_csv)
+        foot.right(b_close, b_load)
+        _root.addWidget(foot)
         self._records = []
         self._search_gen = 0
         self._search_done.connect(self._on_search_done)
@@ -14976,7 +15059,8 @@ class PastDataDialog(QtWidgets.QDialog):
         hh = t.horizontalHeader()
         t.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         n = t.columnCount()
-        flex = [self.COLUMNS.index(c) for c in ("測定条件", "種類・クランプなど", "ファイル")]
+        flex = [self.COLUMNS.index(c) for c in ("測定条件", "ファイル")]
+        hh.setStretchLastSection(False)
         for c in range(n):
             hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
         t.resizeColumnsToContents()
@@ -14992,24 +15076,32 @@ class PastDataDialog(QtWidgets.QDialog):
         for c in range(self.COLUMNS.index("ホイールCW 精度")):
             if c not in flex:
                 t.setColumnWidth(c, t.columnWidth(c) + 6)
-        nat = [t.columnWidth(c) for c in range(n)]
+        nat = [0 if t.isColumnHidden(c) else t.columnWidth(c) for c in range(n)]
         total = max(200, t.viewport().width() - 2)
         fixed = sum(nat[c] for c in range(n) if c not in flex)
         hmin = {c: max(hm.horizontalAdvance(x) for x in t.horizontalHeaderItem(c).text().split("\n")) + 12 for c in flex}
         extra = max(0, total - fixed - sum(hmin.values()))                # 見出しが入る幅のあと、残りを長い字の列へ（ファイル名は後回し）
-        grow = {c: max(0, nat[c] - hmin[c]) for c in flex[:2]}
+        grow = {c: max(0, nat[c] - hmin[c]) for c in flex[:1]}
         gs = sum(grow.values()) or 1
         for c in flex:
             t.setColumnWidth(c, hmin[c] + (int(extra * grow[c] / gs) if c in grow else 0))
         # 余りは最後の列へ
-        used = sum(t.columnWidth(c) for c in range(n))
+        used = sum(0 if t.isColumnHidden(c) else t.columnWidth(c) for c in range(n))
         if used < total:
-            t.setColumnWidth(n - 1, t.columnWidth(n - 1) + total - used)
+            t.setColumnWidth(flex[0], t.columnWidth(flex[0]) + total - used)               # 余りは測定条件（ファイル名は「…」で省いてよい）
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if self.table.isVisible():
             QtCore.QTimer.singleShot(0, self._fit_columns)
+
+    def eventFilter(self, obj, ev):
+        if obj is self.table.viewport() and ev.type() == QtCore.QEvent.Resize and self.table.isVisible():
+            w = obj.width()
+            if w != getattr(self, "_fit_w", -1):
+                self._fit_w = w
+                QtCore.QTimer.singleShot(0, self._fit_columns)
+        return super().eventFilter(obj, ev)
 
     def _on_search_prog(self, gen, where, done, total):
         if gen == self._search_gen and getattr(self, "_wait", None):
@@ -15048,12 +15140,13 @@ class PastDataDialog(QtWidgets.QDialog):
         self._start_facts(gen, records)
         self.table.setTextElideMode(QtCore.Qt.ElideRight)
         self._fit_columns()
+        self.table.resizeRowsToContents()
         self.table.setVisible(bool(records))
         self.lbl_empty.setVisible(not records)
         self.lbl_empty.setText("見つかりませんでした。" if self._search_gen else "まだありません。")
         if records:                                  # 行数に合わせて窓の高さを決める（空きを作らない）
-            want = 150 + self.table.horizontalHeader().height() + 24 * len(records)
-            fit_to_screen(self, 1200, max(316, want))
+            want = 330 + self.table.horizontalHeader().height() + 44 * min(len(records), 5)      # 3つの枠 + 2行の行
+            fit_to_screen(self, 1290, max(400, want), margin=8)
         self.win.statusBar().showMessage(f"過去データ検索: {len(records)}件")
 
     # ---- 種類・クランプなど（同じ機番のCSVの作業の記録＋機番の末尾。検索のあと、見えている行だけ読む） ----
@@ -15086,12 +15179,14 @@ class PastDataDialog(QtWidgets.QDialog):
             if i < self.table.rowCount() and rows:
                 it = QtWidgets.QTableWidgetItem(self._facts_cell(rec, rows))
                 self.table.setItem(i, fj, it)
+        self.table.viewport().update()
         self._show_detail()
 
     def _show_detail(self):
         row = self.table.currentRow()
         if row < 0 or row >= len(self._records):
-            self.lbl_detail.setVisible(False)
+            self.lbl_detail.setTextFormat(QtCore.Qt.PlainText)
+            self.lbl_detail.setText("一覧の行を選ぶと、その1件の条件がここに出ます。")
             return
         rec = self._records[row]
         pairs = []
@@ -15183,11 +15278,10 @@ class AnalysisDialog(QtWidgets.QDialog):
         tabs.addTab(self._build_single_tab(), "1件詳細")
         _head, _root = tool_look.skin(self, "分析", "保存先の過去データを比べる／いまの測定を詳しく見る")
         _lay = tool_look.body_box(_root)
-        _card = tool_look.Card()
-        _card.body.setContentsMargins(8, 6, 8, 6)
-        _card.body.addWidget(tabs)
-        _lay.addWidget(_card, 1)
+        tabs.setStyleSheet("QTabWidget::pane{border:none;background:transparent;} QTabWidget QStackedWidget{background:transparent;}")
+        _lay.addWidget(tabs, 1)
         _foot = tool_look.Foot()
+        _foot.left(*self._cmp_buttons)
         _b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
         _b_close.clicked.connect(self.accept)
         _foot.right(_b_close)
@@ -15236,7 +15330,11 @@ class AnalysisDialog(QtWidgets.QDialog):
 
     def _build_compare_tab(self):
         w = QtWidgets.QWidget()
+        w.setObjectName("tlPlain")
         v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(0, 6, 0, 0)
+        v.setSpacing(8)
+        # さがす行（「見つかった物」の枠の題の右に置く。縦の高さをグラフへ回すため）
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
         self.e_cmp_model = QtWidgets.QLineEdit(self.win.e_model.text().strip())
@@ -15266,60 +15364,70 @@ class AnalysisDialog(QtWidgets.QDialog):
         b_search = QtWidgets.QPushButton("検索")
         b_search.clicked.connect(self.reload_compare)
         top.addWidget(b_search)
-        top.addWidget(QtWidgets.QLabel("グラフ指標"))
+
+        # グラフの枠の題の右: 指標・横軸・集計・グラフの種類・更新
         self.cmb_metric = QtWidgets.QComboBox()
         self.cmb_metric.currentIndexChanged.connect(self.update_compare_plot)
-        top.addWidget(self.cmb_metric, 1)
-        b_refresh = QtWidgets.QPushButton("更新")
-        b_refresh.clicked.connect(self.reload_compare)
-        top.addWidget(b_refresh)
-        v.addLayout(top)
-
-        # 2段目: グラフの横軸・集計・種類の切り替え
-        opt = QtWidgets.QHBoxLayout()
-        opt.addWidget(QtWidgets.QLabel("横軸"))
         self.cmb_xaxis = QtWidgets.QComboBox()
         for label in report.XAXIS_FIELDS:  # 機番 / 日付 / 型式
             self.cmb_xaxis.addItem(label, label)
         self.cmb_xaxis.currentIndexChanged.connect(self.update_compare_plot)
-        opt.addWidget(self.cmb_xaxis)
-        opt.addWidget(QtWidgets.QLabel("集計"))
         self.cmb_agg = QtWidgets.QComboBox()
         for label, key in (("個別", "none"), ("平均", "mean"),
                            ("最大", "max"), ("最小", "min")):
             self.cmb_agg.addItem(label, key)
         self.cmb_agg.currentIndexChanged.connect(self.update_compare_plot)
-        opt.addWidget(self.cmb_agg)
-        opt.addWidget(QtWidgets.QLabel("グラフ"))
         self.cmb_gtype = QtWidgets.QComboBox()
         for label, key in (("棒", "bar"), ("折れ線", "line")):
             self.cmb_gtype.addItem(label, key)
         self.cmb_gtype.currentIndexChanged.connect(self.update_compare_plot)
-        opt.addWidget(self.cmb_gtype)
-        opt.addStretch(1)
-        v.addLayout(opt)
+        b_refresh = QtWidgets.QPushButton("更新")
+        b_refresh.clicked.connect(self.reload_compare)
 
-        # 出力ボタンは上に置く（下だと画面に収まらず見えないことがあるため）
-        btns = QtWidgets.QHBoxLayout()
+        # 見つかった物の枠（表）
+        c_found = tool_look.Card("見つかった物")
+        _fw = QtWidgets.QWidget()
+        _fw.setObjectName("tlGraphCtl")
+        _fw.setStyleSheet("QWidget#tlGraphCtl{background:transparent;} QWidget#tlGraphCtl QLabel{color:#ffffff;background:transparent;font-weight:700;}")
+        top.setContentsMargins(0, 2, 0, 2)
+        _fw.setLayout(top)
+        c_found.add_right(_fw)
+        self.cmp_table = QtWidgets.QTableWidget(0, 0)
+        self.cmp_table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
+        self.cmp_table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
+        _fh = self.cmp_table.fontMetrics().height()
+        self.cmp_table.setMinimumHeight(_fh * 4 + 40)          # 見出し3行 + 見つかった行が1つは見える
+        self.cmp_table.setMaximumHeight(_fh * 3 + 14 + (_fh + 10) * 3 + 6)     # 見出し + 3行まで（それより多い時は表の中を縦に動かす）。残りはグラフへ
+        c_found.body.addWidget(self.cmp_table, 1)
+        v.addWidget(c_found, 1)
+
+        c_graph = tool_look.Card("グラフ")
+        _ctl = QtWidgets.QWidget()
+        _ctl.setObjectName("tlGraphCtl")
+        _ctl.setStyleSheet("QWidget#tlGraphCtl{background:transparent;} QWidget#tlGraphCtl QLabel{color:#ffffff;background:transparent;font-weight:700;}")
+        _cl = QtWidgets.QHBoxLayout(_ctl)
+        _cl.setContentsMargins(0, 2, 0, 2)
+        _cl.setSpacing(6)
+        for lab, wd in (("指標", self.cmb_metric), ("横軸", self.cmb_xaxis), ("集計", self.cmb_agg), ("グラフ", self.cmb_gtype)):
+            _cl.addWidget(QtWidgets.QLabel(lab))
+            _cl.addWidget(wd)
+        _cl.addWidget(b_refresh)
+        c_graph.add_right(_ctl)
+        self.cmp_plot = pg.PlotWidget()
+        self.cmp_plot.showGrid(x=True, y=True, alpha=0.3)
+        self.cmp_plot.setLabel("left", "値", units='"')
+        self.cmp_plot.getAxis("left").enableAutoSIPrefix(False)
+        c_graph.body.addWidget(self.cmp_plot, 1)
+        v.addWidget(c_graph, 4)
+        self.cmb_metric.setMinimumWidth(220)
+        # 出力ボタンは下の帯の左へ（窓を作る側が置く）
+        self._cmp_buttons = []
         for label, slot in (("CSV出力", self.export_compare_csv),
                             ("Excel出力", self.export_compare_xlsx),
                             ("印刷", self.print_compare)):
             b = QtWidgets.QPushButton(label)
             b.clicked.connect(slot)
-            btns.addWidget(b)
-        btns.addStretch(1)
-        v.addLayout(btns)
-
-        self.cmp_table = QtWidgets.QTableWidget(0, 0)
-        self.cmp_table.setEditTriggers(QtWidgets.QTableWidget.NoEditTriggers)
-        self.cmp_table.setSelectionBehavior(QtWidgets.QTableWidget.SelectRows)
-        v.addWidget(self.cmp_table, 2)
-
-        self.cmp_plot = pg.PlotWidget()
-        self.cmp_plot.showGrid(x=True, y=True, alpha=0.3)
-        self.cmp_plot.setLabel("left", "値", units='"')
-        self.cmp_plot.getAxis("left").enableAutoSIPrefix(False)
-        v.addWidget(self.cmp_plot, 3)
+            self._cmp_buttons.append(b)
         return w
 
     def reload_compare(self, *args):

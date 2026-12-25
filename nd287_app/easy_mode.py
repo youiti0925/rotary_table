@@ -2872,6 +2872,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self.host.easy_set_kind(kind, tilt)
         except Exception as e:
             self._notice = f"種類を入れられませんでした: {e}"
+        if STEPS[self.i]["id"] == "cond_check":
+            # 種類を替えると、登録の有る無しが変わる（フルクロは未登録、など）。「登録する」「今回だけ手で入れる」と赤い文は
+            # この頁の下半分にあるので、頁ごと作り直す（作り直さないと「次へ」が灰色のまま、理由もボタンも出なかった。2026-12-25）
+            self._enter(self.i)
+            return
         self._fill_kind_box()
         self._rz_once_fill()
         self._refresh()

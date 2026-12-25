@@ -4016,7 +4016,9 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             if r != QtWidgets.QMessageBox.Yes:
                 return
             self._caution_ack = tuple(c["key"] for c in _sc)            # 同じ製品では1回だけ聞く
-        need_trial = not self.trial_ok            # 確かめがまだなら、同じ値を1件書いて確かめてから、続けて本番を書く（押すのは1回）
+        # 型がまだ確かめられていない番号があるときだけ、同じ値を1件書いて確かめてから、続けて本番を書く（機械の書き込み口は、確かめていない型を書かない作り）。
+        # 型が全部確かめ済み（設定に残る）なら、確かめは無し。本番の1件目を書いて読み戻し、合わなければ1件目で止める（書く許可が無ければ、断られて1件も変わらない）
+        need_trial = not self.trial_ok and bool((self.job or {}).get("verify_keys"))
         self._abort_clients(only="poll")
         self._busy = self._writing = True
         self.b_main.setEnabled(False)

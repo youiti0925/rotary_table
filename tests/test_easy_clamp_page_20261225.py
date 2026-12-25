@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""はじめてモードの「プログラムを送る」頁にクランプの欄（2026-12-25 利用者 RTH-522）。登録の条件にクランプがあれば初めから入る・人が直せる・
+送ったプログラムを機械から読み戻すと クランプ/アンクランプ が入っている。偽の機械（27号機の形）。実機は未確認。"""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import test_easy_sc27_day as D                                            # noqa: E402
+import test_easy_nd287_day as ND                                          # noqa: E402
+from test_easy_switch import setUpModule, tearDownModule                 # noqa: E402,F401
+from nd287_app import kind_conditions as K                               # noqa: E402
+
+RTH = {"歯数": "", "ホイール刻み": "10", "ウォーム刻み": "5", "ウォーム範囲": "360", "ブロック数": "4", "回数": "7",
+       "再現開始": "0", "再現終了": "270"}
+
+
+class ClampPage(D.Day27):
+    locals().update({k: None for k in dir(D.Day27) if k.startswith("test_")})
+
+    def register(self, **clamp):
+        main = self.day.main
+        path = main.settings["kind_conditions_xlsx"]
+        K.save_model(path, "RTV-223,SC", rotary_by_kind={"セミ・モーター": dict(RTH, **clamp)}, keep_missing=True)
+        main.reload_kind_table()
+
+    def to_prog_page(self):
+        p = self.panel()
+        self.decide(p)
+        self.one_stage(p, "セミ")
+        self.estop(False)
+        for _ in range(3):
+            if p.page != "power":
+                break
+            p._main()
+        if p.page != "prog":
+            p._main()
+        self.assertEqual(p.page, "prog", p.page)
+        return p
+
+    def sent_text(self, p):
+        p._prog_do_send()
+        self.assertTrue(ND.M_all_in(p), getattr(p, "_prog_error", ""))
+        progs = self.lib.m.programs
+        keys = [k for k in progs if k.rsplit("/O", 1)[-1].isdigit() and int(k.rsplit("/O", 1)[-1]) == (p.prog_plan["programs"][0]["numbers"][0])]
+        self.assertTrue(keys, list(progs)[:10])
+        data = progs[keys[0]][0]
+        return (data.decode("latin-1") if isinstance(data, bytes) else str(data)).replace("\r", "")
+
+    def test_registered_clamp_is_filled_in_and_sent(self):
+        self.register(**{"クランプ": "○", "クランプM": "10", "アンクランプM": "11", "クランプ後ドゥエル": "1.5", "アンクランプ後ドゥエル": "2"})
+        p = self.to_prog_page()
+        box = p.box_clamp
+        self.assertTrue(box.chk.isChecked())
+        self.assertEqual((box.e_c.text(), box.e_u.text(), box.s_c.value(), box.s_u.value()), ("M10", "M11", 1.5, 2.0))
+        self.assertIn("M10\nG04X1.5\nM80\nM11\nG04X2.\n", self.sent_text(p))        # 機械から読み戻した中身
+
+    def test_user_can_set_clamp_on_the_page_and_it_is_sent(self):
+        self.register()                                                           # クランプの無い条件
+        p = self.to_prog_page()
+        self.assertFalse(p.box_clamp.chk.isChecked())
+        p._prog_clamp_edited({"fanuc_clamp_enabled": True, "fanuc_clamp_mcode": "M12", "fanuc_unclamp_mcode": "M13",
+                              "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 0.5})
+        self.assertTrue(p.box_clamp.chk.isChecked())
+        self.assertIn("M12\nG04X1.\nM80\nM13\nG04X0.5\n", self.sent_text(p))
+
+    def test_clamp_off_condition_has_no_clamp(self):
+        self.register()
+        p = self.to_prog_page()
+        self.assertNotIn("M10", self.sent_text(p))
+
+    def test_shots(self):
+        """絵を撮る（CLAMP_SHOTS=出力フォルダ のときだけ）。会社PCの画面の大きさ 1280x672・字7と字12。"""
+        out = os.environ.get("CLAMP_SHOTS")
+        if not out:
+            self.skipTest("CLAMP_SHOTS なし")
+        import nd287_app.gui as G
+        from PySide6 import QtWidgets
+        self.register(**{"クランプ": "○", "クランプM": "10", "アンクランプM": "11", "クランプ後ドゥエル": "1", "アンクランプ後ドゥエル": "1"})
+        p = self.to_prog_page()
+        app = QtWidgets.QApplication.instance()
+        w = p.window()
+        for pt in (7, 12):
+            G.apply_font(app, pt)
+            w.resize(1280, 672)
+            w.show()
+            for _ in range(60):
+                app.processEvents()
+            w.grab().save(str(Path(out) / f"はじめてモード_プログラムの頁_クランプ_字{pt}.png"))
+            self.log.append(("shot", pt, p.box_clamp.geometry().getRect(), p.box_clamp.isVisible()))
+        self.assertTrue(p.box_clamp.chk.isChecked())
+
+
+if __name__ == "__main__":
+    unittest.main()

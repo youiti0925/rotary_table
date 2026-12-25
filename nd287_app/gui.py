@@ -11022,6 +11022,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self.chk_p_numbers = QtWidgets.QCheckBox("番号を変える（ふつうは変えません）")
         self.chk_p_numbers.toggled.connect(self._p_numbers_toggled)
         lay.addWidget(self.chk_p_numbers)
+        from .clamp_ui import ClampBox               # 頁の中の欄（窓は出さない）。登録の条件にクランプがあれば初めから入る
+        self._p_clamp_over = None
+        self.box_p_clamp = ClampBox()
+        self.box_p_clamp.edited.connect(self._p_clamp_edited)
+        lay.addWidget(self.box_p_clamp)
         self.lbl_p_problem = QtWidgets.QLabel("")
         self.lbl_p_problem.setWordWrap(True)
         self.lbl_p_problem.setStyleSheet("color:#b91c1c; font-weight:bold;")
@@ -11124,6 +11129,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._kind = kind
         self._kind_table = None
         self._p_results = {}
+        self._p_clamp_over = None                       # 条件を選び直したら、登録のクランプに戻す
         self._p_refresh()
 
     def _p_register(self, which):
@@ -11262,6 +11268,11 @@ class ParamWizardDialog(QtWidgets.QDialog):
                 return [(f.get("kind") or "", str(a or "").strip().upper()[:1]) for f, a in zip(sel, asg) if a]
         return []
 
+    def _p_clamp_edited(self, vals):
+        self._p_clamp_over = dict(vals)
+        self._p_results = {}
+        self._p_refresh(rebuild_table=False)
+
     def _p_numbers(self):
         if not self.chk_p_numbers.isChecked() or not self._p_spins:
             return None
@@ -11280,7 +11291,10 @@ class ParamWizardDialog(QtWidgets.QDialog):
             plan = WP.make_plan(self.settings, self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
                                 kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
-                                scale=str(getattr(self._p_host(), "measure_scale", "") or ""))
+                                scale=str(getattr(self._p_host(), "measure_scale", "") or ""),
+                                overrides=self._p_clamp_over)
+            if plan.get("clamp_cfg") is not None and self._p_clamp_over is None:
+                self.box_p_clamp.set_values(plan["clamp_cfg"])        # 登録の条件から自動で入った値（人が変えたら、その値のまま）
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
                 # 2軸で両方を書いたとき: どちらのプログラムかを黙って回転にしない（2026-12-12 利用者・設計 B3/E5）
                 plan = dict(plan, programs=[], need_tilt=True,

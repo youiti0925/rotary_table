@@ -4391,7 +4391,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                                          tilt=self._prog_tilt, choice=self._prog_choice or self.env.get("choice_pref") or None,
                                          masters_dict=self._masters(),
                                          kind=kind, scale=scale, kind_table=table,
-                                         axes=self._prog_axes())
+                                         axes=self._prog_axes(), overrides=getattr(self, "_prog_clamp_over", None))
             if (self.env.get("choice_auto") and not self._prog_choice and self.prog_plan.get("has_repeat")
                     and self.prog_plan.get("choice") == "division" and "one" in (self.prog_plan.get("allowed") or [])):
                 # 登録に再現性があるのに、分割だけで始まっていた（2026-12-25 ゆうさん）: 最初は「分割＋再現」。人が選び直した物は変えない
@@ -4400,7 +4400,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                                              tilt=self._prog_tilt, choice="one",
                                              masters_dict=self._masters(),
                                              kind=kind, scale=scale, kind_table=table,
-                                             axes=self._prog_axes())
+                                             axes=self._prog_axes(), overrides=getattr(self, "_prog_clamp_over", None))
         except Exception as e:
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}
@@ -4526,6 +4526,7 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         except Exception as e:
             self._prog_error = f"種類を入れられませんでした: {e}"
         self._masters_cache = None
+        self._prog_clamp_over = None                         # 条件を選び直したら、登録のクランプに戻す
         self._prog_reset()
         self._prog_make_plan()
         self._render()
@@ -4540,6 +4541,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._prog_reset()
         self._prog_make_plan()
         self._render()
+
+    def _prog_clamp_edited(self, vals):
+        self._prog_clamp_over = dict(vals)
+        self._prog_reset()
+        self._prog_make_plan()
+        self._render_keep()
 
     def _prog_reset(self):
         self.prog_rd, self.prog_results, self.prog_sent, self._prog_error = None, {}, False, ""
@@ -4876,6 +4883,11 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
             self._btn("カスタマイズ…（範囲・刻み・振り・待ち時間・途中の一時停止 M00 を変える）", self._prog_customize, "back")
         for line in self._prog_custom_lines():
             self._lab(line, AMBER)
+        if not self.prog_sent and not plan.get("carto") and plan.get("clamp_cfg") is not None:
+            from .clamp_ui import ClampBox            # 窓は出さず、頁の中で選ぶ。登録の条件にクランプがあれば初めから入っている
+            self.box_clamp = ClampBox(plan["clamp_cfg"])
+            self.box_clamp.edited.connect(self._prog_clamp_edited)
+            self.extra.addWidget(self.box_clamp)
         if plan.get("axis"):
             picked = bool(getattr(self, "_prog_axis", "")) and not any(r.get("axis") for r in (self.rows or []))
             self._lab(f"動かす軸: {plan['axis']}軸" + ("（選んだ軸）" if picked else ("（機械に入っている軸と同じ）" if self.params_skipped else "（パラメータを書いた軸と同じ）")),

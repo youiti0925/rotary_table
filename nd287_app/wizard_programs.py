@@ -167,6 +167,10 @@ def _plain_rec(kind_table, model, tilt):
     return rec
 
 
+_CLAMP_DEFAULTS = {"fanuc_clamp_enabled": False, "fanuc_clamp_mcode": "M10", "fanuc_unclamp_mcode": "M11",
+                   "fanuc_clamp_dwell_sec": 1.0, "fanuc_unclamp_dwell_sec": 1.0}
+
+
 def clamp_overlay(settings, kind_table, model, tilt, kind="", scale=""):
     """登録の条件（クランプの有無・M番号・ドゥエル）を設定に重ねる。(重ねた設定, 画面用の1行 or "", 知らせる文 or "")。
     条件の行が決まらない（登録が無い）ときは何も重ねない。条件が決まったのにクランプの欄が空なら、クランプなしにする。"""
@@ -525,7 +529,8 @@ def make_plan(settings, masters, model, kinds, *, tilt=None, choice=None, number
                 has_repeat=rep is not None, allowed=allowed, choice=choice, why=why, slots=[],
                 programs=[], problems=[], notes=[], div_source=(div or {}).get("source", ""),
                 rep_source=(rep or {}).get("source", ""), axis=str(settings.get("fanuc_axis", "Z")),
-                div_range=_div_range(div))
+                div_range=_div_range(div),
+                clamp_cfg={k: settings.get(k, d) for k, d in _CLAMP_DEFAULTS.items()})
     if axis_problem:
         plan["problems"].append(axis_problem)
         return plan

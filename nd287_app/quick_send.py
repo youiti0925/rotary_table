@@ -43,7 +43,10 @@ def _same_slot(a, b):
 FAV_KEY = "quick_favs"
 MODE_UNIT = "with_unit"          # 制御装置＋パラメータ＋プログラム（号機・軸を覚えた物に決める）
 MODE_PARAMS = "params_prog"      # パラメータ＋プログラムだけ（号機・軸は、つないだ機械に合わせる。電圧・容量が合わなければ止める）
-PROG_KEYS = ("fanuc_preswing", "fanuc_swing_dwell_sec", "fanuc_dwell_sec", "fanuc_reset_swing")
+PROG_KEYS = ("fanuc_preswing", "fanuc_swing_dwell_sec", "fanuc_dwell_sec", "fanuc_reset_swing",
+             "fanuc_clamp_dwell_sec", "fanuc_unclamp_dwell_sec")
+# 測定条件（刻み・範囲・再現の箇所と回数）をお気に入りの中だけで変える物: opts["cond"]（wizard_programs.COND_OVER_KEYS）。
+# クランプの有無は opts["prog"]["fanuc_clamp_enabled"]（True/False）。型式の登録（マスタ）は書き換えない。
 
 
 def favs(settings):

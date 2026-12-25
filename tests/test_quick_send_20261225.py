@@ -74,6 +74,43 @@ class TestGate(unittest.TestCase):
         self.assertIsNone(quick_send.find(st, "RTV-510", False))               # 「,WA」は型式の一部
 
 
+class TestCondOver(unittest.TestCase):
+    def test_apply(self):
+        from nd287_app import wizard_programs as WP
+        div = {"params": {"wheel_pitch": 10.0, "wheel_start": 0.0, "wheel_end": 360.0}, "cond": {"order": ["x"]}, "source": "s"}
+        rep = {"blocks": [0.0, 90.0, 180.0, 270.0], "repeats": 5, "source": "r"}
+        d2, r2, note = WP.apply_cond_over(div, rep, False, {"wheel_pitch": 5, "rep_n": 3, "repeats": 2})
+        self.assertEqual(d2["params"]["wheel_pitch"], 5.0)
+        self.assertIsNone(d2["cond"])
+        self.assertEqual(d2["order_from"], {"order": ["x"]})                  # 測定順は登録のまま
+        self.assertEqual((r2["blocks"], r2["repeats"]), ([0.0, 120.0, 240.0], 2))
+        self.assertEqual(div["params"]["wheel_pitch"], 10.0)                  # 元の物は変えない
+        d3, r3, _ = WP.apply_cond_over(div, rep, True, {"rep_start": -30, "rep_end": 90, "rep_n": 4})
+        self.assertEqual(r3["blocks"], [-30.0, 10.0, 50.0, 90.0])
+        self.assertEqual(r3["repeats"], 5)
+        self.assertEqual(WP.apply_cond_over(div, rep, False, {})[2], "")
+
+    def test_dialog_roundtrip(self):
+        from PySide6 import QtWidgets
+        from nd287_app import quick_fav_ui as U
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        st = {}
+        quick_send.add_fav(st, "a", "RTV-510", "", False, {"axes": {"回転": "Z"}})
+        d = U.FavoriteEditDialog(None, st, lambda: None)
+        d.cp_on["wheel_pitch"].setChecked(True)
+        d.cp["wheel_pitch"].setValue(15.0)
+        d.cp_on["repeats"].setChecked(True)
+        d.cp["repeats"].setValue(3)
+        d.c_clamp.setCurrentIndex(d.c_clamp.findData(True))
+        d.sp_on["fanuc_clamp_dwell_sec"].setChecked(True)
+        d.sp["fanuc_clamp_dwell_sec"].setValue(2.0)
+        self.assertTrue(d.save_current())
+        o = quick_send.favs(st)[0]["opts"]
+        self.assertEqual(o["cond"], {"wheel_pitch": 15.0, "repeats": 3})
+        self.assertEqual(o["prog"], {"fanuc_clamp_dwell_sec": 2.0, "fanuc_clamp_enabled": True})
+        d.deleteLater()
+
+
 class TestFavEdit(unittest.TestCase):
     """Qt なし／小さな窓: 後から変える・複製・値の差し替え。"""
 
@@ -276,6 +313,33 @@ class Quick(W.TestNormal):
                 self.assertEqual(self.machine(2085), W.SEMI[2085])              # 送らない番号は、機械の今の値のまま
                 self.assertEqual(self.machine(1821), W.FULL[1821])              # ほかは製品どおり
             self.run_fav(f, act)
+
+    def test_cond_override_changes_only_the_program_and_not_the_registration(self):
+        """お気に入りの中の刻み・再現の箇所と回数・クランプは、送るプログラムにだけ入る（登録のCSVは書き換えない）。"""
+        self.full_in()
+        self.estop(False)
+        st = self.day.main.settings
+        reg_before = Path(st["conditions_csv"]).read_bytes(), Path(st["user_rotary_repeat_csv"]).read_bytes()
+        self.fav()
+        quick_send.update_fav(st, 0, opts={"cond": {"wheel_pitch": 20.0, "rep_n": 3, "repeats": 2},
+                                           "prog": {"fanuc_clamp_enabled": True}})
+        f = quick_send.favs(st)[0]
+        seen = {}
+
+        def act(dlg):
+            self.wait_programs(dlg)
+            seen["plan"] = dlg._p_plan
+            seen["handoff"] = dlg.handoff
+        self.run_fav(f, act)
+        plan = seen["plan"]
+        self.assertEqual(plan["cond_applied"]["wheel_pitch"], 20.0)
+        self.assertEqual(plan["cond_applied"]["rep_blocks"], [0.0, 120.0, 240.0])
+        self.assertEqual(plan["cond_applied"]["repeats"], 2)
+        self.assertTrue(any("お気に入りで変えた条件" in n for n in plan["notes"]), plan["notes"])
+        text = "\n".join(p["text"] for p in plan["programs"])
+        self.assertIn("M10", text)                                            # クランプ
+        self.assertEqual(seen["handoff"]["cond_applied"]["wheel_pitch"], 20.0)
+        self.assertEqual((Path(st["conditions_csv"]).read_bytes(), Path(st["user_rotary_repeat_csv"]).read_bytes()), reg_before)
 
     def test_off_shows_nothing(self):
         self.full_in()

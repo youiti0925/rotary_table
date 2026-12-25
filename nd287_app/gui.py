@@ -7950,6 +7950,7 @@ class ParamWizardDialog(QtWidgets.QDialog):
         self._quick_timer = None
         self._quick_skip = ()            # お気に入りで「送らない」と決めたパラメータ番号
         self._quick_over = {}            # お気に入りで「値を変える」番号→値
+        self._quick_cond = {}            # お気に入りの中だけで変えた測定条件（刻み・範囲・再現の箇所と回数）。登録は書き換えない
         self._quick_prog = {}            # お気に入りで変えたプログラムの動かし方（fanuc_preswing 等。設定には書かない）
         self._params_ok = False          # 段③でパラメータを書き終えて、読み戻しも合った
         self._mode = "full" if str(settings.get("wizard_mode", "simple")) == "full" else "simple"
@@ -11411,7 +11412,8 @@ class ParamWizardDialog(QtWidgets.QDialog):
             plan = WP.make_plan(dict(self.settings, **self._quick_prog) if self._quick_prog else self.settings,
                                 self._p_masters or {}, self._p_model(), kinds,
                                 tilt=self._p_tilt, choice=self._p_choice, numbers=self._p_numbers(),
-                                kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes())
+                                kind=self._kind, kind_table=self._p_kind_table(), axes=self._p_axes(),
+                                cond_over=self._quick_cond or None)
             if self._normal and plan.get("ambiguous") and self._p_tilt is None:
                 # 2軸で両方を書いたとき: どちらのプログラムかを黙って回転にしない（2026-12-12 利用者・設計 B3/E5）
                 plan = dict(plan, programs=[], need_tilt=True,
@@ -21722,6 +21724,22 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mode_combo.setCurrentText(first)
             notes.append(f"測り方を「{first}」にしました")
         self.on_model_entered()
+        ca = h.get("cond_applied") or {}
+        if ca:                                  # お気に入りで変えた条件: 送ったプログラムと同じ値を主画面へ（食い違うと取り込みが合わない）
+            for key, w_ in (("wheel_pitch", self.e_wheel), ("worm_pitch", self.e_worm), ("worm_range", self.e_range)):
+                if key in ca:
+                    w_.setValue(float(ca[key]))
+            if self.is_tilt():
+                for key, w_ in (("wheel_start", self.e_wstart), ("wheel_end", self.e_wend)):
+                    if key in ca:
+                        w_.setValue(float(ca[key]))
+            if ca.get("rep_blocks"):
+                bl = ca["rep_blocks"]
+                self.e_blocks.setValue(len(bl))
+                self.e_rstart.setValue(float(bl[0]))
+                self.e_rend.setValue(float(bl[-1]))
+                self.e_repeats.setValue(int(ca["repeats"]))
+            notes.append("お気に入りで変えた測定条件を主画面にも入れました（型式の登録は変えていません）")
         if notes:
             self.statusBar().showMessage("機械に入れたものに合わせて、" + "・".join(notes) + "（違えば直せます）", 15000)
         self._refresh_flow()
@@ -24780,6 +24798,7 @@ class MainWindow(QtWidgets.QMainWindow):
             dlg._quick_skip = tuple(int(n) for n in opts.get("skip") or ())
             dlg._quick_over = {int(k): v for k, v in (opts.get("over") or {}).items()}
             dlg._quick_prog = dict(opts.get("prog") or {})
+            dlg._quick_cond = dict(opts.get("cond") or {})
             swap_go.prefill(dlg, qmemo, qtilt, dlg.show_swap_note, semi=bool(qmemo.get("semi")), free=free)
         dlg.exec()
         if dlg.machine_job:

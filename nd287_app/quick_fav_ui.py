@@ -3,7 +3,7 @@
 
 変えられるもの: 名前・種類（制御装置つき／パラメータ＋プログラムだけ）・パラメータ（送らない番号・値を変える番号）・
 プログラム（分け方・動かし方の4つの数）。保存は設定の quick_favs だけ（機械には何もしない）。
-プログラムの刻み・回数・範囲は、主画面の測定条件（登録）が元なので、ここでは変えない（登録を直す）。
+測定条件（刻み・範囲・再現の箇所と回数）・クランプ・待ち時間も、このお気に入りの中だけで変えられる（型式の登録は書き換えない）。
 """
 from __future__ import annotations
 
@@ -16,7 +16,14 @@ from .quick_send import MODE_PARAMS, MODE_UNIT
 
 CHOICES = (("", "自動（前回と同じ）"), ("one", "1本"), ("two", "別々に2本"), ("division", "分割だけ"), ("repeat", "再現性だけ"))
 PROG_LABELS = (("fanuc_preswing", "前振り（°）", 10.0), ("fanuc_swing_dwell_sec", "振ったあとの待ち（秒）", 1.0),
-               ("fanuc_dwell_sec", "測る位置で止まる時間（秒）", 1.0), ("fanuc_reset_swing", "初めのバックラッシ消しの振り（°）", 10.0))
+               ("fanuc_dwell_sec", "測る位置で止まる時間（秒）", 1.0), ("fanuc_reset_swing", "初めのバックラッシ消しの振り（°）", 10.0),
+               ("fanuc_clamp_dwell_sec", "クランプのあとの待ち（秒）", 1.0), ("fanuc_unclamp_dwell_sec", "アンクランプのあとの待ち（秒）", 1.0))
+# 測定条件（お気に入りの中だけの値。型式の登録は書き換えない）: (キー, 名前, 既定, 小数, 範囲)
+COND_LABELS = (("wheel_pitch", "ホイール刻み（°）", 10.0, 4, (0.0001, 360.0)), ("wheel_start", "分割の始め（°）", 0.0, 3, (-720.0, 720.0)),
+               ("wheel_end", "分割の終わり（°）", 360.0, 3, (-720.0, 720.0)), ("worm_pitch", "ウォーム刻み（°）", 1.0, 4, (0.0, 360.0)),
+               ("worm_range", "ウォーム範囲（°）", 5.0, 3, (0.0, 360.0)), ("rep_n", "再現の箇所数", 4, 0, (1, 100)),
+               ("repeats", "再現の回数", 7, 0, (1, 100)), ("rep_start", "再現の始め（°）", 0.0, 3, (-720.0, 720.0)),
+               ("rep_end", "再現の終わり（°）", 360.0, 3, (-720.0, 720.0)))
 
 
 def parse_numbers(text):
@@ -86,8 +93,26 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             row.addWidget(sp, 1)
             form.addRow("プログラム: " + label, row)
             self.sp[key], self.sp_on[key] = sp, on
+        self.c_clamp = QtWidgets.QComboBox()
+        for t, v in (("登録のまま", None), ("クランプする", True), ("クランプしない", False)):
+            self.c_clamp.addItem(t, v)
+        form.addRow("プログラム: クランプ", self.c_clamp)
+        self.cp, self.cp_on = {}, {}
+        for key, label, d, dec, (lo, hi) in COND_LABELS:
+            row = QtWidgets.QHBoxLayout()
+            on = QtWidgets.QCheckBox("変える")
+            sp = QtWidgets.QDoubleSpinBox()
+            sp.setDecimals(dec)
+            sp.setRange(lo, hi)
+            sp.setValue(d)
+            sp.setEnabled(False)
+            on.toggled.connect(sp.setEnabled)
+            row.addWidget(on)
+            row.addWidget(sp, 1)
+            form.addRow("測定条件: " + label, row)
+            self.cp[key], self.cp_on[key] = sp, on
         right.addLayout(form)
-        note = QtWidgets.QLabel("プログラムの刻み・回数・範囲は、主画面の測定条件（型式の登録）が元です。変えるときは登録を直してください。")
+        note = QtWidgets.QLabel("測定条件は、このお気に入りの中だけの値です（型式の登録は書き換えません）。「変える」を付けない欄は登録のままです。")
         note.setWordWrap(True)
         right.addWidget(note)
         self.lbl = QtWidgets.QLabel("")
@@ -125,7 +150,8 @@ class FavoriteEditDialog(QtWidgets.QDialog):
             self._enable(False)
 
     def _enable(self, on):
-        for w in (self.e_name, self.r_unit, self.r_params, self.e_skip, self.e_over, self.c_choice, self.b_save, self.b_dup, self.b_del):
+        for w in (self.e_name, self.r_unit, self.r_params, self.e_skip, self.e_over, self.c_choice, self.c_clamp,
+                  self.b_save, self.b_dup, self.b_del):
             w.setEnabled(on)
 
     def _show(self, row):
@@ -146,6 +172,11 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         for key, _l, d in PROG_LABELS:
             self.sp_on[key].setChecked(key in prog)
             self.sp[key].setValue(float(prog.get(key, d)))
+        self.c_clamp.setCurrentIndex(max(0, self.c_clamp.findData(prog.get("fanuc_clamp_enabled"))))
+        cond = o.get("cond") or {}
+        for key, _l, d, _dec, _r in COND_LABELS:
+            self.cp_on[key].setChecked(key in cond)
+            self.cp[key].setValue(float(cond.get(key, d)))
 
     def _collect(self):
         try:
@@ -162,8 +193,14 @@ class FavoriteEditDialog(QtWidgets.QDialog):
         if self.c_choice.currentData():
             opts["prog_choice"] = self.c_choice.currentData()
         prog = {k: self.sp[k].value() for k in self.sp if self.sp_on[k].isChecked()}
+        if self.c_clamp.currentData() is not None:
+            prog["fanuc_clamp_enabled"] = bool(self.c_clamp.currentData())
         if prog:
             opts["prog"] = prog
+        cond = {k: (int(self.cp[k].value()) if k in ("rep_n", "repeats") else self.cp[k].value())
+                for k in self.cp if self.cp_on[k].isChecked()}
+        if cond:
+            opts["cond"] = cond
         return opts
 
     def save_current(self):

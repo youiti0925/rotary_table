@@ -88,7 +88,7 @@ def preview(app, root):
 
 
 def only_rows(name, S, L, prefixes):
-    """共有の今(S)に、このPC(L)の行のうち 先頭2列が prefixes（"型式,種類"）に当たり、共有に無い行だけを足した中身。xlsx のみ。"""
+    """共有の今(S)に、このPC(L)の行のうち 型式の列が prefixes に等しい（実際の表は型式の列に「RTV-223,SC」が丸ごと入っている。型式,種類の2列に分けた書き方も同じに扱う）、共有に無い行だけを足した中身。xlsx のみ。"""
     import openpyxl
     wb = openpyxl.load_workbook(io.BytesIO(S))
     Lr = SS._xlsx_rows(L)
@@ -98,7 +98,7 @@ def only_rows(name, S, L, prefixes):
         ws = wb[title]
         have = {tuple("" if v is None else str(v) for v in r[:3]) for r in ws.iter_rows(values_only=True)}
         for r in rows[1:]:
-            if ",".join(r[:2]) in prefixes and tuple(r[:3]) not in have:
+            if (r[0] in prefixes or ",".join(r[:2]) in prefixes) and tuple(r[:3]) not in have:
                 ws.append([SS._cellval(v) for v in r])
     b = io.BytesIO()
     wb.save(b)

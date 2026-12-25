@@ -106,6 +106,17 @@ class TestTool(unittest.TestCase):
         rc, out = self.run_tool("--only", "RTV-223,SC")
         self.assertIn("もう共有にあります", out)
 
+    def test_only_matches_real_table_shape_where_model_cell_holds_the_comma(self):
+        """実際の表は 1列目に「RTV-223,SC」が丸ごと入り、2列目が種類（セミ・モーター等）。2026-12-25 会社PCの下見で、2行が拾えなかった。"""
+        head = ["型式", "種類", "分割数"]
+        S = xlsx([head, ["RTV-223", "セミ・モーター", "36"]])
+        L = xlsx([head, ["RTV-223", "セミ・モーター", "36"], ["RTV-223,SC", "セミ・モーター", "72"],
+                  ["RTV-223,SC", "フル・スケール付き", "36"], ["RTV-223,SCX", "セミ・モーター", "1"]])
+        out = self.tool.only_rows("a.xlsx", S, L, {"RTV-223,SC"})
+        d = self.tool.row_diff("a.xlsx", S, out)
+        self.assertEqual(len(d), 2)
+        self.assertTrue(all("足す  RTV-223,SC," in x for x in d))           # RTV-223,SCX は拾わない
+
     def test_diff_does_not_confuse_rows_with_the_same_first_three_columns(self):
         """同じ型式・種類・条件名の行が複数ある表（例: RTT-112,FA）でも、同じ表どうしなら違いは0、1行足せば足す1行だけ。"""
         head = ["型式", "種類", "条件", "開始"]

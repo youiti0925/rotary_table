@@ -139,5 +139,21 @@ class TestClickable(Base):
         self.look(make, "機械と直接つなぐ")
 
 
+    def test_param_wizard_dialog_easy_and_full(self):
+        import nd287_app.gui as G
+        from nd287_app.nd287 import DummyDevice
+        keep = []
+
+        def make():
+            st = self.settings()
+            w = G.MainWindow(DummyDevice(), 10.0, 0.5, 5.0, 0.0, st)
+            w.flow_timer.stop()
+            keep.append(w)
+            d = G.ParamWizardDialog(w, st, model="RTV-223,SC", probe_machine=False, kind="セミ・モーター", kind_table=w.kind_table,
+                                    normal=True, chosen_kind=w.chosen_kind(), which=w._which_for_wizard())
+            return d
+        self.look(make, "かんたん作成")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import kind_conditions as K
+from . import tool_look
 from .settings import app_dir
 
 SETTING_KEY = "kind_conditions_xlsx"
@@ -24,18 +25,48 @@ def resolve_path(settings):
     return p if p.is_absolute() else app_dir() / p
 
 
+def _wrap_name(name):
+    """欄の名前の見出し用。長い名前は「…後」のあとで2行にする。"""
+    if len(name) >= 8 and "後" in name:
+        i = name.index("後") + 1
+        return name[:i] + "\n" + name[i:]
+    return name
+
+
+def _split_at(fields):
+    """左右の高さが近くなる分け目（長い名前は2行ぶん）。"""
+    w = [2 if "\n" in _wrap_name(x) else 1 for x in fields]
+    best, k = None, 1
+    for i in range(1, len(fields)):
+        d = abs(sum(w[:i]) - sum(w[i:]))
+        if best is None or d < best:
+            best, k = d, i
+    return k
+
+
 class _Grid(QtWidgets.QTableWidget):
     """行=欄、列=3つの種類。空欄のままの種類は保存しない。"""
 
     def __init__(self, fields):
         super().__init__(len(fields), len(K.KINDS))
         self.fields = fields
-        self.setHorizontalHeaderLabels(list(K.KINDS))
-        self.setVerticalHeaderLabels(fields)
+        self.setHorizontalHeaderLabels([k.replace("・", "\n") for k in K.KINDS])       # 見出しは2行（セミ／モーター）。種類の名前そのものは K.KINDS のまま
+        f = self.font()
+        if f.pointSizeF() >= 10:                         # 字が大きい時は、表の中だけ1つ小さくして、23行を高さに収める（見出しの太字は変えない）
+            f.setPointSizeF(f.pointSizeF() - 1)
+            self.setFont(f)
+        self.setVerticalHeaderLabels([_wrap_name(x) for x in fields])      # 長い欄名は2行（クランプ後 / ドゥエル）。欄の名前そのものは fields のまま
         self.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.horizontalHeader().setDefaultAlignment(QtCore.Qt.AlignCenter)
+        fh = self.fontMetrics().height()
+        self.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Fixed)
+        for r, x in enumerate(fields):
+            self.setRowHeight(r, fh * (2 if "\n" in _wrap_name(x) else 1) + 4)
+        self.horizontalHeader().setFixedHeight(fh * 2 + 8)
         self.setMinimumHeight(60)
-        self.setMinimumWidth(300)
-        self.setWordWrap(True)
+        self.setMinimumWidth(240)
+        self.setWordWrap(False)
+        self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
 
     def clear_values(self):
         for r in range(self.rowCount()):
@@ -62,6 +93,42 @@ class _Grid(QtWidgets.QTableWidget):
         for c, kind in enumerate(K.KINDS):
             out[kind] = {f: (self.item(r, c).text().strip() if self.item(r, c) else "") for r, f in enumerate(self.fields)}
             out[kind][K.VARIANT] = variant
+        return out
+
+
+class _SplitGrid(QtWidgets.QWidget):
+    """欄が多い表を、左右2つに分けて全部見せる（高さに収める。2026-12-25 見た目）。_Grid と同じ使い方（fields・item・fill・clear_values・by_kind）。"""
+
+    def __init__(self, fields):
+        super().__init__()
+        self.fields = fields
+        k = _split_at(fields)
+        self.halves = (_Grid(fields[:k]), _Grid(fields[k:]))
+        self._k = k
+        h = QtWidgets.QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        for g in self.halves:
+            g.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            g.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+            h.addWidget(g, 1)
+
+    def item(self, r, c):
+        return self.halves[0].item(r, c) if r < self._k else self.halves[1].item(r - self._k, c)
+
+    def clear_values(self):
+        for g in self.halves:
+            g.clear_values()
+
+    def fill(self, table, model, tilt, variant=""):
+        for g in self.halves:
+            g.fill(table, model, tilt, variant)
+
+    def by_kind(self, variant=""):
+        out = self.halves[0].by_kind(variant)
+        b = self.halves[1].by_kind(variant)
+        for kind in out:
+            out[kind].update(b[kind])
         return out
 
 
@@ -125,20 +192,24 @@ class KindConditionDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.settings = settings if settings is not None else {}
         self.setWindowTitle("測定条件を種類別に登録する")
-        lay = QtWidgets.QVBoxLayout(self)
-        note = QtWidgets.QLabel(
-            "1つの型式の、種類ごとの条件と測る予定を、まとめて保存します。空欄の種類は保存しません。Excel に直接書いても使えます。")
-        note.setWordWrap(True)
-        lay.addWidget(note)
+        _note = "1つの型式の、種類ごとの条件と測る予定を、まとめて保存します。空欄の種類は保存しません。Excel に直接書いても使えます。"
+        self._tl_head, _root = tool_look.skin(self, "測定条件を種類別に登録する", _note)
+        self._tl_head.lbl_hint.setWordWrap(True)
+        self._tl_head.lbl_hint.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+        lay = tool_look.body_box(_root, scroll=True)
+        lay.setSpacing(8)
+        _top = tool_look.Card()
         top = QtWidgets.QHBoxLayout()
+        top.setSpacing(10)
         top.addWidget(QtWidgets.QLabel("型式"))
         self.e_model = QtWidgets.QLineEdit(model)
+        self.e_model.setMinimumWidth(200)
         self.e_model.editingFinished.connect(self.load_model)
-        top.addWidget(self.e_model, 1)
+        top.addWidget(self.e_model, 2)
         self.b_load = QtWidgets.QPushButton("登録済みを読み込む")
         self.b_load.clicked.connect(self._load_pressed)
         top.addWidget(self.b_load)
-        lay.addLayout(top)
+        top.addSpacing(16)
         # 登録済みの一覧と検索（2026-12-25 ゆうさん「登録してあるものを表とか検索とかで見れるとこないってことか」）。
         # 型式の欄に打つと絞られる・空なら全部。1行押すと下の表に読み込む。別の窓は出さない。
         self.lst = QtWidgets.QTableWidget(0, len(LIST_HEADS))
@@ -157,77 +228,98 @@ class KindConditionDialog(QtWidgets.QDialog):
         self.lst.setMinimumHeight(rh + hh.sizeHint().height() + 4)
         self.lst.setMaximumHeight(rh * 4 + hh.sizeHint().height() + 4)
         self.lst.cellClicked.connect(self._list_clicked)
-        lay.addWidget(self.lst)
         self._reg, self._reg_key, self._shown = [], None, []
         self.e_model.textEdited.connect(self._filter_list)
         # 同じ型式・同じ種類の特殊な条件（例: ブレーキ付き・客先指定）。空＝標準（2026-12-12 利用者「別で追加・状況で選ぶ」）
-        vrow = QtWidgets.QHBoxLayout()
-        vrow.addWidget(QtWidgets.QLabel("条件の名前"))
+        top.addWidget(QtWidgets.QLabel("条件の名前"))
         self.cmb_variant = QtWidgets.QComboBox()
         self.cmb_variant.setToolTip("ふだんは「標準」です。同じ型式・同じ種類で、別の測り方（特殊な条件）を持つときは、名前を付けて足します。"
                                     "測るときに、測定の画面で名前を選ぶと、その条件が入ります。")
         self.cmb_variant.addItems([STANDARD, ADD_NEW])
+        self.cmb_variant.setMinimumWidth(max(180, self.cmb_variant.fontMetrics().horizontalAdvance(ADD_NEW) + 50))
         self.cmb_variant.activated.connect(self._variant_chosen)
-        vrow.addWidget(self.cmb_variant, 1)
-        lay.addLayout(vrow)
+        top.addWidget(self.cmb_variant, 2)
+        _top.body.addLayout(top)
+        lay.addWidget(_top)
         self.tabs = QtWidgets.QTabWidget()
-        self.g_rot, self.g_tilt = _Grid(ROTARY_FIELDS), _Grid(TILT_FIELDS)
+        self.g_rot, self.g_tilt = _SplitGrid(ROTARY_FIELDS), _SplitGrid(TILT_FIELDS)
         self.plan = {}
+        self._plan_pages = QtWidgets.QStackedWidget()          # 測る予定は左の枠に（札の 回転／傾斜 と同じ向きを出す）
         for name, grid in (("回転", self.g_rot), ("傾斜", self.g_tilt)):
-            page = QtWidgets.QWidget()
-            pl = QtWidgets.QVBoxLayout(page)
-            pl.setContentsMargins(0, 0, 0, 0)
-            pl.addWidget(grid, 1)
-            g = QtWidgets.QGridLayout()
-            head = QtWidgets.QLabel(f"{name}の測る予定")              # 見出しは1行に分ける（「フルで」の欄と並びがずれて見えた。写真の矛盾 C11）
-            head.setStyleSheet("font-weight:bold;")
-            g.addWidget(head, 0, 0, 1, 3)
-            g.addWidget(QtWidgets.QLabel("フルクロで測るもの"), 1, 0)
+            self.tabs.addTab(grid, name)
+            page = tool_look.plain(QtWidgets.QWidget())
+            g = QtWidgets.QGridLayout(page)
+            g.setContentsMargins(0, 0, 0, 0)
+            g.setHorizontalSpacing(12)
+            g.addWidget(QtWidgets.QLabel("フルクロで測るもの"), 0, 0)
             full = QtWidgets.QComboBox()
             full.addItems(K.PLAN_CHOICES)
-            g.addWidget(full, 1, 1)
-            g.addWidget(QtWidgets.QLabel("セミクロで測るもの"), 2, 0)
+            g.addWidget(full, 0, 1)
+            g.addWidget(QtWidgets.QLabel("セミクロで測るもの"), 1, 0)
             semi = QtWidgets.QComboBox()
             semi.addItems(K.PLAN_CHOICES)
-            g.addWidget(semi, 2, 1)
-            g.addWidget(QtWidgets.QLabel("セミクロの種類"), 3, 0)
+            g.addWidget(semi, 1, 1)
+            g.addWidget(QtWidgets.QLabel("セミクロの種類"), 2, 0)
             sk = QtWidgets.QComboBox()
             sk.addItems(["", "セミ・モーター", "セミ・駆動装置"])
-            g.addWidget(sk, 3, 1)
+            g.addWidget(sk, 2, 1)
             g.setColumnStretch(2, 1)
             if name == "傾斜":
-                g.addWidget(QtWidgets.QLabel("（傾斜の予定が空なら、回転と同じです）"), 4, 0, 1, 3)
-            pl.addLayout(g)
+                g.addWidget(QtWidgets.QLabel("（傾斜の予定が空なら、回転と同じです）"), 3, 0, 1, 3)
+            g.setRowStretch(4, 1)
+            self._plan_pages.addWidget(page)
             self.plan[name] = {"フルで測る": full, "セミで測る": semi, "セミの種類": sk}
-            self.tabs.addTab(page, name)
         self.cmb_full = self.plan["回転"]["フルで測る"]            # 以前の名前（回転の予定）
         self.cmb_semi = self.plan["回転"]["セミで測る"]
         self.cmb_semi_kind = self.plan["回転"]["セミの種類"]
-        lay.addWidget(self.tabs, 1)
         if tilt:                                                      # 傾斜を測ったあとに開いたときは、傾斜の札を先に見せる（2026-12-13）
             self.tabs.setCurrentIndex(1)
-        self.lbl_msg = QtWidgets.QLabel("")
+        self._plan_pages.setCurrentIndex(self.tabs.currentIndex())
+        self._card_list = tool_look.Card("登録済み")
+        self._card_list.body.addWidget(self.lst)
+        self._card_plan = tool_look.Card("回転の測る予定")
+        self._card_plan.body.addWidget(self._plan_pages)
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self._tab_changed(self.tabs.currentIndex())
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(8)
+        left.addWidget(self._card_list)
+        left.addWidget(self._card_plan)
+        left.addStretch(1)
+        self._card_kind = tool_look.Card("種類ごとの条件", "空欄の種類は保存しません")
+        self._card_kind.body.setContentsMargins(6, 6, 6, 6)
+        self._card_kind.body.addWidget(self.tabs, 1)
+        mid = QtWidgets.QHBoxLayout()
+        mid.setSpacing(8)
+        mid.addLayout(left, 4)
+        mid.addWidget(self._card_kind, 6)
+        lay.addLayout(mid, 1)
+        from . import window_parts as _WP
+        self.lbl_msg = _WP.AutoHideLabel("")                      # 青い地の上に出す知らせ（空の間は場所を取らない）
         self.lbl_msg.setWordWrap(True)
+        self.lbl_msg.setStyleSheet("color:#ffffff;background:transparent;")
         lay.addWidget(self.lbl_msg)
-        btns = QtWidgets.QHBoxLayout()
-        btns.addStretch(1)
+        foot = tool_look.Foot()
         self.b_save = QtWidgets.QPushButton("この型式をまとめて保存")
+        self.b_save.setObjectName("now")
         self.b_save.clicked.connect(self.save)
-        btns.addWidget(self.b_save)
-        b_close = QtWidgets.QPushButton("閉じる")
+        b_close = tool_look.make_close(QtWidgets.QPushButton("閉じる"))
         b_close.clicked.connect(self.accept)
-        btns.addWidget(b_close)
-        lay.addLayout(btns)
+        foot.right(b_close, self.b_save)
+        _root.addWidget(foot)
         self.g_rot.clear_values()
         self.g_tilt.clear_values()
         if model:
             self.load_model()
         self._refresh_list()
 
-        scr = QtWidgets.QApplication.primaryScreen()               # 開いたときの大きさ（3つの種類の列が全部見える広さ）
+        scr = QtWidgets.QApplication.primaryScreen()               # 開いたときの大きさ（左右2つに分けた表が全部見える広さ）
         g = scr.availableGeometry() if scr is not None else QtCore.QRect(0, 0, 1024, 768)
-        self.resize(min(max(self.sizeHint().width(), min(900, g.width() - 60)), g.width() - 20),
-                    min(max(self.sizeHint().height(), min(640, g.height() - 80)), g.height() - 40))      # 画面より高くしない（字12・1280×672 で下の保存・閉じるが画面の外に出た 2026-12-25）
+        self.resize(min(1240, g.width() - 20), min(632, g.height() - 40))      # 画面より高くしない（字12・1280×672 で下の保存・閉じるが画面の外に出た 2026-12-25）。高さは 632 以内
+
+    def _tab_changed(self, i):
+        self._plan_pages.setCurrentIndex(i)
+        self._card_plan.lbl_title.setText("傾斜の測る予定" if i == 1 else "回転の測る予定")
 
     def path(self):
         return resolve_path(self.settings)
@@ -318,8 +410,9 @@ class KindConditionDialog(QtWidgets.QDialog):
         lst.clearSelection()
         # 高さ: 探している間は4行ぶん。1つに決まったら（当たりが2行まで）その行ぶんだけにして、下の表を広く見せる
         rh, hd = lst.verticalHeader().defaultSectionSize(), lst.horizontalHeader().sizeHint().height()
-        lst.setMinimumHeight(rh + hd + 4)                              # 低い画面・大きい字では1行ぶんまで縮む（中は縦に動かせる）
-        lst.setMaximumHeight(rh * max(1, min(4, len(rows))) + hd + 4)
+        ex = lst.style().pixelMetric(QtWidgets.QStyle.PM_ScrollBarExtent) + 2     # 下の横の動かし棒ぶん（行が欠けない）
+        lst.setMinimumHeight(rh + hd + 4 + ex)                              # 低い画面・大きい字では1行ぶんまで縮む（中は縦に動かせる）
+        lst.setMaximumHeight(rh * max(1, min(4, len(rows))) + hd + 4 + ex)
         # 行数は見出しに出す（別の行を足すと、字 22pt で窓が低い画面に入らなかった）。当たりが無い時は、表の中に1行で知らせる
         total = len(self._reg)
         lst.clearSpans()
@@ -336,6 +429,7 @@ class KindConditionDialog(QtWidgets.QDialog):
             lst.setSpan(0, 0, 1, len(LIST_HEADS))
         head = f"型式（{len(rows)} 行）" if not q else f"型式（{len(rows)}／{total} 行）"
         lst.horizontalHeaderItem(0).setText(head)
+        self._card_list.lbl_title.setText(f"登録済み（{len(rows)}／{total} 行）" if q else f"登録済み（{total} 行）")
         hf = QtGui.QFont(lst.horizontalHeader().font())
         hf.setBold(True)
         lst.setColumnWidth(0, max(lst.columnWidth(0), QtGui.QFontMetrics(hf).horizontalAdvance(head) + LIST_PAD))

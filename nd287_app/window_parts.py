@@ -513,7 +513,7 @@ def btn_row(*widgets, stretch_left=False):
     return row
 
 
-def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state, extra=()):
+def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnect, b_setup, lbl_state, extra=(), state_inline=False):
     """「機械につなぐ」の1行の帯（全部の窓で同じ物。2026-12-21 設計 決まり5）:
     IP・ポート・［つなぐ］［切る］［はじめての設定］・右に状態の札。欄は中身の幅で伸ばさない。"""
     band = QtWidgets.QFrame()
@@ -543,6 +543,14 @@ def connect_band(host_label, e_host, port_label, sp_port, b_connect, b_disconnec
         b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         h.addWidget(b)
     h.addStretch(1)
+    if state_inline:                                   # 新しい見た目: 状態の札は同じ行の右はし（長い文は下の行へ折り返さず、札の中で2行になる）
+        lbl_state.setWordWrap(True)
+        lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        lbl_state.setMinimumWidth(lbl_state.fontMetrics().horizontalAdvance("つながっていません") + 34)       # この一言は折り返さない
+        lbl_state.setMaximumWidth(max(260, lbl_state.fontMetrics().horizontalAdvance("つながりました（127.0.0.1:8193）") + 40))
+        lbl_state.setContentsMargins(18, 0, 0, 0)
+        h.addWidget(lbl_state)
+        return band
     lbl_state.setWordWrap(True)                       # 長い知らせ（例: FOCAS 用の Python が見つかりません）を切らずに2行で出す
     lbl_state.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
     lbl_state.setMinimumWidth(max(110, lbl_state.fontMetrics().horizontalAdvance("つながっていません") + 28))

@@ -894,9 +894,7 @@ class TestSC27(TestSC):
         self.estops, self.power_cycles = 0, 0
         self.estop(True)
         try:
-            if not semi:
-                SW.SEIBAN = "50013490"                                          # フルの値は前例の伝票から
-            with self.wizard(lambda d: self.stage_write(d, semi=semi)):
+            with self.wizard(lambda d: self.stage_write(d, semi=True)):
                 main.show_param_dialog()
         finally:
             for x in self.log + out:
@@ -947,12 +945,14 @@ class TestSC27(TestSC):
                 out.append(("プログラム", pr["label"], pr["numbers"], "M00", len(re.findall(r"M0?0\b", t)), "行数", t.count("\n")))
                 out.append(("先頭", t[:160].replace("\n", " | ")))
             self.send_programs(dlg, out)
-            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi")))
+            out.append(("プログラムと主画面の点", self.compare_program_points(plan["programs"][0]["text"], "semi" if semi else "full")))
         self.step4_hook = hook
         self.estops, self.power_cycles = 0, 0
         self.estop(True)
         try:
-            with self.wizard(lambda d: self.stage_write(d, semi=True)):
+            if not semi:
+                SW.SEIBAN = "50013490"                                          # フルの値は前例の伝票から
+            with self.wizard(lambda d: self.stage_write(d, semi=semi)):
                 main.show_param_dialog()
         finally:
             for x in self.log + out:

@@ -14809,16 +14809,19 @@ class PastDataDialog(QtWidgets.QDialog):
         ("総合BL MIN", "総合BL MIN"),
         ("総合BL MAX", "総合BL MAX"),
         ("総合BL 差", "総合BL 差"),
+        ("再現性 総合", "再現性総合"),
+        ("再現 BL MIN", "再現 総合BL MIN"),
+        ("再現 BL MAX", "再現 総合BL MAX"),
     ]
-    COLUMNS = (["日付", "型式", "機番", "名前", "モード"]
+    COLUMNS = (["日付", "型式", "機番", "名前", "モード", "測定条件"]
                + [c[0] for c in RESULT_COLUMNS] + ["ファイル"])
 
     def __init__(self, win):
         super().__init__(win)
         thread_relay.make_safe(self, "_search_done", "_search_prog")      # 裏のスレッドからの emit を、窓が消える途中でも落ちない形にする
         self.win = win
-        self.setWindowTitle("過去データ検索（.BS/.KS）")
-        fit_to_screen(self, 900, 316)
+        self.setWindowTitle("過去データ検索（分割・再現）")
+        fit_to_screen(self, 1200, 316)
         layout = QtWidgets.QVBoxLayout(self)
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("型式"))
@@ -14915,7 +14918,7 @@ class PastDataDialog(QtWidgets.QDialog):
         def work():
             try:
                 recs = report.search_inspection(
-                    root, model=model, machine=machine, limit=limit,
+                    root, model=model, machine=machine, limit=limit, include_repeat=True,
                     progress=lambda w, d, t: self._search_prog.emit(gen, w, d, t))
             except Exception:
                 recs = []
@@ -14939,18 +14942,26 @@ class PastDataDialog(QtWidgets.QDialog):
         self.table.setRowCount(len(records))
         for i, rec in enumerate(records):
             cells = ([rec.get("日付", ""), rec.get("型式", ""), rec.get("機番", ""),
-                      rec.get("名前", ""), rec.get("モード", "")]
+                      rec.get("名前", ""), rec.get("モード", ""), rec.get("条件", "")]
                      + self._result_cells(rec.get("metrics", {}))
                      + [rec.get("ファイル", "")])
             for j, text in enumerate(cells):
                 self.table.setItem(i, j, QtWidgets.QTableWidgetItem(str(text)))
         self.table.resizeColumnsToContents()
+        cj = self.COLUMNS.index("測定条件")                  # 長い条件で精度の列が右へ押し出されないよう幅に上限（全文は上に乗せると出る）
+        for i, rec in enumerate(records):
+            it = self.table.item(i, cj)
+            if it:
+                it.setToolTip(rec.get("条件", ""))
+        self.table.horizontalHeader().setSectionResizeMode(cj, QtWidgets.QHeaderView.Interactive)
+        self.table.setColumnWidth(cj, min(self.table.columnWidth(cj), self.table.fontMetrics().averageCharWidth() * 34))
+        self.table.setTextElideMode(QtCore.Qt.ElideRight)
         self.table.setVisible(bool(records))
         self.lbl_empty.setVisible(not records)
         self.lbl_empty.setText("見つかりませんでした。" if self._search_gen else "まだありません。")
         if records:                                  # 行数に合わせて窓の高さを決める（空きを作らない）
             want = 150 + self.table.horizontalHeader().height() + 24 * len(records)
-            fit_to_screen(self, 900, max(316, want))
+            fit_to_screen(self, 1200, max(316, want))
         self.win.statusBar().showMessage(f"過去データ検索: {len(records)}件")
 
     @classmethod
@@ -15181,7 +15192,7 @@ class AnalysisDialog(QtWidgets.QDialog):
         def work():
             try:
                 recs = report.search_inspection(
-                    root, model=model, machine=machine, limit=limit,
+                    root, model=model, machine=machine, limit=limit, include_repeat=True,
                     progress=lambda w, d, t: self._cmp_prog.emit(gen, w, d, t))
             except Exception:
                 recs = []

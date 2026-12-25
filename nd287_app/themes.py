@@ -23,7 +23,7 @@ THEME_NAMES = [
 ]
 
 DEFAULT_THEME = "ネイビー・コーポレート"
-DEFAULT_FONT_PT = 7
+DEFAULT_FONT_PT = 12      # 設定が無い・読めない時だけの初めの値（人が選んだ値はそのまま使う）
 
 
 def _mix(a, b, t):
@@ -274,8 +274,9 @@ def _scale_for_font(qss, font):
     7pt の見た目は今までと同じ（余白は下限）。チェック・丸ボタンの四角も字に合わせて大きくする。"""
     try:
         from PySide6 import QtGui
-        if font.pointSize() < 11:
-            return qss                                  # 10pt以下は今までの見た目のまま
+        from .main_big import is_big_pt
+        if not is_big_pt(font.pointSize()):
+            return qss                                  # 10pt以下は今までの見た目のまま（本番は FORCE_BIG でどの字でも新しい見た目）
         f = QtGui.QFont(font)
         f.setPointSizeF(f.pointSizeF() + 1)           # 枠の題は基準+1の字（gui.apply_ui_fonts）
         t = QtGui.QFontMetrics(f).height() + 2        # 題の高さ（上下1pxの余白つき）

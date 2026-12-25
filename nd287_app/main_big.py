@@ -8,11 +8,17 @@ apply(win) は何度呼んでもよい（字を変えるたびに呼ぶ）。10p
 from PySide6 import QtCore, QtGui, QtWidgets
 
 BIG_PT = 11
+FORCE_BIG = False    # True なら文字の大きさに関わらず新しい形（gui.run() が本番の窓を作る前に立てる。2026-12-25: 設定の文字が7だと古い形で開いた。試験は立てない＝古い形の試験も残す）
+
+
+def is_big_pt(pt):
+    """この大きさの字で、新しい形（札3つ・大きく開く）にするか。"""
+    return bool(FORCE_BIG or pt >= BIG_PT)
 
 
 def is_big(win=None):
     app = QtWidgets.QApplication.instance()
-    return bool(app and app.font().pointSize() >= BIG_PT)
+    return bool(app and is_big_pt(app.font().pointSize()))
 
 
 def apply(win):
@@ -309,6 +315,24 @@ def short_kind_source(text):
     return text
 
 
+def _big_title(t):
+    """画面の題（gui が setTitle に渡す長い文）を、凡例の行に出す短い題にする。
+    2026-12-25: 「ホイール（ピッチエラー補正後の見込み…）」まで「再現性」と出ていた（形を1つにして誰でも新しい形で見るので直した）。"""
+    import re
+    if not t:
+        return ""
+    if t.startswith("位置決め"):
+        return "位置決め精度"
+    if t.startswith("再現性"):
+        return "再現性"
+    if t.startswith("ウォーム"):
+        return "ウォーム"
+    if t.startswith("ホイール"):
+        m = re.search(r"補正は([0-9.]+)°ごと", t)
+        return f"ホイール ピッチエラー補正後（{m.group(1)}°ごと）" if "ピッチエラー補正後" in t else "ホイール"
+    return t
+
+
 # ---- グラフ: 題と凡例を1行に・測る前の案内と縦の数字を消す ----
 def _plots(win, on):
     for h in getattr(win, "_plot_hints", []):
@@ -325,7 +349,7 @@ def _plots(win, on):
 
             def set_title(t=None, *a, _plot=plot, **k):
                 t = str(t or "")
-                win._big_titles[_plot] = t if t in ("ホイール", "ウォーム") else ("位置決め精度" if "位置決め" in t else "再現性" if t else "")
+                win._big_titles[_plot] = _big_title(t)
                 pg_item = type(_plot).setTitle if False else None
                 _plot.getPlotItem().setTitle(None)
                 try:

@@ -37,7 +37,7 @@ class TestThreeColumns(unittest.TestCase):
         cls.app = QApp = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         from nd287_app import themes
         cls._font, cls._qss = cls.app.font(), cls.app.styleSheet()
-        themes.apply_font(cls.app, 7)                        # 会社PC 150% の使える所 1280×672・字 7pt と同じ条件
+        themes.apply_font(cls.app, 12)                       # 主画面は文字サイズで形を分けない（2026-12-25）。初めの値12で確かめる
         themes.apply_theme(cls.app, themes.DEFAULT_THEME)
         cls.fx = Path(__file__).parent / "fixtures"
 
@@ -58,10 +58,15 @@ class TestThreeColumns(unittest.TestCase):
 
     def test_order_left_to_right_is_input_graphs_result(self):
         w = self.w
-        self.assertLess(self.x(w.info_group), self.x(w.plots_widget))
+        w.load_ks_file(str(self.fx / "261166ITY.ks"))                       # 結果の列は、測った後に出る
+        for _ in range(8):
+            QApp.processEvents()
+        self.assertTrue(w.right_scroll.isVisibleTo(w))
+        self.assertLess(self.x(w.e_model), self.x(w.plots_widget))                  # 入れる所 → グラフ → 結果
         self.assertLess(self.x(w.plots_widget), self.x(w.right_scroll))
-        self.assertEqual(self.x(w.info_group), self.x(w.who_group))
-        self.assertEqual(self.x(w.info_group), self.x(w.cond_scroll))        # 左の列は製品・測る人・測定条件が同じ左端
+        cards = [c for c in w.side_col.findChildren(QtWidgets.QFrame, "bCard") if c.isVisibleTo(w)]
+        self.assertGreaterEqual(len(cards), 2)                                       # 製品・測る人の札と測定条件の札
+        self.assertEqual(len({self.x(c) for c in cards}), 1)                        # 左の列は製品・測る人・測定条件が同じ左端（2026-12-24 から札に入った）
 
     def test_two_graphs_are_side_by_side_wheel_7_worm_3(self):
         """2026-12-22 ゆうさん: 縦に積むと低くて波形が分からない → ホイール(左)7 : ウォーム(右)3 の横並び。"""
@@ -71,7 +76,7 @@ class TestThreeColumns(unittest.TestCase):
         self.assertLess(tl(w.plot_wheel).x(), tl(w.plot_worm).x())            # ホイールが左
         self.assertEqual(w.plot_wheel.height(), w.plot_worm.height())
         ratio = w.plot_wheel.width() / (w.plot_wheel.width() + w.plot_worm.width())
-        self.assertAlmostEqual(ratio, 0.7, delta=0.02)
+        self.assertAlmostEqual(ratio, 0.7, delta=0.03)        # 新しい形は間の余白ぶん 0.68
         self.assertGreater(w.plot_wheel.height(), 300)                        # 縦2枚のとき（約 280 と 190）より高い
 
     def test_repeat_graph_goes_under_and_repeat_only_uses_full_width(self):
@@ -100,12 +105,10 @@ class TestThreeColumns(unittest.TestCase):
         """2026-12-23 ゆうさん「左側おかしい」: 機番の字と欄の間が空く・末尾が枠いっぱい・測定条件が横に長い。"""
         w = self.w
         x = lambda wd: wd.mapTo(w, wd.rect().topLeft()).x()
-        lay = w.info_group.layout()
-        lab = next(lay.itemAt(i).widget() for i in range(lay.count())
-                   if isinstance(lay.itemAt(i).widget(), QtWidgets.QLabel) and lay.itemAt(i).widget().text() == "機番")
-        self.assertLessEqual(x(w.e_machine) - (x(lab) + lab.sizeHint().width()), 12)       # 字のすぐ右に欄（前は字の列を伸ばしていて大きく空いた）
-        self.assertLessEqual(w.b_suffix_form.width(), w.b_suffix_form.sizeHint().width() + 2)    # 末尾のボタンは字の幅（枠いっぱいに伸ばさない）
-        self.assertLess(w.b_suffix_form.width(), w.info_group.width() * 0.6)
+        lab = next(l for l in w.side_col.findChildren(QtWidgets.QLabel) if l.text() == "機番" and l.isVisibleTo(w))
+        self.assertLessEqual(x(w.e_machine) - (x(lab) + lab.sizeHint().width()), 24)       # 字のすぐ右に欄（新しい形は字の列を固定の幅にしている）
+        self.assertLessEqual(w.b_suffix_form.width(), w.b_suffix_form.sizeHint().width() * 1.2)    # 末尾のボタンは字の幅に近い（枠いっぱいに伸ばさない）
+        self.assertLess(w.b_suffix_form.width(), w.side_col.width() * 0.4)
         # 回転分割: 範囲と開始は別の行・測定順は名前の下 → 左の列が細い
         w.mode_combo.setCurrentText("回転分割")
         for _ in range(5):
@@ -113,17 +116,15 @@ class TestThreeColumns(unittest.TestCase):
         w._fit_cond_box()
         for _ in range(5):
             self.app.processEvents()
-        self.assertLess(w.e_range.mapTo(w, QtCore.QPoint(0, 0)).y(), w.e_start.mapTo(w, QtCore.QPoint(0, 0)).y())
-        self.assertEqual(x(w.e_range), x(w.e_start))
-        self.assertLessEqual(w.side_col.width(), 280)                                      # 前は 304
+        self.assertLessEqual(w.side_col.width(), 316)                                      # 新しい形は左の列が316（札3つ。範囲・開始の欄は「大きく開く」の板の中）
         self.assertFalse(w.cond_scroll.verticalScrollBar().isVisible())                    # 細くしても縦には入る
         # 傾斜・分割+再現は行が多いので、今までどおり1行（縦に入りきらなくなるため）
         for mode in ("傾斜分割", "回転分割+再現"):
             w.mode_combo.setCurrentText(mode)
             for _ in range(5):
                 self.app.processEvents()
-            self.assertEqual(w.e_range.mapTo(w, QtCore.QPoint(0, 0)).y(), w.e_start.mapTo(w, QtCore.QPoint(0, 0)).y(), mode)
-            self.assertLessEqual(w.side_col.width(), 304, mode)
+            self.assertLessEqual(w.side_col.width(), 316, mode)
+            self.assertFalse(w.cond_scroll.verticalScrollBar().isVisible(), mode)
 
     def test_order_list_names_are_not_cut_and_font_matches(self):
         w = self.w
@@ -138,13 +139,12 @@ class TestThreeColumns(unittest.TestCase):
     def test_live_reading_is_not_in_the_button_bar(self):
         """「受信」を上のボタンの帯に置くと、帯が中の列より広くなって横の動かし棒が出た。"""
         w = self.w
-        self.assertIs(w.live.parentWidget(), w.worm_leg)
+        self.assertFalse(w.bar_scroll.isAncestorOf(w.live))                                # 上のボタンの帯の中には置かない
         self.assertFalse(w.bar_scroll.horizontalScrollBar().isVisible())
         w.mode_combo.setCurrentText("回転再現性")
         for _ in range(5):
             self.app.processEvents()
-        self.assertIsNot(w.live.parentWidget(), w.worm_leg)                                # ウォームのグラフが無い時は、ホイールの凡例の行へ
-        self.assertTrue(w.live.isVisibleTo(w))
+        self.assertFalse(w.bar_scroll.isAncestorOf(w.live))                                # ウォームのグラフが無い時も、帯へは戻らない（グラフの凡例の行）
 
     def test_nothing_is_cut_at_the_bottom_or_side(self):
         w = self.w
@@ -156,19 +156,17 @@ class TestThreeColumns(unittest.TestCase):
 
     def test_product_and_who_are_separate_groups(self):
         w = self.w
-        self.assertEqual(w.info_group.title(), "製品")
-        self.assertEqual(w.who_group.title(), "測る人")
-        self.assertIs(w.e_model.parent(), w.info_group)
-        self.assertIs(w.e_date.parent(), w.who_group)
-        self.assertIs(w.e_operator.parent(), w.who_group)
-        self.assertIs(w.e_temp.parent(), w.who_group)
+        self.assertEqual(w.info_group.title(), "製品・測る人")                           # 新しい形は1つの札（2026-12-24 案B）。測る人の欄も同じ札の中
+        for e in (w.e_model, w.e_machine, w.e_date, w.e_operator, w.e_temp):
+            self.assertTrue(w.side_col.isAncestorOf(e), e)
+            self.assertTrue(e.isVisibleTo(w), e)
 
     def test_before_measuring_graphs_say_what_will_appear_and_no_verdict_card(self):
         w = self.w
         w._refresh_verdict()
         self.assertTrue(w.lbl_verdict.isHidden())
         hints = [h.label for h in (w.plot_wheel._hint, w.plot_worm._hint)]
-        self.assertTrue(all(not h.isHidden() for h in hints))
+        self.assertTrue(all(h.isHidden() for h in hints))                           # 新しい形は測る前の案内の字を出さない（グラフの題で分かる）
         self.assertIn("ホイール", hints[0].text())
 
     def test_after_measuring_card_counts_red_numbers_and_hints_go_away(self):
@@ -180,7 +178,7 @@ class TestThreeColumns(unittest.TestCase):
         ng, spec = w._flow_verdict()
         self.assertEqual(w.lbl_verdict.isHidden(), not spec)
         if spec:
-            self.assertEqual(w.lbl_verdict.text(), f"規格から外れた所 {ng} か所")      # 数えるだけ。新しい合否の決め方は無い
+            self.assertEqual(w.lbl_verdict.text(), f"規格外 {ng} か所")      # 数えるだけ。新しい合否の決め方は無い（新しい形は短い文）
         self.assertTrue(all(h.isHidden() for h in w._plot_hints))
         w._flow_measured = False
         w._refresh_verdict()
@@ -248,7 +246,7 @@ class TestThreeColumns(unittest.TestCase):
         self.assertLessEqual(w.bar_scroll.widget().minimumSizeHint().width(), w.bar_scroll.viewport().width())
         self.assertEqual((w.b_zoom.text(), w.b_detail.text()), ("拡大", "詳細"))
         for b in (w.b_zoom, w.b_detail, w.b_jis, w.b_adjmark, w.b_before, w.b_after):
-            self.assertGreaterEqual(b.width(), 56)
+            self.assertGreaterEqual(b.width(), b.sizeHint().width())            # 字が切れない幅
 
     def test_right_column_is_at_most_300_and_counts_use_short_form_for_tilt(self):
         from nd287_app import gui as G
@@ -263,9 +261,9 @@ class TestThreeColumns(unittest.TestCase):
 
     def test_save_name_row_does_not_overlap_conditions_frame(self):
         w = self.w
-        bottom = w.cond_scroll.mapTo(w, w.cond_scroll.rect().bottomLeft()).y()
-        top = w.lbl_save_name.mapTo(w, w.lbl_save_name.rect().topLeft()).y()
-        self.assertGreater(top, bottom)
+        bottom = w.lbl_save_name.mapTo(w, w.lbl_save_name.rect().bottomLeft()).y()
+        top = w.mode_combo.mapTo(w, w.mode_combo.rect().topLeft()).y()
+        self.assertLess(bottom, top)                                                   # 保存名は測定条件の札の上（新しい形は製品の札の中）
 
 
 if __name__ == "__main__":

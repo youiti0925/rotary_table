@@ -82,3 +82,25 @@ class OnePress(T.Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def _refused_then_cleared(self, scenario, word, clear):
+        """止まった理由が出る → 理由をなくして押し直す → そのまま最後まで入る（機械の電源は切らない）。"""
+        d, p = self.panel(scenario)
+        self.press(d, p, lambda: p._result is not None or word in (p.txt_result.toPlainText() + p.lbl_estop.text()), 20)
+        self.assertIsNone(p._result)
+        self.assertIn(word, p.txt_result.toPlainText() + p.lbl_estop.text() + str(p.warnings))
+        self.assertFalse(self.writes())
+        clear(self.client.lib)
+        p.warnings.clear()
+        self.press(d, p, lambda: p._result is not None, 40)
+        self.assertIsNotNone(p._result, p.txt_result.toPlainText() + str(p.warnings))
+        self.assertTrue(p._result["ok"], p.txt_result.toPlainText())
+
+    def test_emergency_stop_released_then_goes_on(self):
+        self._refused_then_cleared({"status": {"emergency": 1}}, "非常停止", lambda lib: lib.scenario["status"].update(emergency=0))
+
+    def test_running_stopped_then_goes_on(self):
+        self._refused_then_cleared({"status": {"run": 3}}, "運転中", lambda lib: lib.scenario["status"].update(run=0))
+
+    def test_alarm_cleared_then_goes_on(self):
+        self._refused_then_cleared({"alarms": [[300, 10, 3, "APC ALARM: NEED REF RETURN"]]}, "DS0300", lambda lib: lib.scenario.update(alarms=[]))

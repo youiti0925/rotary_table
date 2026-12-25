@@ -4755,7 +4755,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 # 「1本にまとめる（分割＋再現）」になっていた（2026-12-13 流れの写真 No.037）。人は頁で選び直せる
                 try:
                     pref = ("one" if self.host.is_combined() else "repeat" if self.host.is_repeat() else "division")
-                    env = dict(env, choice_pref=pref)
+                    # 画面の初めの測り方（分割）のままなら、登録に再現性があるとき最初から「分割＋再現」にする（人が頁で選び直せる）
+                    env = dict(env, choice_pref=pref, choice_auto=(pref == "division"))
                 except Exception:
                     pass
             env = dict(env, cond_flow=self._cond_from_panel,   # 製品の頁で登録が無いとき: 「測り方を確かめる」頁へ

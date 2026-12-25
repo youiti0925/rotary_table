@@ -1075,6 +1075,33 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if (self.page == "write" and not self.trial_ok and not self._busy and not self.sync
                 and not getattr(self, "_estop_reading", False) and self._phase % 4 == 0):
             self._estop_poll()
+        if (self.page == "write" and self._outcome.get("state") == "not_ready" and not self._busy and not self.sync
+                and not getattr(self, "_estop_reading", False) and self._phase % 4 == 2):
+            self._estop_poll()                           # 書けない理由（アラーム）が消えたら、自分で気づいて文を消す
+        if (self.page == "prog" and not self.prog_sent and not self._busy and not self.sync and self.prog_rd is not None
+                and (self.prog_rd.get("chk") or {}).get("reasons") and self._phase % 6 == 0
+                and not getattr(self, "_prog_auto_busy", False)):
+            self._prog_autocheck()                       # アラームを消した・非常停止をもどしたら、「ひとつ前」「次へ」を押さなくても送れるように
+
+    def _prog_autocheck(self):
+        """送れない理由が出ている間、数秒ごとに点検し直す（読むだけ。控えは取り直さない）。理由が変わった時だけ画面を描き直す。"""
+        host, port = self._prog_host()
+        plan, rd = self.prog_plan, self.prog_rd
+        if not plan or not host:
+            return
+        self._prog_auto_busy = True
+        before = tuple((rd.get("chk") or {}).get("reasons") or ())
+
+        def done(res):
+            self._prog_auto_busy = False
+            if self.page != "prog" or self.prog_sent or self._busy or not isinstance(res, dict) or "__error__" in res:
+                return
+            if tuple((res.get("chk") or {}).get("reasons") or ()) != before:
+                self.prog_rd = res
+                self._render()
+        allowed = M.prog_allowed(self._msettings(), self.unit)
+        self._spawn(self._prog_client_work(lambda c: M.prog_recheck(c, self.settings, plan, rd, host=host, port=port, unit=self.unit,
+                                                                    allowed=allowed)), done)
 
     def _estop_poll(self):
         """書く画面: 機械の非常停止を読む（読むだけ）。押された／もどされたら、画面をすぐ変える（見直し 10:
@@ -1090,7 +1117,12 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                 client.call("connect", {"host": job["host"], "port": job["port"],
                                         "timeout": focas_client.connect_timeout(self.settings),
                                         "families": dict(self.settings.get("focas_families") or {})})
-                return {"emergency": ((client.call("status") or {}).get("values") or {}).get("emergency")}
+                out = {"emergency": ((client.call("status") or {}).get("values") or {}).get("emergency")}
+                try:
+                    out["alarms"] = [str(a.get("code")) for a in ((client.call("alarms") or {}).get("alarms") or [])]
+                except Exception:
+                    out["alarms"] = None
+                return out
             finally:
                 try:
                     client.close()
@@ -1105,6 +1137,13 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         if v != getattr(self, "_estop_now", None):
             self._estop_now = v
             if self.page == "write" and not self._busy:
+                self._render()
+        codes = res.get("alarms") if isinstance(res, dict) and "__error__" not in res else None
+        if codes is not None and self.page == "write" and not self._busy and self._outcome.get("state") == "not_ready" \
+                and "アラーム" in str(self._outcome.get("text") or ""):
+            allowed = set(focas_ops.param_allowed_codes(self.settings))
+            if not [c for c in codes if c not in allowed]:     # 許していないアラームが消えた: 「いまは書けません」の文を下げる
+                self._outcome = {}
                 self._render()
 
     def _set_bands(self, items):
@@ -4170,6 +4209,15 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
                                          masters_dict=self._masters(),
                                          kind=kind, scale=scale, kind_table=table,
                                          axes=self._prog_axes())
+            if (self.env.get("choice_auto") and not self._prog_choice and self.prog_plan.get("has_repeat")
+                    and self.prog_plan.get("choice") == "division" and "one" in (self.prog_plan.get("allowed") or [])):
+                # 登録に再現性があるのに、分割だけで始まっていた（2026-12-25 ゆうさん）: 最初は「分割＋再現」。人が選び直した物は変えない
+                self.prog_plan = M.prog_plan(self._prog_settings(),
+                                             self._model(), [p["kind"] for p in self.products],
+                                             tilt=self._prog_tilt, choice="one",
+                                             masters_dict=self._masters(),
+                                             kind=kind, scale=scale, kind_table=table,
+                                             axes=self._prog_axes())
         except Exception as e:
             self.prog_plan = {"problems": [f"測定プログラムを作れませんでした: {e}"], "programs": [], "slots": [], "allowed": [],
                               "choice": "", "ambiguous": False, "tilt": False}

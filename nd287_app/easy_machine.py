@@ -22,6 +22,7 @@ class MachinePoller:
         self._st = easy_flow.OFFLINE
         self._host = ""
         self._paused = threading.Event()
+        self._excl = threading.Event()        # run_exclusive が自分の接続を使っている間
         self._stop = threading.Event()
         self._thread = None
         self._client = None
@@ -108,16 +109,21 @@ class MachinePoller:
         """窓の見張りを止めて、同じ機械へ2本つながないようにして fn(client, host, port) を流す（裏の糸から呼ぶ）。
         つなげなければ None。終わったら見張りを戻す。"""
         self.pause()
+        self._excl.set()                       # 見張りの糸は、止まっている間も _drop している。いま作る接続を落とさせない（2026-12-25 本物: 'NoneType' object has no attribute 'call'）
         try:
             if not self._connect():
+                return None
+            client = self._client
+            if client is None:
                 return None
             try:
                 port = int(self.settings.get("focas_port", focas_find.DEFAULT_PORT))
             except (TypeError, ValueError):
                 port = focas_find.DEFAULT_PORT
-            return fn(self._client, self._host, port)
+            return fn(client, self._host, port)
         finally:
             self._drop()
+            self._excl.clear()
             self.resume()
 
     def axis_names(self):
@@ -236,7 +242,8 @@ class MachinePoller:
     def _run(self):
         while not self._stop.is_set():
             if self._paused.is_set():
-                self._drop()
+                if not self._excl.is_set():
+                    self._drop()
                 self._stop.wait(0.2)
                 continue
             try:

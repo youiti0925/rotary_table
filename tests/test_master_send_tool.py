@@ -122,3 +122,26 @@ class TestTool(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAppMergeWithDuplicateKeys(unittest.TestCase):
+    """先頭3列が同じ行が複数ある表（RTT-112,FA など）でも、アプリ本体の合わせ（SS.merge）が行を取り違えない。"""
+    HEAD = ["型式", "種類", "条件", "開始"]
+    BASE = [HEAD, ["RTT-112", "FA", "セミ", "-110"], ["RTT-112", "FA", "セミ", "-112.5"], ["RTT-112", "FA", "セミ", "0"], ["A", "", "x", "1"]]
+
+    def rows(self, data):
+        return SS._xlsx_rows(data)["回転"]
+
+    def test_added_rows_only_when_others_have_duplicates(self):
+        S = xlsx(self.BASE + [["他PC", "", "y", "9"]])                   # 共有は他のPCが1行足した
+        L = xlsx(self.BASE + [["RTV-223", "SC", "セミ", "5"]])           # このPCは1行足した
+        out, _notes = SS.merge("測定条件_種類別.xlsx", xlsx(self.BASE), L, S)
+        got = self.rows(out)
+        want = self.BASE + [["他PC", "", "y", "9"], ["RTV-223", "SC", "セミ", "5"]]
+        self.assertEqual(got, want)                                      # 重複のある3行は、値も並びも同じ
+
+    def test_when_shared_is_unchanged_the_app_writes_this_pcs_file_as_is(self):
+        # 共有が前に合わせた時のまま（S==B）なら、合わせ(merge)は呼ばず、このPCの中身がそのまま共有へ行く
+        import inspect
+        src = inspect.getsource(SS._sync_one)
+        self.assertIn("if S == B:\n        result, notes = L, []", src)

@@ -69,10 +69,12 @@ class TestFtpHidden(unittest.TestCase):
     def test_send_method_has_no_ftp_by_default(self):
         methods, cur = self._send_methods(self._settings())
         self.assertEqual(methods, ["folder", "focas"])
-        self.assertEqual(cur, "folder")
+        self.assertEqual(cur, "focas")   # 送信フォルダが空なら初めの値は FOCAS
+        _, cur2 = self._send_methods(self._settings(nc_send_folder=r"\\m\nc"))
+        self.assertEqual(cur2, "folder")
 
     def test_saved_ftp_falls_back_to_folder_when_hidden(self):
-        methods, cur = self._send_methods(self._settings(nc_send_method="ftp"))
+        methods, cur = self._send_methods(self._settings(nc_send_method="ftp", nc_send_folder=r"\\m\nc"))
         self.assertEqual(cur, "folder")
 
     def test_send_method_shows_ftp_when_enabled(self):

@@ -51,5 +51,44 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestSecondStartWithOldRecord(T.PanelFlow):
+    """1352 の古い記録（セミ側 #5=1）が控えに残ったまま、新しい版（原点OFF）で、もう一度フルから始める。"""
+    locals().update({k: None for k in dir(T.PanelFlow) if k.startswith("test_")})
+
+    def _again(self, same_seiban):
+        import json
+        from nd287_app import easy_switch as ES
+        self.first_full()
+        f = list((self.work / "控え" / ES.FOLDER).glob("*.json"))[0]
+        old = json.loads(f.read_text(encoding="utf-8"))
+        old["marker"] = "OLD-1352"
+        if not same_seiban:
+            old["seiban"] = "50000001"
+        name = f.name
+        text = json.dumps(old, ensure_ascii=False)
+        self.setUp()                                                   # 機械・控えをまっさらにして、2回目のフルから
+        d = self.work / "控え" / ES.FOLDER
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text(text, encoding="utf-8")
+        p = mock.patch.object(_MP, "origin_pick", "off", create=True)
+        p.start()
+        self.addCleanup(p.stop)
+        try:
+            self.first_full()
+        except AssertionError as e:
+            if "00000010" not in str(e):                                # 原点OFFで #5 を 0 で書いた違いだけは、よい
+                raise
+        return json.loads((d / name).read_text(encoding="utf-8"))
+
+    def test_other_seiban_record_is_rebuilt_with_bit5_off(self):
+        rec = self._again(False)
+        self.assertNotEqual(rec.get("marker"), "OLD-1352", "古い記録のまま")
+        self.assertEqual(str(rec["values"]["semi"]["1815"])[2], "0", rec["values"]["semi"]["1815"])
+
+    def test_same_seiban_record_is_rebuilt_with_bit5_off(self):
+        rec = self._again(True)
+        self.assertEqual(str(rec["values"]["semi"]["1815"])[2], "0", (rec.get("marker"), rec["values"]["semi"]["1815"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2253,8 +2253,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                      "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90°の平行）をチェックシートに書き写します。",
                      "高さ・センターハイト・通りの差を測ります" + ("（センターハイトは、下のボタンで案内します）。" if c.get("tilt") else "。"),
                      "全部が規格の中か確かめ、検査表の Excel に入れて品質規格に書き写します。片付けは、制御装置と PC の電源を切ってから、XR20-W・治具・レーザーを外します。"]
-        if sid == "ws_after" and self.ctx.get("meter") != "carto" and not c.get("tilt"):      # 回転: 傾斜90°・-90°とセンターハイトの案内は傾斜の手順（原本17〜19）なので出さない
-            lines = [x.replace("（傾斜 90°・-90° は、表示器の値で合わせる）。下のボタンで、社内の作業標準の手順どおりに案内します。", "。") for x in lines]
+        if sid == "ws_after" and not c.get("tilt"):      # 回転: センターハイト（傾斜90°・-90°。原本17〜19）は傾斜の手順なので出さない。転記する平行も、傾斜の90°・-90°は書かない
+            lines = [x.replace("（傾斜 90°・-90° は、表示器の値で合わせる）。下のボタンで、社内の作業標準の手順どおりに案内します。", "。")
+                      .replace("高さ（0°の平均）・センターハイト・通りの差を測ります", "高さ（0°の平均）・通りの差を測ります")
+                      .replace("高さ・センターハイト・通りの差を測ります", "高さ・通りの差を測ります")
+                      .replace("（上面振れ・穴振れ・真直度・0°／180°／90°／-90° の平行）", "（上面振れ・穴振れ・真直度・平行）")
+                      .replace("（上面振れ・穴振れ・真直度・0°／180°／90°／-90°の平行）", "（上面振れ・穴振れ・真直度・平行）") for x in lines]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
@@ -5256,12 +5260,14 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         items = []
         for t in sents:
             title = next((nm for key, nm in self.AFTER_TITLES if t.startswith(key)), None)
+            if title and title.startswith("高さ") and not self._all_ctx().get("tilt"):
+                title = "高さ・通りの差を測る"                    # 回転にはセンターハイトを出さない
             if title is None and items:                     # 前の文の続き（「分割測定機と表示器は…」「下のボタンで…」）は、前の項目の説明に足す
                 items[-1] = (items[-1][0], items[-1][1] + t)
                 continue
             if title is None:
                 title = t.split("（")[0].split("。")[0][:20]
-            for pre in ("フルクロでも測るときは、", "K32 組立の値", "高さ（0°の平均）・センターハイト・通りの差を測ります", "全部が規格の中か確かめ、", "測る前に", "片付けは、"):
+            for pre in ("フルクロでも測るときは、", "K32 組立の値", "高さ（0°の平均）・センターハイト・通りの差を測ります", "高さ（0°の平均）・通りの差を測ります", "高さ・通りの差を測ります", "全部が規格の中か確かめ、", "測る前に", "片付けは、"):
                 if t.startswith(pre) and len(t) > len(pre) + 6:       # 題と同じ出だしは、説明から外す（文の中身は残す）
                     t = t[len(pre):]
                     break

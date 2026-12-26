@@ -287,9 +287,9 @@ class TestHost(unittest.TestCase):
         w.easy_set_kind("フル・スケール付き")                 # フル → クローズだけ
         self.assertEqual(w.suffix_sel.suffix(), "C")
         w.mode_combo.setCurrentText("傾斜分割")               # モードが変わっても、単品（TT/RR）は自動では選ばない
-        self.assertEqual(w.suffix_sel.suffix(), "")           # 傾斜の種類はまだ決めていない（回転の種類を持ち越さない。C と決めつけない）
+        self.assertEqual(w.suffix_sel.suffix(), "TY")         # 傾斜の種類はまだ決めていない（回転の種類を持ち越さない。C と決めつけない）。傾斜は セミ=TY（2026-12-18 ゆうさん）
         w.easy_set_kind("フル・スケール付き")
-        self.assertEqual(w.suffix_sel.suffix(), "C")
+        self.assertEqual(w.suffix_sel.suffix(), "CTY")        # 傾斜のフル=CTY
         w.mode_combo.setCurrentText("回転分割")
         w.settings["fanuc_clamp_enabled"] = True              # クランプ分割 → G
         w.apply_auto_suffix()
@@ -318,7 +318,7 @@ class TestHost(unittest.TestCase):
         for mode in ("回転分割", "傾斜分割", "回転再現性", "傾斜再現性"):
             w.mode_combo.setCurrentText(mode)
             w.easy_set_kind("フル・スケール付き")
-            self.assertEqual(w.suffix_sel.suffix(), "C", mode)
+            self.assertEqual(w.suffix_sel.suffix(), "CTY" if "傾斜" in mode else "C", mode)   # 傾斜のフル=CTY・回転のフル=C
         w.easy_set_kind("")
 
         class Dlg:                                           # かんたん作成で「セミクロにする」を選んだ
@@ -332,14 +332,15 @@ class TestHost(unittest.TestCase):
                 def currentData():
                     return "semi"
         w._take_wizard_motor(Dlg)
-        self.assertEqual(w.suffix_sel.kinds, [])
-        self.assertEqual(w.suffix_sel.suffix(), "")          # セミ・正規モーター・クランプなし → 機番だけ
+        tilt = w.is_tilt()                                   # 傾斜は セミ=TY（2026-12-18）。回転は機番だけ
+        self.assertEqual(w.suffix_sel.kinds, ["tilt_set"] if tilt else [])
+        self.assertEqual(w.suffix_sel.suffix(), "TY" if tilt else "")          # セミ・正規モーター・クランプなし → 回転は機番だけ
         w.e_machine.setText("900")
         self.fill_data_with(w)
         w.sync_to_webapp = lambda *a, **k: None
         w.save_bs_file = lambda *a, **k: None
         w.save()
-        csv_name = "900_傾斜.csv" if w.is_tilt() else "900.csv"      # 傾斜のCSVは回転と名前を分ける
+        csv_name = "900TY_傾斜.csv" if tilt else "900.csv"      # 傾斜のCSVは回転と名前を分ける
         self.assertTrue((self.t / "save" / "NO" / csv_name).exists())
 
     def fill_data_with(self, w):

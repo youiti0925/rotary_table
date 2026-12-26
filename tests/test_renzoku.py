@@ -195,7 +195,7 @@ class TestHostPlan(HostBase):
         w.mode_combo.setCurrentText("傾斜分割")
         self.assertEqual(w.measure_kind, "セミ・モーター")                  # 軸が替わると、その軸の種類
         self.assertEqual(w.easy_kind_state()["kind"], "セミ・モーター")
-        self.assertEqual(w.suffix_sel.suffix(), "")                         # 傾斜=モーター（正規）のセミ
+        self.assertEqual(w.suffix_sel.suffix(), "TY")                       # 傾斜=モーター（正規）のセミ（傾斜は TY。2026-12-18）
         w.mode_combo.setCurrentText("回転分割")
         self.assertEqual(w.suffix_sel.suffix(), "K")                        # 回転=駆動装置のセミ
         # 測る予定は型式に1行。種類が軸ごとに違うと、予定の「セミの種類」ではまかなえない

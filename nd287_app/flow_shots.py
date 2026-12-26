@@ -381,7 +381,7 @@ def run(settings, out, say, pump, inside, Poller):
         def press_next(self):
             d = self.d
             b = d.b_next
-            if self.sid == "placement" and (b.isHidden() or not b.isEnabled()):
+            if self.sid == "placement" and (b.isHidden() or not b.isEnabled() or os.environ.get("FLOWS_VERTICAL") == "1"):      # 縦置きを頼まれたら、前の答えが先に選んであっても縦置きを押す
                 bt = getattr(d, "_choice_btns", {}).get(("vertical", os.environ.get("FLOWS_VERTICAL") == "1"))
                 if bt is not None:                        # 置き方は最初何も選ばない（7272a61）: 人が「横置き（ふつう）」を押す（FLOWS_VERTICAL=1 なら縦置き）
                     bt.click()

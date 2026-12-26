@@ -381,6 +381,11 @@ def run(settings, out, say, pump, inside, Poller):
         def press_next(self):
             d = self.d
             b = d.b_next
+            if self.sid == "placement" and (b.isHidden() or not b.isEnabled()):
+                bt = getattr(d, "_choice_btns", {}).get(("vertical", os.environ.get("FLOWS_VERTICAL") == "1"))
+                if bt is not None:                        # 置き方は最初何も選ばない（7272a61）: 人が「横置き（ふつう）」を押す（FLOWS_VERTICAL=1 なら縦置き）
+                    bt.click()
+                    pump(20)
             if os.environ.get("FLOWS_RZ") and self.sid == "cond_reg" and (b.isHidden() or not b.isEnabled()):
                 from PySide6 import QtWidgets as _QW      # 登録の頁: 人が「この型式で登録する」を押す（道具の作業場のマスタへ）
                 bt = next((x for x in d.findChildren(_QW.QPushButton) if x.isVisible() and x.isEnabled() and "この型式で登録する" in x.text()), None)

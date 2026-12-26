@@ -468,6 +468,32 @@ class TestDialog(unittest.TestCase):
         if self.sid(dlg) == "cond_check":
             dlg._next()
 
+    def test_after_page_art_and_title_for_rotation_and_tilt(self):
+        """作業標準の頁（取り付け・このあと）: 回転は回転の絵、傾斜は傾斜の絵。このあとの3番の題は紙どおり「高さ・センターハイト・通りの差を測る」（回転にも）。2026-12-26"""
+        from PySide6 import QtWidgets
+        from PySide6.QtCore import QEvent
+        for tilt in (False, True):
+            dlg, host, poller = self.make(S(aut=0))
+            host.is_tilt = lambda t=tilt: t
+            dlg.ctx["vertical"], dlg.ctx["vertical_known"] = True, True
+            for sid in ("ws_check", "ws_parallel", "ws_after"):
+                dlg.flow = "measure"
+                dlg._enter(F.INDEX[sid])
+                self.app.processEvents()
+                svg = dlg.v_main._svg
+                if tilt:
+                    self.assertIn("傾斜（傾く）", svg, (tilt, sid))
+                else:
+                    self.assertIn("<title>回転テーブル</title>", svg, (tilt, sid))
+                    self.assertNotIn("傾斜（傾く）", svg, (tilt, sid))
+            texts = [w.text() for w in dlg.findChildren(QtWidgets.QLabel)]
+            self.assertTrue(any("高さ・センターハイト・通りの差を測る" in t for t in texts), (tilt, texts))
+            self.assertTrue(any("0°／180°／90°／-90°" in t for t in texts), (tilt, texts))
+            dlg._timer.stop()
+            dlg.close()
+            dlg.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
     def test_walk_through_to_the_end(self):
         dlg, host, poller = self.make(S(aut=0))
         self.assertEqual(self.sid(dlg), "intro")

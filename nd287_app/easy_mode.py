@@ -4551,7 +4551,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if pic == "product":
             svg = A.product(not b["missing"])
         elif pic == "table":                       # 傾斜の作業（センタハイト・傾斜の準備・傾斜を測る）は、傾斜の絵（2026-12-26）
-            tilt = self.flow == "center" or sid.startswith("ws_") or bool(c.get("tilt"))
+            tilt = self.flow == "center" or bool(c.get("tilt"))      # 回転の作業標準の頁は回転の絵（傾斜の絵にしない）
             svg = A.axis_kind_pic("傾斜") if tilt else A.table_picture()
         elif pic == "power":
             svg = A.power(False, True, ph)
@@ -4923,7 +4923,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif art == "product":
             svg = A.product(bool(c.get("handoff") or c.get("skip_machine")))
         elif art == "table":
-            tilt = self.flow == "center" or str(STEPS[self.i]["id"]).startswith("ws_") or bool(c.get("tilt"))
+            tilt = self.flow == "center" or bool(c.get("tilt"))      # 傾斜の作業の頁だけ傾斜の絵。回転の作業標準（縦置き）の頁は回転の絵（2026-12-26）
             svg = A.axis_kind_pic("傾斜") if tilt else A.table_picture()    # 傾斜の作業（センタハイト・傾斜の準備・傾斜を測る）の頁に回転テーブルの絵を出さない
         elif art == "measure":
             cur, total = c.get("count") or (0, 0)

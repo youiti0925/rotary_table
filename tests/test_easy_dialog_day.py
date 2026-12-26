@@ -40,6 +40,8 @@ def make_table(path):
 
 
 class Poller:
+    machine = None                                   # 偽の機械。非常停止は機械の今の値を読む（上の帯と頁の操作を食い違わせない）
+
     def __init__(self):
         self.set()
 
@@ -49,7 +51,10 @@ class Poller:
         self.st = easy_flow.machine_state({"values": v}, [], online=True)
 
     def state(self):
-        return dict(self.st)
+        st = dict(self.st)
+        if self.machine is not None:
+            st["emergency"] = self.machine.status["emergency"]
+        return st
 
     def pause(self): pass
     def resume(self): pass
@@ -64,6 +69,17 @@ class DayDialog(ND.Day):
         for _ in range(n):
             self.app.processEvents()
             W.time.sleep(0.02)
+        self.check_chips()
+
+    def check_chips(self):
+        """上の帯の札が、字より狭く詰められて切れていないこと（字7。2026-12-26）。"""
+        d = getattr(self, "d", None)
+        if d is None or not d.isVisible():
+            return
+        for h, v in getattr(d, "_chip_pairs", None) or []:
+            for w in (h, v):
+                if w.isVisible():
+                    self.assertGreaterEqual(w.width(), w.sizeHint().width() - 1, (w.text(), w.width(), w.sizeHint().width()))
 
     def sid(self):
         return easy_flow.STEPS[self.d.i]["id"]
@@ -90,6 +106,7 @@ class DayDialog(ND.Day):
             self.addCleanup(q.stop)
         self.lib.m.programs[ND.FOLDER + "O0100"] = self.o0100 = (b"O0100 (OTHER)\nM30\n%", "OTHER")       # 機械にもとからある別の O0100
         self.pol = Poller()
+        self.pol.machine = self.lib.m
         self.d = easy_mode.EasyModeDialog(mw, self.pol)
         self.addCleanup(self.d.close)
         self.d.show()
@@ -204,6 +221,10 @@ class DayDialog(ND.Day):
             mw.take_manual()
             n += 1
         self.assertTrue(mw.seq is not None and mw.seq.done(), n)
+        view = getattr(self.d, "v_measure", None)          # 取り終わった直後の測定の頁: 「値を待っています」に戻らない
+        if view is not None:
+            view.refresh(mw, mw.easy_ctx())
+            self.assertIn(f"{len(mw.seq)} ／ {len(mw.seq)} 点", view.lbl_count.text())
 
     def go_next(self):
         self.d._next()

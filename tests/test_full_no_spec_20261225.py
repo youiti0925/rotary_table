@@ -113,6 +113,39 @@ class TestFullNoSpec(unittest.TestCase):
         w.table_series.setVisible(True); w.table_series2.setVisible(True); w.table_misc.setVisible(True)
         return len([x for x in w._flow_ng_items() if "精度PP" in x[0] or "隣接" in x[0] or "単一" in x[0] or x[1].strip().endswith('"')])
 
+    def test_suffixed_model_with_plain_csv_row(self):
+        """社内の表の行が「RTV-223」（枝番の指定なし）でも、型式「RTV-223,SA」のフルは規格なし。傾きも赤にしない。"""
+        self.csv.write_text("型式,測り方,項目,許容値,出典,要確認\n"
+                            "RTV-223,セミ,割出精度（回転）,30,845-KQ-076-01 p1 y.pdf,\n", encoding="utf-8-sig")
+        self.addCleanup(self.csv.write_text, CSV, encoding="utf-8-sig")
+        w = self.w
+        w.master_judge = {"slope_h": 3.0, "slope_w": 5.0}
+        self._set("RTV-223,SA", "フル・スケール付き")
+        self.assertTrue(w.spec_none_for_kind())
+        self.assertIsNone(w.adjacent_limit())
+        self.assertIsNone(w._spec_limit("wheel", "slope"))
+        self.assertEqual(w.slope_judgement_rows({"wheel_cw": {"slope": 9.0}}), [])
+        self._set("RTV-223,SA", "セミ・モーター")                 # セミは今までどおり
+        self.assertEqual(w._spec_limit("wheel", "slope"), 3.0)
+        self.assertEqual(w.adjacent_limit(), 10.0)
+
+    def test_scale_free_models_with_suffix(self):
+        """品質規格の条件が「スケール無し」だけの6型式は、枝番が付いていてもフルに当てない。合否を全部やめるのは RTV-223 だけ。"""
+        from nd287_app import accuracy_spec as A
+        table = A.load(Path(__file__).resolve().parents[1] / "マスタ" / A.FILE_NAME)
+        w = self.w
+        for no in (229, 231, 312, 315, 320, 321):
+            for model in (f"RTV-{no}", f"RTV-{no},SA"):
+                got = A.lookup(table, model, False, "フル")
+                self.assertEqual([k for k, r in got.items() if not r["check"]], [], model)
+                self._set(model, "フル・スケール付き")
+                self.assertFalse(w.spec_none_for_kind(), model)          # 統一の隣接10秒は今までどおり
+                self.assertEqual(w.adjacent_limit(), 10.0, model)
+        # 枝番を外して、別の枝番の規格を当てない（枝番で規格が変わる）
+        self.assertEqual(A.lookup(table, "RTV-312,PA", False, "セミ")["割出精度"]["limit"], 25.0)
+        self.assertEqual(A.lookup(table, "RTV-312,MA", False, "セミ")["割出精度"]["limit"], 30.0)
+        self.assertEqual(A.lookup(table, "RTV-312,SA", False, "セミ"), {})
+
     def test_tables_not_red_for_full_but_red_for_unregistered(self):
         self._set("RTV-223,SC", "フル・スケール付き")
         self.assertEqual(self._red_count(), 0)

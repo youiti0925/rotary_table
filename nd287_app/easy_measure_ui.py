@@ -420,6 +420,11 @@ class MeasureView(QtWidgets.QWidget):
         c = c or {}
         seq = getattr(host, "seq", None)
         cur, total = c.get("count") or (0, 0)
+        try:                                               # 取り終わった直後は数が (0, 0) になる: 「値を待っています」「まだ値が入っていません」と出さない
+            if not total and seq is not None and seq.done():
+                cur = total = len(seq)
+        except Exception:
+            pass
         now = self.clock()
         if seq is not self._seq:
             self._seq, self._t0 = seq, now

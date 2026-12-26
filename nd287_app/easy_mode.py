@@ -2458,9 +2458,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif sid == "meter":
             now = self.ctx.get("meter") or "nd287"
             self._act_button(("✓ " if now == "nd287" else "") + "分割測定機（ND287）で測る", lambda: self._pick_meter("nd287"))
-            self._act_button(("✓ " if now == "carto" else "") + "レニショーで測る（パラメータは機械にもう入っている）",
+            self._act_button(("✓ " if now == "carto" else "") + "レニショーで測る・パラメータは入っている",
                              lambda: self._pick_meter("carto", params_in=True))
-            self._act_button("レニショーで測る（パラメータをこれから機械に入れる）", lambda: self._pick_meter("carto"))
+            self._act_button("レニショーで測る・パラメータをこれから入れる", lambda: self._pick_meter("carto"))
         elif sid == "rn_run":
             self._extra_widgets["act"] = self._act_button("CARTO の通し測定を開く…", self._open_carto_run)
         elif sid == "rn_done":
@@ -2665,7 +2665,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             h.setObjectName("chiphead")
             bg, fg = tones.get(tone, tones["plain"])
             if head in self.CHIP_CLICK:                  # 案1: 札を押すと、出どころと変え方が出る
-                short = text.replace("（フル・スケール付き）", "（フル）")      # 上の帯は1段に収める（全部の名前は吹き出しと、押すと出る窓に）
+                short = text.replace("（フル・スケール付き）", "（フル）").replace("（セミ・モーター）", "（セミ）")      # 上の帯は1段に収める（全部の名前は吹き出しと、押すと出る窓に）
                 v = QtWidgets.QPushButton(short)
                 v.setObjectName("chip")
                 v.setCursor(QtCore.Qt.PointingHandCursor)
@@ -2697,6 +2697,11 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 lay.takeAt(0)
         m = l1.contentsMargins()
         avail = (self.status.width() if self.status.width() > 200 else max(300, self.width() - 24)) - m.left() - m.right() - 24      # 帯そのものの左右の余白（12+12）
+        for h, v in pairs:                                 # 帯の字と余白を当ててから幅を測る（当てる前だと、字7では札が狭く見積もられて1段に詰まり、字が切れた。2026-12-26）
+            for w in (h, v):
+                if w.parentWidget() is None:
+                    w.setParent(self.status)
+                w.ensurePolished()
         alarm = [p for p in pairs if p[1].property("is_alarm")]
         rest = [p for p in pairs if not p[1].property("is_alarm")]
         need = sum(p[0].sizeHint().width() + p[1].sizeHint().width() + 6 * 3 + 6 for p in pairs)     # 札の間の余白も数える

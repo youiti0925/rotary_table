@@ -21289,14 +21289,15 @@ class MainWindow(QtWidgets.QMainWindow):
         # 分割+再現（combined）も分割データを持つので判定対象にする
         # （indexing 限定だと複合モードでNGでも「OK」と報告してしまう）
         if (self.view_kind not in ("indexing", "combined") or not self.data
-                or not self.master_judge):
+                or not self.judge_master()):
             return True
         summary, _ = summarize(self.data, self.applied_blcorr)
+        judge = self.judge_master()
         for key, limit in (
-            ("wheel_cw", self.master_judge.get("slope_h")),
-            ("wheel_ccw", self.master_judge.get("slope_h")),
-            ("worm_cw", self.master_judge.get("slope_w")),
-            ("worm_ccw", self.master_judge.get("slope_w")),
+            ("wheel_cw", judge.get("slope_h")),
+            ("wheel_ccw", judge.get("slope_h")),
+            ("worm_cw", judge.get("slope_w")),
+            ("worm_ccw", judge.get("slope_w")),
         ):
             if limit and key in summary and abs(summary[key]["slope"]) > limit:
                 return False
@@ -23782,13 +23783,14 @@ class MainWindow(QtWidgets.QMainWindow):
     def slope_judgement_rows(self, summary, digits=None):
         """型式マスタの傾きH/W規格との突き合わせ（|傾き| ≦ 規格）"""
         rows = []
-        if not self.master_judge:
+        judge = self.judge_master()
+        if not judge:
             return rows
         for key, label, limit in (
-            ("wheel_cw", "ホイールCW", self.master_judge.get("slope_h")),
-            ("wheel_ccw", "ホイールCCW", self.master_judge.get("slope_h")),
-            ("worm_cw", "ウォームCW", self.master_judge.get("slope_w")),
-            ("worm_ccw", "ウォームCCW", self.master_judge.get("slope_w")),
+            ("wheel_cw", "ホイールCW", judge.get("slope_h")),
+            ("wheel_ccw", "ホイールCCW", judge.get("slope_h")),
+            ("worm_cw", "ウォームCW", judge.get("slope_w")),
+            ("worm_ccw", "ウォームCCW", judge.get("slope_w")),
         ):
             if limit and key in summary:
                 slope_val = summary[key]["slope"]  # 関数 slope() を隠さないよう別名
@@ -23853,7 +23855,16 @@ class MainWindow(QtWidgets.QMainWindow):
             tilt = bool(self.is_tilt())
         except Exception:
             tilt = False
-        return accuracy_spec.scale_excluded(cache[1], self.e_model.text(), tilt, scale)
+        # フル用の規格が登録されていれば、それを当てる。無ければ規格なし。
+        # 「型式の登録が引けること」を条件にしない（型式に ,SA などが付くと「RTV-223」の行が引けず、赤が出ていた。2026-12-26）
+        return not accuracy_spec.lookup(cache[1], self.e_model.text(), tilt, scale)
+
+    def judge_master(self):
+        """傾きの規格（合否判定.csv）。規格なしのフル（RTV-223）は、傾きも合否を出さない。"""
+        judge = self.master_judge
+        if judge and self.spec_none_for_kind():
+            return {k: v for k, v in judge.items() if k not in ("slope_h", "slope_w")}
+        return judge
 
     def adjacent_limit(self):
         """隣接誤差の規格[秒]。型式の確定した精度規格があればそれ、無ければ統一規格（10秒）。
@@ -23881,7 +23892,7 @@ class MainWindow(QtWidgets.QMainWindow):
             r = self.accuracy_spec().get("傾斜角精度" if self.is_tilt() else "割出精度")
             return r["limit"] if r and not r["check"] else None
         if kind == "slope":
-            return (self.master_judge or {}).get(
+            return (self.judge_master() or {}).get(
                 "slope_h" if grp == "wheel" else "slope_w")
         return None
 
@@ -23962,7 +23973,7 @@ class MainWindow(QtWidgets.QMainWindow):
         allowed を渡すとその系列キーだけを描く（測定中の逐次表示用）。extra は上の表の
         末尾に足す (見出し, [(項目,値)]) の並び（主点精度・任意誤差など）。
         """
-        judge = self.master_judge or {}
+        judge = self.judge_master() or {}
         groups = []  # (glabel, slope_limit, specs[4], series[(label,pp,single,adj,slope)])
         _t = bool(self.is_tilt())          # 傾斜の結果は、進みの行・凡例と同じ「傾斜」の名前で出す（ホイールのままだと回転の用語に見えた）
         _tn = (lambda t: t.replace("ホイール", "傾斜")) if _t else (lambda t: t)

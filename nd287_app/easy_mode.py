@@ -5264,14 +5264,12 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         items = []
         for t in sents:
             title = next((nm for key, nm in self.AFTER_TITLES if t.startswith(key)), None)
-            if title and title.startswith("高さ") and not self._all_ctx().get("tilt"):
-                title = "高さ・通りの差を測る"                    # 回転にはセンターハイトを出さない
             if title is None and items:                     # 前の文の続き（「分割測定機と表示器は…」「下のボタンで…」）は、前の項目の説明に足す
                 items[-1] = (items[-1][0], items[-1][1] + t)
                 continue
             if title is None:
                 title = t.split("（")[0].split("。")[0][:20]
-            for pre in ("フルクロでも測るときは、", "K32 組立の値", "高さ（0°の平均）・センターハイト・通りの差を測ります", "高さ（0°の平均）・通りの差を測ります", "高さ・通りの差を測ります", "全部が規格の中か確かめ、", "測る前に", "片付けは、"):
+            for pre in ("フルクロでも測るときは、", "K32 組立の値", "高さ（0°の平均）・センターハイト・通りの差を測ります", "全部が規格の中か確かめ、", "測る前に", "片付けは、"):
                 if t.startswith(pre) and len(t) > len(pre) + 6:       # 題と同じ出だしは、説明から外す（文の中身は残す）
                     t = t[len(pre):]
                     break

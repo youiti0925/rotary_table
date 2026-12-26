@@ -19040,6 +19040,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # 状態で決まる＝11-25）。保存の前に人が末尾を確かめる（_suffix_confirmed）。
         full = kind == "フル・スケール付き" and not semi
         kinds = ["close"] if full else []            # 単品（傾斜T・回転R）・完組は自動では選ばない。人が表で押したときだけ
+        if self.is_tilt():                           # 傾斜は セミ=TY・フル=CTY（2026-12-18 ゆうさん。CARTO の窓と同じ決まり。回転は今までどおり）
+            try:
+                SS.suffix(motor, clamp, kinds + ["tilt_set"])
+                kinds = kinds + ["tilt_set"]
+            except ValueError:                       # クランプ付きの駆動装置は表で完組が斜線: 付けない
+                pass
         return dict(motor=motor, clamp=clamp, kinds=kinds, multi_axis=1, ng=0)
 
     def apply_auto_suffix(self):

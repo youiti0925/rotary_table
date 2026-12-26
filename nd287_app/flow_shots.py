@@ -381,6 +381,11 @@ def run(settings, out, say, pump, inside, Poller):
         def press_next(self):
             d = self.d
             b = d.b_next
+            if self.sid == "placement" and (b.isHidden() or not b.isEnabled()):
+                bt = getattr(d, "_choice_btns", {}).get(("vertical", os.environ.get("FLOWS_VERTICAL") == "1"))
+                if bt is not None:                        # 置き方は最初何も選ばない（7272a61）: 人が「横置き（ふつう）」を押す（FLOWS_VERTICAL=1 なら縦置き）
+                    bt.click()
+                    pump(20)
             if os.environ.get("FLOWS_RZ") and self.sid == "cond_reg" and (b.isHidden() or not b.isEnabled()):
                 from PySide6 import QtWidgets as _QW      # 登録の頁: 人が「この型式で登録する」を押す（道具の作業場のマスタへ）
                 bt = next((x for x in d.findChildren(_QW.QPushButton) if x.isVisible() and x.isEnabled() and "この型式で登録する" in x.text()), None)
@@ -1174,6 +1179,18 @@ def run(settings, out, say, pump, inside, Poller):
                     drive(F, post_handlers(), ("finish",))
                 break
             ok = F.sid == "finish"
+            if ok and os.environ.get("FLOWS_SECOND"):       # 2台目: 1台目を保存したあと「つぎの1台へ」→ 機番を入れ直して、もう一度終わりまで。前の機番・末尾が残らないかを見る
+                h = F.d.host
+                first = (h.e_machine.text(), h.suffix_sel.suffix(), F.d.ctx.get("saved_path", ""))
+                F.did(f"1台目の機番「{first[0]}」末尾「{first[1]}」保存先「{first[2]}」を保存した。「つぎの1台へ」を押す")
+                F.d._rz_next_unit()
+                pump(20)
+                say(f"　（2台目の始まり: 機番欄「{h.e_machine.text()}」・末尾「{h.suffix_sel.suffix()}」・今の頁 {F.page_name()}）")
+                if h.e_machine.text().strip() and h.e_machine.text().strip() == first[0]:
+                    raise Stuck("2台目の機番欄に、1台目の機番が残っている: " + first[0])
+                drive(F, post_handlers(), ("finish", "rz_return"))
+                ok = F.sid == "finish"
+                say(f"　（2台目の終わり: 機番欄「{h.e_machine.text()}」・末尾「{h.suffix_sel.suffix()}」・保存先「{F.d.ctx.get('saved_path', '')}」・頁 {F.page_name()}）")
             if not ok:
                 reason = "終わりの頁まで届かない: " + F.page_name()
         except Stuck as e:

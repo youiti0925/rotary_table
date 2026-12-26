@@ -123,6 +123,8 @@ def _right(win, on):
 
 def sync_right(win):
     """測る前は右の列を出さず、グラフを右いっぱいまで広げる。結果の表が入ったら出す。"""
+    for pl in (win.plot_wheel, win.plot_worm):              # 右端の目盛り「360」が枠ぎりぎりで欠ける（12-26）
+        pl.getPlotItem().setContentsMargins(0, 0, 8, 0)
     if not getattr(win, "_big_on", False):
         win.right_scroll.setVisible(True)
         for pl in (win.plot_wheel, win.plot_worm, win.plot_rep):
@@ -522,6 +524,18 @@ def short_cell(text):
     return text
 
 
+def _value_width(t, least):
+    """名前｜値 の2列の表で、値がそのまま読める幅。名前（MIN・平均など）の幅は残す。"""
+    name = need = 0
+    for r in range(t.rowCount()):
+        a, b = t.item(r, 0), t.item(r, 1)
+        if a is None or b is None or not b.text() or t.columnSpan(r, 0) > 1:
+            continue
+        name = max(name, QtGui.QFontMetrics(a.font().resolve(t.font())).horizontalAdvance(a.text()) + 14)
+        need = max(need, QtGui.QFontMetrics(b.font().resolve(t.font())).horizontalAdvance(b.text()) + 14)
+    return max(least, min(need, t.viewport().width() - name))
+
+
 def tidy_tables(win):
     if not getattr(win, "_big_on", False):
         return
@@ -623,6 +637,8 @@ def tidy_tables(win):
             for c_ in range(1, tm.columnCount()):
                 if only1:                                   # 2つ目の値の列がずっと空（ISO230など）: 値は1列ぶん(72)だけ、名前の列を広く
                     w_ = 72 if c_ == 1 else 6
+                if c_ == 1 and (only1 or tm.columnCount() == 2):   # 値の列は中身の幅（72固定だと「25.0\" 規…46.2\" OK」と規格が読めなかった 12-26）
+                    w_ = _value_width(tm, w_)
                 if tm.columnWidth(c_) != w_ or hh.sectionResizeMode(c_) != QtWidgets.QHeaderView.Fixed:
                     hh.setSectionResizeMode(c_, QtWidgets.QHeaderView.Fixed)
                     tm.setColumnWidth(c_, w_)

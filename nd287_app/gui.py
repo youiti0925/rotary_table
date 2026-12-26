@@ -17157,6 +17157,12 @@ def _guide_short_forms(text):
     import re
     m = re.match(r"\[(.+?)\]\s+(\S+)\s+へ割り出して静止\s+→\s+.*?\((\d+/\d+)\)\s*$", str(text or ""))
     if not m:
+        # 狭い帯で「ロード(.BS): …」「測定が完了しました。セーブで保存してくだ」と途中で切れた（12-26）。
+        # ロードの知らせは下の帯にも同じ物が出るので、全文が入らなければ上には出さない
+        if str(text or "").startswith("ロード("):
+            return [text, ""]
+        if str(text or "").startswith("測定が完了しました"):
+            return [text, "測定完了"]
         return [text]
     series, ang, n = m.groups()
     if series.startswith("ブロック"):                    # 再現性: [ブロック1/12 CW 1/5回目] → [1/12 CW 1/5回]

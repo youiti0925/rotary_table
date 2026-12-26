@@ -1327,12 +1327,13 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
             pass
         w.showMaximized()
         pump(12)
+        scen = "rot" if "--rotation" in sys.argv[1:] else "tilt"        # 回転（縦置き）も同じ作業標準が出るか（2026-12-26）。--rotation を足すと回転で写す
         w.e_model.setText("TWA-160")
         w.on_model_entered()
-        w.mode_combo.setCurrentText("傾斜分割")
+        w.mode_combo.setCurrentText("回転分割" if scen == "rot" else "傾斜分割")
         w.on_model_entered()
         pump()
-        say(f"測り方: {w.current_mode()}　傾斜か: {w.is_tilt()}")
+        say(f"測り方: {w.current_mode()}　傾斜か: {w.is_tilt()}　場面: {scen}")
 
         class P(Poller):
             bl = None
@@ -1350,11 +1351,15 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
         pump()
         ws = [s["id"] for s in easy_flow.STEPS if s["id"].startswith("ws_")]
         cases = [(sid, None) for sid in ws if sid != "ws_backlash"]
+        if scen == "rot":
+            cases.insert(0, ("placement", None))
         cases[10:10] = [("ws_backlash", {"B": {"1851": "12", "1852": "12"}}), ("ws_backlash", {"B": {"1851": "0", "1852": "0"}})]
         for n, (sid, bl) in enumerate(cases, start=1):
             poller.bl = bl
-            d.ctx["axes"] = [("傾斜", "B")]
+            d.ctx["axes"] = [("回転" if scen == "rot" else "傾斜", "B")]
             d.ctx["unit"] = "23"
+            if scen == "rot":
+                d.ctx["vertical"] = None if sid == "placement" else True
             d.flow = "measure"
             d.history = [easy_flow.INDEX["home"]]
             d._enter(easy_flow.INDEX[sid])
@@ -1363,7 +1368,7 @@ def work_standard_shots(settings, out, say, pump, inside, Poller):
             d._refresh()
             pump()
             tag = sid + ("" if bl is None else ("_0でない" if bl["B"]["1851"] != "0" else "_0"))
-            f = out / f"{n:02d}_{tag}.png"
+            f = out / f"{scen}_{n:02d}_{tag}.png"
             d.grab().save(str(f))
             say(f"{f.name}: 窓 {d.width()}x{d.height()}　画面の中に{inside(d)}　次へ「{d.b_next.text()}」{'押せる' if d.b_next.isEnabled() else '押せない'}"
                 f"　写真 {'あり' if not d.b_photo.isHidden() else 'なし'}")

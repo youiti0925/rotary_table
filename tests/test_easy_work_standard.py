@@ -38,6 +38,16 @@ class TestWorkStandardSteps(unittest.TestCase):
         off = ids(dict(tilt=True, ws_on=False))                 # 設定で出さない
         self.assertFalse([x for x in off if x.startswith("ws_")])
 
+    def test_vertical_rotation_gets_it_too_but_not_carto(self):
+        """2026-12-26 ゆうさん「回転も結局ほぼ一緒」: 縦置きの回転にも傾斜と同じ作業標準を出す。横置きの回転には出さない。レニショーの回転は3つだけ出す。"""
+        got = ids(dict(tilt=False, vertical=True))
+        for sid in PREP + ["ws_record", "ws_after"]:
+            self.assertIn(sid, got)
+        self.assertEqual([x for x in ids(dict(tilt=False, vertical=False)) if x.startswith("ws_")], ["ws_backlash"])
+        for v in (True, False):                                  # レニショーの回転は置き方に関係なく、分割測定機を使わない3つだけ
+            self.assertEqual([x for x in ids(dict(tilt=False, vertical=v, meter="carto")) if x.startswith("ws_")],
+                             ["ws_check", "ws_record", "ws_after"])
+
     def test_order_follows_the_standard(self):
         """作業標準の順: 準備（道具→確かめ→面板→ベース→振れ→高さ→エアー→レバー→平行→表示器→1851/1852）→ 機番・温度 → 測る → 結果 → 記入 → 保存 → 片付け。"""
         got = ids(dict(tilt=True))

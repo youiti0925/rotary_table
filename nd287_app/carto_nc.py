@@ -149,6 +149,19 @@ def settle_value(value):
     return _clamped(value, CARTO_SETTLE, CARTO_SETTLE_RANGE)
 
 
+def tolerance_value(value):
+    """CARTO の公差[°]の設定。0（と読めない値）は自動（刻みの2割）。入れる時は 0.001〜0.5 の中にする。"""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return min(max(v, CARTO_TOLERANCE_RANGE[0]), CARTO_TOLERANCE_RANGE[1]) if v > 0 else 0.0
+
+
+def stability_value(value):
+    return _clamped(value, CARTO_STABILITY, CARTO_STABILITY_RANGE)
+
+
 CARTO_MARGIN_RANGE = (1.5, 5.0)
 MIN_POINT_DWELL = 2.2          # 見張り（carto_flow.POINT_DWELL = 1.5）が、読みの遅れ0.3秒を引いても測定点と数えられる下限
 SWITCH_MODES = ("dwell", "m00", "split")
@@ -175,6 +188,9 @@ def point_dwell(settle, margin=None):
 # CARTO の安定時間（読み取りの時間。RTA の TriggerDwell）。2026-12-18 利用者「読取0.5にしようか」。それまでは 1 秒・停止 4 秒
 CARTO_SETTLE = 0.5
 CARTO_SETTLE_RANGE = (0.3, 2.0)
+CARTO_TOLERANCE_RANGE = (0.001, 0.5)          # 公差を手で決める時の範囲（自動の下限・上限と同じ）
+CARTO_STABILITY = 0.001                       # CARTO の安定範囲[°]の今の値（12-16 実機の画面）。変えるまではアプリはこの欄に触らない
+CARTO_STABILITY_RANGE = (0.0001, 0.1)
 CARTO_SETTLE_MARGIN = 3.0     # 測定点の停止 = 安定時間 + これ。2026-12-21 ゆうさん承認で 3.0 → 2.0 で試す（欠けたら 2.5 → 3.0 に戻す。12-16「取得時間＋3〜4秒」が元の値）
 CARTO_DWELL = CARTO_SETTLE + CARTO_SETTLE_MARGIN
 CARTO_OVERRUN_DWELL = 0.5     # 行き過ぎて切り返すときの停止（見本は 2 秒。2026-12-18 利用者「0.5秒でいい」）

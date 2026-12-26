@@ -522,6 +522,15 @@ class CartoRunDialog(QtWidgets.QDialog):
         low, high = carto_nc.CARTO_SETTLE_RANGE
         self.s_settle = spin(carto_nc.settle_value(settings.get("carto_settle")), low, high, 2)
         self.s_settle.valueChanged.connect(lambda v: self.settings.__setitem__("carto_settle", float(v)))
+        self.s_tol = spin(carto_nc.tolerance_value(settings.get("carto_tolerance")), 0.0, carto_nc.CARTO_TOLERANCE_RANGE[1], 3)
+        self.s_tol.setSpecialValueText("自動")
+        self.s_tol.setSingleStep(0.01)
+        self.s_tol.setToolTip("自動は刻みの2割（0.001〜0.5°）です。数字を入れると、ホイール・ウォーム・再現性の全部にその値を入れます")
+        self.s_tol.valueChanged.connect(lambda v: self.settings.__setitem__("carto_tolerance", carto_nc.tolerance_value(v)))
+        low, high = carto_nc.CARTO_STABILITY_RANGE
+        self.s_stab = spin(carto_nc.stability_value(settings.get("carto_stability")), low, high, 4)
+        self.s_stab.setSingleStep(0.001)
+        self.s_stab.valueChanged.connect(self._stability_changed)
         low, high = carto_nc.DWELL_RANGE
         self.s_dwell = spin(carto_nc.dwell_value(settings.get("carto_dwell")), low, high, 1)
         self.s_dwell.valueChanged.connect(lambda v: self.settings.__setitem__("carto_dwell", float(v)))
@@ -698,6 +707,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._switch_row = (f4, f4.rowCount() - 1)
         f4.addRow("ジョグの待ち [秒]", field(self.s_jog_wait))
         f4.addRow("測定点の停止 [秒]", pair((None, field(self.s_dwell)), ("CARTOの安定時間 [秒]", field(self.s_settle))))
+        f4.addRow("CARTOの公差 [°]", pair((None, field(self.s_tol)), ("CARTOの安定範囲 [°]", field(self.s_stab))))
         f4.addRow("大きく動いた後 [秒]", pair((None, field(self.s_big_dwell)), ("大きいと見る角度 [°]", field(self.s_big_deg))))
         f4.addRow("", self.x_read)
         for f in (f1, f2, f3, f4):
@@ -827,7 +837,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         for w in (self.c_kind, self.c_loop):
             w.currentTextChanged.connect(self._refresh_header)
         for w in (self.s_start, self.s_end, self.s_wheel, self.s_number, self.s_settle, self.s_dwell, self.s_big_dwell,
-                  self.s_switch, self.s_jog_wait):
+                  self.s_tol, self.s_stab, self.s_switch, self.s_jog_wait):
             w.valueChanged.connect(self._refresh_header)
         self.c_from.currentIndexChanged.connect(self._refresh_header)
 
@@ -848,7 +858,9 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.lbl_cond.setText("　".join(parts))
         switch = {"m00": "M00で再開", "split": "プログラムを分ける"}.get(self._switch_mode() if self.x_launch.isChecked() else "dwell") or f"切り替え{self.s_switch.value():g}秒"
         self.fold.set_summary(f"安定{self.s_settle.value():g}秒・停止{self.s_dwell.value():g}秒（大{self.s_big_dwell.value():g}秒）・{switch}・"
-                              f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から")
+                              f"ジョグ{self.s_jog_wait.value():g}秒・{['ホイール', 'ウォーム', '再現性'][min(self.c_from.currentIndex(), 2)]}から"
+                              + (f"・公差{self.s_tol.value():g}°" if self.s_tol.value() else "")
+                              + (f"・安定範囲{self.s_stab.value():g}°" if abs(self.s_stab.value() - carto_nc.CARTO_STABILITY) > 1e-9 else ""))
         self._sync_stage_rows()
 
     def _sync_rows(self):
@@ -1364,7 +1376,7 @@ class CartoRunDialog(QtWidgets.QDialog):
         self._offline_changed()
         self._sync_rows()
         self._no_repeat_changed(self.x_no_repeat.isChecked())
-        for n in ("s_feed", "s_settle", "s_dwell", "s_big_dwell", "s_big_deg", "s_switch", "s_jog_wait"):
+        for n in ("s_tol", "s_stab", "s_feed", "s_settle", "s_dwell", "s_big_dwell", "s_big_deg", "s_switch", "s_jog_wait"):
             getattr(self, n).valueChanged.connect(lambda *_: self.remember())     # 秒数の設定も、変えたらすぐ保存
 
     def _lock_main_fields(self):
@@ -1448,7 +1460,17 @@ class CartoRunDialog(QtWidgets.QDialog):
         self.x_read.setChecked(self.s_span.value() / max(1, int(self.s_div.value())) <= 0.002 + 1e-9)
 
     def worm_conditions(self):
-        return carto_run.worm(self.s_span.value(), int(self.s_div.value()))
+        return self._with_capture_values(carto_run.worm(self.s_span.value(), int(self.s_div.value())))
+
+    def _with_capture_values(self, c):
+        """窓の公差・安定範囲を条件に入れる。安定範囲は、一度も変えていなければ CARTO の欄に触らない。"""
+        stab = carto_nc.stability_value(self.s_stab.value())
+        touch = bool(self.settings.get("carto_stability_changed")) or abs(stab - carto_nc.CARTO_STABILITY) > 1e-9
+        return replace(c, fixed_tolerance=carto_nc.tolerance_value(self.s_tol.value()), stability=stab if touch else None)
+
+    def _stability_changed(self, v):
+        self.settings["carto_stability"] = float(v)
+        self.settings["carto_stability_changed"] = True
 
     # --- 条件 ------------------------------------------------------------------
     def sections(self):
@@ -1460,7 +1482,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                     carto_run.tilt_repeat(start, end, points, runs, positions=self.positions()))
         else:                                             # 読み取りのウォームも、ホイール・再現性と同じ1本で続けて測る（2026-12-22）
             all_ = (carto_run.wheel(self.s_wheel.value()), replace(worm, read=self.x_read.isChecked()), carto_run.repeat(points, runs))
-        return [all_[i] for i, _ in self.kinds()]
+        return [self._with_capture_values(all_[i]) for i, _ in self.kinds()]
 
     def kinds(self):
         """sections() と同じ並びの (何番目の区切りか, 名前)。今回の傾斜フルクロは特別なスケールでウォームを測らない
@@ -1964,7 +1986,7 @@ class CartoRunDialog(QtWidgets.QDialog):
                 capture.set_targets(c)
                 self.said.emit("ターゲットの欄: 入りました")
                 capture.set_tolerance(c)
-                self.said.emit("公差と安定時間の欄: 入りました")
+                self.said.emit("公差・安定時間・安定範囲の欄: 入りました")
             finally:
                 capture.release()
             self.said.emit("このPCで条件の入力ができます（テスト名の欄は、実際の保存のときに確かめます）")

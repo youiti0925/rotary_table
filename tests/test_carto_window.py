@@ -8,7 +8,7 @@ from nd287_app import carto_dialog as D
 from nd287_app import carto_flow as F
 from nd287_app import carto_run
 from nd287_app import window_parts as WP
-from tests.test_carto_whole import Base, World
+from tests.test_carto_whole import Base, FakeCap, World
 
 
 class TestProgressHook(unittest.TestCase):
@@ -87,6 +87,68 @@ class TestBusy(Base):
         d._set_start_primary(False)
         d._stage_reset(None, 0)
         self.assertEqual(d.b_start.objectName(), "primary")
+
+
+class TestToleranceAndStability(Base):
+    """公差と安定範囲の欄（12-16 ゆうさん「後から条件によって変更できたらいい」）。偽の CARTO の欄に何を入れたかを、通しの最初から最後まで記録する。"""
+
+    def run_through(self, set_values=None):
+        put = []
+
+        class Puts(FakeCap):
+            settle = 0.5
+
+            def set_tolerance(self, c):
+                class Probe(carto_run.Capture):
+                    def __init__(p):
+                        p.settle = 0.5
+
+                    def tab(p, node): pass
+
+                    def _need(p, *a, **k):
+                        return type("E", (), {"rect": lambda s: (100, 0, 200, 20)})()
+
+                    def _put(p, label, value, x):
+                        put.append((label, value))
+                Probe().set_tolerance(c)
+
+        w = World()
+        d = self.make(w)
+        d._capture = lambda settle: Puts(w)
+        if set_values:
+            set_values(d)
+        err = self.start(d, w)
+        self.assertIsNone(err, d.said_log[-5:])
+        self.assertEqual(len(w.saved), len(d.titles()))
+        return d, put
+
+    def test_unchanged_puts_the_same_as_before(self):
+        d, put = self.run_through()
+        auto = [f"{c.tolerance:g}" for c in d.chosen()[0]]
+        self.assertEqual([v for k, v in put if k == "公差"], auto)
+        self.assertEqual([k for k, _ in put], ["公差", "安定時間"] * len(auto))       # 安定範囲の欄には触らない
+        self.assertEqual((d.s_tol.text(), d.s_stab.value()), ("自動", 0.001))
+        self.assertNotIn("公差", d.fold.summary.text())
+
+    def test_hand_set_values_go_to_every_stage_and_are_kept(self):
+        def set_values(d):
+            d.s_tol.setValue(0.02)
+            d.s_stab.setValue(0.002)
+        d, put = self.run_through(set_values)
+        n = len(d.titles())
+        self.assertEqual(put, [("公差", "0.02"), ("安定時間", "0.5"), ("安定範囲", "0.002")] * n)
+        self.assertIn("公差0.02°", d.fold.summary.text())
+        self.assertIn("安定範囲0.002°", d.fold.summary.text())
+        again = D.CartoRunDialog(None, dict(d.settings), "RT-283,F", "117073")        # 次に開いた時も同じ値
+        self.addCleanup(again.close)
+        self.assertEqual((again.s_tol.value(), again.s_stab.value()), (0.02, 0.002))
+
+    def test_stability_put_back_after_returning_to_the_first_value(self):
+        def set_values(d):
+            d.s_stab.setValue(0.005)
+            d.s_stab.setValue(0.001)
+        _d, put = self.run_through(set_values)
+        self.assertEqual({v for k, v in put if k == "安定範囲"}, {"0.001"})           # CARTO に残った 0.005 を戻す
 
 
 class TestLayout(unittest.TestCase):

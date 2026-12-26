@@ -67,6 +67,8 @@ class Conditions:
     positions: tuple = ()              # 再現性の位置を1つずつ決めたとき（等間隔でなくてよい）。空なら first〜last を interval で並べる
 
     read: bool = False                 # CARTO の取得を使わず、止まるたびに画面の角度を読む段（0.002°刻みのウォーム）
+    fixed_tolerance: float = 0.0       # 人が決めた公差[°]。0 は自動
+    stability: float | None = None     # CARTO の安定範囲[°]。None なら欄に触らない
 
     @property
     def uniform(self):
@@ -85,7 +87,9 @@ class Conditions:
     @property
     def tolerance(self):
         """公差はピッチの 20%（2026-12-16 実機の 2 例）。大きいピッチと 1 点だけの再現性は 0.5°
-        （120° 刻みで 24° にすると CARTO が警告を出す。実機で確認）。"""
+        （120° 刻みで 24° にすると CARTO が警告を出す。実機で確認）。人が決めた値があればそれ。"""
+        if self.fixed_tolerance:
+            return self.fixed_tolerance
         # 下限 0.001°（0.002°刻みは 2割の 0.0004° では取れず、0.001° で行きが取れた。実機）
         return min(max(round(abs(self.interval) * 0.2, 5), 0.001), 0.5) if self.interval else 0.5
 
@@ -500,6 +504,8 @@ class Capture:
         self._put("公差", f"{c.tolerance:g}", x)
         if self.settle is not None:            # 同じ列の欄。入れたあと読み戻して確かめる（違えば止まる）
             self._put("安定時間", f"{self.settle:g}", x)
+        if c.stability is not None:
+            self._put("安定範囲", f"{c.stability:g}", x)
 
     # --- リファレンス（XR20 の基準取り） ------------------------------------------
     def reference(self, timeout=150, force=False):

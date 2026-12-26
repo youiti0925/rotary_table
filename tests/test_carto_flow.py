@@ -1,6 +1,7 @@
 """通し測定のプログラムと進行（偽の CARTO・偽の機械）。"""
 import re
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from nd287_app import carto_flow as F
@@ -391,6 +392,28 @@ class TestSendMessage(unittest.TestCase):
         r = {"ok": False, "items": [{"existed": True, "note": "書けませんでした: … 戻り値 13 EW_REJECT"}]}
         self.assertIn("7921", send_message(r, 7920))
         self.assertIn("呼び出している", send_message(r, 7920))
+
+
+    def test_capture_puts_hand_set_tolerance_and_stability(self):
+        put = []
+
+        class Probe(R.Capture):
+            def __init__(self):
+                pass
+
+            def tab(self, node):
+                pass
+
+            def _need(self, *a, **k):
+                return type("E", (), {"rect": lambda self: (100, 0, 200, 20)})()
+
+            def _put(self, label, value, x):
+                put.append((label, value, x))
+
+        c = Probe()
+        c.settle = 0.5
+        c.set_tolerance(replace(R.worm(2.5, 10), fixed_tolerance=0.02, stability=0.002))
+        self.assertEqual(put, [("公差", "0.02", 150), ("安定時間", "0.5", 150), ("安定範囲", "0.002", 150)])
 
 
 class TestLaunch(unittest.TestCase):

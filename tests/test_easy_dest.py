@@ -79,7 +79,9 @@ class TestAssignments(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_vertical_rotation_gets_the_standard_when_assigned(self):
-        self.assertNotIn("ws_tools", R.run("connect", ("vertical",)))
+        self.assertIn("ws_tools", R.run("connect", ("vertical",)))       # 直していない元の出し先: 傾斜と縦置き回転（2026-12-26 ゆうさん「回転もほぼ一緒」）
+        self.assertNotIn("ws_tools", R.run("connect", ("vertical",), extra={"meter": "carto"}))   # レニショーは分割測定機の手順を出さない
+        self.assertIn("ws_check", R.run("connect", (), extra={"meter": "carto"}))                 # 回転でも、仕様確認・記入・片付けの3つは出す
         F.set_assignments({s: D.parse("測るもの=傾斜+縦置き回転") for s in F.ASSIGNABLE})
         self.assertIn("ws_tools", R.run("connect", ("vertical",)))
         self.assertIn("ws_tools", R.run("connect", ("tilt",)))
@@ -111,13 +113,13 @@ class TestStore(unittest.TestCase):
 
     def test_row_roundtrip_for_builtin(self):
         n = N.number("ws_tools")
-        row = S.make_row("ws_tools", {"出す条件": "測るもの=傾斜+縦置き回転"}, "管理", "PC", "t")
-        self.assertEqual(row["出す条件"], "測るもの=傾斜+縦置き回転")
+        row = S.make_row("ws_tools", {"出す条件": "測るもの=傾斜+横置き回転"}, "管理", "PC", "t")
+        self.assertEqual(row["出す条件"], "測るもの=傾斜+横置き回転")
         self.assertFalse(S.is_empty(row))
         self.assertEqual(S.validate("ws_tools", row), [])
         ov = S.dest_overrides({n: row})
-        self.assertEqual(D.format(ov["ws_tools"]), "測るもの=傾斜+縦置き回転")
-        same = S.make_row("ws_tools", {"出す条件": "測るもの=傾斜"}, "管理", "PC", "t")      # 元と同じ→空
+        self.assertEqual(D.format(ov["ws_tools"]), "測るもの=傾斜+横置き回転")
+        same = S.make_row("ws_tools", {"出す条件": F.DEFAULT_DEST}, "管理", "PC", "t")      # 元と同じ→空
         self.assertEqual(same["出す条件"], "")
         self.assertTrue(S.is_empty(same))
 
@@ -152,13 +154,14 @@ class TestPlacementStep(unittest.TestCase):
         F.set_assignments({})
 
     def test_asked_only_when_a_dest_separates_the_placements(self):
-        self.assertNotIn("placement", R.run("connect", ("vertical",)))              # 今のまま: 頁は増えない
-        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転")})
+        self.assertIn("placement", R.run("connect", ("vertical",)))                 # 直していない作業標準は縦置きだけ回転に出す→置き方を聞く
+        self.assertNotIn("placement", R.run("connect", ("vertical",), extra={"meter": "carto"}))   # レニショーは聞かない
+        F.set_assignments({x: D.parse("測るもの=傾斜+縦置き回転") for x in F.ASSIGNABLE})
         self.assertIn("placement", R.run("connect", ("vertical",)))
         self.assertNotIn("placement", R.run("connect", ("tilt",)))                  # 傾斜では聞かない
-        F.set_assignments({"ws_tools": D.parse("測るもの=傾斜+縦置き回転+横置き回転")})   # 回転は置き方に関係なく出す
+        F.set_assignments({x: D.parse("測るもの=傾斜+縦置き回転+横置き回転") for x in F.ASSIGNABLE})   # 回転は置き方に関係なく出す
         self.assertNotIn("placement", R.run("connect", ("vertical",)))
-        F.set_assignments({"ws_tools": D.parse("つなぐ".join(["道=", ""]))})          # 置き方に触れない出し先
+        F.set_assignments({x: D.parse("つなぐ".join(["道=", ""])) for x in F.ASSIGNABLE})          # 置き方に触れない出し先
         self.assertNotIn("placement", R.run("connect", ("vertical",)))
 
     def test_placement_is_before_the_standard_and_numbered(self):

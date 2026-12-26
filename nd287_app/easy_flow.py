@@ -216,7 +216,7 @@ STEPS = [
     # 1つの製品で最初の1回だけ（分割のあとの再現性・フル→セミの2つ目では出さない。ctx["ws_done"]）。
     dict(id="placement", ch=3, kind="pc", title="テーブルの置き方を選ぶ",
          lines=["回転テーブルが、横置き（ふつう）か縦置きかを選びます。"], art="table", button="このまま進む ▶"),
-    dict(id="ws_tools", ch=3, kind="machine", title="傾斜を測る道具をそろえる",
+    dict(id="ws_tools", ch=3, kind="machine", title="分割測定機の道具をそろえる",
          lines=["縦型の分割測定機・ベース・分割用の面板の組（シャフト・面板・インロー）と締め付けボルト。",
                 "ダイヤルゲージ（1目盛り 0.002mm）と長いスタンド・白ブロックゲージ（10mm か 7mm）・スケアブロックゲージ・長いスケアブロックゲージ。",
                 "チェックシート: デスクトップの「K32⇔Q20特注機_検査チェックシート」→「RTT(Q20-861)」→「RTT-4XX」。機種専用のシートがあれば、そちらを使います。"],
@@ -524,9 +524,9 @@ WHY = {
     "placement": "置き方によって、作業標準のうち出す手順が変わります。違うと、要る手順が出ない・要らない手順が出ることがあります。",
     "ws_tools": "途中で取りに行くと、取り付けた分割測定機にさわったり、時間がたって温度が変わったりします。最初に全部そろえます。",
     "ws_check": "使う角度の範囲で、このあとの振れの合わせ方と測る範囲が決まります。キズや汚れは、取り付けと値をくるわせます。",
-    "ws_plate": "分割測定機の軸を、傾斜の回る中心にそろえてつなぐための台です。振れを見ながら動かせるよう、まだ仮締めにします。",
+    "ws_plate": "分割測定機の軸を、テーブルの回る中心にそろえてつなぐための台です。振れを見ながら動かせるよう、まだ仮締めにします。",
     "ws_base": "分割測定機の軸の高さを、テーブルのシャフトの高さに近づけるためです。",
-    "ws_runout": "シャフトが傾斜の回る中心からずれていると、分割測定機の軸がふられて、角度の値に誤差が入ります。",
+    "ws_runout": "シャフトがテーブルの回る中心からずれていると、分割測定機の軸がふられて、角度の値に誤差が入ります。",
     "ws_height": "分割測定機の軸とシャフトの高さがずれたままつなぐと、無理な力がかかって値がくるいます。",
     "ws_air": "重い分割測定機を、エアーで浮かせて軽く動かすためです。止めないと、測っているあいだに動きます。",
     "ws_lever": "くっつけると、テーブルが動いたときに分割測定機が引っぱられて、値がくるいます。",
@@ -607,7 +607,7 @@ ADDED_TAGS = {
 # 組み込みの手順で出し先を変えられるのは ASSIGNABLE だけ（人が「やりました」で進む作業標準 ws_*。機械を読む ws_backlash は入れない）。
 ASSIGNABLE = ("ws_tools", "ws_check", "ws_plate", "ws_base", "ws_runout", "ws_height", "ws_air", "ws_lever",
               "ws_parallel", "ws_counter", "ws_record", "ws_after")
-DEFAULT_DEST = "測るもの=傾斜"                      # 元の出し先（今までの「傾斜を測るとき」）
+DEFAULT_DEST = "測るもの=傾斜+縦置き回転"           # 元の出し先。作業標準は縦型分割測定機の手順で、回転も縦置きなら傾斜とほぼ同じ（2026-12-15・12-26 ゆうさん）。横置きは決まるまで出さない
 _ASSIGN = {}
 
 
@@ -619,9 +619,12 @@ def set_assignments(assign):
             _ASSIGN[sid] = groups
 
 
-def vertical_asked():
-    """出し先に「横置きと縦置きを分ける」ものが1つでもあるか（あるときだけ置き方を聞く。無ければ頁は増えない）。"""
+def vertical_asked(carto=False):
+    """出し先に「横置きと縦置きを分ける」ものが1つでもあるか（あるときだけ置き方を聞く。無ければ頁は増えない）。
+    直していない作業標準の手順は元の出し先（縦置きだけ回転に出す）なので、分割測定機で測るときは聞く。レニショーは元の出し先の回転には出さないので聞かない。"""
     both = {"横置き回転", "縦置き回転"}
+    if not carto and any(sid not in _ASSIGN for sid in ASSIGNABLE):
+        return True
     for groups in _ASSIGN.values():
         for g in groups:
             ls = g.get("測るもの")
@@ -634,7 +637,10 @@ def dest_ok(step_id, ctx):
     """名簿の手順の出し先に、今の状態が当たるか（直していなければ元の出し先＝傾斜を測るとき）。"""
     g = _ASSIGN.get(step_id)
     if g is None:
-        return bool((ctx or {}).get("tilt"))
+        c = ctx or {}
+        if c.get("meter") == "carto":                 # レニショー: 分割測定機を使う手順は元から飛ばす（ND287_ONLY）ので、残る3つ（仕様確認・記入・片付け）は傾斜にも回転にも出す（2026-12-26 コーディネーターの判断「回転もほぼ一緒」）
+            return True
+        return bool(c.get("tilt")) or bool(c.get("vertical"))
     return easy_dest.evaluate(g, ctx)
 
 
@@ -1053,7 +1059,7 @@ def needed(step_id, st, ctx):
         return bool(ctx.get("counter_reset", True))
     if step_id == "placement":                       # 置き方（横置き・縦置き）: 区別する出し先があるときの、回転の最初の1回だけ
         return (bool(ctx.get("ws_on", True)) and not ctx.get("tilt") and not ctx.get("rz_return_mode") and not ctx.get("ws_done")
-                and not ctx.get("ws_skip") and not ctx.get("vertical_known") and vertical_asked())
+                and not ctx.get("ws_skip") and not ctx.get("vertical_known") and vertical_asked(ctx.get("meter") == "carto"))
     if step_id.startswith("ws_"):                    # 作業標準（傾斜）: 傾斜を測るとき・設定で出すときだけ
         if step_id == "ws_backlash":                 # 分割・再現性はバックラッシ補正を 0 にして測る決まり: 回転でも、2回目（再現性）でも、測る前に機械を読んで確かめる（2026-12-14 利用者の頼み）
             if ctx.get("meter") == "carto":          # レニショー: 設定の頁のあとにパラメータの頁を出さない（2026-12-22 ゆうさん「なんでレニショーの設定の次にパラメータなの」）。

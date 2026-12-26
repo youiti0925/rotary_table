@@ -412,6 +412,10 @@ class TestDialogFlow(HostBase):
         self.assertEqual(self.sid(), "finish")
         self.assertIn("フル（分割＋再現性）が終わりました", d.lbl_title.text())
         self.assertIn("つぎはセミクロ", d.b_next.text())
+        from PySide6 import QtWidgets
+        table = [x.text() for x in d._extra_widgets["plan_table"].findChildren(QtWidgets.QLabel)]
+        self.assertIn("つぎ", table)                                        # 下のボタンと同じく、表にも次がある
+        self.assertNotIn("予定の測定は、これで全部です。", table)          # 次があるのに「全部」と出さない（2026-12-26）
         d._next()                                                          # つぎの工程へ
         self.assertEqual(d.rz.current["stage"], "semi")
         self.assertEqual(self.w.active_kind(False), "セミ・モーター")

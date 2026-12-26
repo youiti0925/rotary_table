@@ -1124,7 +1124,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             out["model"] = self.host.e_model.text().strip()          # 型式（出し先の「型式」で出し分ける）
         except Exception:
             out["model"] = ""
-        out["vertical"] = bool(self.ctx.get("vertical")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
+        out["vertical"] = (True if str(self.ctx.get("drive_area") or "") == "中間分割縦" else (None if self.ctx.get("vertical") is None else bool(self.ctx.get("vertical"))))     # 駆動装置の「中間分割縦」＝縦置き（ゆうさん 12-15）
         out["vertical_known"] = bool(self.ctx.get("vertical_known")) or str(self.ctx.get("drive_area") or "") == "中間分割縦"
         try:
             out["detector"] = "フル" if str(self.host.chosen_kind() or "").startswith("フル") else "セミ"     # 出し先の「検出器」の札
@@ -1199,7 +1199,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             except Exception:
                 mem = None
             self.ctx["vertical_remembered"] = mem is not None
-            self.ctx["vertical"] = bool(mem)
+            self.ctx["vertical"] = bool(mem) if mem is not None else None      # 前に同じ型式で選んだ答えがある時だけ選んである。無ければ何も選ばず、選ぶまで進めない（2026-12-26）
         self._suffix_wide = False                        # 末尾の表は、頁に入るたびに閉じた形から
         if s["id"] == "fields":
             self.ctx["ws_done"] = True                  # 作業標準の準備は、この製品ではもう済んだ（再現性・2つ目の工程では出さない）
@@ -2253,6 +2253,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                      "K32 組立の値（上面振れ・穴振れ・真直度・0°／180°／90°／-90°の平行）をチェックシートに書き写します。",
                      "高さ・センターハイト・通りの差を測ります" + ("（センターハイトは、下のボタンで案内します）。" if c.get("tilt") else "。"),
                      "全部が規格の中か確かめ、検査表の Excel に入れて品質規格に書き写します。片付けは、制御装置と PC の電源を切ってから、XR20-W・治具・レーザーを外します。"]
+        if sid == "ws_after" and self.ctx.get("meter") != "carto" and not c.get("tilt"):      # 回転: 傾斜90°・-90°とセンターハイトの案内は傾斜の手順（原本17〜19）なので出さない
+            lines = [x.replace("（傾斜 90°・-90° は、表示器の値で合わせる）。下のボタンで、社内の作業標準の手順どおりに案内します。", "。") for x in lines]
         if sid == "view_result":
             ng, spec = c.get("view_ng", 0), c.get("view_spec", False)
             title = "規格を超えた項目があります" if ng else ("全項目、規格内（合格）です" if spec else "結果")
@@ -2301,6 +2303,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if self.ctx.get("meter") == "carto" and sid in ("ws_record", "ws_after"):      # 分割測定機向けの理由を出さない
             why = ("品質規格とチェックシートは、出荷の記録です。PC の保存とは別に、決まった用紙に残します。" if sid == "ws_record"
                    else "出荷までに要る検査を、抜けなく済ませるためです。")
+        if sid == "ws_after" and self.ctx.get("meter") != "carto" and not c.get("tilt") and not ov["why"]:
+            why = "社内の作業標準で、測定のあとも分割測定機と表示器はつないだままにすると決まっています。"
         self.lbl_why.setText(("なぜ: " + why) if why else "")
         self.lbl_why.setVisible(bool(why))
         if sid == "machine_in":
@@ -2338,7 +2342,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 self._small_note("傾斜の取り付けは、社内の作業標準「クレードルタイプ傾斜作業手順」で、分割のときに済んでいます。ここでは、バックラッシ補正の確認だけです。")
             self._extra_widgets["act"] = self._act_button("バックラッシ補正を 0 にする（今の値を控えてから書きます）", lambda: self._bl_open("zero"))   # 0 のときは押せなくする（下の更新で）
         elif sid.startswith("ws_") and sid not in ("ws_backlash", "ws_record", "ws_after"):
-            self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。")
+            self._small_note("社内の作業標準「クレードルタイプ傾斜作業手順」より。" + ("" if c.get("tilt") else "（縦置きの回転も同じ手順です）"))
             hb = QtWidgets.QPushButton("取り付けはもう済んでいる（ここから先の準備を飛ばす）")
             hb.setObjectName("sub")
             hb.setCursor(QtCore.Qt.PointingHandCursor)
@@ -2634,6 +2638,16 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
                 chips = []                      # 前の製品・測り方を出さない（センタハイトは結果を選んでから）
         except Exception:
             chips = []
+        if self._wiz is not None:
+            prod = next((t for h_, t, tone_ in chips if h_ == "製品" and tone_ == "plain"), "")
+            try:
+                if getattr(self._wiz, "shown_product", None) != prod:
+                    self._wiz.shown_product = prod           # 左の「ここまでに決まったこと」も同じ物を出す
+                    look = getattr(self._wiz, "_apply_look", None)
+                    if look is not None:
+                        look()
+            except Exception:
+                pass
         key = repr(chips)
         if key == self._status_key:
             return
@@ -3257,7 +3271,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         row.setSpacing(10)
         for val, text in ((False, "横置き（ふつう）"), (True, "縦置き")):
             b = ChoiceButton(text, A.choice_place(val))
-            b.setChecked(bool(self.ctx.get("vertical")) == val)
+            b.setChecked(self.ctx.get("vertical") is not None and bool(self.ctx.get("vertical")) == val)
             b.clicked.connect(lambda _c=False, v=val: self._choose("vertical", v))
             row.addWidget(b)
             self._choice_btns[("vertical", val)] = b
@@ -3528,7 +3542,21 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             grid.addWidget(dash, r, 2)
             first = False
             r += 1
-        if not todo:
+        nxt = ""                                   # つづけて測る予定が残っている: 下の大きいボタンと同じ物を「つぎ」と出す
+        if self.rz is not None and not self.rz.is_last and not self.ctx.get("rz_return_mode"):
+            u = self.rz.upcoming
+            nxt = f"{u['label']}（{RZ.STAGE_JA[u['stage']]}）"
+        elif self._rz_center_pending():
+            nxt = "センタハイト（セミクロのまま）"
+        if nxt:
+            for col, (txt, st) in enumerate(((nxt, "font-size:16px; font-weight:700;"),
+                                             ("つぎ", "color:#8A4B00; font-size:16px; font-weight:900;"),
+                                             ("—", "font-size:14px; color:#5A6876;"))):
+                lb = QtWidgets.QLabel(txt)
+                lb.setStyleSheet(st)
+                grid.addWidget(lb, r, col)
+            r += 1
+        if not todo and not nxt:
             done_all = QtWidgets.QLabel("予定の測定は、これで全部です。")
             done_all.setStyleSheet("color:#16864C; font-size:16px; font-weight:700;")
             grid.addWidget(done_all, r, 0, 1, 3)
@@ -4444,6 +4472,13 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         if nd_bad:                                   # 表示器につながるまで、起動の頁へ進めない（同じ頁で、つながれば自分で押せるようになる）
             enabled = False
             self.b_manual.setVisible(False)
+        if not enabled:                              # 点線のボタンには、何を待っているかを書く
+            det = str(s.get("detect") or "")
+            if sid == "result":
+                label = "保存すると進めます"
+            elif (s["kind"] == "machine" and label == "次へ ▶" and not self.manual and not nd_bad and st.get("online")
+                  and not show_manual and (det == "running" or det in easy_flow.AUTO_NEXT_DETECTS)):
+                label = "押すと、自動で進みます" if det == "running" else "できると、自動で進みます"
         nx.setText(label)
         nx.setEnabled(enabled)
         easy_look.settle_primary(self.right_w, nx)

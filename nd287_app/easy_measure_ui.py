@@ -19,6 +19,7 @@ import time
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import easy_live as EL
+from . import easy_look
 from . import live_guide as LG
 
 INK, GREY, LINE = "#17212B", "#5A6876", "#D5DBE1"
@@ -649,6 +650,9 @@ class SummaryView(QtWidgets.QWidget):
         zh.addWidget(self.lbl_zero_short, 1)
         cv.addLayout(zh)
         sv.addWidget(self.corr_w)
+        for w_ in self.corr_w.findChildren(QtWidgets.QWidget):        # 補正の欄の字は、ほかと同じ大きさに決め打ち（字7で小さかった）
+            if isinstance(w_, (QtWidgets.QPushButton, QtWidgets.QDoubleSpinBox, QtWidgets.QLabel)):
+                w_.setStyleSheet((w_.styleSheet() or "") + " font-size:13px;")
         self.corr_w.setVisible(False)
         self._key = None
         self.cells = []            # [(文字, 赤いか)]（試験が見る）
@@ -699,7 +703,7 @@ class SummaryView(QtWidgets.QWidget):
         bg, fg = TONE[tone]
         self.banner.setStyleSheet(f"QFrame#verdict{{background:{bg}; border:1px solid {fg}; border-radius:10px;}} QLabel{{background:transparent;}}"
                                   "QPushButton#second{font-size:13px; padding:5px 9px; border:1px solid #173A8A; border-radius:8px;}")
-        self.lbl_verdict.setStyleSheet(f"font-size:17px; font-weight:900; color:{fg};")
+        self.lbl_verdict.setStyleSheet(f"font-size:17px; font-weight:bold; color:{fg};")
         self.lbl_verdict.setText(("✕ " if tone == "stop" else "✓ " if tone == "ok" else "") + title)
         self.lbl_sub.setStyleSheet(f"font-size:13px; font-weight:700; color:{fg};")
         self.lbl_sub.setText(sub)
@@ -776,7 +780,7 @@ class SummaryView(QtWidgets.QWidget):
         b.setObjectName("qhead")
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.setToolTip(EL.HEAD_MEANING.get(h, ""))
-        b.setStyleSheet("padding:0 4px; font-size:13px;")
+        b.setStyleSheet(easy_look.QHEAD)
         b.clicked.connect(lambda _c=False, x=EL.HEAD_CARD.get(h): self.card_requested.emit(x))
         return b
 
@@ -846,6 +850,7 @@ class SummaryView(QtWidgets.QWidget):
             if cid:
                 b = QtWidgets.QPushButton(f"{h} ？")
                 b.setObjectName("qhead")
+                b.setStyleSheet(easy_look.QHEAD)
                 b.setCursor(QtCore.Qt.PointingHandCursor)
                 b.setToolTip(EL.HEAD_MEANING.get(h, ""))
                 b.clicked.connect(lambda _c=False, x=cid: self.card_requested.emit(x))
@@ -875,7 +880,10 @@ class SummaryView(QtWidgets.QWidget):
         self.grid.setColumnStretch(0, 1)
         self.table_w.setVisible(bool(m["rows"]))
         notes = list(m["notes"])
-        totals = [n_ for n_ in notes if str(n_[0]).startswith("総合バックラッシ ") and len(str(n_[0]).split()) == 3]
+        def _total(t):                        # 「総合バックラッシ MIN -10.9"」。字11以上の主画面の表からは「… MIN 値 -10.9"」と出る
+            w_ = str(t).split()
+            return len(w_) == 3 or (len(w_) == 4 and w_[2] == "値")
+        totals = [n_ for n_ in notes if str(n_[0]).startswith("総合バックラッシ ") and _total(n_[0])]
         self.total_w.setVisible(bool(totals))
         if totals:
             notes = [n_ for n_ in notes if n_ not in totals]
@@ -892,7 +900,8 @@ class SummaryView(QtWidgets.QWidget):
             head_.setContentsMargins(0, 0, 0, 0)
             self.total.addWidget(hw, 0, 0, 1, 2)
             for i, (txt, color) in enumerate(totals):
-                _a, key_, val_ = txt.split()
+                words_ = txt.split()
+                key_, val_ = words_[1], words_[-1]
                 lb = self._cell(txt, "td", color, align=False)
                 lb.setText(f"{key_}　<b>{val_}</b>")
                 lb.setTextFormat(QtCore.Qt.RichText)
@@ -914,6 +923,7 @@ class SummaryView(QtWidgets.QWidget):
                 if cid:
                     b = QtWidgets.QPushButton("？")
                     b.setObjectName("qhead")
+                    b.setStyleSheet(easy_look.QHEAD)
                     b.setCursor(QtCore.Qt.PointingHandCursor)
                     b.setToolTip(EL.HEAD_MEANING.get(head, ""))
                     b.clicked.connect(lambda _c=False, x=cid: self.card_requested.emit(x))

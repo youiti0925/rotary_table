@@ -225,6 +225,7 @@ class DayDialog(ND.Day):
         if view is not None:
             view.refresh(mw, mw.easy_ctx())
             self.assertIn(f"{len(mw.seq)} ／ {len(mw.seq)} 点", view.lbl_count.text())
+            self.assertEqual(view.lbl_remain.text(), "全部入りました")
 
     def go_next(self):
         self.d._next()

@@ -30,7 +30,7 @@ def _o(numbers):
 def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_unit="",
               machine_done=False, missing=(), capturing=False, count=(0, 0),
               finished=False, ng=0, has_spec=False, saved=False, saved_path="",
-              programs=(), next_mode="", mode="", model_unknown=False, more="", driver=False):
+              programs=(), next_mode="", mode="", model_unknown=False, more="", driver=False, spec_none=False):
     """測定の画面の帯。戻り値 {"stage": 0〜4, "kind", "text", "button", "action", "skip"}。
 
     action は画面が実行するものの名前（open_wizard / reconnect / focus / start / save / next_mode / new）。
@@ -65,8 +65,9 @@ def _main_flow_full(*, nd_ok=False, nd_dummy=False, machine_host="", machine_uni
             return dict(stage=4, kind="do", button="セーブ（保存する）", action="save", skip=False, text=(
                 "測り終わりました。規格と比べた項目は、すべて規格内です（赤い字なし）。『セーブ』を押して保存してください。"))
         return dict(stage=4, kind="do", button="セーブ（保存する）", action="save", skip=False, text=(
-            "測り終わりました。この測定は、規格が未登録です。合否は出ません。右の表の値を確かめてから、"
-            "『セーブ』を押して保存してください。"))
+            ("測り終わりました。この型式のフルは規格がありません（実測値）。右の表の値を確かめてから、" if spec_none else
+             "測り終わりました。この測定は、規格が未登録です。合否は出ません。右の表の値を確かめてから、")
+            + "『セーブ』を押して保存してください。"))
     if not machine_done and not driver:          # 駆動装置で測るときは、社内の号機（機械）につながない（12-12 19:35）
         if machine_host:
             where = f"機械が見えています（{machine_host}" + (f"・前回 {machine_unit}号機" if machine_unit else "") + "）。"
@@ -118,6 +119,8 @@ def _short(g, kw):
                     "残すなら『セーブ』、測り直すなら『取込開始』か『部分再測定』を押します。")
         if kw.get("has_spec"):
             return "測り終わりました。規格外（赤い字）はありません。『セーブ』を押して保存してください。"
+        if kw.get("spec_none"):
+            return "測り終わりました。規格なし（実測値）です。右の表の値を確かめてから『セーブ』を押してください。"
         return "測り終わりました。規格が未登録です。右の表の値を確かめてから『セーブ』を押してください。"
     if act == "open_wizard":
         if kw.get("machine_host"):

@@ -19613,7 +19613,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if tilt and not self.master_judge:
             msgs.append("傾斜の規格が未登録です（傾斜の合否は出しません）")
         elif not tilt and not self.master_judge:
-            msgs.append("規格が登録されていません（合否は出しません）")
+            msgs.append("規格なし（実測値）です（合否は出しません）" if self.spec_none_for_kind() else "規格が登録されていません（合否は出しません）")
         if not self.is_repeat():
             if tilt:
                 self.e_wstart.setValue(p["wheel_start"])
@@ -19850,6 +19850,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def easy_new_unit(self):
         """載せ替えて、次の1台。測った値と機番を空にする（型式・測り方は、そのまま）。"""
+        self._serial_owner = None
         self.discard_measurement()
         self._flow_saved_path = ""
         self.e_machine.setText("")
@@ -20032,12 +20033,56 @@ class MainWindow(QtWidgets.QMainWindow):
         （登録の無い型式に、前の製品の刻み・主点評価などが残らないように。はじめてモードと同じ。2026-12-12）。"""
         model = self.e_model.text().strip().upper()
         prev = getattr(self, "_model_seen", None)
+        if model and model != prev:
+            self._product_seiban = ""                   # 手で型式を替えた: 前の伝票番号は、もう当てはまらない
         if prev is not None and model and model != prev and not self.is_capturing():
             self.easy_reset_conditions()
         self.on_model_entered()
 
+    # ---- 前の製品の機番を残さない（2026-12-26: 違う製品の結果が、前の機番の名前で保存できた）
+    @staticmethod
+    def _serial_base(text):
+        """機番から末尾の英字を外した物（266493CRY と 266493 は同じ1台）。"""
+        t = str(text or "").strip().upper()
+        return re.sub(r"[A-Z]+$", "", t) or t
+
+    def mark_serial_owner(self):
+        """いまの機番が、どの製品（型式・伝票番号）の物かを覚える。取込開始・保存・読み込みのとき。"""
+        serial = self.e_machine.text().strip()
+        if serial:
+            self._serial_owner = (self._serial_base(serial), self.e_model.text().strip().upper(),
+                                  getattr(self, "_product_seiban", ""))
+
+    def note_product(self, model="", seiban=""):
+        """これから扱う製品が決まった。機番が前の製品で使った物のままなら、機番と末尾を消す。
+        同じ伝票番号（フルの後のセミ・再現・測り直し・2軸のもう片方）なら残す。使う前に人が入れた機番には触らない。"""
+        seiban = str(seiban or "").strip()
+        model = str(model or "").strip().upper()
+        if seiban:
+            self._product_seiban = seiban
+        owner = getattr(self, "_serial_owner", None)
+        if not owner or self.is_capturing():
+            return
+        base, old_model, old_seiban = owner
+        if self._serial_base(self.e_machine.text()) != base:
+            return
+        now = getattr(self, "_product_seiban", "")
+        if now and old_seiban:
+            differs = now != old_seiban
+        else:                                           # 伝票番号が無いときは型式で（短い名前と「,WB」付きは同じ物）
+            differs = bool(model and old_model and model != old_model
+                           and model != old_model.split(",")[0] and old_model != model.split(",")[0])
+        if not differs:
+            return
+        self._serial_owner = None
+        self.suffix_semi = False
+        self.e_machine.setText("")
+        self.suffix_sel.ng = 0
+        self.apply_auto_suffix()
+
     def on_model_entered(self):
         """型式入力で測定条件を自動適用する（中身は _apply_model_conditions）。そのあと、登録が無い・登録と違う、の知らせを出し直す。"""
+        self.note_product(self.e_model.text())
         self._reg_applied = False
         self._model_seen = self.e_model.text().strip().upper()
         self._apply_model_conditions()
@@ -22045,7 +22090,7 @@ class MainWindow(QtWidgets.QMainWindow):
             nd_ok=self._nd_ok, nd_dummy=bool(getattr(self.dev, "dummy", False)),
             machine_host=host, machine_unit=unit or "", machine_done=self._flow_machine_done,
             missing=tuple(self.missing_required_fields()), capturing=capturing, count=count,
-            finished=finished, ng=ng, has_spec=spec, saved=self._flow_saved,
+            finished=finished, ng=ng, has_spec=spec, saved=self._flow_saved, spec_none=bool(finished and self.spec_none_for_kind()),
             saved_path=self._flow_saved_path, programs=tuple(cur["programs"]) if cur else (),
             next_mode=nxt, mode=mode, model_unknown=unknown,
             more=self._flow_more(), driver=self.chosen_kind() == "セミ・駆動装置")
@@ -22289,7 +22334,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             counter_reset = True
         return dict(missing=g["missing"], capturing=g["capturing"], count=g["count"], finished=g["finished"],
-                    ng=g["ng"], has_spec=g["has_spec"], saved=g["saved"], saved_path=g["saved_path"],
+                    ng=g["ng"], has_spec=g["has_spec"], spec_none=g.get("spec_none", False), saved=g["saved"], saved_path=g["saved_path"],
                     programs=g["programs"], next_mode=g["next_mode"], mode=g["mode"], counter_reset=counter_reset,
                     param_estop=focas_ops.estop_mode(True),
                     has_data=self.has_view_data(), ng_items=self._safe_ng_items(g["ng"]),
@@ -22741,7 +22786,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.e_model.setText(m)
                 self.easy_reset_conditions()      # 前の製品の条件を残さない（登録があれば、このあと入る）
                 self.on_model_entered()
-        return {"carto_program": self.easy_carto_program,   # フル⇔セミの切替: 用意する CARTO のプログラムと、切替後の条件
+        return {"note_product": self.note_product,      # 伝票番号が決まった: 前の製品の機番を残さない
+                "carto_program": self.easy_carto_program,   # フル⇔セミの切替: 用意する CARTO のプログラムと、切替後の条件
                 "carto_stage": self.easy_carto_stage,
                 "how_first": True,                          # 「何で回しますか」を伝票番号の前に聞く（2026-12-14 ゆうさん）
                 "settings": self.settings, "set_model": set_model, "save_settings": self.easy_save_settings,
@@ -23325,6 +23371,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "次の項目を入力してから取込を開始してください:\n  " + "、".join(missing),
             )
             return
+        self.mark_serial_owner()
         if self.is_tilt() and self.e_wend.value() <= self.e_wstart.value():
             self._start_refused = (f"傾斜の終了角度（{self.e_wend.value():g}°）が開始角度（{self.e_wstart.value():g}°）より大きくありません。"
                                    "主画面の開始・終了角度を直してから、もう一度やり直してください")
@@ -24779,6 +24826,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return "x" if c is b_x else ("overwrite" if c is b_ow else "cancel")
 
     def save(self):
+        self.mark_serial_owner()
         if not self.has_view_data():
             return
         machine_no = self.e_machine.text().strip()
@@ -25160,6 +25208,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if all(p.lower().endswith(".rta") for p in paths):
             self.load_carto(paths)          # ホイールとウォームは2つ一緒に選べる
+            self.mark_serial_owner()
         elif len(paths) == 1:
             self.load_path(paths[0])
         else:
@@ -25357,6 +25406,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def load_path(self, path):
         """拡張子で判別して測定データを読み込む（過去データ閲覧などから呼ぶ）"""
+        self._product_seiban = ""
+        self._load_by_suffix(path)
+        self.mark_serial_owner()
+
+    def _load_by_suffix(self, path):
         if path.lower().endswith(".bs"):
             self.load_bs_file(path)
             return

@@ -330,7 +330,7 @@ def merge_tables(tables):
     return {"headers": [first_head or ""] + headers, "rows": rows, "notes": notes}
 
 
-def verdict(ng, has_spec, ng_items=()):
+def verdict(ng, has_spec, ng_items=(), spec_none=False):
     """(調子, 大きい字, 小さい字)。数え方は測定の画面と同じ（赤い字の数）。規格が画面に無いときは「合格」と言わない。"""
     if ng:
         kinds = []
@@ -342,6 +342,8 @@ def verdict(ng, has_spec, ng_items=()):
         return ("stop", f"規格を超えた項目が {ng} 件あります", sub)
     if has_spec:
         return ("ok", "全項目、規格内（合格）です", "規格と比べた項目は、すべて規格内です。")
+    if spec_none:                                    # 規格が無い型式（RTV-223 のフル）: 「未登録」だと登録が要るように読める
+        return ("plain", "測り終わりました（規格なし・実測値）", "この型式のフルは規格がありません（実測値）。値を見てください。")
     return ("plain", "測り終わりました（規格が未登録です）", "規格が未登録なので、合否は出しません。値を見てください。")
 
 

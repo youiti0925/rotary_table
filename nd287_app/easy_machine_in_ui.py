@@ -2686,6 +2686,8 @@ class MachineInPanel(ManualPagesMixin, SwitchMixin, QtWidgets.QWidget):
         self._sb_err = ""
         self._no_data = False
         self.products = products
+        if getattr(self, "seiban", "") and not getattr(self, "_from_model", False) and self.env.get("note_product"):    # 型式で選んだ時の番号は、もとのデータの番号
+            self.env["note_product"]((products[0].get("model") if products else ""), self.seiban)
         self.temp_on, self.temp_by_kind = False, {}        # 製品が変わったら、仮モーターは言い直す
         self.products_all = list(products)                 # 2軸の製品の両方（つなぐ軸を絞っても、こちらは残す）
         self.connect_both = False                          # 2軸の製品で、今回つなぐのは測る軸だけ（初め）。両方なら True

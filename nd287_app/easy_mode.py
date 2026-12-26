@@ -2184,6 +2184,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             ng, spec = c.get("ng", 0), c.get("has_spec", False)
             lines = ([f"規格を超えた項目が {ng} 件あります（前の画面で見られます）。このまま保存することも、もどって測り直すこともできます。"] if ng else
                      ["全項目、規格内（合格）です。"] if spec else
+                     ["この型式のフルは規格がありません（実測値）。値を確かめてから、保存してください。"] if c.get("spec_none") else
                      ["規格が未登録です。値を確かめてから、保存してください。"])
         if c.get("drive_unit") and sid in ("start1", "start2"):
             # 駆動装置: 起動するのは駆動装置の制御装置。手順は、まだ聞いていない（2026-12-12。知ったら入れる）
@@ -4545,8 +4546,9 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         label = "機械に入れています" if b["step"] == 3 else "測定プログラムを入れます"
         if pic == "product":
             svg = A.product(not b["missing"])
-        elif pic == "table":
-            svg = A.table_picture()
+        elif pic == "table":                       # 傾斜の作業（センタハイト・傾斜の準備・傾斜を測る）は、傾斜の絵（2026-12-26）
+            tilt = self.flow == "center" or sid.startswith("ws_") or bool(c.get("tilt"))
+            svg = A.axis_kind_pic("傾斜") if tilt else A.table_picture()
         elif pic == "power":
             svg = A.power(False, True, ph)
         elif pic == "scene":
@@ -4818,7 +4820,7 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
             self.b_photo.setVisible(False)
             ng, spec = c.get("ng", 0), c.get("has_spec", False)
             items = [(str(n), str(v)) for n, v in (c.get("ng_items") or [])]
-            tone, title, _sub = easy_live.verdict(ng, spec, c.get("ng_items") or [])
+            tone, title, _sub = easy_live.verdict(ng, spec, c.get("ng_items") or [], spec_none=bool(c.get("spec_none")))
             facts = []
             what = str(c.get("mode") or "")
             if c.get("kind"):
@@ -4917,7 +4919,8 @@ class EasyModeDialog(RenzokuMixin, QtWidgets.QDialog):
         elif art == "product":
             svg = A.product(bool(c.get("handoff") or c.get("skip_machine")))
         elif art == "table":
-            svg = A.choice_tilt(True) if (c.get("tilt") and str(STEPS[self.i]["id"]).startswith("ws_")) else A.table_picture()    # 傾斜の作業標準の頁に回転テーブルの絵を出さない
+            tilt = self.flow == "center" or str(STEPS[self.i]["id"]).startswith("ws_") or bool(c.get("tilt"))
+            svg = A.axis_kind_pic("傾斜") if tilt else A.table_picture()    # 傾斜の作業（センタハイト・傾斜の準備・傾斜を測る）の頁に回転テーブルの絵を出さない
         elif art == "measure":
             cur, total = c.get("count") or (0, 0)
             svg = A.measure(cur, total or 36)

@@ -129,6 +129,15 @@ class TestFullNoSpec(unittest.TestCase):
         self.assertEqual(w._spec_limit("wheel", "slope"), 3.0)
         self.assertEqual(w.adjacent_limit(), 10.0)
 
+    def test_wording_is_no_spec_not_unregistered(self):
+        """規格が無いと決まっている物は「未登録」と書かない（登録が要るように読める）。"""
+        from nd287_app import easy_live, flow_guide
+        self.assertIn("規格なし・実測値", easy_live.verdict(0, False, spec_none=True)[1])
+        self.assertIn("未登録", easy_live.verdict(0, False)[1])
+        kw = dict(nd_ok=True, finished=True, count=(10, 10))
+        self.assertNotIn("未登録", flow_guide.main_flow(spec_none=True, **kw)["text"])
+        self.assertIn("未登録", flow_guide.main_flow(**kw)["text"])
+
     def test_scale_free_models_with_suffix(self):
         """品質規格の条件が「スケール無し」だけの6型式は、枝番が付いていてもフルに当てない。合否を全部やめるのは RTV-223 だけ。"""
         from nd287_app import accuracy_spec as A

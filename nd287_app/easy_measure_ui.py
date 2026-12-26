@@ -446,7 +446,7 @@ class MeasureView(QtWidgets.QWidget):
         elapsed = (lnow - t0) if t0 is not None else (now - (self._t0 or now))
         lines = LG.narration(key, cur, total, elapsed=elapsed, usual=usual[0], usual_n=usual[1], intervals=intervals,
                              tilt=_host_tilt(host))
-        self.lbl_remain.setText(lines.get("remain", ""))
+        self.lbl_remain.setText("全部入りました" if total and cur >= total else lines.get("remain", ""))
         name = lines.get("name", "")
         self.lbl_dir.setText(("いま: " + name) if name else "")
         self.lbl_dir.setVisible(bool(name))
@@ -704,7 +704,8 @@ class SummaryView(QtWidgets.QWidget):
                                  "押さずに保存しようとすると、確認が出ます。")
 
     def refresh(self, host, ng, has_spec, ng_items, can_remeasure=True):
-        tone, title, sub = EL.verdict(ng, has_spec, ng_items)
+        fn = getattr(host, "spec_none_for_kind", None)
+        tone, title, sub = EL.verdict(ng, has_spec, ng_items, spec_none=bool(fn and fn()))
         bg, fg = TONE[tone]
         self.banner.setStyleSheet(f"QFrame#verdict{{background:{bg}; border:1px solid {fg}; border-radius:10px;}} QLabel{{background:transparent;}}"
                                   "QPushButton#second{font-size:13px; padding:5px 9px; border:1px solid #173A8A; border-radius:8px;}")

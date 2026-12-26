@@ -347,8 +347,14 @@ class ResultGuideDialog(QtWidgets.QDialog):
             self.lbl_head.setText(who + "規格外の項目はありません。①で、それぞれの値の意味を見られます。")
             self.lbl_head.setStyleSheet(f"color:{GREEN};")
         else:
-            self.lbl_head.setText(who + "規格が未登録なので、合否は出せません。①で値の意味を見られます。")
+            self.lbl_head.setText(who + ("この型式のフルは規格がありません（実測値）。①で値の意味を見られます。" if self._spec_none()
+                                         else "規格が未登録なので、合否は出せません。①で値の意味を見られます。"))
             self.lbl_head.setStyleSheet("")
+
+    def _spec_none(self):
+        """規格が無いと決まっている型式（未登録ではない）。"""
+        fn = getattr(self.host, "spec_none_for_kind", None)
+        return bool(fn and fn())
 
     def show_page(self, n):
         n = max(0, min(2, int(n)))
@@ -380,7 +386,7 @@ class ResultGuideDialog(QtWidgets.QDialog):
             sign = "+" if le["metric"] == "slope" and le["value"] > 0 else ""
             self.lbl_value.setText(f"{sign}{le['value']:.1f} 秒")
         if le["over"] is None:
-            self.chip.setText("規格が未登録")
+            self.chip.setText("規格なし（実測値）" if self._spec_none() else "規格が未登録")
             self.chip.setStyleSheet(f"background:{GREY};")
             self.lbl_value.setStyleSheet("")
         elif le["over"]:
@@ -397,6 +403,8 @@ class ResultGuideDialog(QtWidgets.QDialog):
             extra = RG.same_place(self._devs, le["metric"])
             if extra:
                 lines.append(extra)
+        if self._spec_none():
+            lines = [str(x).replace("規格が未登録です（合否は出せません）", "規格がありません（実測値。合否は出しません）") for x in lines]
         self.lbl_lines.setText("".join(f"<p style='margin:0 0 8px 0; line-height:135%'>{_esc(x)}</p>" for x in lines))
         if le.get("others"):
             parts = [f"{n} {v:.1f} 秒" + ("（規格外）" if o else "") for n, v, o in le["others"]]

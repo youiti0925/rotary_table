@@ -522,13 +522,14 @@ class Capture:
             self.step("アライメント")
             self._need("XR20AlignmentView_ReferenceButton").invoke()
         end = time.monotonic() + timeout
+        self.sleep(2.0)                                  # 押した直後は表示がまだ変わらない（読みが早いと終わったと見違える）
         while True:
-            self.sleep(2.0)
             s = self.status()
             if "リファレンス" not in s["xr20"] and s["laser"] != "光線遮断" and s["xr20"]:
                 break
             if time.monotonic() > end:
                 raise CartoError("reference", "XR20 のリファレンスが終わりません（レーザーの合わせと XR20 を確かめてください）")
+            self.sleep(0.5)
         if s["xr20"] == "切断":
             raise CartoError(*classify(xr20="切断"))
         return True
